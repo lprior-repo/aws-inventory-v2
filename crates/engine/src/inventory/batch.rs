@@ -30,6 +30,7 @@ impl BatchCommit {
 }
 
 impl PageCommit {
+    #[must_use]
     pub fn page_charge(&self) -> PageCharge<'_, WorkSpec> {
         PageCharge {
             lease: LeaseCharge {
@@ -127,14 +128,14 @@ impl BatchCounts {
 
     pub fn try_add_work(&mut self, item: &WorkCommit) -> Result<(), StoreError> {
         match item {
-            WorkCommit::Page(item) => self.try_add(item),
+            WorkCommit::Page(page_item) => self.try_add(page_item),
             WorkCommit::PageWithExpectedChildren {
-                item,
+                item: inner_item,
                 expected_children,
-            } => self.try_add_page_with_expected_children(item, expected_children),
-            WorkCommit::Finish(item) => {
-                item.validate()?;
-                self.add_counts([0; 6], item.payload_bytes()?, false)
+            } => self.try_add_page_with_expected_children(inner_item, expected_children),
+            WorkCommit::Finish(finish_item) => {
+                finish_item.validate()?;
+                self.add_counts([0; 6], finish_item.payload_bytes()?, false)
             }
         }
     }
@@ -177,15 +178,18 @@ impl BatchCounts {
         })
     }
 
-    pub fn pages(&self) -> usize {
+    #[must_use]
+    pub const fn pages(&self) -> usize {
         self.pages
     }
 
-    pub fn items(&self) -> usize {
+    #[must_use]
+    pub const fn items(&self) -> usize {
         self.items
     }
 
-    pub fn payload_bytes(&self) -> usize {
+    #[must_use]
+    pub const fn payload_bytes(&self) -> usize {
         self.payload
     }
 }
@@ -211,7 +215,7 @@ pub(in crate::inventory) fn validate_expected_children(
     }
     let expected: std::collections::BTreeSet<_> = expected_children.iter().collect();
     let emitted: std::collections::BTreeSet<_> =
-        page.children.iter().map(|child| child.scope()).collect();
+        page.children.iter().map(WorkSpec::scope).collect();
     if expected.len() != expected_children.len()
         || emitted.len() != page.children.len()
         || expected != emitted
@@ -250,10 +254,11 @@ pub struct BatchFailure {
 }
 
 impl BatchFailure {
-    pub(crate) fn new(items: Vec<BatchCommit>, error: StoreError) -> Self {
+    pub(crate) const fn new(items: Vec<BatchCommit>, error: StoreError) -> Self {
         Self { items, error }
     }
 
+    #[must_use]
     pub fn into_parts(self) -> (Vec<BatchCommit>, StoreError) {
         (self.items, self.error)
     }
@@ -355,3 +360,6 @@ mod page_charge_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -548,13 +548,14 @@ impl<'a> Connections<'a> {
             self.truncated = true;
             return false;
         }
-        let (Some(&from), Some(&to)) = (self.row_keys.get(a), self.row_keys.get(b)) else {
+        let (Some(&present_from), Some(&present_to)) = (self.row_keys.get(a), self.row_keys.get(b))
+        else {
             self.error = Some("Missing visible resource key".to_owned());
             return false;
         };
         self.edges.push(Edge {
-            from: from.to_owned(),
-            to: to.to_owned(),
+            from: present_from.to_owned(),
+            to: present_to.to_owned(),
             label: label.to_owned(),
             provenance: provenance.to_owned(),
         });
@@ -582,9 +583,9 @@ fn count(len: usize) -> u64 {
 
 fn record_visit_error(error: RecordVisitError<String>) -> String {
     match error {
-        RecordVisitError::Store(error) => error.to_string(),
-        RecordVisitError::Limit(error) => error.to_string(),
-        RecordVisitError::Callback(error) => error,
+        RecordVisitError::Store(store_error) => store_error.to_string(),
+        RecordVisitError::Limit(limit_error) => limit_error.to_string(),
+        RecordVisitError::Callback(callback_error) => callback_error,
     }
 }
 

@@ -9,7 +9,9 @@ fn defaults_response(count: usize, duplicate: bool, token: Option<&str>) -> Stri
         .map(|index| serde_json::json!({"Arn": format!("flow-{}", if duplicate { 0 } else { index })}))
         .collect();
     match token {
-        Some(token) => serde_json::json!({"ContactFlowSummaryList": flows, "NextToken": token}),
+        Some(present_token) => {
+            serde_json::json!({"ContactFlowSummaryList": flows, "NextToken": present_token})
+        }
         None => serde_json::json!({"ContactFlowSummaryList": flows}),
     }
     .to_string()
@@ -30,9 +32,9 @@ async fn given_new_connect_instance_when_seeded_then_observed_default_flows_are_
     let scenario = load(CONNECT_RECIPE)?;
     let (oracle, requests) =
         execute(scenario, vec![CALLER, CONNECT_INSTANCE, CONNECT_DEFAULTS]).await?;
-    let oracle = oracle?;
+    let resolved_oracle = oracle?;
     assert_eq!(
-        observed_flows(&oracle),
+        observed_flows(&resolved_oracle),
         [
             "flow-1", "flow-2", "flow-3", "flow-4", "flow-5", "flow-6", "flow-7", "flow-8",
             "flow-9",
@@ -45,7 +47,7 @@ async fn given_new_connect_instance_when_seeded_then_observed_default_flows_are_
         Some("GET /contact-flows-summary/instance-observed?maxResults=100 HTTP/1.1")
     );
     let rows = SeedRunReport {
-        oracle,
+        oracle: resolved_oracle,
         outcomes: vec![],
     }
     .oracle_rows();
@@ -236,8 +238,8 @@ async fn given_connect_campaign_when_seeded_then_defaults_and_the_explicit_flow_
 async fn given_codeartifact_domain_when_seeded_then_it_uses_an_oracle_owned_key() -> TestResult {
     let scenario = load(CODEARTIFACT_RECIPE)?;
     let (oracle, requests) = execute(scenario, vec![CALLER, ARTIFACT_KEY, ARTIFACT_DOMAIN]).await?;
-    let oracle = oracle?;
-    let seeded_key = codeartifact_key(&oracle)?;
+    let resolved_oracle = oracle?;
+    let seeded_key = codeartifact_key(&resolved_oracle)?;
     assert_eq!(
         seeded_key,
         "arn:aws:kms:us-west-2:123456789012:key/observed-domain-key"

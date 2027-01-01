@@ -121,11 +121,11 @@ fn assert_database_operation_kinds() -> TestResult {
 
 fn assert_engine_filter(plan: &overlay::OperationOverlay, expected: &str) -> TestResult {
     let filter = MemberPath::new("Filters")?;
-    let expected = FixedValue::list([FixedValue::structure([
+    let inner_expected = FixedValue::list([FixedValue::structure([
         ("Name", FixedValue::String("engine".to_owned())),
         ("Values", FixedValue::Strings(vec![expected.to_owned()])),
     ])?]);
-    assert_eq!(plan.fixed.get(&filter), Some(&expected));
+    assert_eq!(plan.fixed.get(&filter), Some(&inner_expected));
     Ok(())
 }
 
@@ -272,21 +272,21 @@ fn given_string_membership_predicates_when_compiled_then_native_loader_retains_b
     let included = compiled(1, |plan| {
         plan.row_policy.owned = Some(included_predicate);
     })?;
-    let excluded = RuntimeCatalog::from_bytes(&excluded)?;
-    let included = RuntimeCatalog::from_bytes(&included)?;
-    let excluded = excluded
+    let resolved_excluded = RuntimeCatalog::from_bytes(&excluded)?;
+    let resolved_included = RuntimeCatalog::from_bytes(&included)?;
+    let inner_excluded = resolved_excluded
         .lookup("bindings", "ListChildren")
         .ok_or("excluded plan missing")?;
-    let included = included
+    let inner_included = resolved_included
         .lookup("bindings", "ListChildren")
         .ok_or("included plan missing")?;
     assert!(matches!(
-        excluded.row_policy().owned.as_ref(),
+        inner_excluded.row_policy().owned.as_ref(),
         Some(RowPredicatePlan::StringNotIn { values, .. })
             if values.iter().map(|value| value.as_ref()).eq(["docdb", "neptune"])
     ));
     assert!(matches!(
-        included.row_policy().owned.as_ref(),
+        inner_included.row_policy().owned.as_ref(),
         Some(RowPredicatePlan::StringIn { values, .. })
             if values.iter().map(|value| value.as_ref()).eq(["docdb", "neptune"])
     ));
@@ -308,10 +308,10 @@ fn given_selected_request_response_policies_when_compiled_then_native_loader_ret
         plan.row_policy.child = Some(child);
     })?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let child = catalog
+    let next_child = catalog
         .lookup("bindings", "ListChildren")
         .ok_or("child missing")?;
-    let policy = child.row_policy();
+    let policy = next_child.row_policy();
     assert!(matches!(policy.owned, Some(RowPredicatePlan::Absent(_))));
     assert_eq!(policy.assertions.len(), 2);
     assert!(matches!(
@@ -382,11 +382,11 @@ fn given_invalid_paths_types_or_predicate_bounds_when_compiled_then_checker_reje
         let error = compiled(1, |plan| plan.row_policy.owned = Some(predicate))
             .err()
             .ok_or("invalid policy accepted")?;
-        let error = error
+        let inner_error = error
             .downcast_ref::<overlay::CheckError>()
             .ok_or("wrong rejection boundary")?;
         assert!(
-            matches!(error,overlay::CheckError::Violations(violations) if violations.iter().any(|v| v.key() == "row_policy" && v.rule() == overlay::ViolationRule::InvalidPath))
+            matches!(inner_error,overlay::CheckError::Violations(violations) if violations.iter().any(|v| v.key() == "row_policy" && v.rule() == overlay::ViolationRule::InvalidPath))
         );
     }
     let predicate = equality()?;
@@ -427,7 +427,7 @@ fn map(value: &mut Value) -> TestResult<&mut BTreeMap<Key, Value>> {
 fn get(value: &mut Value, number: u32) -> TestResult<&mut Value> {
     map(value)?
         .get_mut(&key(number)?)
-        .ok_or("metadata field missing".into())
+        .ok_or_else(|| "metadata field missing".into())
 }
 
 fn corrupt(bytes: &[u8], mutation: usize) -> TestResult<Record> {
@@ -584,7 +584,7 @@ fn given_additive_stage_policy_when_compiled_then_native_loader_preserves_base_a
         };
         let child = plans
             .iter_mut()
-            .find(|plan| match plan {
+            .find(|item_plan| match item_plan {
                 Value::Map(fields) => fields
                     .values()
                     .any(|value| matches!(value,Value::Text(text) if text == "ListChildren")),
@@ -594,11 +594,11 @@ fn given_additive_stage_policy_when_compiled_then_native_loader_preserves_base_a
         let Value::List(branches) = get(child, 16)? else {
             return Err("branches missing".into());
         };
-        let policy = get(branches.first_mut().ok_or("branch missing")?, 6)?;
+        let resolved_policy = get(branches.first_mut().ok_or("branch missing")?, 6)?;
         if mutation == 0 {
-            map(policy)?.insert(key(77)?, Value::Bool(true));
+            map(resolved_policy)?.insert(key(77)?, Value::Bool(true));
         } else {
-            let Value::List(assertions) = get(policy, 2)? else {
+            let Value::List(assertions) = get(resolved_policy, 2)? else {
                 return Err("assertions missing".into());
             };
             *get(assertions.first_mut().ok_or("assertion missing")?, 4)? = Value::Int(2);

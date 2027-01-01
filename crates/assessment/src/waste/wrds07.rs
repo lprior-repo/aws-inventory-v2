@@ -37,6 +37,7 @@ pub struct ReservedDbScope {
     pub continuously_unmatched: Option<bool>,
 }
 
+#[must_use]
 pub fn assess_deployed(
     deployed: &[DeployedDb],
     reservations: &[ReservedDbScope],
@@ -156,8 +157,8 @@ pub fn try_assess_deployed(
         |db| ((db.subject, false), Seen::First(db)),
         |state| matches!(state, Seen::Conflicted),
         |existing, state, _, next| {
-            if let (Seen::First(first), Seen::First(next)) = (*state, next)
-                && first != next
+            if let (Seen::First(first), Seen::First(first_next)) = (*state, next)
+                && first != first_next
             {
                 existing.1 = true;
                 *state = Seen::Conflicted;
@@ -230,6 +231,7 @@ fn cleanup_guidance(
     }
 }
 
+#[must_use]
 pub fn assess(inputs: &[Input]) -> Assessment {
     let mut assessment = assess_all(inputs);
     assessment

@@ -142,8 +142,8 @@ fn given_pages_in_flight_when_a_claim_returns_nothing_then_progress_reports_an_e
     let progress = crate::control::Progress::new(Some(sender));
     let (depth, in_flight) = draining::admission::queue_report(None, 3, 0);
     progress.queue(depth, in_flight);
-    let (depth, in_flight) = draining::admission::queue_report(Some(40), 3, 5);
-    progress.queue(depth, in_flight);
+    let (next_depth, next_in_flight) = draining::admission::queue_report(Some(40), 3, 5);
+    progress.queue(next_depth, next_in_flight);
     assert_eq!(
         receiver.try_recv()?,
         crate::control::ProgressEvent::Queue {

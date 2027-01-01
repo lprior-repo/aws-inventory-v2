@@ -39,10 +39,9 @@ pub(in crate::execution) async fn collect_shared(
     let regions = discover_target_regions(&context, target.regions).await?;
     let home = resources.home.clone();
     let filtered = target.regions.is_some();
-    let selected_regions: Vec<Region> = target
-        .regions
-        .map(|regions| regions.iter().cloned().map(Region::Regional).collect())
-        .unwrap_or_default();
+    let selected_regions: Vec<Region> = target.regions.map_or_else(Vec::new, |next_regions| {
+        next_regions.iter().cloned().map(Region::Regional).collect()
+    });
     let admit = async |work: &[WorkSpec]| {
         if resuming && store.create_sweep_manifest(&sweep, &account).await.is_ok() {
             return Ok(());
@@ -77,7 +76,7 @@ pub(in crate::execution) async fn collect_shared(
         .iter()
         .filter_map(|region| match region {
             Region::Global => None,
-            Region::Regional(region) => Some(region.as_str().to_owned()),
+            Region::Regional(regional_region) => Some(regional_region.as_str().to_owned()),
         })
         .collect();
     resources.complete(&mut metrics);
@@ -132,11 +131,11 @@ fn select_regions(
     regions: Vec<Region>,
     requested: Option<&[RegionId]>,
 ) -> Result<Vec<Region>, SweepError> {
-    let Some(requested) = requested else {
+    let Some(present_requested) = requested else {
         return Ok(regions);
     };
     let mut remaining: std::collections::BTreeSet<_> =
-        requested.iter().map(RegionId::as_str).collect();
+        present_requested.iter().map(RegionId::as_str).collect();
     let selected: Vec<_> = regions
         .into_iter()
         .filter(|region| remaining.remove(region.as_str()))

@@ -20,7 +20,7 @@ use decision::{
     envelope_gate,
 };
 
-fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
+const fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
     match coverage_class {
         CoverageClass::Fresh => COVERAGE_FRESH,
         CoverageClass::Stale => COVERAGE_STALE,
@@ -30,7 +30,7 @@ fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
     }
 }
 
-fn reason_discriminant(reason_code: ReasonCode) -> u8 {
+const fn reason_discriminant(reason_code: ReasonCode) -> u8 {
     match reason_code {
         ReasonCode::FieldAbsent => REASON_FIELD_ABSENT,
         ReasonCode::PartialCoverage => REASON_PARTIAL_COVERAGE,
@@ -129,7 +129,8 @@ impl std::fmt::Display for Field {
 }
 
 impl Field {
-    pub fn max_bytes(self) -> usize {
+    #[must_use]
+    pub const fn max_bytes(self) -> usize {
         match self {
             Field::RuleId => MAX_RULE_ID_BYTES,
             Field::RuleVersion => MAX_RULE_VERSION_BYTES,
@@ -335,8 +336,12 @@ impl Finding {
         validate_field(evidence_source, Field::EvidenceSource)?;
         let stable_id = stable_digest(rule_id, rule_version, subject_key, evidence_source)?;
         let identity_id = identity_digest(rule_id, rule_version, subject_key)?;
-        let envelope = SnapshotEnvelope(envelope.0);
-        let provenance = EvidenceProvenance::new(evidence_source, evidence_reference, envelope)?;
+        let snapshot_envelope_envelope = SnapshotEnvelope(envelope.0);
+        let provenance = EvidenceProvenance::new(
+            evidence_source,
+            evidence_reference,
+            snapshot_envelope_envelope,
+        )?;
         Ok(Self {
             rule_id: fixed_field::<MAX_RULE_ID_BYTES>(rule_id, Field::RuleId)?,
             rule_id_len: u16::try_from(rule_id.len()).map_err(|_| FactError::FieldTooLong {
@@ -363,7 +368,7 @@ impl Finding {
             stable_id,
             identity_id,
             period,
-            envelope,
+            envelope: snapshot_envelope_envelope,
             provenance: [provenance; MAX_PROVENANCE_SOURCES],
             provenance_len: 1,
             revoked_through: None,
@@ -408,6 +413,7 @@ impl Default for FindingLog {
 
 impl FindingLog {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures decision::unique_finding_keys(result.entries@),))]
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -500,7 +506,8 @@ impl FindingLog {
                 let context = merge_context(stored.envelope.context(), finding.envelope.context());
                 if stored.revoked_through.is_some()
                     && !decision::can_assess_context(&context)
-                    && let Some((position, absence)) = preferred_absence(&stored, None, context)
+                    && let Some((present_position, absence)) =
+                        preferred_absence(&stored, None, context)
                 {
                     let selected = SnapshotEnvelope(decision::Evidence {
                         context,
@@ -512,7 +519,7 @@ impl FindingLog {
                         stored.subject_key(),
                         absence.source(),
                     )?;
-                    apply_selection(&mut stored, position, selected, stable_id);
+                    apply_selection(&mut stored, present_position, selected, stable_id);
                 } else {
                     #[cfg(inventory_verus)]
                     proof! {
@@ -587,15 +594,18 @@ impl FindingLog {
         Ok(())
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[Finding] {
         &self.entries
     }
 
-    pub fn len(&self) -> usize {
+    #[must_use]
+    pub const fn len(&self) -> usize {
         self.entries.len()
     }
 
-    pub fn is_empty(&self) -> bool {
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 }
@@ -668,10 +678,13 @@ fn merge_finding(stored: &mut Finding, incoming: &Finding) -> Result<DedupOutcom
                 });
             }
             Merge::Duplicate => return Ok(DedupOutcome::Duplicate { observation_key }),
-            Merge::Update { incoming, selected } => (incoming, SnapshotEnvelope(selected)),
+            Merge::Update {
+                incoming: matched_incoming,
+                selected,
+            } => (matched_incoming, SnapshotEnvelope(selected)),
         };
-    let candidate_index = position.unwrap_or(usize::from(stored.provenance_len));
-    let (selected_index, selected, stable_id) = scoped_selection(
+    let candidate_index = position.unwrap_or_else(|| usize::from(stored.provenance_len));
+    let (selected_index, inner_selected, stable_id) = scoped_selection(
         stored,
         incoming,
         candidate_index,
@@ -688,7 +701,7 @@ fn merge_finding(stored: &mut Finding, incoming: &Finding) -> Result<DedupOutcom
         *slot = *candidate;
         stored.provenance_len = stored.provenance_len.saturating_add(1);
     }
-    apply_selection(stored, selected_index, selected, stable_id);
+    apply_selection(stored, selected_index, inner_selected, stable_id);
     Ok(DedupOutcome::Replaced { observation_key })
 }
 
@@ -746,11 +759,11 @@ fn scoped_selection(
                 source,
             )?
         };
-        let selected = SnapshotEnvelope(decision::Evidence {
+        let next_selected = SnapshotEnvelope(decision::Evidence {
             context: *context,
             ..absence.observation.0
         });
-        return Ok((index, selected, stable_id));
+        return Ok((index, next_selected, stable_id));
     }
     if !verified && selected.estimate_is_known_zero() {
         return Err(FactError::UnverifiedKnownZero);

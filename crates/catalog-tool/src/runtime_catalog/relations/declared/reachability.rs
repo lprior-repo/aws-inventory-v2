@@ -14,8 +14,8 @@ impl Reachability {
         let mut direct = BTreeMap::new();
         let mut reachable = BTreeMap::<_, BTreeSet<_>>::new();
         for (index, shape) in service.shapes()?.enumerate() {
-            let shape = shape?;
-            let declarations = model::direct(shape, resources)?;
+            let resolved_shape = shape?;
+            let declarations = model::direct(resolved_shape, resources)?;
             if !declarations.is_empty() {
                 reachable.insert(
                     index,
@@ -26,12 +26,15 @@ impl Reachability {
                 );
                 direct.insert(index, declarations);
             }
-            for member in shape.members()? {
+            for member in resolved_shape.members()? {
                 if let Target::Shape(child) = member?.target {
                     parents.entry(child).or_default().push(index);
                 }
             }
-            for target in [shape.element()?, shape.map_value()?].into_iter().flatten() {
+            for target in [resolved_shape.element()?, resolved_shape.map_value()?]
+                .into_iter()
+                .flatten()
+            {
                 if let Target::Shape(child) = target {
                     parents.entry(child).or_default().push(index);
                 }
@@ -39,14 +42,14 @@ impl Reachability {
         }
         let mut next = reachable.keys().copied().collect::<Vec<_>>();
         while let Some(index) = next.pop() {
-            let resources = reachable
+            let next_resources = reachable
                 .get(&index)
                 .cloned()
                 .ok_or(RuntimeCatalogCompileError::Capability)?;
             for parent in parents.get(&index).into_iter().flatten() {
                 let entry = reachable.entry(*parent).or_default();
                 let before = entry.len();
-                for resource in &resources {
+                for resource in &next_resources {
                     if !entry.contains(resource) {
                         entry.insert(resource.clone());
                     }

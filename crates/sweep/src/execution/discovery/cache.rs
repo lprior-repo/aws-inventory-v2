@@ -52,15 +52,15 @@ enum DiscoveryFailure {
 impl DiscoveryFailure {
     fn capture(error: &SweepError) -> Self {
         match error {
-            SweepError::Api(error) => Self::Api(error.clone()),
+            SweepError::Api(api_error) => Self::Api(api_error.clone()),
             SweepError::Absent(reason) => Self::Absent(reason.clone()),
             SweepError::Operation(message) => Self::Operation(message),
-            SweepError::Record(error) => Self::Record(*error),
-            SweepError::Inventory(error) => Self::Inventory(error.clone()),
-            SweepError::Build(error) => Self::Build(error.clone()),
-            SweepError::Allocation(error) => Self::Allocation(error.clone()),
-            SweepError::Catalog(error) => Self::Catalog(error.clone()),
-            SweepError::Model(error) => Self::Model(error.clone()),
+            SweepError::Record(record_error) => Self::Record(*record_error),
+            SweepError::Inventory(inventory_error) => Self::Inventory(inventory_error.clone()),
+            SweepError::Build(build_error) => Self::Build(build_error.clone()),
+            SweepError::Allocation(allocation_error) => Self::Allocation(allocation_error.clone()),
+            SweepError::Catalog(catalog_error) => Self::Catalog(catalog_error.clone()),
+            SweepError::Model(model_error) => Self::Model(model_error.clone()),
             _ => Self::Unknown,
         }
     }
@@ -171,7 +171,7 @@ impl EndpointCache {
                 })
                 .min_by_key(|(_, expires)| *expires)
                 .map(|(candidate, _)| candidate.clone());
-            let Some(oldest) = oldest else {
+            let Some(present_oldest) = oldest else {
                 let retry_at = entries
                     .values()
                     .filter_map(|entry| match entry {
@@ -184,14 +184,17 @@ impl EndpointCache {
                     retry_at,
                 };
             };
-            entries.remove(&oldest);
+            entries.remove(&present_oldest);
         }
         let signal = watch::Sender::new(None);
-        let key = EndpointKey::from(key);
-        entries.insert(key.clone(), CacheEntry::Discovering(signal.clone()));
+        let converted_key = EndpointKey::from(key);
+        entries.insert(
+            converted_key.clone(),
+            CacheEntry::Discovering(signal.clone()),
+        );
         CacheClaim::Leader(DiscoveryGuard {
             cache: self,
-            key,
+            key: converted_key,
             signal,
             finished: false,
         })
@@ -276,7 +279,7 @@ impl EndpointCache {
                         () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
                         result = discover() => result,
                     };
-                    let result = result.and_then(|(url, ttl)| {
+                    let inner_result = result.and_then(|(url, ttl)| {
                         let expires = now
                             .checked_add(ttl)
                             .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
@@ -288,11 +291,11 @@ impl EndpointCache {
                             expires,
                         })
                     });
-                    guard.finish(match &result {
+                    guard.finish(match &inner_result {
                         Ok(lease) => DiscoveryOutcome::Ready(lease.clone()),
                         Err(error) => DiscoveryOutcome::Failed(DiscoveryFailure::capture(error)),
                     });
-                    return result.map(|lease| lease.endpoint);
+                    return inner_result.map(|lease| lease.endpoint);
                 }
             }
         }

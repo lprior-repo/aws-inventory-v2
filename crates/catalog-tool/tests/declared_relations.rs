@@ -154,8 +154,8 @@ fn given_trait_payloads_when_base_catalog_is_read_then_payloads_and_resource_ope
     let shapes = service
         .shapes()?
         .map(|shape| {
-            let shape = shape?;
-            Ok((shape.name()?, shape))
+            let resolved_shape = shape?;
+            Ok((resolved_shape.name()?, resolved_shape))
         })
         .collect::<Result<std::collections::BTreeMap<_, _>, inventory_core::catalog::CatalogError>>(
         )?;
@@ -169,8 +169,8 @@ fn given_trait_payloads_when_base_catalog_is_read_then_payloads_and_resource_ope
     let members = source
         .members()?
         .map(|member| {
-            let member = member?;
-            Ok((member.name()?, member))
+            let resolved_member = member?;
+            Ok((resolved_member.name()?, resolved_member))
         })
         .collect::<Result<std::collections::BTreeMap<_, _>, inventory_core::catalog::CatalogError>>(
         )?;

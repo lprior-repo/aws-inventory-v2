@@ -520,9 +520,9 @@ fn declared_discount_allocation_scales_to_the_cur_row_limit()
         rows.len()
     );
     if outcome.outcomes().len() != PAIRS
-        || !outcome.outcomes().iter().all(|outcome| {
+        || !outcome.outcomes().iter().all(|item_outcome| {
             matches!(
-                outcome,
+                item_outcome,
                 DeclaredDiscountOutcome::Allocated(allocation)
                     if allocation.allocations().len() == 1
                         && allocation.remainder().scaled_units() == 0
@@ -534,14 +534,14 @@ fn declared_discount_allocation_scales_to_the_cur_row_limit()
     if elapsed >= bound {
         return Err(format!("allocation took {elapsed:?}").into());
     }
-    let started = std::time::Instant::now();
+    let next_started = std::time::Instant::now();
     for source in 50_001..=100_000 {
         allocate_discount(source, &declared)?;
     }
-    let elapsed = started.elapsed();
-    eprintln!("{PAIRS} allocate_discount calls took {elapsed:?}");
-    if elapsed >= bound {
-        return Err(format!("single allocations took {elapsed:?}").into());
+    let next_elapsed = next_started.elapsed();
+    eprintln!("{PAIRS} allocate_discount calls took {next_elapsed:?}");
+    if next_elapsed >= bound {
+        return Err(format!("single allocations took {next_elapsed:?}").into());
     }
     Ok(())
 }

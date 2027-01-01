@@ -24,6 +24,7 @@ pub enum SelectionState<'a> {
 }
 
 impl<'a> SelectionState<'a> {
+    #[must_use]
     pub fn value(self) -> Option<&'a str> {
         match self {
             Self::Unfiltered => None,
@@ -31,6 +32,7 @@ impl<'a> SelectionState<'a> {
         }
     }
 
+    #[must_use]
     pub fn is_available(self) -> bool {
         !matches!(self, Self::SelectedUnavailable(_))
     }
@@ -51,6 +53,7 @@ record! {
 }
 
 impl<'data, 'selection> FilterControls<'data, 'selection> {
+    #[must_use]
     pub fn all_selections_available(&self) -> bool {
         decision::all_selections_available(
             self.account.is_available(),
@@ -76,10 +79,12 @@ pub enum FilterControlsRenderError {
 }
 
 impl HtmlFilterDrilldown {
+    #[must_use]
     pub fn as_html(&self) -> &str {
         &self.html
     }
 
+    #[must_use]
     pub fn has_narrowed_report(&self) -> bool {
         self.narrowed
     }
@@ -92,14 +97,17 @@ pub struct FilterControlsProjection<'view, 'data, 'selection> {
 }
 
 impl<'view, 'data, 'selection> FilterControlsProjection<'view, 'data, 'selection> {
+    #[must_use]
     pub fn controls(&self) -> &FilterControls<'data, 'selection> {
         &self.controls
     }
 
+    #[must_use]
     pub fn report(&self) -> Option<&FilteredReport<'view, 'data>> {
         self.report.as_ref()
     }
 
+    #[must_use]
     pub fn into_parts(
         self,
     ) -> (

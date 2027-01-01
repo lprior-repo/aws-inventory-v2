@@ -127,6 +127,7 @@ pub struct SavingsPublication {
     pub total_amount_micros: u64,
 }
 
+#[must_use]
 pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
     if items.len() > MAX_WS304_OBJECTS * 2 {
         return SavingsPublication::default();
@@ -192,9 +193,9 @@ fn reference(check: CheckId, evidence: ObjectEvidence, period: u64) -> EvidenceR
         evidence.remaining_minimum_charge_micros,
     ] {
         match value {
-            Some(value) => {
+            Some(present_value) => {
                 hash.update([1]);
-                hash.update(value.to_le_bytes());
+                hash.update(present_value.to_le_bytes());
             }
             None => hash.update([0]),
         }

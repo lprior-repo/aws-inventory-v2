@@ -244,7 +244,7 @@ impl<'preview, 'artifact> AssociationMatcher<'preview, 'artifact> {
                 unknown_association(DeclarationSourceUnknownReason::AmbiguousDeclaration)
             } else {
                 match association {
-                    Some(association) => association,
+                    Some(present_association) => present_association,
                     None => {
                         unknown_association(DeclarationSourceUnknownReason::DeclarationNotFound)
                     }

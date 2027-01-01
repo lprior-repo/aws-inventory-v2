@@ -498,15 +498,15 @@ fn listener_closure_and_pair_configuration_fail_closed() {
         configuration_window: Some(INTERVAL),
         ownership: PairOwnership::Redundant,
     };
-    let mut first = first;
-    first.signal.as_mut().required().duplicate_pair = Some(pair);
+    let mut inner_first = first;
+    inner_first.signal.as_mut().required().duplicate_pair = Some(pair);
     second.signal.as_mut().required().duplicate_pair = Some(pair);
     assert_eq!(
-        classify(first, None),
+        classify(inner_first, None),
         Classification::Match(Box::new(Assessment {
             id: Duplicate,
             subject: 7,
-            evidence: first,
+            evidence: inner_first,
             pricing: U::MissingQuantityEvidence,
         }))
     );
@@ -519,10 +519,10 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             pricing: U::MissingQuantityEvidence,
         }))
     );
-    let report = assess_report(&[first, second], &[]).required();
+    let report = assess_report(&[inner_first, second], &[]).required();
     assert_eq!(report.items.len(), 1);
 
-    let mut changed_targets = first;
+    let mut changed_targets = inner_first;
     changed_targets
         .signal
         .as_mut()
@@ -535,7 +535,7 @@ fn listener_closure_and_pair_configuration_fail_closed() {
         .required()
         .target_set_digest = [4; 32];
     assert_eq!(classify(changed_targets, None), Classification::NoMatch);
-    let mut distinct_owner = first;
+    let mut distinct_owner = inner_first;
     distinct_owner
         .signal
         .as_mut()
@@ -546,8 +546,8 @@ fn listener_closure_and_pair_configuration_fail_closed() {
         .ownership = PairOwnership::DistinctFunctions;
     assert_eq!(classify(distinct_owner, None), Classification::NoMatch);
     for mutate in 0..3 {
-        let mut incomplete = first;
-        let pair = incomplete
+        let mut incomplete = inner_first;
+        let next_pair = incomplete
             .signal
             .as_mut()
             .required()
@@ -555,9 +555,9 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             .as_mut()
             .required();
         match mutate {
-            0 => pair.second_configuration = None,
-            1 => pair.ownership = PairOwnership::Unverified,
-            _ => pair.configuration_window = None,
+            0 => next_pair.second_configuration = None,
+            1 => next_pair.ownership = PairOwnership::Unverified,
+            _ => next_pair.configuration_window = None,
         }
         let expected = if mutate == 1 {
             N::MissingPairOwnership
@@ -568,9 +568,9 @@ fn listener_closure_and_pair_configuration_fail_closed() {
             classify(incomplete, None),
             Classification::Unknown(expected)
         );
-        let report = assess_report(&[incomplete], &[]).required();
+        let next_report = assess_report(&[incomplete], &[]).required();
         assert!(
-            matches!(report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
+            matches!(next_report.items.first(), Some(Item::Unknown { reason, .. }) if *reason == expected)
         );
     }
 }
@@ -636,11 +636,11 @@ fn public_consumer_isolates_ids_and_repeats_the_accepted_result() {
                 Duplicate => U::MissingQuantityEvidence,
             }
         );
-        let Classification::Match(assessment) = classify(evidence, Some(own_price)) else {
+        let Classification::Match(match_assessment) = classify(evidence, Some(own_price)) else {
             fixture_failure("own price did not match");
         };
         if id == Listener {
-            assert_eq!(assessment.pricing, U::NoAvoidableCharge);
+            assert_eq!(match_assessment.pricing, U::NoAvoidableCharge);
         }
     }
 }

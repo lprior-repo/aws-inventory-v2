@@ -63,28 +63,30 @@ pub(in crate::inventory) fn append(
         return Err(StoreError::Invalid("facet map exclusions exceed bounds"));
     }
     for entry in entries.iter()? {
-        let ValueRef::List(entry) = entry? else {
+        let ValueRef::List(list_entry) = entry? else {
             return Err(StoreError::Invalid("facet map exclusion is not a pair"));
         };
-        if entry.count()? != 2 {
+        if list_entry.count()? != 2 {
             return Err(StoreError::Invalid("facet map exclusion is not a pair"));
         }
-        let Some(ValueRef::List(path)) = entry.get(0)? else {
+        let Some(ValueRef::List(path)) = list_entry.get(0)? else {
             return Err(StoreError::Invalid("facet map exclusion path is absent"));
         };
-        let path = path
+        let inner_path = path
             .iter()?
-            .map(|value| match value? {
-                ValueRef::Int(value) => Ok(FieldId::new(u32::try_from(value).map_err(|_| {
-                    StoreError::Invalid("facet map exclusion field exceeds bounds")
-                })?)?),
+            .map(|item_value| match item_value? {
+                ValueRef::Int(int_value) => {
+                    Ok(FieldId::new(u32::try_from(int_value).map_err(|_| {
+                        StoreError::Invalid("facet map exclusion field exceeds bounds")
+                    })?)?)
+                }
                 _ => Err(StoreError::Invalid("facet map exclusion field is invalid")),
             })
             .collect::<Result<Vec<_>, StoreError>>()?;
-        let Some(ValueRef::Text(key)) = entry.get(1)? else {
+        let Some(ValueRef::Text(key)) = list_entry.get(1)? else {
             return Err(StoreError::Invalid("facet map exclusion key is absent"));
         };
-        keys.insert(MapKeyExclusion::new(path, key)?);
+        keys.insert(MapKeyExclusion::new(inner_path, key)?);
     }
     Ok(())
 }

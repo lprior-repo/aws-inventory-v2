@@ -258,26 +258,15 @@ fn emits_every_canonical_relationship_and_only_verified_resource_links()
         })
         .map(|(_, attributes)| {
             (
-                attributes
-                    .get("data-source-id")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
+                attributes.get("data-source-id").map_or("", String::as_str),
                 attributes
                     .get("data-target-value")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                attributes
-                    .get("data-relation")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                attributes
-                    .get("data-status")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
+                    .map_or("", String::as_str),
+                attributes.get("data-relation").map_or("", String::as_str),
+                attributes.get("data-status").map_or("", String::as_str),
                 attributes
                     .get("data-target-kind")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
+                    .map_or("", String::as_str),
             )
         })
         .collect();
@@ -669,7 +658,7 @@ fn wide_unicode_resource_identity_wraps_inside_canvas_without_losing_text() {
             .any(|attributes| {
                 attributes
                     .get("data-resource-id")
-                    .is_some_and(|rendered| rendered == &id)
+                    .is_some_and(|item_rendered| item_rendered == &id)
             })
     );
     assert_eq!(fixture.identity.matches("<tspan ").count(), 10);
@@ -731,16 +720,16 @@ fn long_evidence_key_fixture()
     let (_, evidence) = svg
         .split_once("<text class=\"evidence-key\"")
         .ok_or("missing evidence key")?;
-    let (evidence, _) = evidence
+    let (inner_evidence, _) = evidence
         .split_once("</text>")
         .ok_or("unterminated evidence key")?;
-    let last_tspan_y: usize = evidence
+    let last_tspan_y: usize = inner_evidence
         .rsplit("y=\"")
         .next()
         .and_then(|tail| tail.split('"').next())
         .and_then(|value| value.parse().ok())
         .ok_or("missing final evidence tspan y")?;
-    Ok((evidence.to_owned(), parsed, height, last_tspan_y))
+    Ok((inner_evidence.to_owned(), parsed, height, last_tspan_y))
 }
 
 #[test]

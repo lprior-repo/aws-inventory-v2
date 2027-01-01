@@ -311,9 +311,10 @@ fn parse_report(encoded: &str) -> TestResult<Value> {
 fn assert_json_number(value: &Value, key: &str, expected: Option<i128>) -> TestResult<()> {
     let actual = field(value, key)?;
     match expected {
-        Some(expected) => {
-            let expected = i64::try_from(expected).map_err(|error| context_error(key, error))?;
-            expect_eq!(actual.as_i64(), Some(expected));
+        Some(present_expected) => {
+            let converted_expected =
+                i64::try_from(present_expected).map_err(|error| context_error(key, error))?;
+            expect_eq!(actual.as_i64(), Some(converted_expected));
         }
         None => expect!(actual.is_null()),
     }

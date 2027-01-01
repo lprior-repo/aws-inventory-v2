@@ -155,10 +155,10 @@ fn resource_oracle_rejects_oversized_and_unnamed_expectations() -> TestResult {
         "graph traversal or page limit is invalid"
     );
     let unnamed = NodeRow { name: None, ..row };
-    let error = cypher::inspect_resources(&[unnamed])
+    let next_error = cypher::inspect_resources(&[unnamed])
         .err()
         .ok_or("expected an error")?;
-    assert_eq!(error.to_string(), "graph row is invalid");
+    assert_eq!(next_error.to_string(), "graph row is invalid");
     Ok(())
 }
 

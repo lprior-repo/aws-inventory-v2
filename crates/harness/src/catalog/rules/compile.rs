@@ -70,8 +70,9 @@ fn arn_semantics(field: &str) -> (&'static str, &'static str) {
     ARN_SUFFIXES
         .iter()
         .find(|(suffix, _, _)| key.ends_with(suffix))
-        .map(|(_, relation, kind)| (*relation, *kind))
-        .unwrap_or(("REFERENCES", "aws_reference"))
+        .map_or(("REFERENCES", "aws_reference"), |(_, relation, kind)| {
+            (*relation, *kind)
+        })
 }
 
 fn role_semantics(key: &str) -> Option<(&'static str, &'static str)> {
@@ -256,14 +257,13 @@ fn readonly_paths(schema: &Value) -> BTreeSet<&str> {
     schema
         .get("readOnlyProperties")
         .and_then(Value::as_array)
-        .map(|values| {
+        .map_or_else(Default::default, |values| {
             values
                 .iter()
                 .filter_map(Value::as_str)
                 .filter_map(|value| value.strip_prefix("/properties"))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn apply_overrides(rule: &mut Rule, type_name: &str) {

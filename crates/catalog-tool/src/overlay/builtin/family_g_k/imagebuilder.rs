@@ -96,8 +96,8 @@ fn image_package_listing() -> Result<OperationOverlay, NameError> {
         policy::NEXT_LOWER,
     )?;
     plan.page_size = Some(25);
-    let plan = policy::bind(plan, "imageBuildVersionArn", "ListImages", "arn")?;
-    policy::query(plan, &["packageName", "packageVersion"])
+    let resolved_plan = policy::bind(plan, "imageBuildVersionArn", "ListImages", "arn")?;
+    policy::query(resolved_plan, &["packageName", "packageVersion"])
 }
 
 fn image_package_identity() -> Result<Identity, NameError> {

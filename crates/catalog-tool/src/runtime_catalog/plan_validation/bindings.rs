@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    OperationOverlay, RuntimeCatalogCompileError, Service, Target, map_path_error, model_path,
+    validate_binding_alternatives,
+};
 use crate::overlay::Binding;
 use crate::overlay::MemberPath;
 
@@ -40,14 +43,14 @@ fn validate_binding(
             validate_binding_alternatives(alternatives, path.as_str())
         }
         Binding::Transformed {
-            binding,
+            binding: inner_binding,
             transform: crate::overlay::BindingTransform::StripPrefix(prefix),
-        } => validate_transform(service, target, path, binding, prefix),
+        } => validate_transform(service, target, path, inner_binding, prefix),
         Binding::Transformed {
-            binding,
+            binding: inner_binding,
             transform: crate::overlay::BindingTransform::FilterList(filter_name),
         } => {
-            if !super::super::plans::bindings::valid_filter_transform(binding, filter_name) {
+            if !super::super::plans::bindings::valid_filter_transform(inner_binding, filter_name) {
                 return Err(RuntimeCatalogCompileError::path(path.as_str()));
             }
             Ok(())

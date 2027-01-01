@@ -939,7 +939,7 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
             target_monthly_cost_cents: None,
             ..fixture.evidence
         };
-        let evaluate = |evidence| -> Result<_, String> {
+        let evaluate = |next_evidence| -> Result<_, String> {
             Ok(classify_with_ec2_prices(
                 Ec2AssessmentContext {
                     identity: fixture.identity,
@@ -949,7 +949,7 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
                     remediation_target: remediation_target(fixture.check, target_type),
                 },
                 fixture.check,
-                evidence,
+                next_evidence,
                 Wec202Config::default(),
             ))
         };
@@ -1052,12 +1052,12 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         let source_query = ec2_query("mem.large", source_region);
         let target_query = ec2_query(target_type, source_region);
         match (source_query, target_query) {
-            (Ok(source_query), Ok(target_query)) => Ok(classify_with_ec2_prices(
+            (Ok(resolved_source_query), Ok(resolved_target_query)) => Ok(classify_with_ec2_prices(
                 Ec2AssessmentContext {
                     identity: fixture.identity,
                     index,
-                    source_query,
-                    target_query,
+                    source_query: resolved_source_query,
+                    target_query: resolved_target_query,
                     remediation_target: remediation_target(CheckId::OversizedMemory, target_type),
                 },
                 fixture.check,

@@ -20,7 +20,7 @@ fn build(
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
-        .filter_map(|(kind, count)| count.as_u64().map(|count| (kind.clone(), count)))
+        .filter_map(|(kind, count)| count.as_u64().map(|item_count| (kind.clone(), item_count)))
         .collect();
     report::build(
         names,

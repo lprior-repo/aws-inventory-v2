@@ -152,11 +152,11 @@ pub(super) async fn assert_sets(
     expected: &Expected,
     tags: &TagSets,
 ) -> TestResult {
-    let tags = &expected.with_provider_tags(tags);
-    let associations: BTreeSet<Vec<String>> = tags
+    let tags_ref = &expected.with_provider_tags(tags);
+    let associations: BTreeSet<Vec<String>> = tags_ref
         .iter()
-        .flat_map(|(resource, tags)| {
-            tags.iter().map(move |(key, value)| {
+        .flat_map(|(resource, item_tags)| {
+            item_tags.iter().map(move |(key, value)| {
                 compare::key_fields(resource)
                     .into_iter()
                     .chain([key.clone(), value.clone(), PROVENANCE.into()])
@@ -178,10 +178,10 @@ pub(super) async fn assert_sets(
         associations.len(),
         "exact native tag affiliation count"
     );
-    let vertices: BTreeSet<Vec<String>> = tags
+    let vertices: BTreeSet<Vec<String>> = tags_ref
         .iter()
-        .flat_map(|(resource, tags)| {
-            tags.iter().map(move |(key, value)| {
+        .flat_map(|(resource, item_tags)| {
+            item_tags.iter().map(move |(key, value)| {
                 vec![
                     resource.account.as_str().into(),
                     resource.region.as_str().into(),
@@ -191,21 +191,21 @@ pub(super) async fn assert_sets(
             })
         })
         .collect();
-    let rows = graph
+    let next_rows = graph
         .rows(inventory_graph::cypher::diagnostics::TAG_ROWS)
         .await?;
     assert_eq!(
-        rows.len(),
+        next_rows.len(),
         vertices.len(),
         "no duplicate or orphan native tag vertices"
     );
     assert_eq!(
-        rows.into_iter().collect::<BTreeSet<_>>(),
+        next_rows.into_iter().collect::<BTreeSet<_>>(),
         vertices,
         "exact scoped native tag vertex set"
     );
     assert_total_topology(graph, expected, associations.len(), vertices.len()).await?;
-    assert_view_tags(database, graph, expected, tags).await
+    assert_view_tags(database, graph, expected, tags_ref).await
 }
 
 async fn assert_total_topology(
@@ -252,19 +252,19 @@ async fn assert_view_tags(
     expected: &Expected,
     tags: &TagSets,
 ) -> TestResult {
-    let database = Database::open(database).await?;
+    let resolved_database = Database::open(database).await?;
     let graph_reader = GraphConnection::connect(graph.endpoint(), graph.name())?;
     for resource in &expected.resources {
         let node = compare::node(resource);
-        let detail = database
+        let detail = resolved_database
             .detail(&node)
             .await?
             .ok_or("UI tag detail missing")?;
         assert!(!detail.tags_truncated, "fixture tags must fit UI page");
-        let expected = tags.get(resource).cloned().unwrap_or_default();
+        let next_expected = tags.get(resource).cloned().unwrap_or_default();
         assert_eq!(
             detail.tags.len(),
-            expected.len(),
+            next_expected.len(),
             "UI SQL tags duplicate/lost: {resource:?}"
         );
         assert_eq!(
@@ -273,14 +273,14 @@ async fn assert_view_tags(
                 .into_iter()
                 .map(|tag| (tag.key, tag.value))
                 .collect::<BTreeMap<_, _>>(),
-            expected,
+            next_expected,
             "UI SQL tag set: {resource:?}"
         );
         let affiliations = graph_reader.tag_affiliations(&node, 1000).await?;
         assert!(!affiliations.truncated);
         assert_eq!(
             affiliations.affiliations.len(),
-            expected.len(),
+            next_expected.len(),
             "UI native tag cardinality: {resource:?}"
         );
         let actual = affiliations
@@ -293,9 +293,9 @@ async fn assert_view_tags(
                 (affiliation.tag.key, affiliation.tag.value)
             })
             .collect::<BTreeMap<_, _>>();
-        assert_eq!(actual, expected, "UI native tag set: {resource:?}");
+        assert_eq!(actual, next_expected, "UI native tag set: {resource:?}");
     }
-    assert_tag_filters(&database, tags).await
+    assert_tag_filters(&resolved_database, tags).await
 }
 
 async fn assert_tag_filters(database: &Database, tags: &TagSets) -> TestResult {
@@ -315,8 +315,9 @@ async fn assert_tag_filters(database: &Database, tags: &TagSets) -> TestResult {
         };
         let expected: BTreeSet<_> = tags
             .iter()
-            .filter_map(|(resource, tags)| {
-                tags.get(TAG_KEY)
+            .filter_map(|(resource, item_tags)| {
+                item_tags
+                    .get(TAG_KEY)
                     .filter(|stored| value.is_none_or(|requested| stored.as_str() == requested))
                     .map(|_| resource.clone())
             })

@@ -196,7 +196,7 @@ impl PgStore {
                 || plan.catalog_digest() != &trace.catalog_digest
                 || plan.encoded_scopes().iter().any(|scope| {
                     crate::inventory::decode_scope_key(scope)
-                        .map_or(true, |scope| !self.registry.allows(&scope))
+                        .map_or(true, |item_scope| !self.registry.allows(&item_scope))
                 })
         }) {
             return Err(StoreError::Invalid(
@@ -423,9 +423,9 @@ fn as_item(item: &WorkCommit) -> batching::Item<'_> {
     match item {
         WorkCommit::Page(page) => batching::Item::Page(page, None),
         WorkCommit::PageWithExpectedChildren {
-            item,
+            item: inner_item,
             expected_children,
-        } => batching::Item::Page(item, Some(expected_children)),
+        } => batching::Item::Page(inner_item, Some(expected_children)),
         WorkCommit::Finish(finish) => batching::Item::Finish(finish),
     }
 }
@@ -455,13 +455,13 @@ async fn admit(
             "memory shadow requires a fresh unfenced account and sweep",
         ));
     }
-    if let Some(partition) = partition {
+    if let Some(present_partition) = partition {
         sqlx::query(
             "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at) VALUES($1,$2,$3,$4)",
         )
         .bind(sweep.as_str())
         .bind(account.as_str())
-        .bind(partition.as_str())
+        .bind(present_partition.as_str())
         .bind(at)
         .execute(&mut **tx)
         .await?;

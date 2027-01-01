@@ -46,7 +46,7 @@ impl Accumulator {
         })
     }
 
-    pub(super) fn fetch_limit(&self) -> usize {
+    pub(super) const fn fetch_limit(&self) -> usize {
         self.fetch_limit
     }
 
@@ -132,14 +132,16 @@ mod tests {
             let mut expected = (bytes < 3).then_some("bytes");
             for n in 1..=count {
                 let used = n.saturating_mul(2);
-                expected = expected.or(if n > rows {
-                    Some("rows")
-                } else if used > cells {
-                    Some("cells")
-                } else if used.saturating_add(3) > bytes {
-                    Some("bytes")
-                } else {
-                    None
+                expected = expected.or_else(|| {
+                    if n > rows {
+                        Some("rows")
+                    } else if used > cells {
+                        Some("cells")
+                    } else if used.saturating_add(3) > bytes {
+                        Some("bytes")
+                    } else {
+                        None
+                    }
                 });
                 result = result.and_then(|a| a.push(2, |_, budget| {
                     budget.charge_bytes(1)?;

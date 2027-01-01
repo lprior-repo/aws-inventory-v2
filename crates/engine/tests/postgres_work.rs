@@ -128,9 +128,9 @@ async fn concurrent_seed(store: &PgStore, _: &PgPool, url: &str) -> TestResult {
         crate::postgres_work::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let a = [work("a", "us-east-1")?];
     let b = [work("b", "us-east-1")?];
-    let (a, b) = tokio::join!(store.seed_works(&a), other.seed_works(&b));
+    let (inner_a, inner_b) = tokio::join!(store.seed_works(&a), other.seed_works(&b));
     assert!(matches!(
-        (a, b),
+        (inner_a, inner_b),
         (Ok(()), Err(StoreError::ActiveSweepConflict))
             | (Err(StoreError::ActiveSweepConflict), Ok(()))
     ));
@@ -526,8 +526,8 @@ async fn seed_priority_and_first_spec_survive_history_and_chunk_boundaries() -> 
             "SELECT last_complete,state FROM inventory.work_queue WHERE sweep_id='later' ORDER BY last_complete",
         ).fetch_all(pool).await?;
         assert_eq!(priority, [(-1,0),(77,0)]);
-        let lease = claim(store, "later", 99).await?;
-        assert_eq!(lease.scope().region().as_str(),"us-west-1");
+        let resolved_lease = claim(store, "later", 99).await?;
+        assert_eq!(resolved_lease.scope().region().as_str(),"us-west-1");
         Ok(())
     }).await
 }

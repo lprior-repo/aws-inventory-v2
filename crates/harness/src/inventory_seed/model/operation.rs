@@ -34,9 +34,11 @@ fn find_operation<'a>(service: Service<'a>, name: &str) -> Result<Operation<'a>,
     service
         .operations()?
         .try_fold(None, |found, candidate| {
-            let candidate = candidate?;
-            if candidate.name()? == name {
-                Ok::<Option<Operation<'a>>, inventory_core::catalog::CatalogError>(Some(candidate))
+            let resolved_candidate = candidate?;
+            if resolved_candidate.name()? == name {
+                Ok::<Option<Operation<'a>>, inventory_core::catalog::CatalogError>(Some(
+                    resolved_candidate,
+                ))
             } else {
                 Ok(found)
             }

@@ -109,15 +109,13 @@ fn build_view<'a>(
             },
         )
     };
-    let scope_outcomes = scope
-        .map(|scope| {
-            vec![ScopeOutcomeEvidence::new(
-                scope,
-                ScopeOutcome::Complete,
-                b"scope-evidence",
-            )]
-        })
-        .unwrap_or_default();
+    let scope_outcomes = scope.map_or_else(Vec::new, |inner_scope| {
+        vec![ScopeOutcomeEvidence::new(
+            inner_scope,
+            ScopeOutcome::Complete,
+            b"scope-evidence",
+        )]
+    });
     let expected_scopes = if status == SectionStatus::Complete {
         ScopeDenominator::Known {
             expected: u32::try_from(scope_outcomes.len())?,
@@ -184,8 +182,8 @@ fn empty_complete_is_header_only_and_incomplete_empty_coverage_is_explicit()
 -> Result<(), Box<dyn Error>> {
     let scope = complete_scope()?;
     let empty = build_view(SectionStatus::Complete, &[], &[], Some(&scope))?;
-    let empty = share(&empty)?;
-    assert_eq!(encode_inventory_csv(&empty)?, INVENTORY_CSV_HEADER);
+    let resolved_empty = share(&empty)?;
+    assert_eq!(encode_inventory_csv(&resolved_empty)?, INVENTORY_CSV_HEADER);
 
     let partial_key = resource("us-east-1", "i-partial")?;
     let partial_source = b"partial-resource-evidence";
@@ -240,8 +238,8 @@ fn empty_complete_is_header_only_and_incomplete_empty_coverage_is_explicit()
             ",,,,,,unavailable\r\n",
         )
     );
-    let unavailable_view = build_view(SectionStatus::Unavailable, &[], &[], None)?;
-    let unavailable = share(&unavailable_view)?;
+    let resolved_unavailable_view = build_view(SectionStatus::Unavailable, &[], &[], None)?;
+    let unavailable = share(&resolved_unavailable_view)?;
     assert_eq!(
         encode_inventory_csv(&unavailable)?,
         format!("{INVENTORY_CSV_HEADER},,,,,,unavailable\r\n")

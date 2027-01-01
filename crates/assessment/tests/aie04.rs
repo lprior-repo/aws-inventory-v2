@@ -258,12 +258,12 @@ fn maximum_supported_age_policy_is_inclusive() {
             policy,
             AgeEvidence {
                 created_at_ms: Some(0),
-                evaluated_at_ms: maximum as i64
+                evaluated_at_ms: i64::try_from(maximum).expect("maximum age window fits in i64")
             }
         ),
         AgeDecision::Eligible {
             created_at_ms: 0,
-            evaluated_at_ms: maximum as i64
+            evaluated_at_ms: i64::try_from(maximum).expect("maximum age window fits in i64")
         }
     );
     assert_eq!(
@@ -805,14 +805,14 @@ fn active_reason_and_expiry_remain_distinct_on_both_sides_of_the_deadline() {
             &scopes,
         )
         .expect("intake without observed tags");
-        let expected = if expired {
+        let next_expected = if expired {
             (FindingStatus::SelectedEligible, FindingReason::None)
         } else {
             (FindingStatus::Unknown, FindingReason::UnobservedTags)
         };
         assert_eq!(
             missing.finding_for(&expiring).map(|f| (f.status, f.reason)),
-            Some(expected)
+            Some(next_expected)
         );
     }
 }
@@ -1145,7 +1145,7 @@ fn account_and_region_must_match_the_source_scope_before_age_eligibility() {
     assert_eq!(
         other_region_plan
             .finding_for(&key)
-            .map(|finding| (finding.status, finding.reason)),
+            .map(|item_finding| (item_finding.status, item_finding.reason)),
         Some((FindingStatus::Unknown, FindingReason::ScopeMismatch))
     );
 }
@@ -1231,7 +1231,7 @@ fn unobserved_tag_evidence_cannot_bypass_an_active_suppression_policy() {
     assert_eq!(
         not_applicable
             .finding_for(&key)
-            .map(|finding| (finding.status, finding.reason)),
+            .map(|item_finding| (item_finding.status, item_finding.reason)),
         Some((FindingStatus::Unknown, FindingReason::UnobservedTags))
     );
     let no_policy = compile_intake(
@@ -1251,7 +1251,7 @@ fn unobserved_tag_evidence_cannot_bypass_an_active_suppression_policy() {
     assert_eq!(
         no_policy
             .finding_for(&key)
-            .map(|finding| (finding.status, finding.reason)),
+            .map(|item_finding| (item_finding.status, item_finding.reason)),
         Some((FindingStatus::SelectedEligible, FindingReason::None))
     );
 
@@ -1270,7 +1270,7 @@ fn unobserved_tag_evidence_cannot_bypass_an_active_suppression_policy() {
     assert_eq!(
         missing_tags
             .finding_for(&key)
-            .map(|finding| (finding.status, finding.reason)),
+            .map(|item_finding| (item_finding.status, item_finding.reason)),
         Some((FindingStatus::Unknown, FindingReason::UnobservedTags))
     );
 }

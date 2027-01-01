@@ -330,9 +330,9 @@ fn encode_array(
     encoder: &mut Encoder<AuthorityWriter>,
     count: usize,
 ) -> Result<(), AuthorityCodecError> {
-    let count = u64::try_from(count)
+    let converted_count = u64::try_from(count)
         .map_err(|_| AuthorityCodecError::Invalid("array count exceeds CBOR limit"))?;
-    encoder.array(count)?;
+    encoder.array(converted_count)?;
     Ok(())
 }
 
@@ -401,17 +401,17 @@ fn cbor_uint_size(value: u64) -> usize {
 }
 
 fn cbor_array_size(count: usize) -> Result<usize, AuthorityCodecError> {
-    let count = u64::try_from(count)
+    let converted_count = u64::try_from(count)
         .map_err(|_| AuthorityCodecError::Invalid("array count exceeds CBOR limit"))?;
-    Ok(cbor_head_size(count))
+    Ok(cbor_head_size(converted_count))
 }
 
 fn cbor_bytes_size(length: usize) -> Result<usize, AuthorityCodecError> {
-    let length = u64::try_from(length)
+    let converted_length = u64::try_from(length)
         .map_err(|_| AuthorityCodecError::Invalid("encoded bytes exceed limit"))?;
-    let size = usize::try_from(length)
+    let size = usize::try_from(converted_length)
         .map_err(|_| AuthorityCodecError::Invalid("encoded bytes exceed limit"))?;
-    cbor_head_size(length)
+    cbor_head_size(converted_length)
         .checked_add(size)
         .ok_or(AuthorityCodecError::Invalid("encoded bytes exceed limit"))
 }
@@ -523,8 +523,8 @@ impl<'a> ScopeKeyCursor<'a> {
 
     fn text(&mut self) -> Option<&'a str> {
         let length = u32::from_be_bytes([self.byte()?, self.byte()?, self.byte()?, self.byte()?]);
-        let length = usize::try_from(length).ok()?;
-        std::str::from_utf8(self.take(length)?).ok()
+        let converted_length = usize::try_from(length).ok()?;
+        std::str::from_utf8(self.take(converted_length)?).ok()
     }
 
     fn parent_valid(&mut self, account: &str) -> bool {
@@ -638,12 +638,12 @@ fn read_count(decoder: &mut Decoder<'_>, maximum: usize) -> Result<usize, Author
     let count = decoder
         .array()?
         .ok_or(AuthorityCodecError::Invalid("indefinite array"))?;
-    let count = usize::try_from(count)
+    let converted_count = usize::try_from(count)
         .map_err(|_| AuthorityCodecError::Invalid("array count exceeds platform limit"))?;
-    if count > maximum {
+    if converted_count > maximum {
         return Err(AuthorityCodecError::Invalid("array count exceeds limit"));
     }
-    Ok(count)
+    Ok(converted_count)
 }
 
 fn read_array(decoder: &mut Decoder<'_>, expected: u64) -> Result<(), AuthorityCodecError> {
@@ -656,7 +656,7 @@ fn read_array(decoder: &mut Decoder<'_>, expected: u64) -> Result<(), AuthorityC
 impl From<minicbor::encode::Error<AuthorityCodecError>> for AuthorityCodecError {
     fn from(error: minicbor::encode::Error<Self>) -> Self {
         match error.into_write() {
-            Some(error) => error,
+            Some(present_error) => present_error,
             None => Self::Invalid("CBOR encoding failed"),
         }
     }

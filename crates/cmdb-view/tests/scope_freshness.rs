@@ -282,12 +282,12 @@ async fn postgres_given_reopened_writer_when_reading_then_the_freshness_report_i
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let url = DatabaseUrl::parse(database.url())?;
     let writer = PgStore::open(&url, PgWriteConfig::default(), &catalog).await?;
-    let reader = Database::open(database.url()).await?;
-    let after = reader.scope_freshness(now, 1000).await?;
+    let resolved_reader = Database::open(database.url()).await?;
+    let after = resolved_reader.scope_freshness(now, 1000).await?;
     assert_report(&after, &want_rows, now);
     assert_eq!(before.total_scopes, after.total_scopes);
     assert_eq!(before.counts, after.counts);
-    drop(reader);
+    drop(resolved_reader);
     writer.close().await;
     database.finish().await?;
     Ok(())

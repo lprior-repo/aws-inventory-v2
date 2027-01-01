@@ -34,13 +34,13 @@ fn configure(mutation: Option<(File, Vec<u8>, Vec<u8>)>) -> Reset {
 pub(in super::super) fn checkpoint(snapshot: &File) -> Result<(), HarnessError> {
     SCENARIO.with(|scenario| {
         let mut borrowed = scenario.borrow_mut();
-        let Some(scenario) = borrowed.as_mut() else {
+        let Some(present_scenario) = borrowed.as_mut() else {
             return Ok(());
         };
-        let Some((writer, first, second)) = scenario.mutation.as_mut() else {
+        let Some((writer, first, second)) = present_scenario.mutation.as_mut() else {
             return Ok(());
         };
-        let replacement = if scenario.checkpoints == 0 {
+        let replacement = if present_scenario.checkpoints == 0 {
             first
         } else {
             second
@@ -69,7 +69,7 @@ pub(in super::super) fn checkpoint(snapshot: &File) -> Result<(), HarnessError> 
                 .and_then(|error| error.raw_os_error()),
             Some(libc::EPERM)
         );
-        scenario.checkpoints = scenario.checkpoints.saturating_add(1);
+        present_scenario.checkpoints = present_scenario.checkpoints.saturating_add(1);
         Ok(())
     })
 }
@@ -173,7 +173,7 @@ fn given_original_writer_mutations_when_shared_production_extract_runs_then_both
             scenario
                 .borrow()
                 .as_ref()
-                .map(|scenario| scenario.checkpoints),
+                .map(|item_scenario| item_scenario.checkpoints),
             Some(2)
         )
     });
@@ -242,7 +242,7 @@ fn given_genuine_pin_and_original_writer_mutations_when_public_extract_runs_then
             scenario
                 .borrow()
                 .as_ref()
-                .map(|scenario| scenario.checkpoints),
+                .map(|item_scenario| item_scenario.checkpoints),
             Some(2)
         )
     });

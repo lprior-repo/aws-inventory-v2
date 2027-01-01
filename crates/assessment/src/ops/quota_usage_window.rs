@@ -23,13 +23,16 @@ impl UtcWindow {
         if start > end {
             return Err(QuotaUsageWindowError::InvalidWindow);
         }
-        let start = start
+        let inner_start = start
             .checked_to_offset(UtcOffset::UTC)
             .ok_or(QuotaUsageWindowError::UtcConversionOutOfRange)?;
-        let end = end
+        let inner_end = end
             .checked_to_offset(UtcOffset::UTC)
             .ok_or(QuotaUsageWindowError::UtcConversionOutOfRange)?;
-        Ok(Self { start, end })
+        Ok(Self {
+            start: inner_start,
+            end: inner_end,
+        })
     }
 }
 
@@ -42,6 +45,7 @@ record! {
 }
 
 impl QuotaUsagePoint {
+    #[must_use]
     pub const fn new(timestamp: OffsetDateTime, usage: Option<QuotaQuantity>) -> Self {
         Self { timestamp, usage }
     }
@@ -106,6 +110,7 @@ impl<'rows, 'points> Iterator for ObservationIter<'rows, 'points> {
 }
 
 impl<'a> QuotaUsageWindow<'a> {
+    #[must_use]
     pub fn observation_count(&self) -> usize {
         self.selected.len()
     }

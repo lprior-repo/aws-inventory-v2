@@ -48,30 +48,37 @@ pub struct ComputeLinkPresentation<'a> {
 }
 
 impl<'a> ComputeLinkPresentation<'a> {
+    #[must_use]
     pub fn source(&self) -> Endpoint<'a> {
         self.outcome.from()
     }
 
+    #[must_use]
     pub fn target(&self) -> &Reference<'a> {
         self.outcome.target()
     }
 
+    #[must_use]
     pub fn relation(&self) -> ComputeRelation {
         self.relation
     }
 
+    #[must_use]
     pub fn provenance(&self) -> EdgeSource {
         self.outcome.provenance()
     }
 
+    #[must_use]
     pub fn evidence_keys(&self) -> &[&'a str] {
         self.outcome.evidence_keys()
     }
 
+    #[must_use]
     pub fn resolution(&self) -> &ComputeLinkResolution<'a> {
         &self.resolution
     }
 
+    #[must_use]
     pub fn typed_edge(&self) -> Option<EvidenceEdge<'a>> {
         match &self.resolution {
             ComputeLinkResolution::Verified(edge) => Some(*edge),
@@ -170,10 +177,12 @@ impl<'a> ComputeGraph<'a> {
         })
     }
 
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         self.coverage
     }
 
+    #[must_use]
     pub fn attachment_coverage(&self) -> SnapshotCoverage {
         let observed = self
             .edges

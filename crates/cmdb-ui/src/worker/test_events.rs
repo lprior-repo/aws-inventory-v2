@@ -60,7 +60,7 @@ impl WaitState {
     fn receive(&mut self, outputs: impl Iterator<Item = Output>) -> Result<(), String> {
         for output in outputs.take(EVENT_CAPACITY) {
             if let WorkerEvent::GraphStatus { error } = output.event {
-                self.last_status = error.map(|error| (output.revision, error));
+                self.last_status = error.map(|inner_error| (output.revision, inner_error));
                 continue;
             }
             if let WorkerEvent::Estate { .. } = output.event {
@@ -124,7 +124,9 @@ impl WaitState {
         let events = super::current_events(
             pending.chain(outputs).inspect(|output| {
                 if let WorkerEvent::GraphStatus { error } = &output.event {
-                    self.last_status = error.clone().map(|error| (output.revision, error));
+                    self.last_status = error
+                        .clone()
+                        .map(|error_copy| (output.revision, error_copy));
                 }
             }),
             revisions,

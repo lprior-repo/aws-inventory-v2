@@ -197,7 +197,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
         ("duplicates", "tag checkpoint contains duplicate keys"),
         ("owner", "tag checkpoint owner differs from trusted parent"),
     ];
-    let mut store = store;
+    let mut inner_store = store;
     for (mutation, expected) in mutations {
         let Value::Map(mut cursor) = ValueRef::Map(checkpoint.root()).to_value()? else {
             return Err("cursor not a map".into());
@@ -236,7 +236,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
             OperationId::parse("ListRoleTags")?,
             Some(trusted),
         )?;
-        store
+        inner_store
             .seed_planned(&[WorkSpec::new(
                 attempt.clone(),
                 scope,
@@ -244,30 +244,30 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
                 empty()?.into_bytes(),
             )?])
             .await?;
-        store.close().await;
-        store = crate::test_store::open(&database).await?;
-        let lease = claim(&store, &attempt, 4).await?;
+        inner_store.close().await;
+        inner_store = crate::test_store::open(&database).await?;
+        let resolved_lease = claim(&inner_store, &attempt, 4).await?;
         operation_error(
             prepare_page(
                 &catalog,
                 &owner.account,
                 10,
-                &lease,
+                &resolved_lease,
                 plan,
-                decode_cursor(lease.token())?,
+                decode_cursor(resolved_lease.token())?,
                 xml(&catalog, plan, Some(&[("wrong", "pair")]), None).await?,
             ),
             expected,
         );
-        store
-            .finish_scope(lease, ScopeOutcome::Failed, 5, None)
+        inner_store
+            .finish_scope(resolved_lease, ScopeOutcome::Failed, 5, None)
             .await?;
         assert_eq!(
-            tags(&store, &owner).await?,
+            tags(&inner_store, &owner).await?,
             vec![("known".into(), "old".into())]
         );
     }
-    store.close().await;
+    inner_store.close().await;
     database.finish().await?;
     Ok(())
 }

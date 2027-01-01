@@ -298,9 +298,9 @@ fn valid_then_malformed_batch_preserves_calendar_publication_and_recovers() {
 
     let mut reversed = signed_offset_batch();
     reversed.reverse();
-    let reversed = parse_certificate_expiries(reversed).expect("valid reversed batch");
+    let parsed_reversed = parse_certificate_expiries(reversed).expect("valid reversed batch");
     let reversed_calendar =
-        build_calendar_entries(&[], &[], &reversed, &[]).expect("publish reversed batch");
+        build_calendar_entries(&[], &[], &parsed_reversed, &[]).expect("publish reversed batch");
     assert_eq!(reversed_calendar.dated(), original_dated.as_slice());
     assert_eq!(reversed_calendar.undated(), original_undated.as_slice());
     assert_eq!(reversed_calendar.rejected(), original_rejected.as_slice());

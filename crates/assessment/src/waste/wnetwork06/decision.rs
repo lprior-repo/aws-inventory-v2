@@ -6,6 +6,7 @@ pub const HOSTED_ZONE_LOOKBACK_MS: u64 = 7_776_000_000;
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms)))]
 #[cfg_attr(flux, flux::sig(fn(interval_ms: u64, lookback_ms: u64, required_lookback_ms: u64) -> bool[interval_ms > 0 && interval_ms >= required_lookback_ms && lookback_ms >= required_lookback_ms]))]
+#[must_use]
 pub const fn window_meets_lookback(
     interval_ms: u64,
     lookback_ms: u64,
@@ -18,6 +19,7 @@ pub const fn window_meets_lookback(
     && interval_ms >= required_lookback_ms
     && (required_lookback_ms == 0
         || (lookback_ms matches Some(value) && value >= required_lookback_ms)))))]
+#[must_use]
 pub const fn evidence_window_sufficient(
     interval_ms: u64,
     lookback_ms: Option<u64>,
@@ -37,6 +39,7 @@ pub enum PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnreferencedResolverEndpoint => "network.unreferenced_resolver_endpoint",
@@ -181,6 +184,7 @@ pub const POLICIES: [Policy; 2] = [RESOLVER_POLICY, HOSTED_ZONE_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id),))]
+#[must_use]
 pub const fn policy(id: PolicyId) -> Policy {
     match id {
         PolicyId::UnreferencedResolverEndpoint => RESOLVER_POLICY,
@@ -496,6 +500,7 @@ fn price_matches(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == evaluate_spec(id, evidence, price),
 ))]
+#[must_use]
 pub fn evaluate(
     id: PolicyId,
     evidence: NetworkEvidence,
@@ -788,11 +793,17 @@ pub fn evaluate(
     let mut result = base(id, subject, Decision::Match);
     result.evidence = Some(summary);
     result.remediation = policy.remediation;
-    let Some(price) = price else {
+    let Some(present_price) = price else {
         result.unpriced_reason = Some(UnpricedReason::MissingPrice);
         return result;
     };
-    let price_matches = price_matches(price, summary.subject, interval, source, policy.unit);
+    let price_matches = price_matches(
+        present_price,
+        summary.subject,
+        interval,
+        source,
+        policy.unit,
+    );
     #[cfg(inventory_verus)]
     proof! {
         assert(price_matches == price_matches_spec(
@@ -830,7 +841,7 @@ pub fn evaluate(
         }
         return result;
     }
-    let Some(provenance) = price.provenance else {
+    let Some(provenance) = present_price.provenance else {
         result.unpriced_reason = Some(UnpricedReason::MissingProvenance);
         #[cfg(inventory_verus)]
         proof! {
@@ -858,7 +869,7 @@ pub fn evaluate(
         }
         return result;
     };
-    let Some(amount) = price.amount_minor else {
+    let Some(amount) = present_price.amount_minor else {
         result.unpriced_reason = Some(UnpricedReason::InvalidPrice);
         #[cfg(inventory_verus)]
         proof! {

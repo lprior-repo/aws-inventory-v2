@@ -8,6 +8,7 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (spent as int + next as int <= limit as int),
 ))]
+#[must_use]
 pub fn cost_admitted(spent: u64, next: u64, limit: u64) -> bool {
     match spent.checked_add(next) {
         Some(total) => total <= limit,
@@ -15,6 +16,7 @@ pub fn cost_admitted(spent: u64, next: u64, limit: u64) -> bool {
     }
 }
 
+#[must_use]
 pub fn published_after_page(
     batch_succeeded: bool,
     previous_pages_complete: bool,
@@ -24,6 +26,7 @@ pub fn published_after_page(
     batch_succeeded && previous_pages_complete && current_page_complete && !has_next_token
 }
 
+#[must_use]
 pub fn page_response_valid(
     bytes: usize,
     response_limit: usize,

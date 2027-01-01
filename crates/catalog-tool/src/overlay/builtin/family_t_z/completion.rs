@@ -35,16 +35,20 @@ fn insert(
     operation: &str,
     plan: OperationOverlay,
 ) -> Result<(), NameError> {
-    let operation = name(operation)?;
-    if service.operations.get(&operation).is_some_and(|existing| {
-        matches!(
-            existing.class.as_ref(),
-            Some(crate::overlay::OverlayClass::Deny(_))
-        )
-    }) {
+    let resolved_operation = name(operation)?;
+    if service
+        .operations
+        .get(&resolved_operation)
+        .is_some_and(|existing| {
+            matches!(
+                existing.class.as_ref(),
+                Some(crate::overlay::OverlayClass::Deny(_))
+            )
+        })
+    {
         return Ok(());
     }
-    service.operations.insert(operation, plan);
+    service.operations.insert(resolved_operation, plan);
     Ok(())
 }
 

@@ -18,9 +18,9 @@ impl ApiExecutor {
         let admission = TimingSample::new(observer, TimingPhase::Admission);
         let permit = self.admit(bucket, policy).await?;
         drop(admission);
-        if let Some(started) = started {
+        if let Some(present_started) = started {
             tracing::trace!(target: "inventory_sched", kind = "api_admission",
-                class = ?policy.class, attempt, waited_us = started.elapsed().as_micros());
+                class = ?policy.class, attempt, waited_us = present_started.elapsed().as_micros());
         }
         let epoch = permit.epoch();
         let service_epoch = permit.service_epoch();
@@ -72,10 +72,10 @@ impl ApiExecutor {
             primary_error,
         } = outcome;
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
-        if let Some(primary_error) = primary_error
-            && carries_pressure(&primary_error)
+        if let Some(present_primary_error) = primary_error
+            && carries_pressure(&present_primary_error)
         {
-            let primary_result: Result<(), ApiError> = Err(primary_error);
+            let primary_result: Result<(), ApiError> = Err(present_primary_error);
             self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
         }
         // A throttled hedge, or one carrying a server retry directive, still
@@ -214,11 +214,11 @@ impl ApiExecutor {
             }
             Some(RetryKind::Transient) | None => {}
         }
-        if let (Some(window), Some(service_epoch)) =
+        if let (Some(window), Some(present_service_epoch)) =
             (bucket.service_concurrency.as_deref(), service_epoch)
         {
             match kind {
-                Some(RetryKind::Throttled) => window.throttle(service_epoch),
+                Some(RetryKind::Throttled) => window.throttle(present_service_epoch),
                 _ if result.is_ok() => window.success(),
                 _ => window.reset_successes(),
             }
@@ -525,12 +525,12 @@ mod tests {
         let barrier = Arc::new(Barrier::new(32));
         let workers: Vec<_> = (0..32)
             .map(|_| {
-                let counters = Arc::clone(&counters);
-                let barrier = Arc::clone(&barrier);
+                let counters_copy = Arc::clone(&counters);
+                let barrier_copy = Arc::clone(&barrier);
                 thread::spawn(move || {
-                    barrier.wait();
-                    let reservation = reserve_hedge_slot(&counters);
-                    barrier.wait();
+                    barrier_copy.wait();
+                    let reservation = reserve_hedge_slot(&counters_copy);
+                    barrier_copy.wait();
                     let reserved = reservation.is_some();
                     drop(reservation);
                     reserved
@@ -613,3 +613,6 @@ pub(super) fn mix(value: u64) -> u64 {
 
 #[cfg(test)]
 mod transitions;
+
+#[cfg(test)]
+mod replay;

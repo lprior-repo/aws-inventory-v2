@@ -43,8 +43,8 @@ fn sensitive_id_or_root_keeps_complete_resource_but_suppresses_id() {
         );
         assert!(matches!(
             expected_state.lookup_resource("aws_s3_bucket.assets[0]"),
-            inventory_assessment::iac::terraform_state::TfResourceLookup::Managed(resource)
-                if resource.id().is_none()
+            inventory_assessment::iac::terraform_state::TfResourceLookup::Managed(managed_resource)
+                if managed_resource.id().is_none()
         ));
         assert!(!format!("{expected_state:?}").contains(secret_id));
 
@@ -120,29 +120,29 @@ fn sensitive_direct_and_nested_ids_must_agree_without_leaking_or_stale_recovery(
     let mut malformed = matching.clone();
     malformed["resources"][0]["instances"][0]["id"] = json!(42);
     malformed_cases.push(malformed);
-    let mut malformed = matching.clone();
-    malformed["resources"][0]["instances"][0]["id"] = Value::Null;
-    malformed_cases.push(malformed);
-    let mut malformed = matching.clone();
-    malformed["resources"][0]["instances"][0]["attributes"] = json!([]);
-    malformed_cases.push(malformed);
-    let mut malformed = matching.clone();
-    malformed["resources"][0]["instances"][0]["sensitive_attributes"] = json!(42);
-    malformed_cases.push(malformed);
-    let mut malformed = matching.clone();
-    malformed["resources"][0]["instances"][0]["sensitive_attributes"] =
+    let mut malformed_copy = matching.clone();
+    malformed_copy["resources"][0]["instances"][0]["id"] = Value::Null;
+    malformed_cases.push(malformed_copy);
+    let mut queued_copy = matching.clone();
+    queued_copy["resources"][0]["instances"][0]["attributes"] = json!([]);
+    malformed_cases.push(queued_copy);
+    let mut malformed_entry = matching.clone();
+    malformed_entry["resources"][0]["instances"][0]["sensitive_attributes"] = json!(42);
+    malformed_cases.push(malformed_entry);
+    let mut malformed_batch = matching.clone();
+    malformed_batch["resources"][0]["instances"][0]["sensitive_attributes"] =
         json!([[{"type": "get_attr", "value": 42}]]);
-    malformed_cases.push(malformed);
+    malformed_cases.push(malformed_batch);
 
-    for (index, malformed) in malformed_cases.into_iter().enumerate() {
-        let malformed_bytes = malformed.to_string().into_bytes();
-        let rejected = classify_state_source(StateFileEvidence::Readable(&malformed_bytes));
+    for (index, current_malformed) in malformed_cases.into_iter().enumerate() {
+        let malformed_bytes = current_malformed.to_string().into_bytes();
+        let next_rejected = classify_state_source(StateFileEvidence::Readable(&malformed_bytes));
         assert_eq!(
-            rejected,
+            next_rejected,
             TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
         for secret in [shared_secret, direct_secret, nested_secret] {
-            assert!(!format!("{rejected:?}").contains(secret));
+            assert!(!format!("{next_rejected:?}").contains(secret));
         }
         assert_eq!(
             classify_state_source(StateFileEvidence::Readable(&matching_bytes)),
@@ -476,13 +476,13 @@ fn deposed_instances_are_preserved_but_never_returned_as_current() {
             {"index_key":0,"id":"retired-bucket","deposed":"deadbeef"}
         ]}]
     }"#;
-    let TerraformCoverage::Complete(state) =
+    let TerraformCoverage::Complete(complete_state) =
         classify_state_source(StateFileEvidence::Readable(only_deposed))
     else {
         panic!("deposed-only state remains valid evidence");
     };
     assert!(matches!(
-        state.lookup_resource("aws_s3_bucket.assets[0]"),
+        complete_state.lookup_resource("aws_s3_bucket.assets[0]"),
         inventory_assessment::iac::terraform_state::TfResourceLookup::Absent
     ));
 }

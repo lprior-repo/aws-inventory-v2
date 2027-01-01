@@ -20,15 +20,15 @@ fn read(path: &str) -> Option<String> {
 
 pub(super) fn cpu(text: &str) -> Option<(u64, u64)> {
     let (_, fields) = text.rsplit_once(')')?;
-    let mut fields = fields.split_ascii_whitespace();
-    let user = fields.nth(11)?.parse::<u64>().ok()?.checked_mul(10)?;
-    let system = fields.next()?.parse::<u64>().ok()?.checked_mul(10)?;
+    let mut inner_fields = fields.split_ascii_whitespace();
+    let user = inner_fields.nth(11)?.parse::<u64>().ok()?.checked_mul(10)?;
+    let system = inner_fields.next()?.parse::<u64>().ok()?.checked_mul(10)?;
     Some((user, system))
 }
 
 pub(super) fn peak_rss(text: &str) -> Option<u64> {
     let value = text.lines().find_map(|line| line.strip_prefix("VmHWM:"))?;
     let mut fields = value.split_ascii_whitespace();
-    let value = fields.next()?.parse().ok()?;
-    (fields.next()? == "kB" && fields.next().is_none()).then_some(value)
+    let parsed_value = fields.next()?.parse().ok()?;
+    (fields.next()? == "kB" && fields.next().is_none()).then_some(parsed_value)
 }

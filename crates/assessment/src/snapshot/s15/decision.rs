@@ -612,10 +612,10 @@ pub(crate) fn page_decision(
     cursor: CursorInput<'_>,
     verified: bool,
 ) -> (PageAction, bool) {
-    let cursor = cursor_decision(cursor);
+    let inner_cursor = cursor_decision(cursor);
     (
-        page_action(progress, source_matches, cursor, verified),
-        cursor.next_seen,
+        page_action(progress, source_matches, inner_cursor, verified),
+        inner_cursor.next_seen,
     )
 }
 

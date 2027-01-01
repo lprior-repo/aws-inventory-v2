@@ -39,26 +39,26 @@ pub(super) fn rest_step(
     shown: bool,
     time: f64,
 ) -> RestStep {
-    let rest_from = if reset {
+    let inner_rest_from = if reset {
         None
     } else {
         rest_from.filter(|since| since.is_finite())
     };
     if !resting || shown {
         return RestStep {
-            rest_from,
+            rest_from: inner_rest_from,
             show: false,
             keeps_frames: false,
         };
     }
     if !time.is_finite() {
         return RestStep {
-            rest_from,
+            rest_from: inner_rest_from,
             show: false,
             keeps_frames: true,
         };
     }
-    let since = rest_from.unwrap_or(time);
+    let since = inner_rest_from.unwrap_or(time);
     let due = tip_due(since, time);
     RestStep {
         rest_from: Some(since),

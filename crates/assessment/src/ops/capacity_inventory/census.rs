@@ -10,17 +10,7 @@ pub(super) fn bind_capacity_census<'observation>(
     snapshot: &SweepSnapshot,
     coverage: &mut [CapacityScopeCoverage],
 ) -> Result<Vec<UnresolvedCapacity>, CapacityInventoryError> {
-    let mut candidates = Vec::new();
-    reserve(&mut candidates, observations.clone().count())?;
-    for observation in observations {
-        if observation.key().kind.as_str() == EC2_KIND {
-            candidates.push(observation);
-        }
-    }
-    candidates.sort_unstable_by(|left, right| {
-        compare_node_identity(node_identity(left.key()), node_identity(right.key()))
-    });
-    candidates.dedup_by(|left, right| left.key() == right.key());
+    let candidates = census_candidates(observations)?;
     let mut unresolved = Vec::new();
     reserve(&mut unresolved, candidates.len())?;
     for row in coverage.iter_mut().filter(|row| row.unit.supported()) {
@@ -33,27 +23,7 @@ pub(super) fn bind_capacity_census<'observation>(
         let sweep_id = snapshot.identity().sweep_id().as_str();
         let complete = census
             .operation_scope_is_complete(account, region, service, operation, sweep_id)
-            && snapshot.identity().completion() == SweepCompletion::Complete
-            && snapshot
-                .identity()
-                .accounts()
-                .iter()
-                .any(|value| value.as_str() == account)
-            && snapshot
-                .identity()
-                .regions()
-                .iter()
-                .any(|value| value.as_str() == region)
-            && snapshot
-                .identity()
-                .services()
-                .iter()
-                .any(|value| value.as_str() == service)
-            && snapshot
-                .identity()
-                .operations()
-                .iter()
-                .any(|value| value.as_str() == operation);
+            && snapshot_covers_scope(snapshot, account, region, service, operation);
         let Some(members) = census.operation_census(account, region, service, operation, sweep_id)
         else {
             row.state = CapacityCoverageState::Partial;
@@ -64,27 +34,82 @@ pub(super) fn bind_capacity_census<'observation>(
         expected.sort_unstable_by(|left, right| {
             compare_node_identity(node_identity(left.key()), node_identity(right.key()))
         });
-        let range_start = candidates.partition_point(|observation| {
-            (
-                observation.key().account.as_str(),
-                observation.key().region.as_str(),
-            ) < (account, region)
-        });
-        let range_end = candidates.partition_point(|observation| {
-            (
-                observation.key().account.as_str(),
-                observation.key().region.as_str(),
-            ) <= (account, region)
-        });
-        let observed = candidates
-            .get(range_start..range_end)
-            .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+        let observed = scope_candidates(&candidates, account, region)?;
         let matches = census_members_match(&expected, observed, &mut unresolved)?;
         if !complete || !members_match_scope || !matches {
             row.state = CapacityCoverageState::Partial;
         }
     }
     Ok(unresolved)
+}
+
+fn census_candidates<'a>(
+    observations: impl Iterator<Item = &'a Observation> + Clone,
+) -> Result<Vec<&'a Observation>, CapacityInventoryError> {
+    let mut candidates = Vec::new();
+    reserve(&mut candidates, observations.clone().count())?;
+    for observation in observations {
+        if observation.key().kind.as_str() == EC2_KIND {
+            candidates.push(observation);
+        }
+    }
+    candidates.sort_unstable_by(|left, right| {
+        compare_node_identity(node_identity(left.key()), node_identity(right.key()))
+    });
+    candidates.dedup_by(|left, right| left.key() == right.key());
+    Ok(candidates)
+}
+
+fn snapshot_covers_scope(
+    snapshot: &SweepSnapshot,
+    account: &str,
+    region: &str,
+    service: &str,
+    operation: &str,
+) -> bool {
+    snapshot.identity().completion() == SweepCompletion::Complete
+        && snapshot
+            .identity()
+            .accounts()
+            .iter()
+            .any(|value| value.as_str() == account)
+        && snapshot
+            .identity()
+            .regions()
+            .iter()
+            .any(|value| value.as_str() == region)
+        && snapshot
+            .identity()
+            .services()
+            .iter()
+            .any(|value| value.as_str() == service)
+        && snapshot
+            .identity()
+            .operations()
+            .iter()
+            .any(|value| value.as_str() == operation)
+}
+
+fn scope_candidates<'a, 'obs>(
+    candidates: &'a [&'obs Observation],
+    account: &str,
+    region: &str,
+) -> Result<&'a [&'obs Observation], CapacityInventoryError> {
+    let range_start = candidates.partition_point(|observation| {
+        (
+            observation.key().account.as_str(),
+            observation.key().region.as_str(),
+        ) < (account, region)
+    });
+    let range_end = candidates.partition_point(|observation| {
+        (
+            observation.key().account.as_str(),
+            observation.key().region.as_str(),
+        ) <= (account, region)
+    });
+    candidates
+        .get(range_start..range_end)
+        .ok_or(CapacityInventoryError::InputLimitExceeded)
 }
 
 fn census_members_match(
@@ -101,9 +126,10 @@ fn census_members_match(
     let mut matches = true;
     while expected_index < expected.len() || observed_index < observed.len() {
         let ordering = match (expected.get(expected_index), observed.get(observed_index)) {
-            (Some(expected), Some(observed)) => {
-                compare_node_identity(node_identity(expected.key()), node_identity(observed.key()))
-            }
+            (Some(present_expected), Some(present_observed)) => compare_node_identity(
+                node_identity(present_expected.key()),
+                node_identity(present_observed.key()),
+            ),
             (Some(_), None) => Ordering::Less,
             (None, Some(_)) => Ordering::Greater,
             (None, None) => break,
@@ -111,46 +137,22 @@ fn census_members_match(
         match ordering {
             Ordering::Less => {
                 matches = false;
-                let observation = expected
-                    .get(expected_index)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                unresolved.push(unresolved_resource(
-                    observation.key(),
-                    Some(CapacityUnit::Instances),
-                    CapacityUnknownReason::IncompleteCapacityCensus,
-                ));
-                expected_index = expected_index
-                    .checked_add(1)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+                record_unmatched_member(expected, &mut expected_index, unresolved)?;
             }
             Ordering::Greater => {
                 matches = false;
-                let observation = observed
-                    .get(observed_index)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                unresolved.push(unresolved_resource(
-                    observation.key(),
-                    Some(CapacityUnit::Instances),
-                    CapacityUnknownReason::IncompleteCapacityCensus,
-                ));
-                observed_index = observed_index
-                    .checked_add(1)
-                    .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+                record_unmatched_member(observed, &mut observed_index, unresolved)?;
             }
             Ordering::Equal => {
-                let expected = expected
+                let inner_expected = expected
                     .get(expected_index)
                     .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                let observed = observed
+                let inner_observed = observed
                     .get(observed_index)
                     .ok_or(CapacityInventoryError::InputLimitExceeded)?;
-                if expected.record() != observed.record() {
+                if inner_expected.record() != inner_observed.record() {
                     matches = false;
-                    unresolved.push(unresolved_resource(
-                        expected.key(),
-                        Some(CapacityUnit::Instances),
-                        CapacityUnknownReason::IncompleteCapacityCensus,
-                    ));
+                    record_incomplete_member(inner_expected, unresolved);
                 }
                 expected_index = expected_index
                     .checked_add(1)
@@ -162,6 +164,29 @@ fn census_members_match(
         }
     }
     Ok(matches && expected_index == expected.len() && observed_index == observed.len())
+}
+
+fn record_unmatched_member(
+    members: &[&Observation],
+    index: &mut usize,
+    unresolved: &mut Vec<UnresolvedCapacity>,
+) -> Result<(), CapacityInventoryError> {
+    let observation = members
+        .get(*index)
+        .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+    record_incomplete_member(observation, unresolved);
+    *index = index
+        .checked_add(1)
+        .ok_or(CapacityInventoryError::InputLimitExceeded)?;
+    Ok(())
+}
+
+fn record_incomplete_member(observation: &Observation, unresolved: &mut Vec<UnresolvedCapacity>) {
+    unresolved.push(unresolved_resource(
+        observation.key(),
+        Some(CapacityUnit::Instances),
+        CapacityUnknownReason::IncompleteCapacityCensus,
+    ));
 }
 
 fn capacity_census_members<'a>(

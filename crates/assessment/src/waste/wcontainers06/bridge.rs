@@ -31,6 +31,7 @@ record! {
 }
 
 impl UnpricedContainersFinding {
+    #[must_use]
     pub const fn reason(&self) -> crate::waste::wcontainers06::NotAssessedReason {
         crate::waste::wcontainers06::NotAssessedReason::MissingRate
     }
@@ -179,6 +180,7 @@ fn unique_finding_for_item<'a>(
 }
 
 impl<'a> ClassifiedSubject<'a> {
+    #[must_use]
     pub fn from_publication(
         assessment: &'a crate::waste::wcontainers06::ContainersAssessment,
         finding: FindingView<'a>,
@@ -378,10 +380,12 @@ pub fn recommendation_input<'a>(
     }
 }
 
+#[must_use]
 pub const fn finding_rule_id(check: crate::waste::wcontainers06::CheckId) -> &'static str {
     check.as_str()
 }
 
+#[must_use]
 pub fn subject_matches_finding(subject: &ClassifiedSubject<'_>, finding: &FactFinding) -> bool {
     finding.rule_id() == subject.check.as_str().as_bytes()
         && finding.subject_key() == subject.subject_key

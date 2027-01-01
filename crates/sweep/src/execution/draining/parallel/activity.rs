@@ -95,11 +95,13 @@ impl Activity {
         let State::Running { active } = *state else {
             return Ok(false);
         };
-        let active = active
+        let inner_active = active
             .checked_add(1)
-            .filter(|active| *active <= self.capacity)
+            .filter(|item_active| *item_active <= self.capacity)
             .ok_or(SweepError::Operation("account worker activity overflow"))?;
-        *state = State::Running { active };
+        *state = State::Running {
+            active: inner_active,
+        };
         Ok(true)
     }
 }

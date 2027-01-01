@@ -16,6 +16,7 @@ impl CheckId {
             CheckId::UnusedProxy => "rds.unused_proxy"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::IdleReader => "rds.idle_reader",
@@ -23,6 +24,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::IdleReader => b"rds.idle_reader",
@@ -316,7 +318,7 @@ pub(crate) fn pricing_request_gate(
                             Err(PricingGateError::MissingReaderRole)
                         }
                     },
-                    _ => {
+                    ResourceKind::Proxy | ResourceKind::Other => {
                         #[cfg(inventory_verus)]
                         proof! {
                             assert(evidence.deployed_resource_digest == Some(request_resource_digest));

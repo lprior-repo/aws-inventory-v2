@@ -116,8 +116,11 @@ fn log_group_record(
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
     builder.scalar(Some(KeyRef::Field(*name_field)), ValueRef::Text(name))?;
-    if let Some(class) = class {
-        builder.scalar(Some(KeyRef::Field(*class_field)), ValueRef::Text(class))?;
+    if let Some(present_class) = class {
+        builder.scalar(
+            Some(KeyRef::Field(*class_field)),
+            ValueRef::Text(present_class),
+        )?;
     }
     builder.end()?;
     Ok(builder.finish()?)

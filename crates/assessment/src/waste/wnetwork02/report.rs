@@ -1,10 +1,10 @@
 use super::{
-    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision, Subject,
-    assess_fixed, policy, production_component,
+    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision,
+    Subject, assess_fixed, policy, production_component,
 };
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, FactError,
-    Finding, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, ReasonCode,
 };
 use crate::evidence::view::{
     ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
@@ -63,9 +63,16 @@ fn decimal_text(scaled: i128) -> String {
     text
 }
 
-fn daily_amount(price: super::PriceComponent, lookback_hours: i64) -> Result<(String, u64), ReportError> {
-    let total = price.amount_minor().ok_or(ReportError::AmountNotRepresentable)?;
-    let numerator = total.checked_mul(24).ok_or(ReportError::AmountNotRepresentable)?;
+fn daily_amount(
+    price: super::PriceComponent,
+    lookback_hours: i64,
+) -> Result<(String, u64), ReportError> {
+    let total = price
+        .amount_minor()
+        .ok_or(ReportError::AmountNotRepresentable)?;
+    let numerator = total
+        .checked_mul(24)
+        .ok_or(ReportError::AmountNotRepresentable)?;
     let hours = i128::from(lookback_hours);
     let Some(remainder) = numerator.checked_rem(hours) else {
         return Err(ReportError::AmountNotRepresentable);
@@ -137,13 +144,14 @@ pub fn project_fixed_savings<'a>(
     }
     let priced = match assessment {
         Assessment::Match {
-            matched: Match {
-                decision: PriceDecision::Priced(price),
-                ..
-            },
+            matched:
+                Match {
+                    decision: PriceDecision::Priced(price),
+                    ..
+                },
             ..
         } => Some(price),
-        _ => None,
+        Assessment::Match { .. } | Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
     };
     let daily = priced
         .map(|price| daily_amount(price, policy(input.id).lookback_hours))
@@ -152,7 +160,7 @@ pub fn project_fixed_savings<'a>(
     let period = match assessment {
         Assessment::Match { matched, .. } => u64::try_from(matched.evidence.interval.end_hour)
             .map_err(|_| ReportError::InvalidPeriod)?,
-        _ => 0,
+        Assessment::Unknown { .. } | Assessment::NoMatch { .. } => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
     let basis = match daily {
@@ -229,11 +237,11 @@ pub fn project_fixed_savings<'a>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let redaction = RedactionPolicy::new(&accounts, &resources, &contacts);
-    let redaction = if cost_consent {
+    let inner_redaction = if cost_consent {
         redaction.with_cost_consent()
     } else {
         redaction
     };
-    let safe = share_view(&view, &redaction)?;
+    let safe = share_view(&view, &inner_redaction)?;
     Ok(Some(encode_savings_csv(&view, &safe, &[recommendation])?))
 }

@@ -41,6 +41,7 @@ pub enum Resolution {
 }
 
 impl Resolution {
+    #[must_use]
     pub const fn is_success(&self) -> bool {
         matches!(self, Self::Resolved(_))
     }
@@ -471,10 +472,12 @@ impl<'a> CompleteInventory<'a> {
         self.catalog_digest == *catalog.source_digest()
     }
 
+    #[must_use]
     pub fn generation(&self) -> [u8; 32] {
         self.generation
     }
 
+    #[must_use]
     pub fn same_live_resources(&self, resources: &[&ResourceKey]) -> bool {
         resources.len() == self.live_resource_keys.len()
             && resources
@@ -483,10 +486,12 @@ impl<'a> CompleteInventory<'a> {
                 .all(|(provided, live)| *provided == live)
     }
 
+    #[must_use]
     pub fn sweep_finished_at(&self) -> EpochMillis {
         self.sweep.identity().finished_at()
     }
 
+    #[must_use]
     pub fn live_observation(&self, key: &ResourceKey) -> Option<&'a Observation> {
         self._evidence.live_observation(key)
     }
@@ -500,6 +505,7 @@ impl<'a> CompleteInventory<'a> {
         self._evidence.live_observations()
     }
 
+    #[must_use]
     pub fn live_resource_keys(&self) -> &[ResourceKey] {
         &self.live_resource_keys
     }
@@ -516,6 +522,7 @@ impl<'a> CompleteInventory<'a> {
         &self._evidence
     }
 
+    #[must_use]
     pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
         let endpoint = Endpoint::from_key(key);
         let Some((index, entry)) = self._evidence.census_entry(endpoint) else {
@@ -746,6 +753,7 @@ impl<'a> CompleteInventory<'a> {
         found_relation
     }
 
+    #[must_use]
     pub fn has_complete_enumeration(
         &self,
         account: &AccountId,
@@ -810,14 +818,17 @@ impl<'a> ReferenceIndex<'a> {
         })
     }
 
+    #[must_use]
     pub fn results(&self) -> &[ReferenceResult<'a>] {
         &self.results
     }
 
+    #[must_use]
     pub fn is_bound_to(&self, inventory: &CompleteInventory<'_>) -> bool {
         self.generation == Some(inventory.generation)
     }
 
+    #[must_use]
     pub fn pending_count(&self) -> usize {
         self.results
             .iter()

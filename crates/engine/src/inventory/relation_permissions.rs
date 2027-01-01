@@ -63,7 +63,7 @@ impl Permissions {
         }
         let trust: Vec<_> = operations
             .values()
-            .flat_map(|operations| operations.values())
+            .flat_map(|item_operations| item_operations.values())
             .flat_map(|stages| stages.authority.trust.iter().cloned())
             .collect();
         let lookup_paths = lookup_paths(&relations, &trust);
@@ -255,6 +255,7 @@ impl Authority {
     }
 }
 
+#[must_use]
 pub fn admits_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -> bool {
     matches_reference(rule, reference)
 }
@@ -276,7 +277,9 @@ fn matches_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -
             .components
             .iter()
             .zip(target.components())
-            .all(|(rule, term)| rule.target_mode == term.mode && rule.target_path == term.path)
+            .all(|(item_rule, term)| {
+                item_rule.target_mode == term.mode && item_rule.target_path == term.path
+            })
         && rule.target_kinds.len() == target.candidate_kinds().len()
         && rule
             .target_kinds
@@ -365,7 +368,7 @@ fn execution_arn_matches(from: &ResourceKey, region: &Region, value: &str) -> bo
     }
     let expected_region = match region {
         Region::Global => "",
-        Region::Regional(region) => region.as_str(),
+        Region::Regional(regional_region) => regional_region.as_str(),
     };
     let Some(arn_region) = parts.next() else {
         return false;

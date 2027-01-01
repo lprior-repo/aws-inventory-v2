@@ -17,6 +17,7 @@ pub enum HourBasis {
     Vcpu,
 }
 
+#[must_use]
 pub fn managed_db_hour_basis(rate: &IndexedRate) -> Option<HourBasis> {
     let description = rate.description();
     let vcpu_wording = description.contains("vCPU hour") || description.contains("vCPU-hour");
@@ -44,6 +45,7 @@ pub enum DatabaseEngine {
 }
 
 impl DatabaseEngine {
+    #[must_use]
     pub const fn indexed(self) -> &'static str {
         match self {
             Self::AuroraMySql => "Aurora MySQL",
@@ -66,6 +68,7 @@ pub enum Deployment {
 }
 
 impl Deployment {
+    #[must_use]
     pub const fn indexed(self) -> &'static str {
         match self {
             Self::Instance => "Single-AZ",
@@ -119,18 +122,22 @@ record! {
 }
 
 impl<'a> ManagedDbPrice<'a> {
+    #[must_use]
     pub const fn hour_basis(&self) -> HourBasis {
         self.basis
     }
 
+    #[must_use]
     pub const fn rate_date(&self) -> PriceDate {
         self.rate_date
     }
 
+    #[must_use]
     pub const fn rate(&self) -> &super::p02::IndexedRate {
         self.rate.rate()
     }
 
+    #[must_use]
     pub const fn source(&self) -> &'a PriceIndex {
         self.rate.source()
     }

@@ -1,5 +1,9 @@
 use super::subject_key;
-use super::*;
+use super::{
+    Assessment, AwsSource, BatchError, CheckId, Decision, Interval, PriceDate, Provenance, Quote,
+    Request, ResourceKind, SCALE, Subject, Unit, UnpricedReason, consume_batch, evaluate_at,
+    policy, validate,
+};
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, FindingLog, ReasonCode, StableId,
@@ -166,14 +170,17 @@ fn identity_hash(identity: &str) -> u64 {
         })
 }
 
+#[must_use]
 pub fn account_identity(account: &str) -> u64 {
     identity_hash(account)
 }
 
+#[must_use]
 pub fn resource_identity(resource_id: &str) -> u64 {
     identity_hash(resource_id)
 }
 
+#[must_use]
 pub fn region_id(region: &str) -> u64 {
     identity_hash(region)
 }

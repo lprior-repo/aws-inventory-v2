@@ -114,7 +114,7 @@ impl Drop for Worker {
                 if thread.join().is_err() {
                     failures.record(
                         &name,
-                        &HarnessError::invalid("PostgreSQL database worker failed"),
+                        HarnessError::invalid("PostgreSQL database worker failed"),
                     );
                 }
             }));
@@ -140,7 +140,9 @@ fn serve(
     done: oneshot::Sender<Result<(), HarnessError>>,
 ) {
     match runtime {
-        Ok(runtime) => runtime.block_on(run(actions, name, failures, created, keep, done)),
+        Ok(resolved_runtime) => {
+            resolved_runtime.block_on(run(actions, name, failures, created, keep, done))
+        }
         Err(error) => {
             deliver(created, Err(error.into()));
             deliver(done, Ok(()));
@@ -168,8 +170,8 @@ async fn run(
                 Ok(()) => format!(
                     "CREATE DATABASE outcome is unknown: {error}; verify ownership before removing"
                 ),
-                Err(settlement) => format!(
-                    "CREATE DATABASE outcome is unknown: {error}; creating backend exit not confirmed: {settlement}; verify ownership before removing"
+                Err(failed_settlement) => format!(
+                    "CREATE DATABASE outcome is unknown: {error}; creating backend exit not confirmed: {failed_settlement}; verify ownership before removing"
                 ),
             };
             failures.record(name, &reason);
@@ -198,7 +200,7 @@ async fn run(
 fn deliver<T>(sender: oneshot::Sender<T>, value: T) {
     match sender.send(value) {
         Ok(()) => (),
-        Err(value) => drop(value),
+        Err(failed_value) => drop(failed_value),
     }
 }
 

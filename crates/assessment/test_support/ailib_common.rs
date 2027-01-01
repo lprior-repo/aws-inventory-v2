@@ -58,7 +58,7 @@ pub(crate) fn expected_result_columns(question: Question) -> Vec<library::Result
             name,
             scalar_type: match scalar {
                 ScalarType::Integer => "integer",
-                _ => "text",
+                ScalarType::Boolean | ScalarType::Text | ScalarType::TimestampMillis => "text",
             },
             nullable,
         })
@@ -136,8 +136,8 @@ pub(crate) fn text_record(
     let field = path.first().ok_or_else(|| std::io::Error::other(label))?;
     let mut builder = RecordBuilder::new(1024, 16, 4)?;
     builder.begin_map(None)?;
-    if let Some(value) = value {
-        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(value))?;
+    if let Some(present_value) = value {
+        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(present_value))?;
     }
     builder.end()?;
     Ok(builder.finish()?)

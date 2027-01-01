@@ -9,9 +9,11 @@ pub struct VerifiedEndpoint {
 }
 
 impl VerifiedEndpoint {
+    #[must_use]
     pub fn endpoint(&self) -> &DerivedEndpoint {
         &self.service.endpoint
     }
+    #[must_use]
     pub fn exceptions(&self) -> &[EndpointException] {
         &self.service.exceptions
     }
@@ -32,8 +34,10 @@ impl VerifiedEndpoint {
     }
 
     pub(super) fn bind_operation(&mut self, operation: String, endpoint: Option<Self>) {
-        self.operations
-            .insert(operation, endpoint.map(|endpoint| endpoint.service));
+        self.operations.insert(
+            operation,
+            endpoint.map(|item_endpoint| item_endpoint.service),
+        );
     }
 
     pub(super) fn without_host_label(mut self, label: &str, prefixed: bool) -> Option<Self> {
@@ -134,9 +138,11 @@ pub struct DerivedService {
 }
 
 impl DerivedService {
+    #[must_use]
     pub fn endpoint(&self) -> &DerivedEndpoint {
         &self.endpoint
     }
+    #[must_use]
     pub fn exceptions(&self) -> &[EndpointException] {
         &self.exceptions
     }
@@ -299,10 +305,10 @@ mod operation_option_tests {
 }
 
 fn verify(mut endpoint: DerivedEndpoint, cases: &[EndpointCase], name: &str) -> DerivedService {
-    let options = cases
-        .first()
-        .map(|case| (case.disable_double_encoding, case.disable_normalize_path))
-        .unwrap_or((false, false));
+    let options = match cases.first() {
+        Some(case) => (case.disable_double_encoding, case.disable_normalize_path),
+        None => (false, false),
+    };
     let unsupported_scheme = cases.iter().any(|case| !case.auth_scheme_supported);
     let inconsistent_options = cases
         .iter()
@@ -360,12 +366,12 @@ fn expanded_matches(template: &str, region: &str, actual: &str) -> bool {
         .split("{region}")
         .enumerate()
         .try_fold(actual, |remaining, (index, part)| {
-            let remaining = if index == 0 {
+            let inner_remaining = if index == 0 {
                 remaining
             } else {
                 remaining.strip_prefix(region)?
             };
-            remaining.strip_prefix(part)
+            inner_remaining.strip_prefix(part)
         })
         .is_some_and(str::is_empty)
 }

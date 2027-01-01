@@ -55,9 +55,9 @@ async fn run_owned(
         measured_reads(case, snapshots, started)
     );
     let elapsed_ns = elapsed(started)?;
-    let (written, write_start, write_end) = written?;
-    let (read, read_start, read_end) = read?;
-    for sample in &read {
+    let (resolved_written, write_start, write_end) = written?;
+    let (resolved_read, read_start, read_end) = read?;
+    for sample in &resolved_read {
         if sample.rows.len() != case.shape.resources()? || !sample.complete {
             return Err("snapshot reader lost or duplicated rows while writer changed tags".into());
         }
@@ -81,14 +81,14 @@ async fn run_owned(
         operations,
         bytes: 0,
         checks: operations.saturating_add(resources).saturating_add(1),
-        latencies_ns: read
+        latencies_ns: resolved_read
             .into_iter()
             .flat_map(|sample| sample.latencies)
             .collect(),
         counters: BTreeMap::from([
             ("reader_rows".into(), operations),
-            ("writer_pages".into(), written.operations),
-            ("writer_elapsed_ns".into(), written.elapsed_ns),
+            ("writer_pages".into(), resolved_written.operations),
+            ("writer_elapsed_ns".into(), resolved_written.elapsed_ns),
             (
                 "reader_window_ns".into(),
                 read_end.saturating_sub(read_start),
@@ -188,8 +188,8 @@ async fn scan(case: &OverlapCase, mut snapshot: Snapshot) -> SuiteResult<read::C
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) => Err(error),
         (Ok(_), Err(error)) => Err(error.into()),
-        (Err(error), Err(cleanup)) => {
-            Err(format!("{error}; snapshot cleanup failed: {cleanup}").into())
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; snapshot cleanup failed: {failed_cleanup}").into())
         }
     }
 }

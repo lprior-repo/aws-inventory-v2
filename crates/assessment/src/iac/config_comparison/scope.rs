@@ -35,8 +35,8 @@ pub(super) fn declaration_scope_decision(
     cdk_scopes: Option<&BTreeMap<String, DeclaredEnvironment>>,
     endpoint: Endpoint<'_>,
 ) -> DeploymentScopeDecision {
-    if let Some(capture) = capture {
-        return compare_scope(&capture.account, &capture.region, endpoint);
+    if let Some(present_capture) = capture {
+        return compare_scope(&present_capture.account, &present_capture.region, endpoint);
     }
     let mut declared = cdk_environment(preview, input, cdk_scopes);
     if matches!(declared, EnvironmentDecision::Invalid) {
@@ -77,13 +77,13 @@ fn cdk_environment(
     let Some(DeclaredConfigPreviewInput::Cdk { .. }) = input else {
         return EnvironmentDecision::Unbound;
     };
-    let Some(scopes) = scopes else {
+    let Some(present_scopes) = scopes else {
         return EnvironmentDecision::Unbound;
     };
     let Some((artifact_id, _)) = preview.declaration_id().split_once('/') else {
         return EnvironmentDecision::Invalid;
     };
-    match scopes.get(artifact_id) {
+    match present_scopes.get(artifact_id) {
         Some(DeclaredEnvironment::Scope(account, region)) => {
             EnvironmentDecision::Bound(account.clone(), region.clone())
         }
@@ -129,13 +129,15 @@ fn source_arn_scope(preview: &DeclaredConfigPreview, endpoint: Endpoint<'_>) -> 
     {
         return SourceArnScope::Invalid;
     }
-    let (Ok(account), Ok(region)) = (AccountId::parse(account), Region::parse(region)) else {
+    let (Ok(parsed_account), Ok(parsed_region)) =
+        (AccountId::parse(account), Region::parse(region))
+    else {
         return SourceArnScope::Invalid;
     };
-    if matches!(region, Region::Global) {
+    if matches!(parsed_region, Region::Global) {
         return SourceArnScope::Invalid;
     }
-    SourceArnScope::Bound(account, region)
+    SourceArnScope::Bound(parsed_account, parsed_region)
 }
 
 fn parse_arn(value: &str) -> Option<(&str, &str, &str, &str, &str)> {
@@ -230,8 +232,10 @@ fn parse_cdk_environment(value: &str) -> DeclaredEnvironment {
         return DeclaredEnvironment::Invalid;
     }
     match (AccountId::parse(account), Region::parse(region)) {
-        (Ok(account), Ok(region)) if !matches!(region, Region::Global) => {
-            DeclaredEnvironment::Scope(account, region)
+        (Ok(resolved_account), Ok(resolved_region))
+            if !matches!(resolved_region, Region::Global) =>
+        {
+            DeclaredEnvironment::Scope(resolved_account, resolved_region)
         }
         _ => DeclaredEnvironment::Invalid,
     }

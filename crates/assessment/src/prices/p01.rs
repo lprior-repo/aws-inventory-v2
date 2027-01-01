@@ -219,6 +219,7 @@ impl Currency {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(code => ensures code@ == self.code_view()))]
+    #[must_use]
     pub const fn code(self) -> [u8; 3] {
         self.0
     }
@@ -245,12 +246,14 @@ impl Currency {
 impl DecimalScaled {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result.0 == value,))]
+    #[must_use]
     pub const fn from_scaled(value: i128) -> Self {
         Self(value)
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.units(),))]
+    #[must_use]
     pub const fn scaled_units(self) -> i128 {
         self.0
     }
@@ -293,18 +296,21 @@ verus! {
 impl Money {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == Self::from_parts(minor, currency),))]
+    #[must_use]
     pub const fn new(minor: i128, currency: Currency) -> Self {
         Self { minor, currency }
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.minor,))]
+    #[must_use]
     pub const fn scaled_units(self) -> i128 {
         self.minor
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.denomination(),))]
+    #[must_use]
     pub const fn currency(self) -> Currency {
         self.currency
     }
@@ -345,13 +351,13 @@ impl PriceDate {
         }
         let number =
             |s: &str| parse_digits(s.as_bytes(), 0, s.len()).map_err(|_| PriceError::InvalidDate);
-        let year = number(year)?;
-        let month = number(month)?;
-        let day = number(day)?;
+        let resolved_year = number(year)?;
+        let resolved_month = number(month)?;
+        let resolved_day = number(day)?;
         Self::new(
-            u16::try_from(year).map_err(|_| PriceError::InvalidDate)?,
-            u8::try_from(month).map_err(|_| PriceError::InvalidDate)?,
-            u8::try_from(day).map_err(|_| PriceError::InvalidDate)?,
+            u16::try_from(resolved_year).map_err(|_| PriceError::InvalidDate)?,
+            u8::try_from(resolved_month).map_err(|_| PriceError::InvalidDate)?,
+            u8::try_from(resolved_day).map_err(|_| PriceError::InvalidDate)?,
         )
     }
 }

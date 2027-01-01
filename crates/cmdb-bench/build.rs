@@ -20,10 +20,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut overrides: Vec<_> = std::env::vars_os()
         .filter_map(|(name, value)| {
-            let name = name.to_str()?;
-            (name.starts_with("CARGO_PROFILE_") && !name.contains(char::is_control)).then(|| {
+            let resolved_name = name.to_str()?;
+            (resolved_name.starts_with("CARGO_PROFILE_")
+                && !resolved_name.contains(char::is_control))
+            .then(|| {
                 (
-                    name.to_owned(),
+                    resolved_name.to_owned(),
                     value.to_string_lossy().replace(['\r', '\n'], "; "),
                 )
             })
@@ -50,12 +52,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (name, _) in &overrides {
         println!("cargo:rerun-if-env-changed={name}");
     }
-    let overrides = overrides
+    let inner_overrides = overrides
         .into_iter()
         .map(|(name, value)| format!("{name}={value}"))
         .collect::<Vec<_>>()
         .join("; ");
-    println!("cargo:rustc-env=CMDB_BENCH_PROFILE_OVERRIDES={overrides}");
+    println!("cargo:rustc-env=CMDB_BENCH_PROFILE_OVERRIDES={inner_overrides}");
     println!("cargo:rerun-if-env-changed=RUSTC");
     let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let version = std::process::Command::new(compiler)
@@ -64,8 +66,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .filter(|output| output.status.success())
         .and_then(|output| String::from_utf8(output.stdout).ok())
-        .map(|text| text.replace(['\r', '\n'], "; "))
-        .unwrap_or_else(|| "unavailable".into());
+        .map_or_else(
+            || "unavailable".into(),
+            |text| text.replace(['\r', '\n'], "; "),
+        );
     println!("cargo:rustc-env=CMDB_BENCH_RUSTC={version}");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lockfile = root.join("../../Cargo.lock");
@@ -73,11 +77,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bytes = fs::read(&lockfile)
         .map_err(|error| format!("failed to read {}: {error}", lockfile.display()))?;
     let digest = Sha256::digest(bytes);
-    let digest = digest
+    let inner_digest = digest
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    println!("cargo:rustc-env=CMDB_BENCH_LOCKFILE_SHA256={digest}");
+    println!("cargo:rustc-env=CMDB_BENCH_LOCKFILE_SHA256={inner_digest}");
     for relative in REQUIRED {
         let path = root.join(relative);
         println!("cargo:rerun-if-changed={}", path.display());

@@ -51,12 +51,15 @@ impl<'a> ReferenceTerm<'a> {
         })
     }
 
+    #[must_use]
     pub fn mode(&self) -> RelationTargetMode {
         self.mode
     }
+    #[must_use]
     pub fn path(&self) -> &[u32] {
         self.path.get(..self.path_len).unwrap_or_default()
     }
+    #[must_use]
     pub fn value(&self) -> &'a str {
         self.value
     }
@@ -177,14 +180,14 @@ pub(super) fn decode_reference<'a>(decoder: &mut Decoder<'a>) -> Result<Referenc
     validate_reference_parts(account, region, kind, &kinds)?;
     let mut terms = Vec::new();
     if compound {
-        let count = array_len(decoder, MAX_COMPONENTS)?;
-        if count == 0 {
+        let resolved_count = array_len(decoder, MAX_COMPONENTS)?;
+        if resolved_count == 0 {
             return Err(CodecError::Target);
         }
         terms
-            .try_reserve_exact(count)
+            .try_reserve_exact(resolved_count)
             .map_err(|_| CodecError::Bound)?;
-        for _ in 0..count {
+        for _ in 0..resolved_count {
             if decoder.array()? != Some(3) {
                 return Err(CodecError::Malformed);
             }

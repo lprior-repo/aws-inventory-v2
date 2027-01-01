@@ -27,28 +27,31 @@ async fn measure(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         .commit_page_keeping(pages::page(lease, observations(1)?, 1, 2), 60_000)
         .await?;
     assert_eq!(result.stats.resources_inserted, u64::try_from(ROWS)?);
-    let mut lease = kept.ok_or("missing initial continuation lease")?;
+    let mut resolved_lease = kept.ok_or("missing initial continuation lease")?;
     let mut elapsed_ns = Vec::new();
     let mut statement_counts = Vec::new();
     for sample in 0..WARMUP.checked_add(SAMPLES).ok_or("sample count overflow")? {
         let token = sample.checked_add(2).ok_or("token overflow")?;
         let at = i64::from(token).checked_add(1).ok_or("time overflow")?;
-        let page = pages::page(lease, observations(i64::from(token))?, token, at);
+        let page = pages::page(resolved_lease, observations(i64::from(token))?, token, at);
         let before = calls(pool).await?;
         let start = Instant::now();
-        let (result, kept) = store.commit_page_keeping(page, 60_000).await?;
+        let (resolved_result, resolved_kept) = store.commit_page_keeping(page, 60_000).await?;
         let elapsed = u64::try_from(start.elapsed().as_nanos())?;
         let statements = calls(pool)
             .await?
             .checked_sub(before)
             .ok_or("calls underflow")?;
-        assert_eq!(result.stats.resources_changed, u64::try_from(ROWS)?);
-        assert_eq!(result.stats.edges_changed, 0);
+        assert_eq!(
+            resolved_result.stats.resources_changed,
+            u64::try_from(ROWS)?
+        );
+        assert_eq!(resolved_result.stats.edges_changed, 0);
         if sample >= WARMUP {
             elapsed_ns.push(elapsed);
             statement_counts.push(statements);
         }
-        lease = kept.ok_or("missing changed continuation lease")?;
+        resolved_lease = resolved_kept.ok_or("missing changed continuation lease")?;
     }
     let actual: (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM inventory.resources),\
@@ -63,7 +66,7 @@ async fn measure(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
         commit_ns={elapsed_ns:?} non_transaction_statements={statement_counts:?}"
     );
     store
-        .finish_scope(lease, ScopeOutcome::Partial, 100, None)
+        .finish_scope(resolved_lease, ScopeOutcome::Partial, 100, None)
         .await?;
     Ok(())
 }

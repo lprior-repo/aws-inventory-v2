@@ -20,7 +20,7 @@ pub(crate) fn glide(current: f64, target: f64, dt: f64) -> f64 {
 
 pub(crate) fn place_bar(current: Option<f64>, target: f64, snap: bool) -> f64 {
     match current {
-        Some(current) if !snap => current,
+        Some(present_current) if !snap => present_current,
         _ => target,
     }
 }

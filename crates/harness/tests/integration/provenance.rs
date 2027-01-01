@@ -72,15 +72,18 @@ fn given_workspace_root_when_fingerprinted_then_sources_and_manifests_are_covere
 #[test]
 fn given_changed_file_when_fingerprinted_then_digest_changes() -> TestResult {
     let root = tempfile::tempdir()?;
-    let root = root.path();
-    std::fs::create_dir_all(root.join("src"))?;
-    std::fs::write(root.join("src/main.rs"), "fn main() {}\n")?;
+    let inner_root = root.path();
+    std::fs::create_dir_all(inner_root.join("src"))?;
+    std::fs::write(inner_root.join("src/main.rs"), "fn main() {}\n")?;
     for name in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
-        std::fs::write(root.join(name), "frozen\n")?;
+        std::fs::write(inner_root.join(name), "frozen\n")?;
     }
-    let before = source_fingerprint(root)?;
-    std::fs::write(root.join("src/main.rs"), "fn main() { println!(\"x\"); }\n")?;
-    let after = source_fingerprint(root)?;
+    let before = source_fingerprint(inner_root)?;
+    std::fs::write(
+        inner_root.join("src/main.rs"),
+        "fn main() { println!(\"x\"); }\n",
+    )?;
+    let after = source_fingerprint(inner_root)?;
     assert_ne!(
         before.get("sha256").and_then(Value::as_str),
         after.get("sha256").and_then(Value::as_str)
@@ -91,19 +94,19 @@ fn given_changed_file_when_fingerprinted_then_digest_changes() -> TestResult {
 #[test]
 fn given_changed_embedded_catalog_when_fingerprinted_then_digest_binds_exact_bytes() -> TestResult {
     let root = tempfile::tempdir()?;
-    let root = root.path();
-    std::fs::create_dir_all(root.join("catalog"))?;
+    let inner_root = root.path();
+    std::fs::create_dir_all(inner_root.join("catalog"))?;
     for name in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
-        std::fs::write(root.join(name), "frozen\n")?;
+        std::fs::write(inner_root.join(name), "frozen\n")?;
     }
-    let catalog = root.join("catalog/aws-api.catalog");
+    let catalog = inner_root.join("catalog/aws-api.catalog");
     std::fs::write(&catalog, b"catalog-first")?;
-    let before = source_fingerprint(root)?;
+    let before = source_fingerprint(inner_root)?;
     std::fs::write(&catalog, b"catalog-second")?;
-    let changed = source_fingerprint(root)?;
+    let changed = source_fingerprint(inner_root)?;
     assert_ne!(before, changed);
     std::fs::write(&catalog, b"catalog-first")?;
-    assert_eq!(before, source_fingerprint(root)?);
+    assert_eq!(before, source_fingerprint(inner_root)?);
     Ok(())
 }
 

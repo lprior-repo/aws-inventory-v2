@@ -620,8 +620,11 @@ mod tests {
 
         source.truncate(at_limit);
         source.push_str(r#", "extra":?}}"#);
-        let root_bytes = source.get(root..).ok_or(DecodeError::Syntax)?.as_bytes();
-        assert!(matches!(parse(root_bytes), Err(DecodeError::Products)));
+        let resolved_root_bytes = source.get(root..).ok_or(DecodeError::Syntax)?.as_bytes();
+        assert!(matches!(
+            parse(resolved_root_bytes),
+            Err(DecodeError::Products)
+        ));
 
         source.truncate(at_limit);
         source.push_str(r#", "extra":null}}}"#);
@@ -674,7 +677,7 @@ mod tests {
         let value = parse(source.as_bytes())?.0;
         let extra = ["metadata", "terms", "extra"]
             .into_iter()
-            .try_fold(&value, |value, key| value.as_object()?.get(key))
+            .try_fold(&value, |item_value, key| item_value.as_object()?.get(key))
             .and_then(Value::as_object)
             .ok_or(DecodeError::Syntax)?;
         assert!(extra.is_empty());

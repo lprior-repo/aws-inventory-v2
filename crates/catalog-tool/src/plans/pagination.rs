@@ -201,7 +201,7 @@ fn maximum(value: &Value) -> Option<&Value> {
     trait_value(value, "smithy.api#range").and_then(|r| r.get("max"))
 }
 fn truncation(model: &Model<'_>, name: &str, member: &Value) -> bool {
-    let name = name.to_ascii_lowercase();
+    let inner_name = name.to_ascii_lowercase();
     let boolean = target(member).is_some_and(|t| {
         t == "smithy.api#Boolean"
             || model
@@ -211,7 +211,7 @@ fn truncation(model: &Model<'_>, name: &str, member: &Value) -> bool {
                 .and_then(Value::as_str)
                 == Some("boolean")
     });
-    boolean && (name.contains("truncated") || name.contains("more"))
+    boolean && (inner_name.contains("truncated") || inner_name.contains("more"))
 }
 fn validate_path(model: &Model<'_>, id: &str, path: &str) -> Result<(), Error> {
     if path.len() > 1024

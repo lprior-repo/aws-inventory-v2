@@ -25,6 +25,7 @@ const ALL_SECTIONS: [Section; 7] = [
 ];
 
 impl Section {
+    #[must_use]
     pub const fn kind(self) -> SectionKind {
         match self {
             Self::InventoryKeys => SectionKind::Records,

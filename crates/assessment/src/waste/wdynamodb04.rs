@@ -31,6 +31,7 @@ pub struct DynamoDbObservation {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn dynamodb_evidence_reference(
     check: CheckId,
     resource: &ResourceKey,
@@ -62,8 +63,8 @@ pub fn dynamodb_evidence_reference(
 #[cfg(not(inventory_verus))]
 fn hash_option_bool(hasher: &mut blake3::Hasher, value: Option<bool>) {
     match value {
-        Some(value) => {
-            hasher.update(&[1, u8::from(value)]);
+        Some(present_value) => {
+            hasher.update(&[1, u8::from(present_value)]);
         }
         None => {
             hasher.update(&[0]);
@@ -803,10 +804,10 @@ mod tests {
                 let stale_report =
                     encode_dynamodb_report(stale_view, &observation, Policy::standard())
                         .map_err(|error| TestCaseError::fail(format!("stale report: {error:?}")))?;
-                let stale_report: serde_json::Value = serde_json::from_str(&stale_report)
+                let inner_stale_report: serde_json::Value = serde_json::from_str(&stale_report)
                     .map_err(|error| TestCaseError::fail(format!("stale report JSON: {error}")))?;
                 prop_assert!(
-                    stale_report
+                    inner_stale_report
                         .get("dynamodb_hygiene")
                         .and_then(serde_json::Value::as_array)
                         .is_some_and(Vec::is_empty)
@@ -852,9 +853,9 @@ mod tests {
 
             let report = encode_dynamodb_report(&view, &observation, Policy::standard())
                 .map_err(|error| TestCaseError::fail(format!("report: {error:?}")))?;
-            let report: serde_json::Value = serde_json::from_str(&report)
+            let inner_report: serde_json::Value = serde_json::from_str(&report)
                 .map_err(|error| TestCaseError::fail(format!("report JSON: {error}")))?;
-            let items = report
+            let items = inner_report
                 .get("dynamodb_hygiene")
                 .and_then(serde_json::Value::as_array)
                 .ok_or_else(|| TestCaseError::fail("published hygiene array missing"))?;
@@ -924,8 +925,8 @@ mod tests {
                 let step_max = u64::try_from(threshold.saturating_add(1))
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let run = runner.run(&(0_u64..max, 0_u64..step_max), |(value, step)| {
-                    let value = i128::from(value);
-                    let Some(raised) = value.checked_add(i128::from(step)) else {
+                    let converted_value = i128::from(value);
+                    let Some(raised) = converted_value.checked_add(i128::from(step)) else {
                         return Err(TestCaseError::fail("generated value overflow"));
                     };
                     let evidence_at = |signal| match case.check {
@@ -936,7 +937,12 @@ mod tests {
                             stream(Some(0), Some(signal), Some(policy.lookback_ms()))
                         }
                     };
-                    assert_public_threshold(&view, case, evidence_at(value), value >= threshold)?;
+                    assert_public_threshold(
+                        &view,
+                        case,
+                        evidence_at(converted_value),
+                        converted_value >= threshold,
+                    )?;
                     assert_public_threshold(&view, case, evidence_at(raised), raised >= threshold)?;
                     Ok(())
                 });
@@ -1022,9 +1028,9 @@ mod tests {
             assert_eq!(accepted.len(), 2);
             let report = encode_dynamodb_report(&view, &observations, policy)
                 .must("complete assessment report with hygiene findings")?;
-            let report: serde_json::Value =
+            let inner_report: serde_json::Value =
                 serde_json::from_str(&report).must("valid published report JSON")?;
-            let published = published_hygiene(&report)?;
+            let published = published_hygiene(&inner_report)?;
             assert_eq!(published.len(), 2);
             for item in published {
                 assert!(json_field(item, "check_id")?.is_string());
@@ -1067,15 +1073,15 @@ mod tests {
                     .must("complete report for an isolated deployed finding")?;
                 let encoded_report = encode_dynamodb_report(&view, &observations, policy)
                     .must("repeat accepted case through report consumer")?;
-                let encoded_report: serde_json::Value =
+                let inner_encoded_report: serde_json::Value =
                     serde_json::from_str(&encoded_report).must("valid repeated report JSON")?;
                 assert_eq!(
-                    json_field(&encoded_report, "dynamodb_hygiene")?,
-                    json_field(&report, "dynamodb_hygiene")?
+                    json_field(&inner_encoded_report, "dynamodb_hygiene")?,
+                    json_field(&inner_report, "dynamodb_hygiene")?
                 );
-                let isolated_report: serde_json::Value =
+                let inner_isolated_report: serde_json::Value =
                     serde_json::from_str(&isolated_report).must("valid isolated report JSON")?;
-                let isolated_items = published_hygiene(&isolated_report)?;
+                let isolated_items = published_hygiene(&inner_isolated_report)?;
                 assert_eq!(isolated_items.len(), 1);
                 let isolated_item = first_published_item(isolated_items)?;
                 assert_eq!(json_field(isolated_item, "check_id")?, case.check.as_str());
@@ -1106,10 +1112,10 @@ mod tests {
                 )?];
                 let cross_report = encode_dynamodb_report(&view, &cross_signal, policy)
                     .must("complete report with mismatched DynamoDB signal")?;
-                let cross_report: serde_json::Value =
+                let inner_cross_report: serde_json::Value =
                     serde_json::from_str(&cross_report).must("valid mismatched report JSON")?;
                 assert!(
-                    json_field(&cross_report, "dynamodb_hygiene")?
+                    json_field(&inner_cross_report, "dynamodb_hygiene")?
                         .as_array()
                         .must("published hygiene array")?
                         .is_empty()
@@ -1239,10 +1245,10 @@ mod tests {
                 );
                 let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
                     .must("full report rejects mixed valid/adverse observations")?;
-                let adverse_report: serde_json::Value = serde_json::from_str(&adverse_report)
+                let inner_adverse_report: serde_json::Value = serde_json::from_str(&adverse_report)
                     .must("valid mixed adverse report JSON")?;
                 assert!(
-                    json_field(&adverse_report, "dynamodb_hygiene")?
+                    json_field(&inner_adverse_report, "dynamodb_hygiene")?
                         .as_array()
                         .must("published hygiene array")?
                         .is_empty()
@@ -1259,10 +1265,10 @@ mod tests {
             );
             let mixed_report = encode_dynamodb_report(&view, &mixed, policy)
                 .must("complete report rejects mixed signal batch")?;
-            let mixed_report: serde_json::Value =
+            let inner_mixed_report: serde_json::Value =
                 serde_json::from_str(&mixed_report).must("valid mixed batch report JSON")?;
             assert!(
-                json_field(&mixed_report, "dynamodb_hygiene")?
+                json_field(&inner_mixed_report, "dynamodb_hygiene")?
                     .as_array()
                     .must("published hygiene array")?
                     .is_empty()
@@ -1342,10 +1348,10 @@ mod tests {
                 );
                 let adverse_report = encode_dynamodb_report(&view, &adverse, policy)
                     .must("complete report after adverse observation")?;
-                let adverse_report: serde_json::Value =
+                let inner_adverse_report: serde_json::Value =
                     serde_json::from_str(&adverse_report).must("valid adverse report JSON")?;
                 assert!(
-                    json_field(&adverse_report, "dynamodb_hygiene")?
+                    json_field(&inner_adverse_report, "dynamodb_hygiene")?
                         .as_array()
                         .must("published hygiene array")?
                         .is_empty()
@@ -1354,9 +1360,9 @@ mod tests {
                     .must("bounded recovery after adverse observation")?;
                 let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
                     .must("complete recovered report after adverse observation")?;
-                let recovered_report: serde_json::Value =
+                let inner_recovered_report: serde_json::Value =
                     serde_json::from_str(&recovered_report).must("valid recovered report JSON")?;
-                let recovered_items = json_field(&recovered_report, "dynamodb_hygiene")?
+                let recovered_items = json_field(&inner_recovered_report, "dynamodb_hygiene")?
                     .as_array()
                     .must("published recovered hygiene array")?;
                 assert_eq!(recovered_items.len(), 1);
@@ -1372,9 +1378,9 @@ mod tests {
                 );
                 let mut no_interval = case.valid;
                 no_interval.observed_interval_ms = None;
-                let adverse = [deployed_observation(case, no_interval)?];
+                let resolved_adverse = [deployed_observation(case, no_interval)?];
                 assert!(
-                    recommendations_for_view(&view, &adverse, policy)
+                    recommendations_for_view(&view, &resolved_adverse, policy)
                         .must("bounded missing-interval observation")?
                         .is_empty()
                 );
@@ -1389,19 +1395,19 @@ mod tests {
                 );
                 let mut invalid = case.valid;
                 invalid.observed_interval_ms = Some(policy.lookback_ms().saturating_sub(1));
-                let adverse = [deployed_observation(case, invalid)?];
+                let stale_interval_ms = [deployed_observation(case, invalid)?];
                 assert!(
-                    recommendations_for_view(&view, &adverse, policy)
+                    recommendations_for_view(&view, &stale_interval_ms, policy)
                         .must("bounded short-interval observation")?
                         .is_empty()
                 );
-                let mut invalid = case.valid;
-                invalid.observed_interval_ms = Some(policy.lookback_ms().saturating_sub(1));
+                let mut next_invalid = case.valid;
+                next_invalid.observed_interval_ms = Some(policy.lookback_ms().saturating_sub(1));
                 let valid_observation = deployed_observation(case, case.valid)?;
-                let mut conflicting_adverse = deployed_observation(case, invalid)?;
+                let mut conflicting_adverse = deployed_observation(case, next_invalid)?;
                 conflicting_adverse.evidence_reference = valid_observation.evidence_reference;
-                let mixed = [valid_observation, conflicting_adverse];
-                let partial = recommendations_for_view(&view, &mixed, policy)
+                let next_mixed = [valid_observation, conflicting_adverse];
+                let partial = recommendations_for_view(&view, &next_mixed, policy)
                     .must("bounded conflicting duplicate observations")?;
                 assert!(partial.is_empty());
                 let recovered_observation = [deployed_observation(case, case.valid)?];
@@ -1462,22 +1468,22 @@ mod tests {
                         );
                     }
                 }
-                let forged = [forged];
+                let inner_forged = [forged];
                 assert!(
-                    recommendations_for_view(&view, &forged, policy)
+                    recommendations_for_view(&view, &inner_forged, policy)
                         .must("reject evidence inconsistent with provenance reference")?
                         .is_empty()
                 );
-                let forged_report = encode_dynamodb_report(&view, &forged, policy)
+                let forged_report = encode_dynamodb_report(&view, &inner_forged, policy)
                     .must("forged evidence report")?;
-                let forged_report: serde_json::Value =
+                let inner_forged_report: serde_json::Value =
                     serde_json::from_str(&forged_report).must("forged evidence report JSON")?;
-                assert!(published_hygiene(&forged_report)?.is_empty());
+                assert!(published_hygiene(&inner_forged_report)?.is_empty());
                 let mut short_scope = case.valid;
                 short_scope.dependency_scope_complete = false;
-                let adverse = [deployed_observation(case, short_scope)?];
+                let adverse_case = [deployed_observation(case, short_scope)?];
                 assert!(
-                    recommendations_for_view(&view, &adverse, policy)
+                    recommendations_for_view(&view, &adverse_case, policy)
                         .must("bounded incomplete-scope observation")?
                         .is_empty()
                 );

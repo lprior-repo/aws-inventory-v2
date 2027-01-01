@@ -203,10 +203,10 @@ fn given_more_than_a_page_when_paging_then_every_matching_row_arrives_once_in_or
         (first.len(), total, next),
         (PAGE_LIMIT, 1201, Some(PAGE_LIMIT))
     );
-    let (second, _, next) = page_of(&estate, &filter, PAGE_LIMIT);
-    assert_eq!(next, Some(PAGE_LIMIT * 2));
-    let (last, total, next) = page_of(&estate, &filter, PAGE_LIMIT * 2);
-    assert_eq!((last.len(), total, next), (201, 1201, None));
+    let (second, _, next_next) = page_of(&estate, &filter, PAGE_LIMIT);
+    assert_eq!(next_next, Some(PAGE_LIMIT * 2));
+    let (last, next_total, after_next) = page_of(&estate, &filter, PAGE_LIMIT * 2);
+    assert_eq!((last.len(), next_total, after_next), (201, 1201, None));
     let seen: Vec<_> = first
         .iter()
         .chain(&second)
@@ -222,11 +222,11 @@ fn test_catalog() -> Result<Catalog<'static>, inventory_core::catalog::CatalogEr
 }
 
 fn encode_fields(fields: impl IntoIterator<Item = (&'static str, Value)>) -> TestResult<Vec<u8>> {
-    let fields = fields
+    let inner_fields = fields
         .into_iter()
         .map(|(name, value)| (Key::Name(name.to_owned()), value))
         .collect();
-    Record::encode(&Value::Map(fields))
+    Record::encode(&Value::Map(inner_fields))
         .map(Record::into_bytes)
         .map_err(Into::into)
 }
@@ -346,22 +346,22 @@ fn given_incomplete_and_unresolved_route_associations_when_classified_then_reaso
         ),
         (1, 0, 1, 1)
     );
-    let incomplete = cache
+    let next_incomplete = cache
         .records
         .iter()
         .find(|row| row.id == "incomplete")
         .ok_or("missing incomplete outcome")?;
-    assert_eq!(incomplete.disposition, EstateDisposition::Unknown);
-    assert_eq!(incomplete.reason, EstateReason::IncompleteResource);
-    assert_eq!(incomplete.evidence.sources.len(), 1);
-    let unresolved = cache
+    assert_eq!(next_incomplete.disposition, EstateDisposition::Unknown);
+    assert_eq!(next_incomplete.reason, EstateReason::IncompleteResource);
+    assert_eq!(next_incomplete.evidence.sources.len(), 1);
+    let next_unresolved = cache
         .records
         .iter()
         .find(|row| row.id == "unresolved")
         .ok_or("missing unresolved outcome")?;
-    assert_eq!(unresolved.disposition, EstateDisposition::Unreadable);
-    assert_eq!(unresolved.reason, EstateReason::UnresolvedField);
-    assert_eq!(unresolved.evidence.sources.len(), 1);
+    assert_eq!(next_unresolved.disposition, EstateDisposition::Unreadable);
+    assert_eq!(next_unresolved.reason, EstateReason::UnresolvedField);
+    assert_eq!(next_unresolved.evidence.sources.len(), 1);
     Ok(())
 }
 
@@ -435,14 +435,14 @@ fn given_another_revision_when_checked_then_the_pass_is_stale() -> TestResult {
         assert!(!current.is_stale(&revision));
         assert!(current.is_stale(&None));
         assert!(Deployed::default().is_stale(&revision));
-        let mut snapshot = snapshot_of(&fixture).await?;
-        let mut again = snapshot.cache_generation().await?;
+        let mut resolved_snapshot = snapshot_of(&fixture).await?;
+        let mut again = resolved_snapshot.cache_generation().await?;
         if again == revision {
             fixture
                 .commit("seed", ACCOUNT, REGION, &[("shared", "root")], &[], 1)
                 .await?;
-            let mut snapshot = snapshot_of(&fixture).await?;
-            again = snapshot.cache_generation().await?;
+            let mut cached_snapshot = snapshot_of(&fixture).await?;
+            again = cached_snapshot.cache_generation().await?;
         }
         assert!(current.is_stale(&again));
         drop(fixture.finish().await);

@@ -303,17 +303,20 @@ fn resolved_edge_retains_reference_selector_and_links_only_canonical_in_view_end
             "i-target",
         )?,
     ])?;
-    let source = reference_support::endpoint("i-source")?;
-    let target = reference_support::endpoint("i-target")?;
+    let resolved_source = reference_support::endpoint("i-source")?;
+    let resolved_target = reference_support::endpoint("i-target")?;
     let composite_edge = ReferenceOutcome::resolved(
-        source,
+        resolved_source,
         "attached-to",
         EdgeSource::ReviewedRule,
         composite,
-        target,
+        resolved_target,
         &["composite-claim"],
     )?;
-    let composite_nodes = [source.resource_key()?, target.resource_key()?];
+    let composite_nodes = [
+        resolved_source.resource_key()?,
+        resolved_target.resource_key()?,
+    ];
     let composite_html = render(&composite_nodes, &[composite_edge], RenderLimits::maximum())?;
     expect(
         composite_html.contains("data-reference-components=\"2\""),

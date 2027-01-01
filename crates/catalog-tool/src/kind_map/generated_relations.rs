@@ -74,14 +74,14 @@ fn parse(line: &str, index: usize) -> Result<Option<super::ReviewedRelation>, Ki
     match (source, target, labels) {
         (
             (Some(tag @ ("relation" | "relation-held")), Some(kind), Some(path)),
-            (Some(target), Some(target_path)),
+            (Some(present_target), Some(target_path)),
             (Some(relation), Some(scope), None),
         ) => {
             let row = rows::relation(
                 RelationMapping {
                     source_kind: kind,
                     source: RelationSource::SelectedOutput(RelationPath::Fields(path)),
-                    target_kind: target,
+                    target_kind: present_target,
                     target: RelationTarget::SelectedOutput(RelationPath::Fields(target_path)),
                     relation,
                     scope,

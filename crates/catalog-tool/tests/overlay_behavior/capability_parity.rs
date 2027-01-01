@@ -59,10 +59,10 @@ fn branch(name: &str, value: Option<&str>) -> Result<ExecutionBranch, overlay::N
         emission: None,
         row_policy: None,
         fixed: value
-            .map(|value| {
+            .map(|item_value| {
                 Ok::<_, overlay::NameError>((
                     MemberPath::new("Scope")?,
-                    FixedValue::String(value.into()),
+                    FixedValue::String(item_value.into()),
                 ))
             })
             .transpose()?
@@ -427,8 +427,8 @@ fn given_noncallable_common_producer_when_every_branch_overrides_then_only_effec
         .and_then(serde_json::Value::as_object_mut)
         .ok_or("scope")?
         .insert("target".into(), serde_json::json!("smithy.api#String"));
-    let model = serde_json::to_string(&model)?;
-    let given = fixture(&model, "")?;
+    let resolved_model = serde_json::to_string(&model)?;
+    let given = fixture(&resolved_model, "")?;
     for fixed in [true, false] {
         let mut plan = parent()?;
         plan.bind.insert(

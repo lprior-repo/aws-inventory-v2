@@ -174,15 +174,15 @@ mod tests {
             second in prop::collection::vec((0_u8..5, 0_u8..4, 0_u8..6), 0..80),
             candidates in prop::collection::vec(0_u8..8, 0..40),
         ) {
-            let first: Vec<_> = first.into_iter().map(generated_row).collect();
-            let second: Vec<_> = second.into_iter().map(generated_row).collect();
+            let first_iter: Vec<_> = first.into_iter().map(generated_row).collect();
+            let second_iter: Vec<_> = second.into_iter().map(generated_row).collect();
             let options: Vec<_> = candidates
                 .into_iter()
                 .map(|value| format!("value-{value}"))
                 .collect();
             let mut rank = FacetRank::default();
 
-            for rows in [&first, &second] {
+            for rows in [&first_iter, &second_iter] {
                 rank.learn(rows);
                 for facet in FACETS {
                     prop_assert_eq!(

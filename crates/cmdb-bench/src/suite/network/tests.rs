@@ -154,10 +154,10 @@ async fn sequential_pool_reuse_and_small_connection_budget_complete() -> SuiteRe
             response_delay_ms: 1,
             ..warm
         };
-        let observed = run(&pressure, &context)
+        let next_observed = run(&pressure, &context)
             .await
             .map_err(|error| format!("{}: {error}", pressure.metadata().id))?;
-        check(observed.operations == 16, "small budget lost requests")?;
+        check(next_observed.operations == 16, "small budget lost requests")?;
     }
     Ok(())
 }

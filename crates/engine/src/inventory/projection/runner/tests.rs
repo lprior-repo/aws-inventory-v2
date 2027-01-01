@@ -225,8 +225,8 @@ impl inventory_graph::GraphBackend for RebuildGraph {
         E: From<GraphError> + Send,
     {
         use futures_util::TryStreamExt;
-        let mut pages = std::pin::pin!(pages);
-        while pages.try_next().await?.is_some() {}
+        let mut inner_pages = std::pin::pin!(pages);
+        while inner_pages.try_next().await?.is_some() {}
         Ok(())
     }
 

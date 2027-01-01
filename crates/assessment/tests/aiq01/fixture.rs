@@ -248,9 +248,9 @@ pub(super) fn snapshot_with_scopes(
         .collect::<Vec<_>>();
     let mut tag_bytes = Vec::new();
     let mut tag_encoder = minicbor::Encoder::new(&mut tag_bytes);
-    if let Some(encoded_tags) = encoded_tags {
-        tag_encoder.array(u64::try_from(encoded_tags.len())?)?;
-        for encoded in encoded_tags {
+    if let Some(present_encoded_tags) = encoded_tags {
+        tag_encoder.array(u64::try_from(present_encoded_tags.len())?)?;
+        for encoded in present_encoded_tags {
             tag_encoder.bytes(encoded)?;
         }
     } else {
@@ -345,13 +345,13 @@ fn seal(sections: Vec<(SectionKind, u32, Vec<u8>)>) -> Result<Vec<u8>, Box<dyn E
         let frames = sections
             .iter()
             .zip(&offsets)
-            .map(|((kind, count, bytes), offset)| {
+            .map(|((kind, count, bytes), item_offset)| {
                 Ok(SectionFrame {
                     kind: *kind,
                     version: 1,
                     codec: SectionCodec::Cbor,
                     count: *count,
-                    offset: *offset,
+                    offset: *item_offset,
                     length: u64::try_from(bytes.len())?,
                     digest: Sha256::digest(bytes).into(),
                 })
@@ -360,8 +360,8 @@ fn seal(sections: Vec<(SectionKind, u32, Vec<u8>)>) -> Result<Vec<u8>, Box<dyn E
         let file_length = sections
             .iter()
             .zip(&offsets)
-            .try_fold(0_u64, |_, ((_, _, bytes), offset)| {
-                offset.checked_add(u64::try_from(bytes.len()).ok()?)
+            .try_fold(0_u64, |_, ((_, _, bytes), item_offset)| {
+                item_offset.checked_add(u64::try_from(bytes.len()).ok()?)
             })
             .ok_or_else(|| io::Error::other("snapshot fixture length overflow"))?;
         let directory = SectionDirectory::build(REQUIRED_BITMAP, frames, file_length)?;

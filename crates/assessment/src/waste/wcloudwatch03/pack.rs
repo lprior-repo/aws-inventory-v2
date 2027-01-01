@@ -18,20 +18,23 @@ impl SubjectKey {
         region: impl Into<String>,
         resource_id: impl Into<String>,
     ) -> Option<Self> {
-        let account = account.into();
-        let region = region.into();
-        let resource_id = resource_id.into();
+        let inner_account = account.into();
+        let inner_region = region.into();
+        let inner_resource_id = resource_id.into();
         const MAX_LEN: usize = 512;
-        if account.is_empty() || region.is_empty() || resource_id.is_empty() {
+        if inner_account.is_empty() || inner_region.is_empty() || inner_resource_id.is_empty() {
             return None;
         }
-        if account.len() > MAX_LEN || region.len() > MAX_LEN || resource_id.len() > MAX_LEN {
+        if inner_account.len() > MAX_LEN
+            || inner_region.len() > MAX_LEN
+            || inner_resource_id.len() > MAX_LEN
+        {
             return None;
         }
         Some(Self {
-            account,
-            region,
-            resource_id,
+            account: inner_account,
+            region: inner_region,
+            resource_id: inner_resource_id,
         })
     }
 }
@@ -60,6 +63,7 @@ pub struct Finding {
 }
 
 impl Finding {
+    #[must_use]
     pub fn cleanup_blocked(&self, classification: Classification) -> bool {
         matches!(
             classification,
@@ -91,6 +95,7 @@ fn classified_amount(classification: Classification) -> Option<i128> {
     }
 }
 
+#[must_use]
 pub fn evaluate_pack(inputs: &[PackInput], policy: CloudWatchPolicy) -> PackOutcome {
     if inputs.len() > MAX_PACK_ITEMS {
         return PackOutcome::Rejected(PackRejection::TooManyItems);

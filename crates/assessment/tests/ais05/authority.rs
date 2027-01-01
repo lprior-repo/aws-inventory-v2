@@ -249,7 +249,7 @@ fn reload_requires_complete_current_authority_and_replays_the_traceable_edge() -
         InvalidAuthority::ZeroAuthorityGeneration,
         InvalidAuthority::ZeroGenerations,
     ] {
-        let authority = case.snapshot(entries.len())?;
+        let resolved_authority = case.snapshot(entries.len())?;
         if matches!(
             case,
             InvalidAuthority::DuplicateResourceScope
@@ -259,7 +259,7 @@ fn reload_requires_complete_current_authority_and_replays_the_traceable_edge() -
                 | InvalidAuthority::MismatchedCompleteGeneration
         ) {
             assert!(
-                authority
+                resolved_authority
                     .as_ref()
                     .ok_or("structural case lacks authority")?
                     .encode()
@@ -269,15 +269,20 @@ fn reload_requires_complete_current_authority_and_replays_the_traceable_edge() -
             assert_traceable_edge(&pins.reload(&directory, &file, &entries)?)?;
             continue;
         }
-        let (invalid_directory, invalid_file) =
-            committed_snapshot_with_authority(&entries, &grants, 1, &edges, authority.as_ref())?;
+        let (invalid_directory, invalid_file) = committed_snapshot_with_authority(
+            &entries,
+            &grants,
+            1,
+            &edges,
+            resolved_authority.as_ref(),
+        )?;
         for kind in [SectionKind::Records, SectionKind::Edges] {
             assert_eq!(
                 invalid_directory.verify(kind, &invalid_file)?,
                 directory.verify(kind, &file)?
             );
         }
-        let rejected = if authority.is_some() {
+        let rejected = if resolved_authority.is_some() {
             SnapshotPins::new(&invalid_directory)?.reload(
                 &invalid_directory,
                 &invalid_file,
@@ -433,9 +438,9 @@ fn mixed_scope_generations_with_retired_competitor_preserve_the_traceable_edge()
     assert_mixed_authority_rejected(&entries, &edges, &single_miss)?;
 
     let mut stale_generation = advanced;
-    let latest = latest_sweep(&mut stale_generation, 1)?;
-    latest.authority_complete = false;
-    latest.authority_generation = 7;
+    let resolved_latest = latest_sweep(&mut stale_generation, 1)?;
+    resolved_latest.authority_complete = false;
+    resolved_latest.authority_generation = 7;
     assert_mixed_authority_rejected(&entries, &edges, &stale_generation)
 }
 

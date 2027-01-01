@@ -59,8 +59,8 @@ fn covered_scopes(
         .coverage()
         .scopes()
         .iter()
-        .filter(|scope| account.is_none_or(|account| scope.account() == account))
-        .filter(|scope| region.is_none_or(|region| scope.region() == region))
+        .filter(|scope| account.is_none_or(|item_account| scope.account() == item_account))
+        .filter(|scope| region.is_none_or(|item_region| scope.region() == item_region))
         .map(|scope| (scope.account().clone(), scope.region().clone()))
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -156,7 +156,7 @@ pub(crate) fn answer_json(
         "scopes": answer
             .scopes
             .iter()
-            .map(|(account, region)| json!({"account_id": account.as_str(), "region": region.as_str()}))
+            .map(|(item_account, item_region)| json!({"account_id": item_account.as_str(), "region": item_region.as_str()}))
             .collect::<Vec<_>>(),
         "evidence_ids": evidence_ids,
         "provenance": {

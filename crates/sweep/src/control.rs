@@ -96,14 +96,14 @@ impl Progress {
 }
 
 fn queue_event(pending: Option<u64>, in_flight: usize) -> Option<ProgressEvent> {
-    let pending = pending?;
-    let Ok(in_flight) = u32::try_from(in_flight) else {
+    let resolved_pending = pending?;
+    let Ok(converted_in_flight) = u32::try_from(in_flight) else {
         tracing::error!(in_flight, "scheduler exceeds progress counter range");
         return None;
     };
     Some(ProgressEvent::Queue {
-        pending: pending.saturating_sub(u64::from(in_flight)),
-        in_flight,
+        pending: resolved_pending.saturating_sub(u64::from(converted_in_flight)),
+        in_flight: converted_in_flight,
     })
 }
 

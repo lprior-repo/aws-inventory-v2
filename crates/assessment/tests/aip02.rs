@@ -1089,8 +1089,8 @@ fn typed_rates_preserve_source_dates_and_leave_unmatched_dimensions_unpriced()
                 {
                     let hourly_rate = offer
                         .rates_at(day)
-                        .find(|rate| rate.amount().currency() == currency)
-                        .and_then(|rate| rate.as_rate())
+                        .find(|item_rate| item_rate.amount().currency() == currency)
+                        .and_then(|item_rate| item_rate.as_rate())
                         .ok_or("missing typed hourly rate")?;
                     let priced = price_quantity(hourly_rate, quantity)?;
                     assert_eq!(
@@ -1197,8 +1197,8 @@ fn interval_assignment_uses_effective_order_not_aws_key_order() {
     let offer = index
         .sku(SKU, &aws_test_dimensions())
         .expect("matching SKU is indexed");
-    let projection = |offer: &SkuOffer| {
-        offer
+    let projection = |next_offer: &SkuOffer| {
+        next_offer
             .rates()
             .iter()
             .map(|rate| {

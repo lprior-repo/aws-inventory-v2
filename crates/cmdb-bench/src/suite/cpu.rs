@@ -181,18 +181,14 @@ impl Case {
     }
 
     fn description(&self) -> (String, &'static str, String) {
-        match self {
+        let name = self.case_name();
+        let (unit, description) = match self {
             Self::Record {
                 operation,
                 fields,
                 payload,
                 shape,
             } => (
-                format!(
-                    "record_{}/fields={fields}/payload={payload}/shape={}",
-                    operation.name(),
-                    shape.name()
-                ),
                 "records",
                 format!(
                     "Production Record {} on {fields} {} fields with {payload}-byte payloads",
@@ -200,71 +196,36 @@ impl Case {
                     shape.name()
                 ),
             ),
-            Self::RecordBuilder { fields, payload } => (
-                format!("record_builder/fields={fields}/payload={payload}"),
+            Self::RecordBuilder { .. } => (
                 "records",
                 "Production bounded RecordBuilder, compared with canonical Record::encode".into(),
             ),
-            Self::Lookup {
-                fields,
-                payload,
-                position,
-            } => (
-                format!(
-                    "record_lookup/fields={fields}/payload={payload}/position={}",
-                    position.name()
-                ),
+            Self::Lookup { .. } => (
                 "lookups",
                 "Production MapRef::get_field; exact expected value or absence".into(),
             ),
-            Self::KeyDigest { id_bytes } => (
-                format!("resource_key_digest/id_bytes={id_bytes}"),
+            Self::KeyDigest { .. } => (
                 "keys",
                 "Production resource identity BLAKE3 digest on a validated key".into(),
             ),
-            Self::Tags {
-                count,
-                value_chars,
-                order,
-                unicode,
-            } => (
-                format!(
-                    "tag_normalize/count={count}/chars={value_chars}/order={}/unicode={unicode}",
-                    order.name()
-                ),
+            Self::Tags { .. } => (
                 "snapshots",
                 "Production tag validation, owned-input cloning, sorting and snapshot construction"
                     .into(),
             ),
-            Self::Trust {
-                statements,
-                principals,
-                encoded,
-            } => (
-                format!(
-                    "iam_trust/statements={statements}/principals={principals}/encoded={encoded}"
-                ),
+            Self::Trust { .. } => (
                 "policies",
                 "Production IAM trust summary, including URL decoding and JSON parsing".into(),
             ),
-            Self::GraphNode {
-                id_bytes,
-                name_chars,
-                escaping,
-            } => (
-                format!(
-                    "graph_node_query/id_bytes={id_bytes}/name_chars={name_chars}/escaping={escaping}"
-                ),
+            Self::GraphNode { .. } => (
                 "queries",
                 "Production graph node upsert query encoding, identity digest and escaping".into(),
             ),
-            Self::GraphEdges { edges, id_bytes } => (
-                format!("graph_edge_query/edges={edges}/id_bytes={id_bytes}"),
+            Self::GraphEdges { .. } => (
                 "queries",
                 "Production bounded incident-edge replacement query construction".into(),
             ),
             Self::Catalog { operation } => (
-                format!("catalog/{}", operation.name()),
                 "batches",
                 format!(
                     "Production compiled runtime catalog {}; exact whole-catalog work counters",
@@ -272,15 +233,71 @@ impl Case {
                 ),
             ),
             #[cfg(feature = "desktop")]
+            Self::Hierarchy { .. } => (
+                "layouts",
+                "Production CMDB account/region/service/kind hierarchy layout".into(),
+            ),
+        };
+        (name, unit, description)
+    }
+
+    fn case_name(&self) -> String {
+        match self {
+            Self::Record {
+                operation,
+                fields,
+                payload,
+                shape,
+            } => format!(
+                "record_{}/fields={fields}/payload={payload}/shape={}",
+                operation.name(),
+                shape.name()
+            ),
+            Self::RecordBuilder { fields, payload } => {
+                format!("record_builder/fields={fields}/payload={payload}")
+            }
+            Self::Lookup {
+                fields,
+                payload,
+                position,
+            } => format!(
+                "record_lookup/fields={fields}/payload={payload}/position={}",
+                position.name()
+            ),
+            Self::KeyDigest { id_bytes } => format!("resource_key_digest/id_bytes={id_bytes}"),
+            Self::Tags {
+                count,
+                value_chars,
+                order,
+                unicode,
+            } => format!(
+                "tag_normalize/count={count}/chars={value_chars}/order={}/unicode={unicode}",
+                order.name()
+            ),
+            Self::Trust {
+                statements,
+                principals,
+                encoded,
+            } => format!(
+                "iam_trust/statements={statements}/principals={principals}/encoded={encoded}"
+            ),
+            Self::GraphNode {
+                id_bytes,
+                name_chars,
+                escaping,
+            } => format!(
+                "graph_node_query/id_bytes={id_bytes}/name_chars={name_chars}/escaping={escaping}"
+            ),
+            Self::GraphEdges { edges, id_bytes } => {
+                format!("graph_edge_query/edges={edges}/id_bytes={id_bytes}")
+            }
+            Self::Catalog { operation } => format!("catalog/{}", operation.name()),
+            #[cfg(feature = "desktop")]
             Self::Hierarchy {
                 nodes,
                 accounts,
                 regions,
-            } => (
-                format!("hierarchy/nodes={nodes}/accounts={accounts}/regions={regions}"),
-                "layouts",
-                "Production CMDB account/region/service/kind hierarchy layout".into(),
-            ),
+            } => format!("hierarchy/nodes={nodes}/accounts={accounts}/regions={regions}"),
         }
     }
 }
@@ -296,43 +313,47 @@ pub(crate) fn cases(profile: Profile) -> Vec<Case> {
 fn record_cases(profile: Profile) -> Vec<Case> {
     let (fields, payloads, shapes) = dimensions(profile);
     let mut cases = Vec::new();
-    for &fields in fields {
+    for &current_fields in fields {
         for &payload in payloads {
-            for &shape in shapes {
-                if shape == Shape::Mixed && fields < 4 {
-                    continue;
-                }
-                for operation in record_operations() {
-                    if operation == RecordOperation::HashExcludeHalf && fields < 4 {
-                        continue;
-                    }
-                    cases.push(Case::Record {
-                        operation,
-                        fields,
-                        payload,
-                        shape,
-                    });
-                }
-            }
-            cases.push(Case::RecordBuilder { fields, payload });
-            for position in [
-                Position::First,
-                Position::Middle,
-                Position::Last,
-                Position::Missing,
-            ] {
-                if fields < 4 && matches!(position, Position::Middle | Position::Last) {
-                    continue;
-                }
-                cases.push(Case::Lookup {
-                    fields,
-                    payload,
-                    position,
-                });
-            }
+            append_record_cases(&mut cases, current_fields, payload, shapes);
         }
     }
     cases
+}
+
+fn append_record_cases(cases: &mut Vec<Case>, fields: u16, payload: u16, shapes: &[Shape]) {
+    for &shape in shapes {
+        if shape == Shape::Mixed && fields < 4 {
+            continue;
+        }
+        for operation in record_operations() {
+            if operation == RecordOperation::HashExcludeHalf && fields < 4 {
+                continue;
+            }
+            cases.push(Case::Record {
+                operation,
+                fields,
+                payload,
+                shape,
+            });
+        }
+    }
+    cases.push(Case::RecordBuilder { fields, payload });
+    for position in [
+        Position::First,
+        Position::Middle,
+        Position::Last,
+        Position::Missing,
+    ] {
+        if fields < 4 && matches!(position, Position::Middle | Position::Last) {
+            continue;
+        }
+        cases.push(Case::Lookup {
+            fields,
+            payload,
+            position,
+        });
+    }
 }
 
 fn dimensions(profile: Profile) -> (&'static [u16], &'static [u16], &'static [Shape]) {

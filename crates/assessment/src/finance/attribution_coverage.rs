@@ -91,10 +91,12 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
         decision::aggregate_totals(&self.key_totals, graph_complete)
     }
 
+    #[must_use]
     pub const fn source(&self) -> AttributionCoverageSource<'source, 'rows, 'line> {
         self.source
     }
 
+    #[must_use]
     pub const fn source_bill(&self) -> Option<&'source BillReconciliation<'source, 'line>> {
         match self.source {
             AttributionCoverageSource::Reconciled(bill) => Some(bill),
@@ -102,6 +104,7 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
         }
     }
 
+    #[must_use]
     pub const fn observed_empty_file(&self) -> Option<&'source BillFile<'rows, 'line>> {
         match self.source {
             AttributionCoverageSource::Reconciled(_) => None,
@@ -109,6 +112,7 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
         }
     }
 
+    #[must_use]
     pub const fn observed_empty_file_id(&self) -> Option<&'source str> {
         match self.source {
             AttributionCoverageSource::Reconciled(_) => None,
@@ -116,6 +120,7 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
         }
     }
 
+    #[must_use]
     pub const fn observed_empty_checksum(&self) -> Option<[u8; 32]> {
         match self.source {
             AttributionCoverageSource::Reconciled(_) => None,
@@ -136,14 +141,17 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
             .map(BillReconciliation::evidence_qualification)
     }
 
+    #[must_use]
     pub const fn graph_coverage(&self) -> Option<SnapshotCoverage> {
         self.graph_coverage
     }
 
+    #[must_use]
     pub const fn is_complete_attribution(&self) -> Option<bool> {
         self.complete_attribution
     }
 
+    #[must_use]
     pub const fn is_provisional(&self) -> Option<bool> {
         match self.source {
             AttributionCoverageSource::Reconciled(_) => Some(true),

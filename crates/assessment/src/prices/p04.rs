@@ -139,18 +139,23 @@ record! {
 }
 
 impl<'a> Ec2Price<'a> {
+    #[must_use]
     pub const fn amount(self) -> Money {
         self.amount
     }
+    #[must_use]
     pub const fn rate(self) -> &'a IndexedRate {
         self.rate.rate()
     }
+    #[must_use]
     pub const fn offer(self) -> &'a SkuOffer {
         self.rate.offer()
     }
+    #[must_use]
     pub const fn source(self) -> &'a PriceIndex {
         self.rate.source()
     }
+    #[must_use]
     pub const fn hourly_rate(self) -> Money {
         self.priced_rate
     }
@@ -441,16 +446,18 @@ fn hourly_anchor<'offer>(
             });
         }
     }
-    anchor_candidate.ok_or(if hourly_rate {
-        Ec2PriceError::Unpriced
-    } else if offer.rates().iter().any(|rate| {
-        rate.term_type() == EC2_TERM
-            && rate.amount().currency() == query.currency
-            && rate.effective_interval().contains_instant(query.at)
-    }) {
-        Ec2PriceError::UnitMismatch
-    } else {
-        Ec2PriceError::Unpriced
+    anchor_candidate.ok_or_else(|| {
+        if hourly_rate {
+            Ec2PriceError::Unpriced
+        } else if offer.rates().iter().any(|rate| {
+            rate.term_type() == EC2_TERM
+                && rate.amount().currency() == query.currency
+                && rate.effective_interval().contains_instant(query.at)
+        }) {
+            Ec2PriceError::UnitMismatch
+        } else {
+            Ec2PriceError::Unpriced
+        }
     })
 }
 
@@ -530,9 +537,11 @@ fn map_item_pricing_error(error: ItemPricingError) -> Ec2PriceError {
         ItemPricingError::Tiered(TieredPriceError::AllocationFailed) => {
             Ec2PriceError::AllocationFailure
         }
-        ItemPricingError::Tiered(error) => Ec2PriceError::Tier(error),
+        ItemPricingError::Tiered(tiered_error) => Ec2PriceError::Tier(tiered_error),
         ItemPricingError::Calculation(PriceError::UnitMismatch) => Ec2PriceError::UnitMismatch,
-        ItemPricingError::Calculation(error) => Ec2PriceError::Tier(TieredPriceError::Price(error)),
+        ItemPricingError::Calculation(calculation_error) => {
+            Ec2PriceError::Tier(TieredPriceError::Price(calculation_error))
+        }
         _ => Ec2PriceError::Unpriced,
     }
 }

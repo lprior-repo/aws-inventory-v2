@@ -76,12 +76,12 @@ fn given_reviewed_rule_for_a_different_target_when_compiled_then_the_model_edge_
     let targets = catalog
         .relationships()
         .iter()
-        .filter(|rule| rule.source_path.as_ref() == path)
-        .map(|rule| {
+        .filter(|item_rule| item_rule.source_path.as_ref() == path)
+        .map(|item_rule| {
             (
-                rule.target_kind.as_str(),
-                rule.relation.as_str(),
-                rule.edge_source,
+                item_rule.target_kind.as_str(),
+                item_rule.relation.as_str(),
+                item_rule.edge_source,
             )
         })
         .collect::<Vec<_>>();

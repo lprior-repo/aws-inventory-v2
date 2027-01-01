@@ -94,11 +94,11 @@ pub(super) async fn assert_resources(
         check_eq!(resource.key.kind.as_str(), KIND);
         actual.push((id.to_owned(), name.to_owned(), kind.to_owned()));
     }
-    let expected = expected
+    let inner_expected = expected
         .iter()
         .map(|(id, name, kind)| ((*id).to_owned(), (*name).to_owned(), (*kind).to_owned()))
         .collect::<Vec<_>>();
-    check_eq!(actual, expected);
+    check_eq!(actual, inner_expected);
     Ok(())
 }
 
@@ -120,8 +120,8 @@ pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: Fiel
         .resources
         .iter()
         .map(|resource| {
-            let owner = match resource.record.root().get_field(owner)? {
-                Some(ValueRef::Text(owner)) => owner,
+            let resolved_owner = match resource.record.root().get_field(owner)? {
+                Some(ValueRef::Text(text_owner)) => text_owner,
                 _ => anyhow::bail!("nested owner was not retained on the instance"),
             };
             Ok((
@@ -129,7 +129,7 @@ pub(super) async fn assert_nested_resources(database: &TestDatabase, owner: Fiel
                 resource.key.region.as_str(),
                 resource.key.kind.as_str(),
                 resource.key.id.as_str(),
-                owner,
+                resolved_owner,
             ))
         })
         .collect::<Result<Vec<_>>>()?;

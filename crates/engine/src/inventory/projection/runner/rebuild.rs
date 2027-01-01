@@ -16,7 +16,7 @@ pub(super) fn validate(graph: &str, endpoint: &str, limit: u16) -> Result<(), Pr
 pub(super) fn entry_graph_error(error: GraphError) -> EntryError {
     match error {
         GraphError::Transport(_) | GraphError::Timeout => EntryError::Offline,
-        error => EntryError::Projection(error.into()),
+        matched_error => EntryError::Projection(matched_error.into()),
     }
 }
 
@@ -106,18 +106,18 @@ async fn project_resources<G: GraphBackend>(
     pass: RebuildPass,
 ) -> Result<(), EntryError> {
     stream::iter(page.into_iter().map(Ok::<_, EntryError>))
-        .try_fold(snapshot, |snapshot, resource| async move {
+        .try_fold(snapshot, |item_snapshot, resource| async move {
             match pass {
                 RebuildPass::Nodes => {
                     let key = resource.key.clone();
                     client.upsert_node(&node_row(resource)).await?;
-                    project_tags(snapshot, client, &key, limit).await?;
+                    project_tags(item_snapshot, client, &key, limit).await?;
                 }
                 RebuildPass::Edges => {
-                    deliver_incident_edges(snapshot, client, &resource.key, limit).await?;
+                    deliver_incident_edges(item_snapshot, client, &resource.key, limit).await?;
                 }
             }
-            Ok(snapshot)
+            Ok(item_snapshot)
         })
         .await?;
     Ok(())

@@ -172,6 +172,7 @@ impl<'a> OrganizationPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&OrganizationProjection<'a>> {
         self.projection.as_ref()
     }

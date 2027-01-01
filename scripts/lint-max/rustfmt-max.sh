@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec cargo fmt --all --check

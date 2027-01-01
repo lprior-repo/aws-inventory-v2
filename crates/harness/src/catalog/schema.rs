@@ -51,24 +51,25 @@ fn insert_boundaries(value: &str, upper_run: bool) -> String {
     let characters: Vec<char> = value.chars().collect();
     let mut out = String::new();
     for (index, character) in characters.iter().enumerate() {
-        if index > 0 {
-            let previous = characters.get(index.saturating_sub(1)).copied();
-            let next = characters.get(index.saturating_add(1)).copied();
-            let boundary = if upper_run {
-                previous.is_some_and(|value| value.is_ascii_uppercase())
-                    && character.is_ascii_uppercase()
-                    && next.is_some_and(|value| value.is_ascii_lowercase())
-            } else {
-                previous.is_some_and(|value| value.is_ascii_lowercase() || value.is_ascii_digit())
-                    && character.is_ascii_uppercase()
-            };
-            if boundary {
-                out.push('_');
-            }
+        if index > 0 && character.is_ascii_uppercase() && is_boundary(&characters, index, upper_run)
+        {
+            out.push('_');
         }
         out.push(*character);
     }
     out
+}
+
+fn is_boundary(characters: &[char], index: usize, upper_run: bool) -> bool {
+    let previous = characters.get(index.saturating_sub(1));
+    if upper_run {
+        previous.is_some_and(char::is_ascii_uppercase)
+            && characters
+                .get(index.saturating_add(1))
+                .is_some_and(char::is_ascii_lowercase)
+    } else {
+        previous.is_some_and(|item| item.is_ascii_lowercase() || item.is_ascii_digit())
+    }
 }
 
 pub fn valid_column(column: &str) -> bool {
@@ -97,8 +98,7 @@ pub(super) fn optional_pointers(
     let values = schema
         .get(field)
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+        .map_or_else(Default::default, Vec::as_slice);
     decoded_pointers(values, field).collect()
 }
 
@@ -132,7 +132,7 @@ pub fn escape(value: &str) -> String {
 pub fn normalize(value: &str) -> String {
     value
         .chars()
-        .filter(|character| character.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .flat_map(char::to_lowercase)
         .collect()
 }

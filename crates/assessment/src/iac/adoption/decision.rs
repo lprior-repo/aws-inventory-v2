@@ -94,6 +94,7 @@ pub enum Adoption {
             && declaration_match == DeclarationMatch::None),
     )
 )]
+#[must_use]
 pub fn classify_source(coverage: SourceCoverage, declaration_match: DeclarationMatch) -> Adoption {
     match (coverage, declaration_match) {
         (SourceCoverage::Complete, DeclarationMatch::Exact) => Adoption::Adopted,

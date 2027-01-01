@@ -55,9 +55,9 @@ fn snapshot_with_coverage(
     EndpointEvidenceSet::encode_records(entries, coverage, &mut Encoder::new(&mut file))?;
     let records_frame = snapshot_frame(SectionKind::Records, entries.len(), offset, &file)?;
     let authority = census::complete(u32::try_from(entries.len())?, 7);
-    let offset = file.len();
+    let next_offset = file.len();
     file.extend_from_slice(&authority.encode()?);
-    let authority_frame = snapshot_frame(SectionKind::Authority, 1, offset, &file)?;
+    let authority_frame = snapshot_frame(SectionKind::Authority, 1, next_offset, &file)?;
     let directory = SectionDirectory::build(
         0x70,
         vec![edges_frame, records_frame, authority_frame],
@@ -393,11 +393,11 @@ fn bound_context_must_belong_to_the_committed_observation() -> Result<(), Box<dy
         &Exclusions::none(),
         None,
     )?;
-    let root_only = BoundContext::new(&root_only)?;
-    let field_only = BoundContext::new(&field_only)?;
-    let foreign = BoundContext::new(&foreign)?;
-    let exact = BoundContext::new(&exact)?;
-    let contexts = [root_only, exact];
+    let resolved_root_only = BoundContext::new(&root_only)?;
+    let resolved_field_only = BoundContext::new(&field_only)?;
+    let resolved_foreign = BoundContext::new(&foreign)?;
+    let resolved_exact = BoundContext::new(&exact)?;
+    let contexts = [resolved_root_only, resolved_exact];
     let records = [
         source_evidence,
         EndpointEvidence::new(&target_record, &contexts),
@@ -414,23 +414,23 @@ fn bound_context_must_belong_to_the_committed_observation() -> Result<(), Box<dy
             Some(to)
         );
     }
-    let replaced = [exact, exact];
-    let misbound = [root_only, foreign];
+    let replaced = [resolved_exact, resolved_exact];
+    let misbound = [resolved_root_only, resolved_foreign];
     for invalid in [
         replaced.as_slice(),
         misbound.as_slice(),
-        std::slice::from_ref(&exact),
+        std::slice::from_ref(&resolved_exact),
     ] {
-        let invalid = [
+        let inner_invalid = [
             source_evidence,
             EndpointEvidence::new(&target_record, invalid),
         ];
         assert_eq!(
-            ReferenceSection::decode_from_snapshot(&directory, &file, &invalid),
+            ReferenceSection::decode_from_snapshot(&directory, &file, &inner_invalid),
             Err(CodecError::Resolution)
         );
     }
-    let split = [root_only, field_only];
+    let split = [resolved_root_only, resolved_field_only];
     let split_records = [
         source_evidence,
         EndpointEvidence::new(&target_record, &split),
@@ -490,12 +490,12 @@ fn same_selector_distinguishes_equal_paths_prefixes_and_root() -> Result<(), Cod
         (SelectedRootText, [].as_slice(), "z", true),
     ] {
         let term = ReferenceTerm::new(mode, path, value)?;
-        let target = target.clone().with_components(vec![term])?;
+        let target_copy = target.clone().with_components(vec![term])?;
         let result = ReferenceOutcome::resolved(
             endpoint,
             "links",
             EdgeSource::Model,
-            target,
+            target_copy,
             endpoint,
             &["a"],
         );

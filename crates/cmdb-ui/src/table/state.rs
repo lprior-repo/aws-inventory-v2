@@ -89,12 +89,12 @@ pub(super) fn apply_graph_data(data: &mut Data, graph: Graph, error: Option<Stri
     }) {
         return false;
     }
-    let graph = if error.is_some() {
+    let inner_graph = if error.is_some() {
         Graph::default()
     } else {
         graph
     };
-    data.set_graph(graph, error);
+    data.set_graph(inner_graph, error);
     data.reconcile_selected_with_graph();
     true
 }

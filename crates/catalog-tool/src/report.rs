@@ -90,9 +90,9 @@ fn io_error(file: &Path, source: io::Error) -> ReportError {
 
 pub(crate) fn differences(expected: &str, actual: &str) -> Result<String, std::fmt::Error> {
     use std::fmt::Write as _;
-    let mut expected = expected.split_inclusive('\n');
-    let mut actual = actual.split_inclusive('\n');
-    std::iter::from_fn(|| match (expected.next(), actual.next()) {
+    let mut inner_expected = expected.split_inclusive('\n');
+    let mut inner_actual = actual.split_inclusive('\n');
+    std::iter::from_fn(|| match (inner_expected.next(), inner_actual.next()) {
         (None, None) => None,
         pair => Some(pair),
     })

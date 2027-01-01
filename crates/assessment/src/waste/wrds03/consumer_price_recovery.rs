@@ -11,7 +11,7 @@ fn proxy_resolved_offer_rejects_wrong_finding_then_recovers() {
             .expect("authoritative proxy finding");
         let wrong_finding = view
             .findings()
-            .find(|finding| finding.resource() != &input.binding.resource)
+            .find(|item_finding| item_finding.resource() != &input.binding.resource)
             .expect("other proxy finding");
         let index = offer_index(
             CheckId::OverprovisionedProxyCapacity,
@@ -138,7 +138,7 @@ fn aurora_instance_offer_cannot_publish_cluster_month_savings() {
             .expect("authoritative Aurora finding");
         let wrong_finding = view
             .findings()
-            .find(|finding| finding.resource() != &input.binding.resource)
+            .find(|item_finding| item_finding.resource() != &input.binding.resource)
             .expect("other Aurora finding");
         let index = offer_index(
             CheckId::IdleAuroraCluster,

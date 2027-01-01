@@ -746,12 +746,12 @@ fn failed_tag_read_replaces_valid_owner_with_unknown_not_negative() -> Result<()
         ),
     );
     publication.replace(&canonical, &negative)?;
-    let view = publication
+    let next_view = publication
         .get()
         .ok_or_else(|| std::io::Error::other("negative outcome must be published"))?;
-    ensure_eq!(view.status(), InheritedOwnershipStatus::Unowned);
-    ensure!(view.owner().is_none());
-    match view.operational_owner().explanation() {
+    ensure_eq!(next_view.status(), InheritedOwnershipStatus::Unowned);
+    ensure!(next_view.owner().is_none());
+    match next_view.operational_owner().explanation() {
         OwnerExplanation::Unowned { visited } => ensure_eq!(visited.len(), 1),
         _ => return Err(std::io::Error::other("complete empty read must be unowned").into()),
     }

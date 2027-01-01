@@ -162,11 +162,11 @@ fn given_generated_files_when_checking_then_byte_drift_in_either_file_fails() ->
         assert!(text.contains(&token));
         let removed = text.replacen(&token, "", 1);
         fs::write(&file, removed)?;
-        let output = command(directory.path(), "--check")?;
-        assert_eq!(output.status.code(), Some(1));
-        let error = String::from_utf8(output.stderr)?;
-        assert!(error.contains(path));
-        assert!(error.contains("first difference at byte"));
+        let resolved_output = command(directory.path(), "--check")?;
+        assert_eq!(resolved_output.status.code(), Some(1));
+        let resolved_error = String::from_utf8(resolved_output.stderr)?;
+        assert!(resolved_error.contains(path));
+        assert!(resolved_error.contains("first difference at byte"));
         fs::write(file, original)?;
         Ok(())
     })?;
@@ -407,15 +407,15 @@ fn policy_actions(
 }
 
 fn assert_documents(bundle: &str, template: &str) -> TestResult {
-    let bundle: Vec<serde_json::Value> = serde_json::from_str(bundle)?;
+    let resolved_bundle: Vec<serde_json::Value> = serde_json::from_str(bundle)?;
     let role: Vec<_> = contract::template_documents(template)?
         .into_iter()
         .filter(|(resource, _)| resource.starts_with("InventoryReadOnlyPolicy"))
         .map(|(_, document)| document)
         .collect();
-    assert!(!bundle.is_empty());
-    assert_eq!(bundle, role);
-    assert_eq!(policy_actions(&bundle)?, policy_actions(&role)?);
+    assert!(!resolved_bundle.is_empty());
+    assert_eq!(resolved_bundle, role);
+    assert_eq!(policy_actions(&resolved_bundle)?, policy_actions(&role)?);
     Ok(())
 }
 
@@ -467,7 +467,7 @@ fn given_multiple_policies_when_rendered_then_every_policy_is_attached_exactly_o
         .lines()
         .filter_map(|line| {
             line.strip_prefix("  ")
-                .and_then(|line| line.strip_suffix(':'))
+                .and_then(|item_line| item_line.strip_suffix(':'))
         })
         .filter(|name| name.starts_with("InventoryReadOnlyPolicy"))
         .collect();

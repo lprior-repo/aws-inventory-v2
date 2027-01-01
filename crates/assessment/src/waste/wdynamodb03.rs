@@ -60,12 +60,14 @@ pub struct DynamoDbRates {
 
 #[cfg(not(inventory_verus))]
 impl DynamoDbRates {
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             capacity_rate_usd_micros_per_rcu_hour: None,
         }
     }
 
+    #[must_use]
     pub const fn resolved(capacity_rate_usd_micros_per_rcu_hour: i128) -> Self {
         Self {
             capacity_rate_usd_micros_per_rcu_hour: Some(capacity_rate_usd_micros_per_rcu_hour),
@@ -538,6 +540,7 @@ fn evaluate_billing(check: CheckId, evidence: DynamoDbEvidence) -> CheckResult {
     result.id == check,
     result.evidence == evidence,
 ))]
+#[must_use]
 pub fn evaluate(check: CheckId, evidence: DynamoDbEvidence, rates: DynamoDbRates) -> CheckResult {
     let result = if !evidence.deployed_table {
         not_assessed(check, evidence, NotAssessedReason::MissingDeployment)

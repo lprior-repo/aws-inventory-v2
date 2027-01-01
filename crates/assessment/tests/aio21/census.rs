@@ -65,8 +65,8 @@ fn ec2_native_census_deduplicates_supported_capacity_and_ignores_other_kinds()
         &[(101, ValueRef::Text("vpc-unrelated"))],
     )?;
     let observations = [instances, duplicate, unrelated];
-    let instances = observations.first().ok_or("missing EC2 observation")?;
-    let mut entries = vec![EndpointEvidence::new(instances, &[])];
+    let resolved_instances = observations.first().ok_or("missing EC2 observation")?;
+    let mut entries = vec![EndpointEvidence::new(resolved_instances, &[])];
     entries.sort_unstable_by(|left, right| left.endpoint().cmp(&right.endpoint()));
     let ec2_scope = scope_key("ec2", "DescribeCapacityReservations")?;
     let authority = native_authority(
@@ -381,7 +381,7 @@ fn native_census_requires_the_projected_payload_to_match_and_recovers_after_reje
                 CapacityUnit::Instances,
                 CapacityMeasure::TotalInstances
             )
-            .map(|total| (total.state(), total.observed())),
+            .map(|item_total| (item_total.state(), item_total.observed())),
         Some((CapacityTotalState::Complete, Some(7)))
     );
     check!(recovered.is_capacity_complete());

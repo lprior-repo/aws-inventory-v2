@@ -208,11 +208,11 @@ fn plan(
     .collect::<Result<std::collections::BTreeSet<_>, _>>()?
     .into_iter()
     .collect();
-    if let Some(parent) = parent {
+    if let Some(present_parent) = parent {
         plan.bind.insert(
             overlay::MemberPath::new("portalArn")?,
             overlay::Binding::From {
-                operation: overlay::OperationName::new(parent)?,
+                operation: overlay::OperationName::new(present_parent)?,
                 path: overlay::MemberPath::selected("portalArn")?,
             },
         );

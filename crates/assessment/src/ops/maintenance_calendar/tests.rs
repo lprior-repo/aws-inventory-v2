@@ -283,12 +283,12 @@ fn undated_retirement_keys_obey_the_raw_byte_budget_before_validation() -> Resul
         ..first_record
     };
     let over = UndatedRetirementSignal::parse(&over_record)?.ok_or("over-budget undated signal")?;
-    let over = [
+    let inner_over = [
         LifecycleSignal::UndatedRetirement(&over),
         LifecycleSignal::UndatedRetirement(&second),
     ];
     assert!(matches!(
-        build_calendar_entries(&[], &over, &[], &[]),
+        build_calendar_entries(&[], &inner_over, &[], &[]),
         Err(CalendarBuildError::ComparisonLimitExceeded {
             limit: MAX_RETIREMENT_KEY_BYTES
         })

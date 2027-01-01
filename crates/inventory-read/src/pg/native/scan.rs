@@ -30,18 +30,14 @@ impl Snapshot {
             if row.try_get::<i64, _>("name_bytes")?
                 > i64::try_from(budget.max_bytes).map_err(|_| NativeReadError::PageBudget)?
             {
-                if rows.is_empty() {
-                    return Err(NativeReadError::ResourceBudget);
-                }
+                require_nonempty_page(&rows)?;
                 has_more = true;
                 break;
             }
             let header = decode(row)?;
             let next_bytes = retained_bytes.saturating_add(header.retained_bytes());
             if next_bytes > budget.max_bytes {
-                if rows.is_empty() {
-                    return Err(NativeReadError::ResourceBudget);
-                }
+                require_nonempty_page(&rows)?;
                 has_more = true;
                 break;
             }
@@ -59,6 +55,13 @@ impl Snapshot {
             retained_bytes,
         })
     }
+}
+
+fn require_nonempty_page(rows: &[NativeHeader]) -> Result<(), NativeReadError> {
+    if rows.is_empty() {
+        return Err(NativeReadError::ResourceBudget);
+    }
+    Ok(())
 }
 
 fn decode(row: sqlx::postgres::PgRow) -> Result<NativeHeader, NativeReadError> {

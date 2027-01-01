@@ -15,6 +15,7 @@ record! {
 }
 
 impl<'a> Finding<'a> {
+    #[must_use]
     pub fn unbound(subject_id: i128, check: CheckId, classification: Classification) -> Self {
         Self {
             identity: None,
@@ -25,6 +26,7 @@ impl<'a> Finding<'a> {
         }
     }
 
+    #[must_use]
     pub fn from_assessment(assessment: PriceBoundAssessment<'a>) -> Self {
         let identity = *assessment.identity();
         Self {

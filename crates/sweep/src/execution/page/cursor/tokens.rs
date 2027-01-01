@@ -28,9 +28,9 @@ fn response_field(
     headers: &http::HeaderMap,
 ) -> Result<Option<input::InputField>, SweepError> {
     response_value(token, response, headers).map(|value| {
-        value.map(|value| input::InputField {
+        value.map(|item_value| input::InputField {
             path: token.request_path.clone(),
-            value,
+            value: item_value,
         })
     })
 }
@@ -77,7 +77,7 @@ fn response_value(
                 TokenSelection::LastListItem => last_item::select(response, path)?,
             };
             value
-                .map(|value| typed(value, token.value_type))
+                .map(|item_value| typed(item_value, token.value_type))
                 .transpose()
                 .map(Option::flatten)
         }
@@ -147,13 +147,13 @@ pub(super) fn header_token(
     let Some(value) = headers.get(name) else {
         return Ok(None);
     };
-    let value = value
+    let inner_value = value
         .to_str()
         .map_err(|_| SweepError::Operation("pagination response header is not text"))?;
-    if value.is_empty() {
+    if inner_value.is_empty() {
         return Ok(None);
     }
-    parse_header(value, token_type).map(Some)
+    parse_header(inner_value, token_type).map(Some)
 }
 
 fn parse_header(value: &str, token_type: TokenType) -> Result<Value, SweepError> {

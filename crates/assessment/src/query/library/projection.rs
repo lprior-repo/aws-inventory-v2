@@ -141,6 +141,7 @@ impl StateExtractor {
 }
 
 impl SubjectFieldPath {
+    #[must_use]
     pub fn new(subject: Subject, path: Vec<FieldId>) -> Self {
         Self {
             subject,
@@ -149,10 +150,12 @@ impl SubjectFieldPath {
         }
     }
 
+    #[must_use]
     pub fn queue_fifo(path: Vec<FieldId>) -> Self {
         Self::string_label(Subject::Queues, path, "true", "fifo", "false", "standard")
     }
 
+    #[must_use]
     pub fn queue_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
         Self {
             subject: Subject::Queues,
@@ -168,6 +171,7 @@ impl SubjectFieldPath {
         }
     }
 
+    #[must_use]
     pub fn topic_fifo_attribute(parent_map_path: Vec<FieldId>) -> Self {
         Self {
             subject: Subject::Topics,
@@ -204,6 +208,7 @@ impl SubjectFieldPath {
         }
     }
 
+    #[must_use]
     pub fn eip_association(
         association_id: Vec<FieldId>,
         instance_id: Vec<FieldId>,
@@ -280,13 +285,13 @@ impl CapturedInventory {
         validate_contract(&contract)?;
         validate_schemas(&schemas)?;
         validate_subject_fields(&schemas, &subject_fields)?;
-        let scopes = canonical_scopes(scopes)?;
-        validate_resources(&schemas, &scopes, &resources)?;
+        let resolved_scopes = canonical_scopes(scopes)?;
+        validate_resources(&schemas, &resolved_scopes, &resources)?;
         Ok(Self {
             contract,
             schemas,
             subject_fields,
-            scopes,
+            scopes: resolved_scopes,
             resources,
         })
     }
@@ -319,16 +324,20 @@ impl CoverageReport {
         if scopes.len() > MAX_CAPTURED_SCOPES {
             return Err(ProjectionError::Limit);
         }
-        let scopes = canonical_coverage_scopes(scopes)?;
-        Ok(Self { scopes })
+        let resolved_scopes = canonical_coverage_scopes(scopes)?;
+        Ok(Self {
+            scopes: resolved_scopes,
+        })
     }
 
+    #[must_use]
     pub fn scopes(&self) -> &[ScopeCoverage] {
         &self.scopes
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(flux, flux::reflect)]
+    #[must_use]
     pub fn is_complete_for(
         &self,
         subject: Subject,
@@ -345,12 +354,15 @@ pub struct Projection {
 }
 
 impl Projection {
+    #[must_use]
     pub const fn tables(&self) -> &SnapshotTables {
         &self.pair.tables
     }
+    #[must_use]
     pub const fn coverage(&self) -> &CoverageReport {
         &self.pair.coverage
     }
+    #[must_use]
     pub fn into_parts(self) -> BoundProjection {
         self.pair
     }
@@ -523,8 +535,8 @@ fn project_rows(
         } else {
             None
         };
-        if let Some(row) = published_row(safe, row) {
-            rows.push(scalar_row(row)?);
+        if let Some(present_row) = published_row(safe, row) {
+            rows.push(scalar_row(present_row)?);
         }
     }
     Ok(rows)
@@ -605,12 +617,12 @@ fn validate_capture_bytes(
                 .ok_or(ProjectionError::Limit)?;
             bytes
                 .checked_add(column.name().len())
-                .and_then(|bytes| bytes.checked_add(path_bytes))
+                .and_then(|item_bytes| item_bytes.checked_add(path_bytes))
                 .ok_or(ProjectionError::Limit)
         })?;
         total
             .checked_add(schema.kind().as_str().len())
-            .and_then(|total| total.checked_add(columns))
+            .and_then(|item_total| item_total.checked_add(columns))
             .ok_or(ProjectionError::Limit)
     })?;
     let scope_bytes = scopes.iter().try_fold(0usize, |total, scope| {
@@ -1325,12 +1337,12 @@ mod scope_completeness_tests {
         ]
         .into_iter()
         .collect();
-        let report = scopes.and_then(|scopes| CoverageReport::from_scopes(scopes).ok());
+        let report = scopes.and_then(|inner_scopes| CoverageReport::from_scopes(inner_scopes).ok());
         assert!(report.is_some());
-        let Some(report) = report else { return };
-        let index = ScopeCompleteness::index(&report, Subject::Stacks);
+        let Some(present_report) = report else { return };
+        let index = ScopeCompleteness::index(&present_report, Subject::Stacks);
         assert!(index.is_ok());
-        let Ok(index) = index else { return };
+        let Ok(resolved_index) = index else { return };
         for account in [
             "111111111111",
             "222222222222",
@@ -1339,15 +1351,15 @@ mod scope_completeness_tests {
         ] {
             for region in ["us-east-1", "us-west-2", "eu-west-1"] {
                 assert_eq!(
-                    index.is_complete_for(account, region),
-                    report.is_complete_for(Subject::Stacks, Some(account), Some(region)),
+                    resolved_index.is_complete_for(account, region),
+                    present_report.is_complete_for(Subject::Stacks, Some(account), Some(region)),
                     "{account} {region}"
                 );
             }
         }
-        assert!(index.is_complete_for("111111111111", "us-east-1"));
-        assert!(!index.is_complete_for("111111111111", "us-west-2"));
-        assert!(!index.is_complete_for("333333333333", "us-east-1"));
+        assert!(resolved_index.is_complete_for("111111111111", "us-east-1"));
+        assert!(!resolved_index.is_complete_for("111111111111", "us-west-2"));
+        assert!(!resolved_index.is_complete_for("333333333333", "us-east-1"));
     }
 
     #[test]

@@ -40,10 +40,9 @@ pub(super) fn validate(shape: Shape<'_>) -> Result<(), CatalogError> {
 
 fn text_list(fields: &Fields<'_>, key: CatalogKey) -> Result<(), CatalogError> {
     if let Some(values) = fields.optional_list(key)? {
-        values.iter()?.try_for_each(|value| match value? {
-            ValueRef::Text(_) => Ok(()),
-            _ => Err(CatalogError::Field(key)),
-        })?;
+        values
+            .iter()?
+            .try_for_each(|value| value?.as_text().map(|_| ()).ok_or(CatalogError::Field(key)))?;
     }
     Ok(())
 }
@@ -85,7 +84,7 @@ fn member(
     ) {
         return Err(CatalogError::Reference);
     }
-    if previous.is_some_and(|previous| previous >= id) {
+    if previous.is_some_and(|item_previous| item_previous >= id) {
         return Err(CatalogError::Reference);
     }
     super::super::field_name(shape.field_names, shape.field_offsets, id)?;

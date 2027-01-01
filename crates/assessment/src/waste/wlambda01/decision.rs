@@ -23,6 +23,7 @@ impl CheckId {
                 "lambda.excess_provisioned_concurrency"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::IdleProvisionedConcurrency => "lambda.idle_provisioned_concurrency",
@@ -30,6 +31,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::IdleProvisionedConcurrency => b"lambda.idle_provisioned_concurrency",
@@ -38,6 +40,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::IdleProvisionedConcurrency => (
@@ -91,6 +94,7 @@ pub struct LambdaPolicy;
 
 impl LambdaPolicy {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self
     }
@@ -156,6 +160,7 @@ impl ResolvedRate {
         result
     }
 
+    #[must_use]
     pub const fn unpriced(memory_mib: Option<i128>, region_digest: Option<[u8; 32]>) -> Self {
         Self {
             usd_scaled_per_gb_second: None,
@@ -176,6 +181,7 @@ impl ResolvedRate {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         resolved_rate_spec(result).is_none(),
     ))]
+    #[must_use]
     pub const fn for_memory(
         rate: Option<i128>,
         memory_mib: Option<i128>,
@@ -201,6 +207,7 @@ impl ResolvedRate {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         resolved_rate_spec(result).is_none(),
     ))]
+    #[must_use]
     pub const fn unbound(rate: Option<i128>) -> Self {
         Self::for_memory(rate, None, None, None)
     }

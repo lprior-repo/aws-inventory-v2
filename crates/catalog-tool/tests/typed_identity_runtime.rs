@@ -165,12 +165,12 @@ fn given_rehashed_corrupt_operand_metadata_when_loaded_then_unknown_tags_bounds_
         RuntimeCatalog::from_bytes(record.as_bytes()),
         Err(RuntimeCatalogError::Capability)
     ));
-    let record = corrupt(&bytes, |operand| {
+    let next_record = corrupt(&bytes, |operand| {
         operand.insert(field(9)?, Value::Int(0));
         Ok(())
     })?;
     assert!(matches!(
-        RuntimeCatalog::from_bytes(record.as_bytes()),
+        RuntimeCatalog::from_bytes(next_record.as_bytes()),
         Err(RuntimeCatalogError::Capability)
     ));
     Ok(())

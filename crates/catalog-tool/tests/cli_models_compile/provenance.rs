@@ -187,7 +187,7 @@ fn committed_model_only_whitespace_changes_raw_model_pin_not_reviewed_capabiliti
     let root = root()?;
     success(&compile(source.path(), root.path(), &["--write"])?);
     let before = fs::read(root.path().join("catalog/aws-api.catalog"))?;
-    let before = RuntimeCatalog::from_bytes(&before)?
+    let resolved_before = RuntimeCatalog::from_bytes(&before)?
         .source_provenance()
         .clone();
     let updated = format!("{MODEL}\n");
@@ -199,25 +199,31 @@ fn committed_model_only_whitespace_changes_raw_model_pin_not_reviewed_capabiliti
     )?;
     success(&compile(source.path(), root.path(), &["--write"])?);
     let after = fs::read(root.path().join("catalog/aws-api.catalog"))?;
-    let after = RuntimeCatalog::from_bytes(&after)?
+    let resolved_after = RuntimeCatalog::from_bytes(&after)?
         .source_provenance()
         .clone();
     let head = git::command(source.path(), &["rev-parse", "HEAD"])?;
     assert_eq!(
-        after.models,
+        resolved_after.models,
         ModelSourceProvenance::Repository {
             commit: head.trim().to_owned(),
             sha256: fixture_models_sha256(&updated)
         }
     );
-    assert_ne!(after.models, before.models);
-    assert_eq!(after.cfn_sha256, before.cfn_sha256);
-    assert_eq!(after.kind_map_sha256, before.kind_map_sha256);
+    assert_ne!(resolved_after.models, resolved_before.models);
+    assert_eq!(resolved_after.cfn_sha256, resolved_before.cfn_sha256);
     assert_eq!(
-        after.embedded_sources_sha256,
-        before.embedded_sources_sha256
+        resolved_after.kind_map_sha256,
+        resolved_before.kind_map_sha256
     );
-    assert_eq!(after.reviewed_inputs_sha256, before.reviewed_inputs_sha256);
+    assert_eq!(
+        resolved_after.embedded_sources_sha256,
+        resolved_before.embedded_sources_sha256
+    );
+    assert_eq!(
+        resolved_after.reviewed_inputs_sha256,
+        resolved_before.reviewed_inputs_sha256
+    );
     Ok(())
 }
 
@@ -227,7 +233,7 @@ fn cfn_only_denominator_addition_changes_cfn_and_completed_kind_map_pins() -> Te
     let root = root()?;
     success(&compile(source.path(), root.path(), &["--write"])?);
     let before = fs::read(root.path().join("catalog/aws-api.catalog"))?;
-    let before = RuntimeCatalog::from_bytes(&before)?
+    let resolved_before = RuntimeCatalog::from_bytes(&before)?
         .source_provenance()
         .clone();
     let path = root.path().join("catalog/cloudcontrol-universal.json");
@@ -236,20 +242,26 @@ fn cfn_only_denominator_addition_changes_cfn_and_completed_kind_map_pins() -> Te
         .and_then(serde_json::Value::as_array_mut)
         .ok_or("CFN fixture resource_types missing")?
         .push(serde_json::json!({"type_name":"AWS::Example::Unreviewed"}));
-    let cfn = serde_json::to_vec(&cfn)?;
-    fs::write(&path, &cfn)?;
+    let resolved_cfn = serde_json::to_vec(&cfn)?;
+    fs::write(&path, &resolved_cfn)?;
     success(&compile(source.path(), root.path(), &["--write"])?);
     let after = fs::read(root.path().join("catalog/aws-api.catalog"))?;
-    let after = RuntimeCatalog::from_bytes(&after)?
+    let resolved_after = RuntimeCatalog::from_bytes(&after)?
         .source_provenance()
         .clone();
-    assert_eq!(after.models, before.models);
-    assert_eq!(after.cfn_sha256, Some(Sha256::digest(&cfn).into()));
-    assert_ne!(after.cfn_sha256, before.cfn_sha256);
-    assert_ne!(after.kind_map_sha256, before.kind_map_sha256);
+    assert_eq!(resolved_after.models, resolved_before.models);
     assert_eq!(
-        after.embedded_sources_sha256,
-        before.embedded_sources_sha256
+        resolved_after.cfn_sha256,
+        Some(Sha256::digest(&resolved_cfn).into())
+    );
+    assert_ne!(resolved_after.cfn_sha256, resolved_before.cfn_sha256);
+    assert_ne!(
+        resolved_after.kind_map_sha256,
+        resolved_before.kind_map_sha256
+    );
+    assert_eq!(
+        resolved_after.embedded_sources_sha256,
+        resolved_before.embedded_sources_sha256
     );
     Ok(())
 }
@@ -341,11 +353,11 @@ fn assembled_catalog_source_digest_is_verified_against_the_actual_base_catalog()
             sha256: Sha256::digest(&base).into()
         }
     );
-    let record = Record::from_bytes(assembled)?;
-    let Value::Map(mut fields) = ValueRef::Map(record.root()).to_value()? else {
+    let resolved_record = Record::from_bytes(assembled)?;
+    let Value::Map(mut map_fields) = ValueRef::Map(resolved_record.root()).to_value()? else {
         return Err("root is not a map".into());
     };
-    let Some(Value::Map(extension)) = fields.get_mut(&Key::Field(FieldId::new(60_000)?)) else {
+    let Some(Value::Map(extension)) = map_fields.get_mut(&Key::Field(FieldId::new(60_000)?)) else {
         return Err("missing extension".into());
     };
     let Some(Value::Map(receipt)) = extension.get_mut(&Key::Field(FieldId::new(7)?)) else {
@@ -359,7 +371,7 @@ fn assembled_catalog_source_digest_is_verified_against_the_actual_base_catalog()
     };
     assert_eq!(digest.len(), 32);
     *digest.first_mut().ok_or("empty source digest")? ^= 1;
-    let tampered = Record::encode(&Value::Map(fields))?;
+    let tampered = Record::encode(&Value::Map(map_fields))?;
     assert!(matches!(
         RuntimeCatalog::from_bytes(tampered.as_bytes()),
         Err(RuntimeCatalogError::Capability)

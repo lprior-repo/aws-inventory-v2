@@ -323,14 +323,19 @@ pub(super) fn capture_header<L>(
     serial: Option<u64>,
     lineage: Option<L>,
 ) -> Result<(StateHeader, L), TfStateError> {
-    let Some(version) = version else {
+    let Some(present_version) = version else {
         return Err(TfStateError::MalformedState);
     };
-    if let VersionDisposition::Unsupported = version_disposition(version) {
-        return Err(TfStateError::UnsupportedVersion(version));
+    if let VersionDisposition::Unsupported = version_disposition(present_version) {
+        return Err(TfStateError::UnsupportedVersion(present_version));
     }
     match (serial, lineage) {
-        (Some(serial), Some(lineage)) => Ok((StateHeader { serial }, lineage)),
+        (Some(present_serial), Some(present_lineage)) => Ok((
+            StateHeader {
+                serial: present_serial,
+            },
+            present_lineage,
+        )),
         _ => Err(TfStateError::MalformedState),
     }
 }

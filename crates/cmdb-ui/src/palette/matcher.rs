@@ -141,8 +141,8 @@ mod tests {
                 [PaletteItem::Resource { key, .. }] if key == "plain-id"
             ));
         }
-        let rows = [row("ΣΧΕΔΙΟ", "other-id")];
-        let items = palette_matches("ς", &rows);
+        let next_rows = [row("ΣΧΕΔΙΟ", "other-id")];
+        let items = palette_matches("ς", &next_rows);
         assert!(matches!(
             items.as_slice(),
             [PaletteItem::Resource { key, .. }] if key == "other-id"

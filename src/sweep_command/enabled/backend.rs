@@ -44,11 +44,19 @@ impl SweepCredentials {
     }
 }
 
-self_cell::self_cell! {
-    struct OwnedCatalog {
-        owner: Vec<u8>,
-        #[covariant]
-        dependent: CompleteCatalog,
+#[expect(
+    clippy::mem_forget,
+    reason = "self_cell transfers the initialized owner into the cell and disarms its temporary drop guard"
+)]
+mod owned_catalog {
+    use super::CompleteCatalog;
+
+    self_cell::self_cell! {
+        pub(super) struct OwnedCatalog {
+            owner: Vec<u8>,
+            #[covariant]
+            dependent: CompleteCatalog,
+        }
     }
 }
 
@@ -68,8 +76,8 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let regional_for_credentials = regional_emulators.clone();
     let probe = probe_postgres(options, cli_started);
     let (selected_tx, selected_rx) = tokio::sync::oneshot::channel();
-    let selected_rx = (!options.services.is_empty()).then_some(selected_rx);
-    let profile = start_input(async move {
+    let inner_selected_rx = (!options.services.is_empty()).then_some(selected_rx);
+    let inner_profile = start_input(async move {
         let started = std::time::Instant::now();
         let credentials = match regional_for_credentials {
             Some(regional) => SweepCredentials::Regional(regional),
@@ -80,12 +88,12 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             }
         };
         if !resume {
-            if let Some(selected) = selected_rx {
+            if let Some(selected) = inner_selected_rx {
                 selected.await?;
             }
-            let started = std::time::Instant::now();
+            let next_started = std::time::Instant::now();
             let result = credentials.resolve().await;
-            trace_startup("credentials", cli_started, started, result.is_ok());
+            trace_startup("credentials", cli_started, next_started, result.is_ok());
             result?;
         }
         Ok(credentials)
@@ -100,7 +108,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         Ok(result?)
     });
     let decode = std::time::Instant::now();
-    let full = Arc::new(OwnedCatalog::try_new(
+    let full = Arc::new(owned_catalog::OwnedCatalog::try_new(
         read_catalog(&options.catalog)?,
         |bytes| CompleteCatalog::from_bytes(bytes),
     )?);
@@ -121,21 +129,21 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         Some(catalog) => catalog,
         None => full_catalog,
     };
-    let catalog = BootstrapCatalog::validate(catalog, elapsed_millis(cli_started))?;
+    let resolved_catalog = BootstrapCatalog::validate(catalog, elapsed_millis(cli_started))?;
     trace_startup("catalog", cli_started, decode, true);
     let store_catalog = Arc::clone(&full);
     crate::sweep_command::control::run(async |control| {
         let cancel = control.cancel.clone();
         let inputs = await_inputs_starting_store(
             probe?,
-            profile,
+            inner_profile,
             options.resume,
             transport,
-            move |probe| {
-                let catalog = Arc::clone(&store_catalog);
+            move |item_probe| {
+                let catalog_copy = Arc::clone(&store_catalog);
                 start_input(async move {
                     let started = std::time::Instant::now();
-                    let result = open_postgres(probe, catalog.borrow_dependent()).await;
+                    let result = open_postgres(item_probe, catalog_copy.borrow_dependent()).await;
                     trace_startup("store_open", cli_started, started, result.is_ok());
                     result
                 })
@@ -150,32 +158,32 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
                 Ok(credentials)
             },
         );
-        let ((credentials, transport), store) = cancel
+        let ((credentials, next_transport), store) = cancel
             .run_until_cancelled(inputs)
             .await
             .ok_or_else(cancelled)??;
-        let (prepared, store) = startup(
+        let (prepared, inner_store) = startup(
             &cancel,
             async {
                 Ok(
-                    PreparedSweep::from_transport(catalog, transport, &credentials, control)
+                    PreparedSweep::from_transport(resolved_catalog, next_transport, &credentials, control)
                         .await?,
                 )
             },
             async move { store.await? },
         )
         .await?;
-        let prepared = if options.details {
+        let inner_prepared = if options.details {
             prepared
         } else {
             eprintln!("Using listed identities and retaining child discovery. Use --details to refresh redundant per-resource details.");
             prepared.with_listed_identities(&options.services)?
         };
-        let store = Arc::new(store);
-        let result = collect(&store, options, prepared, &cancel, cli_started).await;
-        let (store, result) = release_store(store, result)?;
-        store.close().await;
-        result
+        let inner_store_2 = Arc::new(inner_store);
+        let result = collect(&inner_store_2, options, inner_prepared, &cancel, cli_started).await;
+        let (resolved_store, resolved_result) = release_store(inner_store_2, result)?;
+        resolved_store.close().await;
+        resolved_result
     })
     .await
 }
@@ -193,7 +201,7 @@ fn trace_startup(
 
 fn release_store<S, T>(store: Arc<S>, result: Result<T>) -> Result<(S, Result<T>)> {
     match Arc::try_unwrap(store) {
-        Ok(store) => Ok((store, result)),
+        Ok(resolved_store) => Ok((resolved_store, result)),
         Err(_) => {
             const MESSAGE: &str = "inventory store still borrowed after sweep writer drain";
             Err(match result {
@@ -225,7 +233,7 @@ where
     C: Send + 'static,
     T: Send + 'static,
 {
-    let ((credentials, client), probe) = await_inputs_starting_store(
+    let ((credentials, client), completed_probe) = await_inputs_starting_store(
         probe,
         profile,
         resume,
@@ -234,7 +242,7 @@ where
         resolve,
     )
     .await?;
-    Ok(((credentials, client), async move { probe.await? }))
+    Ok(((credentials, client), async move { completed_probe.await? }))
 }
 
 async fn await_inputs_starting_store<P, C, T, S>(
@@ -251,7 +259,7 @@ where
     T: Send + 'static,
     S: Send + 'static,
 {
-    let transport = async { transport.await? };
+    let resolved_transport = async { transport.await? };
     if resume {
         let credentials = async {
             let (store, configured) = tokio::try_join!(
@@ -264,14 +272,16 @@ where
             let credentials = resolve(configured).await?;
             Ok::<_, anyhow::Error>((credentials, start_input(async move { Ok(store) })))
         };
-        let (client, (credentials, store)) = tokio::try_join!(biased; transport, credentials)?;
-        return Ok(((credentials, client), store));
+        let (client, (resolved_credentials, store)) =
+            tokio::try_join!(biased; resolved_transport, credentials)?;
+        return Ok(((resolved_credentials, client), store));
     }
 
     let inputs = async {
         let credentials = async { resolve(profile.await??).await };
-        let (client, credentials) = tokio::try_join!(biased; transport, credentials)?;
-        Ok::<_, anyhow::Error>((credentials, client))
+        let (client, resolved_credentials) =
+            tokio::try_join!(biased; resolved_transport, credentials)?;
+        Ok::<_, anyhow::Error>((resolved_credentials, client))
     };
     tokio::pin!(inputs);
     tokio::select! {
@@ -301,8 +311,8 @@ async fn startup<A, S: Send + 'static>(
         biased;
         () = cancel.cancelled() => Err(cancelled().into()),
         result = async {
-            let store = start_input(store);
-            tokio::try_join!(biased; aws, async { store.await? })
+            let inner_store = start_input(store);
+            tokio::try_join!(biased; aws, async { inner_store.await? })
         } => result,
     };
     if result.is_err() {
@@ -326,19 +336,23 @@ async fn collect(
     cancel: &CancellationToken,
     _phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
-    let prepared = match options.max_in_flight_pages {
+    let inner_prepared = match options.max_in_flight_pages {
         Some(limit) => prepared.with_page_limit(limit),
         None => prepared,
     };
     #[cfg(feature = "memory-shadow")]
     if options.memory_shadow {
-        return collect_memory_shadow(store, options, prepared, cancel, _phase_origin).await;
+        return collect_memory_shadow(store, options, inner_prepared, cancel, _phase_origin).await;
     }
     let summary = if options.direct_page_commits {
-        prepared.run_deferred_projection(store.as_ref()).await?
+        inner_prepared
+            .run_deferred_projection(store.as_ref())
+            .await?
     } else {
         let writer = Writer::start(Arc::clone(store), WriterOptions::standalone())?;
-        let result = prepared.run_deferred_projection(&writer.handle()).await;
+        let result = inner_prepared
+            .run_deferred_projection(&writer.handle())
+            .await;
         let drained = writer.drain(Duration::from_secs(30)).await;
         let summary = result?;
         let drained = drained?;

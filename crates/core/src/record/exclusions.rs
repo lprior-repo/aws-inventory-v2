@@ -12,20 +12,24 @@ impl MapKeyExclusion {
         if path.is_empty() || path.len() > MAX_DEPTH {
             return Err(RecordError::ExclusionPath { length: path.len() });
         }
-        let key = key.into();
-        if key.is_empty() || key.len() > 4096 {
-            return Err(RecordError::ExclusionKey { length: key.len() });
+        let inner_key = key.into();
+        if inner_key.is_empty() || inner_key.len() > 4096 {
+            return Err(RecordError::ExclusionKey {
+                length: inner_key.len(),
+            });
         }
         Ok(Self {
             path: path.into_boxed_slice(),
-            key,
+            key: inner_key,
         })
     }
 
+    #[must_use]
     pub fn path(&self) -> &[FieldId] {
         &self.path
     }
 
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -38,26 +42,28 @@ pub struct Exclusions {
 }
 
 impl Exclusions {
+    #[must_use]
     pub fn none() -> Self {
         Self::default()
     }
 
     pub fn new(paths: impl IntoIterator<Item = Vec<FieldId>>) -> Result<Self, RecordError> {
-        let mut paths = paths
+        let mut inner_paths = paths
             .into_iter()
             .map(|path| match path.len() {
                 1..=MAX_DEPTH => Ok(path.into_boxed_slice()),
                 length => Err(RecordError::ExclusionPath { length }),
             })
             .collect::<Result<Vec<_>, RecordError>>()?;
-        paths.sort_unstable();
-        paths.dedup();
+        inner_paths.sort_unstable();
+        inner_paths.dedup();
         Ok(Self {
-            paths: (!paths.is_empty()).then(|| Arc::from(paths)),
+            paths: (!inner_paths.is_empty()).then(|| Arc::from(inner_paths)),
             map_keys: None,
         })
     }
 
+    #[must_use]
     pub fn paths(&self) -> &[Box<[FieldId]>] {
         match &self.paths {
             Some(paths) => paths,
@@ -82,6 +88,7 @@ impl Exclusions {
         Ok(self)
     }
 
+    #[must_use]
     pub fn map_keys(&self) -> &[MapKeyExclusion] {
         match &self.map_keys {
             Some(map_keys) => map_keys,

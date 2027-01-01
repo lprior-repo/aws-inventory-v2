@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BoundClassification, CacheInput, CheckId, Classification, Evidence, RedshiftInput,
+    UnpricedReason, classify_cache, classify_redshift, valid_region_id, window_end,
+};
 
 // =====================================================================
 use crate::evidence::fact::FindingLog;
@@ -54,6 +57,7 @@ impl Classification {
 
 impl CheckId {
     /// Inventory kind string for the classified resource.
+    #[must_use]
     pub const fn kind_str(self) -> &'static str {
         match self {
             Self::IdleElastiCacheCluster => "AWS::ElastiCache::CacheCluster",
@@ -84,6 +88,7 @@ fn observation_window_end(window_start_ms: i64, lookback_days: u16) -> Option<u6
         .and_then(|end| u64::try_from(end).ok())
 }
 
+#[must_use]
 pub fn classify_cache_bound(input: &CacheInput) -> BoundClassification {
     BoundClassification {
         resource_id: input.cluster_id.clone(),
@@ -95,6 +100,7 @@ pub fn classify_cache_bound(input: &CacheInput) -> BoundClassification {
     }
 }
 
+#[must_use]
 pub fn classify_redshift_bound(input: &RedshiftInput) -> BoundClassification {
     BoundClassification {
         resource_id: input.cluster_id.clone(),
@@ -292,7 +298,7 @@ pub fn idle_savings_recommendation<'a>(
     let account_scope_matches = match fact.selected_context().scope() {
         ResourceScope::Known(scope) => {
             let expected = scope_bytes(finding.resource().account.as_str());
-            expected.is_some_and(|expected| scope.as_bytes() == expected.as_slice())
+            expected.is_some_and(|item_expected| scope.as_bytes() == item_expected.as_slice())
         }
         ResourceScope::Unknown => false,
     };
@@ -547,7 +553,7 @@ fn record_batch_outcome<'a>(
             })
             .map(|finding| finding.period())
     });
-    let Some(period) = period else {
+    let Some(present_period) = period else {
         periodless.push(PeriodlessObservation {
             check,
             account_id: classification.account_id().to_owned(),
@@ -565,7 +571,7 @@ fn record_batch_outcome<'a>(
         region_id: classification.region_id(),
         evidence_source: evidence.source,
         evidence_reference: evidence.reference,
-        period,
+        period: present_period,
         observed_at_ms: evidence.observed_at_ms,
     };
     unpriced_findings
@@ -576,7 +582,7 @@ fn record_batch_outcome<'a>(
                 && log.entries().iter().any(|recorded| {
                     recorded.rule_id() == check.as_str().as_bytes()
                         && recorded.subject_key() == finding.resource_id.as_bytes()
-                        && recorded.period() == period
+                        && recorded.period() == present_period
                         && recorded.envelope().amount_basis()
                             == crate::evidence::fact::AmountBasis::KnownZero
                 })

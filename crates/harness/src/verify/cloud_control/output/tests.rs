@@ -62,10 +62,10 @@ async fn given_report_directory_when_publishing_then_io_error_kind_is_preserved(
         .await
         .err()
         .ok_or("expected report error")?;
-    let HarnessError::Io(error) = error else {
+    let HarnessError::Io(io_error) = error else {
         return Err("expected IO error".into());
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::IsADirectory);
+    assert_eq!(io_error.kind(), std::io::ErrorKind::IsADirectory);
     assert!(!args.differences.try_exists()?);
     assert!(args.report.is_dir());
     Ok(())
@@ -85,9 +85,9 @@ fn given_output_in_seed_directory_when_validated_then_it_is_refused() -> TestRes
     let paths = [args.seeds.clone(), args.seeds.join("report.tsv")];
     paths.into_iter().try_for_each(|path| -> TestResult {
         args.report = path;
-        let error = validate(&args).err().ok_or("expected seeds collision")?;
+        let resolved_error = validate(&args).err().ok_or("expected seeds collision")?;
         assert_eq!(
-            error.to_string(),
+            resolved_error.to_string(),
             "Cloud Control outputs must not replace the seeds directory or its contents"
         );
         Ok(())

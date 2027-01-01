@@ -19,6 +19,7 @@ pub struct EdgeLabel {
     pub anchor: LabelAnchor,
 }
 
+#[must_use]
 pub fn relation_labels(graph: &DagGraph, related: &[bool]) -> Vec<EdgeLabel> {
     let marked = |index: usize| related.get(index).copied().unwrap_or(false);
     let mut pairs: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
@@ -97,6 +98,7 @@ fn shared_end(label: &EdgeLabel, anchor: LabelAnchor) -> usize {
     }
 }
 
+#[must_use]
 pub fn lineage(graph: &DagGraph, root: usize) -> Vec<bool> {
     let count = graph.nodes().len();
     let mut marked = vec![false; count];

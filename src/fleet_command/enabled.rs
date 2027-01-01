@@ -1,4 +1,4 @@
-use super::*;
+use super::{ExitCode, Host, Result, read_bounded, read_catalog, read_plan};
 use crate::cli::{FleetResume, FleetRunArgs};
 use anyhow::{Context, ensure};
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -84,13 +84,13 @@ async fn execute(
         !cancel.is_cancelled(),
         "fleet cancelled before database initialization"
     );
-    let started = std::time::Instant::now();
+    let next_started = std::time::Instant::now();
     let opened = tokio::select! {
         biased;
         () = cancel.cancelled() => anyhow::bail!("fleet cancelled during database initialization"),
         result = open_store(&url, &full_catalog, &options) => result,
     };
-    timings.store_open_ms = elapsed_ms(started);
+    timings.store_open_ms = elapsed_ms(next_started);
     let store = Arc::new(opened?);
     let grace =
         std::time::Duration::from_secs(u64::from(plan.budget().spec().shutdown_grace_seconds));
@@ -101,12 +101,12 @@ async fn execute(
         }
     };
     let handle = writer.as_ref().map(Writer::handle);
-    let started = std::time::Instant::now();
+    let next_started = std::time::Instant::now();
     let result = match validate_store_catalog(&store, &full_catalog, &options, cancel).await {
         Ok(()) => collect(&plan, catalog, &store, shard, options, handle, cancel).await,
         Err(error) => Err(error),
     };
-    timings.collect_ms = elapsed_ms(started);
+    timings.collect_ms = elapsed_ms(next_started);
     let report = settle(result, writer, store, grace, timings).await?;
     Ok(Collected {
         report,
@@ -155,9 +155,9 @@ fn collection_code(report: &inventory_fleet::FleetReport, cancelled: bool) -> Ex
 }
 
 async fn close_store(store: Arc<PgStore>, grace: std::time::Duration) -> Result<()> {
-    let store = Arc::try_unwrap(store)
+    let inner_store = Arc::try_unwrap(store)
         .map_err(|_| anyhow::anyhow!("inventory store still borrowed after writer/task drain"))?;
-    tokio::time::timeout(grace, store.close())
+    tokio::time::timeout(grace, inner_store.close())
         .await
         .context("inventory pool close exceeded shutdown grace")?;
     Ok(())
@@ -182,8 +182,8 @@ async fn drain_writer(
     grace: std::time::Duration,
 ) -> Result<Option<inventory_writer::WriterStats>> {
     match writer {
-        Some(writer) => {
-            let result = writer.drain(grace).await;
+        Some(present_writer) => {
+            let result = present_writer.drain(grace).await;
             if let Err(error) = &result {
                 tracing::error!(%error, "database writer did not finish cleanly");
             }
@@ -272,7 +272,7 @@ async fn collect(
     )
     .await?;
     let result = inventory_fleet::run_parallel(plan, shard, &runner, cancel.clone()).await;
-    let result = match result {
+    let inner_result = match result {
         Ok(mut report) => {
             report.transport = Some(runner.transport());
             report.quota = Some(runner.quota_statistics());
@@ -287,7 +287,7 @@ async fn collect(
         }
         Err(error) => Err(error),
     };
-    Ok(result?)
+    Ok(inner_result?)
 }
 
 async fn with_signal<T: Send>(

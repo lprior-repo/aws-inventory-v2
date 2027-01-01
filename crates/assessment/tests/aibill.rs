@@ -136,8 +136,8 @@ fn production_export_boundary_rejects_reused_source_path_with_changed_data() {
         file_id: "same-path",
     });
     assert_eq!(reconcile_bill_exports(&exports), expected);
-    let [first, second] = exports;
-    let reversed = [second, first];
+    let [next_first, second] = exports;
+    let reversed = [second, next_first];
     assert_eq!(reconcile_bill_exports(&reversed), expected);
 }
 
@@ -168,7 +168,7 @@ fn equal_amounts_at_distinct_source_rows_remain_distinct_contributions() {
     assert_eq!(result.totals().len(), 1);
     assert_eq!(result.totals()[0].net().scaled_units(), 80_000_000_000);
     assert_eq!(
-        result.source_rows(0).map(|(_, rows)| rows),
+        result.source_rows(0).map(|(_, item_rows)| item_rows),
         Some(&[1, 2][..])
     );
     assert_eq!(result.contributions().len(), 2);

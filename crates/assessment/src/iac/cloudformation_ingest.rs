@@ -8,7 +8,8 @@ use serde_json::Value;
 use thiserror::Error;
 
 use super::cloudformation_stack::{
-    MAX_STACKS_PER_RESPONSE, StackListPage, StackParseError, StackRecord, parse_stack_list_response,
+    MAX_STACKS_PER_RESPONSE, StackListPage, StackParseError, StackRecord, parse_next_token,
+    parse_stack_list_response,
 };
 
 mod decision;
@@ -24,6 +25,9 @@ mod bounded_retention_tests {
         CloudFormationIngestError, CloudFormationSnapshotPageSet,
         MAX_CLOUDFORMATION_SNAPSHOT_STACKS, PageTerminalEvidence, SnapshotPageEvidence,
         StackParseError,
+    };
+    use crate::iac::cloudformation_coverage::{
+        CoverageState, StackListCaptureFailure, StackListSourceError, capture_stack_list,
     };
     use inventory_core::inventory::{Region, ScopeOutcome};
     use serde_json::{Value, json};
@@ -117,14 +121,160 @@ mod bounded_retention_tests {
             response: &malformed_response,
             terminal: PageTerminalEvidence::MorePages,
         }];
-        let region = Region::parse("us-east-1")?;
+        let parsed_region = Region::parse("us-east-1")?;
         assert!(matches!(
-            CloudFormationSnapshotPageSet::from_evidence(region, Some(&malformed_evidence)),
+            CloudFormationSnapshotPageSet::from_evidence(parsed_region, Some(&malformed_evidence)),
             Err(CloudFormationIngestError::InvalidPage {
                 page: 0,
                 source: StackParseError::InvalidNextToken,
             })
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_tokens_never_enter_cycle_detection() -> Result<(), Box<dyn std::error::Error>> {
+        let region = Region::parse("us-east-1")?;
+        for token in ["a".repeat(1025), "é".repeat(1025), "🦀".repeat(1025)] {
+            let page = json!({"StackSummaries": [], "NextToken": token});
+            let terminal = json!({"StackSummaries": []});
+            let responses = [
+                page,
+                json!({"StackSummaries": [], "NextToken": token}),
+                terminal,
+            ];
+            let evidence = build_evidence(&responses);
+            assert_eq!(
+                CloudFormationSnapshotPageSet::from_evidence(
+                    Region::parse("us-east-1")?,
+                    Some(&evidence),
+                ),
+                Err(CloudFormationIngestError::InvalidPage {
+                    page: 0,
+                    source: StackParseError::InvalidNextToken,
+                })
+            );
+            let mut pages = responses.into_iter();
+            let live = capture_stack_list::<(), _>(&region, |_| {
+                pages.next().ok_or(StackListSourceError::Interrupted)
+            });
+            assert_eq!(pages.len(), 2);
+            assert!(matches!(
+                live.failure(),
+                Some(StackListCaptureFailure::InvalidResponse(
+                    StackParseError::InvalidNextToken
+                ))
+            ));
+            assert_eq!(live.coverage().state(), CoverageState::Failed);
+            assert_eq!(live.records().next(), None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn live_and_replay_stop_at_the_first_cycle() -> Result<(), Box<dyn std::error::Error>> {
+        let region = Region::parse("us-east-1")?;
+        for (length, repeated) in [(1, 0), (2, 1), (16, 8), (127, 0), (127, 63), (127, 126)] {
+            let tokens = (0..length)
+                .map(|index| format!("token-{index}"))
+                .collect::<Vec<_>>();
+            let duplicate = tokens.get(repeated).ok_or("missing repeated cursor")?;
+            let responses = tokens
+                .iter()
+                .chain(std::iter::once(duplicate))
+                .map(|token| {
+                    json!({
+                        "StackSummaries": [{"StackId": STACK_ID, "StackStatus": "CREATE_COMPLETE"}],
+                        "NextToken": token
+                    })
+                })
+                .chain(std::iter::once(json!({"StackSummaries": []})))
+                .collect::<Vec<_>>();
+            let evidence = build_evidence(&responses);
+            assert_eq!(
+                CloudFormationSnapshotPageSet::from_evidence(
+                    Region::parse("us-east-1")?,
+                    Some(&evidence),
+                ),
+                Err(CloudFormationIngestError::RepeatedNextToken)
+            );
+            let mut expected = std::iter::once(None).chain(tokens.iter().map(|s| Some(s.as_str())));
+            let mut pages = responses.into_iter();
+            let live = capture_stack_list::<(), _>(&region, |cursor| {
+                assert_eq!(expected.next(), Some(cursor));
+                pages.next().ok_or(StackListSourceError::Interrupted)
+            });
+            assert_eq!(expected.next(), None);
+            assert_eq!(pages.len(), 1);
+            assert_eq!(live.coverage().state(), CoverageState::Failed);
+            assert_eq!(live.records().next(), None);
+            assert!(matches!(
+                live.failure(),
+                Some(StackListCaptureFailure::RepeatedToken)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn maximum_opaque_tokens_round_trip_in_live_and_replayed_pages()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let region = Region::parse("us-east-1")?;
+        for token in [
+            "a".repeat(1024),
+            "a".repeat(1023) + "é",
+            "é".repeat(1024),
+            "🦀".repeat(1024),
+        ] {
+            let mut responses = build_responses(&[0, 1]);
+            let first = responses.first_mut().ok_or("missing first page")?;
+            first["NextToken"] = json!(token);
+            let evidence = build_evidence(&responses);
+            let replay = CloudFormationSnapshotPageSet::from_evidence(
+                Region::parse("us-east-1")?,
+                Some(&evidence),
+            )?;
+            assert_eq!(replay.coverage(), ScopeOutcome::Complete);
+            assert_eq!(replay.stacks().count(), 1);
+            let mut pages = responses.into_iter();
+            let mut expected = [None, Some(token.as_str())].into_iter();
+            let live = capture_stack_list::<(), _>(&region, |cursor| {
+                assert_eq!(expected.next(), Some(cursor));
+                pages.next().ok_or(StackListSourceError::Interrupted)
+            });
+            assert_eq!(expected.next(), None);
+            assert_eq!(live.coverage().state(), CoverageState::Complete);
+            assert!(live.records().eq(replay.stacks()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn replay_checks_the_last_scalar_of_a_maximum_length_cursor()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let prefix = "a".repeat(1023);
+        let first = json!({"StackSummaries": [], "NextToken": format!("{prefix}é")});
+        let last = json!({"StackSummaries": []});
+        let wrong = format!("{prefix}è");
+        let evidence = [
+            SnapshotPageEvidence::Succeeded {
+                request_token: None,
+                response: &first,
+                terminal: PageTerminalEvidence::MorePages,
+            },
+            SnapshotPageEvidence::Succeeded {
+                request_token: Some(&wrong),
+                response: &last,
+                terminal: PageTerminalEvidence::Terminal,
+            },
+        ];
+        assert_eq!(
+            CloudFormationSnapshotPageSet::from_evidence(
+                Region::parse("us-east-1")?,
+                Some(&evidence)
+            ),
+            Err(CloudFormationIngestError::RequestTokenMismatch)
+        );
         Ok(())
     }
 
@@ -146,9 +296,9 @@ mod bounded_retention_tests {
         over_limit_counts.push(1);
         let over_limit_responses = build_responses(&over_limit_counts);
         let over_limit_evidence = build_evidence(&over_limit_responses);
-        let region = Region::parse("us-east-1")?;
+        let parsed_region = Region::parse("us-east-1")?;
         assert!(matches!(
-            CloudFormationSnapshotPageSet::from_evidence(region, Some(&over_limit_evidence)),
+            CloudFormationSnapshotPageSet::from_evidence(parsed_region, Some(&over_limit_evidence)),
             Err(CloudFormationIngestError::TooManyStacks)
         ));
         Ok(())
@@ -297,6 +447,17 @@ pub enum SnapshotPageEvidence<'a> {
     },
 }
 
+impl<'a> SnapshotPageEvidence<'a> {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    fn request_token(&self) -> Option<&'a str> {
+        match self {
+            Self::Succeeded { request_token, .. } | Self::Failed { request_token } => {
+                *request_token
+            }
+        }
+    }
+}
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum CloudFormationIngestError {
     #[error("CloudFormation snapshot has no page evidence")]
@@ -382,27 +543,25 @@ fn preflight_page<'a>(
     retained_bytes: usize,
 ) -> Result<(usize, usize, Option<&'a str>), CloudFormationIngestError> {
     let (object, summaries) = page_parts(response, page)?;
-    let stack_count = stack_count
+    let inner_stack_count = stack_count
         .checked_add(summaries.len())
         .filter(|count| *count <= MAX_CLOUDFORMATION_SNAPSHOT_STACKS)
         .ok_or(CloudFormationIngestError::TooManyStacks)?;
-    let mut retained_bytes =
+    let mut inner_retained_bytes =
         add_retained_bytes(retained_bytes, std::mem::size_of::<StackListPage>())?;
-    let next_token = object
-        .get("NextToken")
-        .and_then(Value::as_str)
-        .filter(|token| !token.is_empty() && token.len() <= 4096);
+    let next_token = parse_next_token(object.get("NextToken"))
+        .map_err(|source| CloudFormationIngestError::InvalidPage { page, source })?;
     if let Some(token) = next_token {
-        retained_bytes = add_retained_bytes(retained_bytes, token.len())?;
+        inner_retained_bytes = add_retained_bytes(inner_retained_bytes, token.len())?;
     }
     for summary in summaries {
-        let object = summary.as_object();
-        let stack_id_bytes = object
+        let next_object = summary.as_object();
+        let stack_id_bytes = next_object
             .and_then(|value| value.get("StackId"))
             .and_then(Value::as_str)
             .filter(|value| value.len() <= 1024)
             .map_or(0, str::len);
-        let status_bytes = object
+        let status_bytes = next_object
             .and_then(|value| value.get("StackStatus"))
             .and_then(Value::as_str)
             .filter(|value| value.len() <= 1024)
@@ -413,9 +572,9 @@ fn preflight_page<'a>(
             .and_then(|bytes| bytes.checked_add(stack_id_bytes))
             .and_then(|bytes| bytes.checked_add(status_bytes))
             .ok_or(CloudFormationIngestError::RetainedDataLimitExceeded)?;
-        retained_bytes = add_retained_bytes(retained_bytes, record_bytes)?;
+        inner_retained_bytes = add_retained_bytes(inner_retained_bytes, record_bytes)?;
     }
-    Ok((stack_count, retained_bytes, next_token))
+    Ok((inner_stack_count, inner_retained_bytes, next_token))
 }
 
 fn preflight_snapshot(
@@ -435,25 +594,37 @@ fn preflight_snapshot(
     )?;
     let mut tokens = std::collections::HashSet::new();
     for (page, item) in evidence.iter().enumerate() {
-        if let SnapshotPageEvidence::Succeeded { response, .. } = item {
-            let next_token;
-            (stack_count, retained_bytes, next_token) =
-                preflight_page(response, page, region, stack_count, retained_bytes)?;
-            if let Some(token) = next_token
-                && evidence.len() > 1
-            {
-                if tokens.is_empty() {
-                    tokens
-                        .try_reserve(evidence.len())
-                        .map_err(|_| CloudFormationIngestError::RetainedDataLimitExceeded)?;
-                }
-                if !tokens.insert(token) {
-                    return Err(CloudFormationIngestError::RepeatedNextToken);
-                }
-            }
+        let SnapshotPageEvidence::Succeeded { response, .. } = item else {
+            continue;
+        };
+        let next_token;
+        (stack_count, retained_bytes, next_token) =
+            preflight_page(response, page, region, stack_count, retained_bytes)?;
+        let Some(token) = next_token else { continue };
+        if evidence.len() == 1 {
+            continue;
+        }
+        if tokens.is_empty() {
+            tokens
+                .try_reserve(evidence.len())
+                .map_err(|_| CloudFormationIngestError::RetainedDataLimitExceeded)?;
+        }
+        if !tokens.insert(token) {
+            return Err(CloudFormationIngestError::RepeatedNextToken);
         }
     }
     Ok(())
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+fn order_error(violation: decision::PageOrderViolation) -> CloudFormationIngestError {
+    match violation {
+        decision::PageOrderViolation::AfterTerminal => CloudFormationIngestError::PageAfterTerminal,
+        decision::PageOrderViolation::AfterFailure => CloudFormationIngestError::PageAfterFailure,
+        decision::PageOrderViolation::RequestTokenMismatch => {
+            CloudFormationIngestError::RequestTokenMismatch
+        }
+    }
 }
 
 impl CloudFormationSnapshotPageSet {
@@ -468,7 +639,7 @@ impl CloudFormationSnapshotPageSet {
         if !super::cloudformation_stack::valid_capture_region(&region) {
             return Err(CloudFormationIngestError::InvalidRegion);
         }
-        let Some(evidence) = evidence else {
+        let Some(present_evidence) = evidence else {
             return Ok(Self {
                 region,
                 pages: Box::new([]),
@@ -478,21 +649,23 @@ impl CloudFormationSnapshotPageSet {
                 coverage: ScopeOutcome::Unobserved,
             });
         };
-        if evidence.is_empty() {
+        if present_evidence.is_empty() {
             return Err(CloudFormationIngestError::EmptyPageSet);
         }
-        if !page_count_within_limit(evidence.len()) {
+        if !page_count_within_limit(present_evidence.len()) {
             return Err(CloudFormationIngestError::TooManyPages);
         }
-        preflight_snapshot(evidence, &region)?;
-        Self::parse_pages(region, evidence)
+        preflight_snapshot(present_evidence, &region)?;
+        Self::parse_pages(region, present_evidence)
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.pages@,))]
+    #[must_use]
     pub fn pages(&self) -> &[StackListPage] {
         &self.pages
     }
@@ -502,21 +675,25 @@ impl CloudFormationSnapshotPageSet {
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.evidence_count,))]
+    #[must_use]
     pub fn evidence_count(&self) -> usize {
         self.evidence_count
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.terminal_page,))]
+    #[must_use]
     pub fn terminal_page(&self) -> Option<usize> {
         self.terminal_page
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.failed_page,))]
+    #[must_use]
     pub fn failed_page(&self) -> Option<usize> {
         self.failed_page
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.coverage,))]
+    #[must_use]
     pub fn coverage(&self) -> ScopeOutcome {
         self.coverage
     }
@@ -546,54 +723,37 @@ impl CloudFormationSnapshotPageSet {
         for (index, item) in evidence.iter().enumerate() {
             #[cfg(inventory_verus)]
             proof! { assert(*item == evidence@[index as int]); }
-            let request_token = match item {
-                SnapshotPageEvidence::Succeeded { request_token, .. }
-                | SnapshotPageEvidence::Failed { request_token } => *request_token,
-            };
             if let Some(violation) = decision::page_order_violation(
                 terminal_page.is_some(),
                 failed_page.is_some(),
-                request_token == pages.last().and_then(StackListPage::next_token),
+                item.request_token() == pages.last().and_then(StackListPage::next_token),
                 matches!(item, SnapshotPageEvidence::Failed { .. }),
                 index.checked_add(1) == Some(evidence.len()),
             ) {
-                return Err(match violation {
-                    decision::PageOrderViolation::AfterTerminal => {
-                        CloudFormationIngestError::PageAfterTerminal
-                    }
-                    decision::PageOrderViolation::AfterFailure => {
-                        CloudFormationIngestError::PageAfterFailure
-                    }
-                    decision::PageOrderViolation::RequestTokenMismatch => {
-                        CloudFormationIngestError::RequestTokenMismatch
-                    }
-                });
+                return Err(order_error(violation));
             }
-            match item {
-                SnapshotPageEvidence::Succeeded {
-                    response, terminal, ..
-                } => {
-                    let page =
-                        parse_stack_list_response(response, region.clone()).map_err(|source| {
-                            CloudFormationIngestError::InvalidPage {
-                                page: index,
-                                source,
-                            }
-                        })?;
-                    let parsed_terminal = page.next_token().is_none();
-                    let terminal_claim = *terminal == PageTerminalEvidence::Terminal;
-                    if !decision::terminal_evidence_matches(parsed_terminal, terminal_claim) {
-                        return Err(CloudFormationIngestError::TerminalEvidenceMismatch);
-                    }
-                    if parsed_terminal {
-                        terminal_page = Some(index);
-                    }
-                    pages.push(page);
+            let SnapshotPageEvidence::Succeeded {
+                response, terminal, ..
+            } = item
+            else {
+                failed_page = Some(index);
+                continue;
+            };
+            let page = parse_stack_list_response(response, region.clone()).map_err(|source| {
+                CloudFormationIngestError::InvalidPage {
+                    page: index,
+                    source,
                 }
-                SnapshotPageEvidence::Failed { .. } => {
-                    failed_page = Some(index);
-                }
+            })?;
+            let parsed_terminal = page.next_token().is_none();
+            let terminal_claim = *terminal == PageTerminalEvidence::Terminal;
+            if !decision::terminal_evidence_matches(parsed_terminal, terminal_claim) {
+                return Err(CloudFormationIngestError::TerminalEvidenceMismatch);
             }
+            if parsed_terminal {
+                terminal_page = Some(index);
+            }
+            pages.push(page);
         }
 
         let coverage = page_set_coverage(

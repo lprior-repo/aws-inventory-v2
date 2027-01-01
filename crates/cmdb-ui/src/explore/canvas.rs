@@ -31,18 +31,22 @@ pub struct Totals {
 
 pub const NODE_LIMIT: usize = super::MAX_NODES;
 
+#[must_use]
 pub fn is_stack(id: &str) -> bool {
     id.starts_with(STACK_PREFIX)
 }
 
+#[must_use]
 pub fn is_relationship(edge: &Edge) -> bool {
     !is_stack(&edge.from) && !is_stack(&edge.to)
 }
 
+#[must_use]
 pub fn click_action(id: &str) -> NodeAction {
     NodeAction::Select(id.to_owned())
 }
 
+#[must_use]
 pub fn open_action(id: &str) -> NodeAction {
     if is_stack(id) {
         NodeAction::Unfold(id.to_owned())
@@ -51,6 +55,7 @@ pub fn open_action(id: &str) -> NodeAction {
     }
 }
 
+#[must_use]
 pub fn drawn(view: &View) -> (Graph, Marks) {
     let mut marks = Marks::default();
     let nodes = view
@@ -96,6 +101,7 @@ pub fn drawn(view: &View) -> (Graph, Marks) {
     (graph, marks)
 }
 
+#[must_use]
 pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
     let mut hood = Hood::for_root(graph, &root.key);
     if !hood.nodes.iter().any(|node| node.id == root.key) {
@@ -112,6 +118,7 @@ pub fn seed_hood(graph: &Graph, root: &Row) -> Hood {
     hood
 }
 
+#[must_use]
 pub fn totals(graph: &ExploreGraph) -> Totals {
     let mut totals = Totals {
         resources: graph.nodes.keys().filter(|id| graph.drawn(id)).count(),
@@ -140,6 +147,7 @@ fn count(value: usize) -> String {
 pub const DRAWN_LIMIT_NOTE: &str = "limit of 600 reached";
 pub const HELD_LIMIT_NOTE: &str = "limit of 10,000 loaded reached";
 
+#[must_use]
 pub fn limit_note(drawn: usize, held: usize) -> Option<&'static str> {
     if held >= super::budget::MAX_HELD {
         Some(HELD_LIMIT_NOTE)
@@ -150,10 +158,12 @@ pub fn limit_note(drawn: usize, held: usize) -> Option<&'static str> {
     }
 }
 
+#[must_use]
 pub fn status_uses_warning(limit: Option<&str>) -> bool {
     limit.is_some()
 }
 
+#[must_use]
 pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> String {
     let shown = |visible, loaded, one, many| {
         let all = crate::naming::items(loaded, one, many);
@@ -184,6 +194,7 @@ pub fn status_text(totals: Totals, truncated: bool, limit: Option<&str>) -> Stri
     text
 }
 
+#[must_use]
 pub fn crumb_text(name: &str, max: usize) -> String {
     let chars: Vec<char> = name.chars().collect();
     if chars.len() <= max {
@@ -394,7 +405,7 @@ mod tests {
     fn folded_fan_counts_only_visible_resource_links_and_preserves_loaded_totals() {
         let mut graph = ExploreGraph::default();
         graph.seed(&fan("role", "function", "Function", 2_556));
-        let status = |graph: &ExploreGraph| status_text(totals(graph), false, None);
+        let status = |next_graph: &ExploreGraph| status_text(totals(next_graph), false, None);
         assert_eq!(
             status(&graph),
             "9 of 2,557 resources · 8 of 2,556 relationships · 1 expanded"

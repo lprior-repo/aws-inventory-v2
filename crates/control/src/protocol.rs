@@ -102,3 +102,6 @@ pub async fn read_json<T: serde::de::DeserializeOwned>(
     }
     Ok(serde_json::from_slice(&frame.body)?)
 }
+
+#[cfg(test)]
+mod invariant_tests;

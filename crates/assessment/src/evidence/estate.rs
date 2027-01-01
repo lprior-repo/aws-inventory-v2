@@ -415,14 +415,17 @@ impl EstateClassifier {
         Ok(())
     }
 
+    #[must_use]
     pub fn row_count(&self) -> usize {
         self.observed.rows
     }
 
+    #[must_use]
     pub fn input_bytes(&self) -> usize {
         self.observed.bytes
     }
 
+    #[must_use]
     pub fn evidence(&self) -> &Evidence {
         &self.evidence
     }
@@ -462,12 +465,12 @@ impl EstateClassifier {
         let evidence_complete =
             self.input_verified && evidence_complete_for_owned(&self.incomplete_evidence, stored);
         let evidence = self.evidence.provenance(stored, catalog);
-        let row_readable =
+        let inner_row_readable =
             row_readable && MapRef::from_bytes(stored.record).is_ok() && !evidence.unresolved_field;
         let requires_evidence = needs_evidence(stored.kind);
         let decision = decide(
             classified,
-            row_readable,
+            inner_row_readable,
             evidence_complete,
             requires_evidence,
             evidence.ambiguous,

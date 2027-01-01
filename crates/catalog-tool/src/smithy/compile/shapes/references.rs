@@ -1,4 +1,4 @@
-use super::*;
+use super::{BTreeMap, CatalogKey, CompileError, Shape, ShapeKind, Value};
 
 pub(super) fn fields(shape: &Shape) -> Result<Vec<(CatalogKey, Value)>, CompileError> {
     let mut fields = traits(&shape.traits)?;

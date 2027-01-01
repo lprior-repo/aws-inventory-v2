@@ -60,8 +60,8 @@ fn later_page_replaces_the_fallback_graph_only_when_selection_changes() -> TestR
             assert!(table.apply_graph(&mut cx, graph.clone(), None));
             table.begin_more().ok_or("missing continuation")?
         };
-        let page = |filter| WorkerEvent::PageMore {
-            filter,
+        let page = |next_filter| WorkerEvent::PageMore {
+            filter: next_filter,
             rows: vec![if restore {
                 wanted.clone()
             } else {

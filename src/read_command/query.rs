@@ -180,10 +180,14 @@ mod tests {
         ensure!(error.to_string().contains("query file exceeds 64 KiB"));
 
         let oversized_binary = vec![0xFF; MAX_QUERY_FILE_BYTES.saturating_add(1)];
-        let Err(error) = parse_query_file_bytes(&oversized_binary) else {
+        let Err(failed_error) = parse_query_file_bytes(&oversized_binary) else {
             return Err(anyhow!("expected oversized binary query file error"));
         };
-        ensure!(error.to_string().contains("query file exceeds 64 KiB"));
+        ensure!(
+            failed_error
+                .to_string()
+                .contains("query file exceeds 64 KiB")
+        );
         Ok(())
     }
 
@@ -236,9 +240,9 @@ mod tests {
         );
 
         let key_only = "[tag]\nkey = \"owner\"\n";
-        let parsed = parse_query_file_bytes(key_only.as_bytes())?;
+        let parsed_parsed = parse_query_file_bytes(key_only.as_bytes())?;
         ensure!(
-            parsed
+            parsed_parsed
                 == QuerySpec {
                     tag: Some(TagSpec {
                         key: "owner".into(),

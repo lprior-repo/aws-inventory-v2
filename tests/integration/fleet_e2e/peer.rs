@@ -178,17 +178,17 @@ impl Peer {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
         let endpoint = format!("https://{}", listener.local_addr()?);
         let cancel = CancellationToken::new();
-        let scenario = Arc::new(scenario);
+        let inner_scenario = Arc::new(scenario);
         let task = tokio::spawn(serve(
             listener,
             acceptor,
-            Arc::clone(&scenario),
+            Arc::clone(&inner_scenario),
             cancel.clone(),
         ));
         Ok(Self {
             endpoint,
             ca,
-            scenario,
+            scenario: inner_scenario,
             cancel,
             task: Some(task),
         })
@@ -250,14 +250,14 @@ async fn serve(
                     Ok(connection) => connection,
                     Err(error) => break Err(error.into()),
                 };
-                let acceptor = acceptor.clone();
-                let scenario = Arc::clone(&scenario);
-                let cancel = cancel.clone();
+                let acceptor_copy = acceptor.clone();
+                let scenario_copy = Arc::clone(&scenario);
+                let cancel_copy = cancel.clone();
                 tasks.spawn(async move {
                     tokio::select! {
                         biased;
-                        () = cancel.cancelled() => Ok(()),
-                        served = tokio::time::timeout(DEADLINE, connection(stream, acceptor, scenario)) => served?,
+                        () = cancel_copy.cancelled() => Ok(()),
+                        served = tokio::time::timeout(DEADLINE, connection(stream, acceptor_copy, scenario_copy)) => served?,
                     }
                 });
             }
@@ -316,10 +316,13 @@ async fn connection(
                 scenario.record(request)?;
                 bytes
             }
-            protocol::Response::Blocked { gate, reply } => {
+            protocol::Response::Blocked {
+                gate,
+                reply: matched_reply,
+            } => {
                 scenario.record(request)?;
                 gate.wait().await;
-                let Some(bytes) = reply else {
+                let Some(bytes) = matched_reply else {
                     return Ok(());
                 };
                 bytes

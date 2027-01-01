@@ -55,6 +55,7 @@ impl Ord for SourceObservationKey {
     }
 }
 impl SourceObservationKey {
+    #[must_use]
     pub fn from_observation(observation: &Observation) -> Self {
         Self {
             resource: observation.key().clone(),
@@ -329,7 +330,7 @@ impl SnapshotCheckpoint {
             && sorted
                 .iter()
                 .zip(&self.children)
-                .all(|(expected, actual)| *expected == &actual.key))
+                .all(|(item_expected, actual)| *item_expected == &actual.key))
     }
 }
 
@@ -452,23 +453,28 @@ impl SnapshotSession {
         })
     }
 
+    #[must_use]
     pub fn accepted_pages(&self) -> usize {
         self.progress.accepted_pages
     }
 
+    #[must_use]
     pub fn retries_remaining(&self) -> u8 {
         self.progress.retries_remaining
     }
 
+    #[must_use]
     pub fn current_cursor(&self) -> Option<&[u8]> {
         self.current_continuation_digest
             .map(|_| self.current_cursor.as_slice())
     }
 
+    #[must_use]
     pub fn current_continuation_digest(&self) -> Option<[u8; 32]> {
         self.current_continuation_digest
     }
 
+    #[must_use]
     pub fn status(&self) -> SessionStatus {
         if self.progress.blocked {
             SessionStatus::Incomplete
@@ -525,6 +531,7 @@ impl SnapshotSession {
         Ok(())
     }
 
+    #[must_use]
     pub fn child_readiness(&self, child: &ScopeKey) -> Option<ChildReadiness> {
         self.child_index(child)
             .and_then(|index| self.children.get(index))
@@ -786,8 +793,8 @@ fn verify_sweep_checkpoint(
     let map =
         MapRef::from_container_bytes(request, MAX_SWEEP_REQUEST_BYTES).map_err(checkpoint_error)?;
     validate_sweep_request(map, tokens)?;
-    let request = Record::from_map_ref(map).map_err(checkpoint_error)?;
-    let actual = request
+    let resolved_request = Record::from_map_ref(map).map_err(checkpoint_error)?;
+    let actual = resolved_request
         .content_hash(&Exclusions::none())
         .map_err(checkpoint_error)?;
     if actual.as_bytes() != &digest {
@@ -800,7 +807,7 @@ fn validate_sweep_request(
     request: MapRef<'_>,
     tokens: Option<&RequestTokenPlans>,
 ) -> Result<(), SnapshotError> {
-    let Some(tokens) = tokens else {
+    let Some(present_tokens) = tokens else {
         let leaves = validate_unplanned_request_map(request, 0)?;
         return if leaves == 0 {
             Err(SnapshotError::InvalidCursor)
@@ -809,11 +816,11 @@ fn validate_sweep_request(
         };
     };
     let mut path = [None; 8];
-    let leaves = validate_sweep_request_map(request, tokens, &mut path, 0)?;
+    let leaves = validate_sweep_request_map(request, present_tokens, &mut path, 0)?;
     if leaves == 0 {
         return Err(SnapshotError::InvalidCursor);
     }
-    for token in tokens
+    for token in present_tokens
         .entries
         .iter()
         .flatten()
@@ -841,7 +848,7 @@ fn validate_unplanned_request_map(map: MapRef<'_>, depth: usize) -> Result<usize
                 return Err(SnapshotError::InvalidCursor);
             }
             let next = match value {
-                ValueRef::Text(value) if !value.is_empty() => 1,
+                ValueRef::Text(text_value) if !text_value.is_empty() => 1,
                 ValueRef::Int(_) | ValueRef::Bool(_) => 1,
                 ValueRef::Map(child) => validate_unplanned_request_map(
                     child,
@@ -894,7 +901,7 @@ fn validate_sweep_request_map(
 
 fn token_value_matches(value: ValueRef<'_>, token_type: TokenType) -> bool {
     match (token_type, value) {
-        (TokenType::String, ValueRef::Text(value)) => !value.is_empty(),
+        (TokenType::String, ValueRef::Text(text_value)) => !text_value.is_empty(),
         (TokenType::Integer, ValueRef::Int(_)) | (TokenType::Boolean, ValueRef::Bool(_)) => true,
         _ => false,
     }
@@ -911,22 +918,22 @@ fn sweep_request_value<'a>(
     let Some((leaf, parents)) = path.split_last() else {
         return Err(SnapshotError::InvalidPagePlan);
     };
-    let Some(leaf) = *leaf else {
+    let Some(present_leaf) = *leaf else {
         return Err(SnapshotError::InvalidPagePlan);
     };
     let mut map = request;
     for field in parents {
-        let Some(field) = field else {
+        let Some(present_field) = field else {
             return Err(SnapshotError::InvalidPagePlan);
         };
-        match map.get_field(*field).map_err(checkpoint_error)? {
+        match map.get_field(*present_field).map_err(checkpoint_error)? {
             Some(ValueRef::Map(child)) => map = child,
             Some(_) => return Err(SnapshotError::InvalidCursor),
             None => return Ok(None),
         }
     }
-    let value = map.get_field(leaf).map_err(checkpoint_error)?;
-    if value.is_some_and(|value| !token_value_matches(value, token.value_type)) {
+    let value = map.get_field(present_leaf).map_err(checkpoint_error)?;
+    if value.is_some_and(|item_value| !token_value_matches(item_value, token.value_type)) {
         return Err(SnapshotError::InvalidCursor);
     }
     Ok(value)
@@ -970,13 +977,15 @@ mod tests {
     use std::error::Error;
 
     fn checkpoint(request: Value) -> Result<(Vec<u8>, [u8; 32]), Box<dyn Error>> {
-        let request = Record::encode(&request)?;
-        let digest = *request.content_hash(&Exclusions::none())?.as_bytes();
+        let resolved_request = Record::encode(&request)?;
+        let digest = *resolved_request
+            .content_hash(&Exclusions::none())?
+            .as_bytes();
         let checkpoint = Record::encode(&Value::Map(BTreeMap::from([
             (Key::Field(FieldId::new(SWEEP_PAGES)?), Value::Int(1)),
             (
                 Key::Field(FieldId::new(SWEEP_CURRENT)?),
-                Value::Bytes(request.into_bytes()),
+                Value::Bytes(resolved_request.into_bytes()),
             ),
             (Key::Field(FieldId::new(SWEEP_PARTIAL)?), Value::Bool(false)),
         ])))?;
@@ -1029,22 +1038,22 @@ mod tests {
         let (valid, digest) = checkpoint(token_request(Value::Text("next".to_owned()))?)?;
         verify_sweep_checkpoint(&valid, digest, None)?;
 
-        let (integer_token, digest) = checkpoint(token_request(Value::Int(1))?)?;
-        verify_sweep_checkpoint(&integer_token, digest, None)?;
+        let (integer_token, resolved_digest) = checkpoint(token_request(Value::Int(1))?)?;
+        verify_sweep_checkpoint(&integer_token, resolved_digest, None)?;
 
         let typed_values = Value::Map(BTreeMap::from([
             (Key::Field(FieldId::new(7)?), Value::Int(0)),
             (Key::Field(FieldId::new(9)?), Value::Bool(false)),
         ]));
-        let (typed_values, digest) = checkpoint(typed_values)?;
-        verify_sweep_checkpoint(&typed_values, digest, None)?;
+        let (resolved_typed_values, typed_values_digest) = checkpoint(typed_values)?;
+        verify_sweep_checkpoint(&resolved_typed_values, typed_values_digest, None)?;
 
         let extra_fields = Value::Map(BTreeMap::from([
             (Key::Field(FieldId::new(1)?), Value::Text("next".to_owned())),
             (Key::Field(FieldId::new(2)?), Value::Int(4)),
         ]));
-        let (extra_fields, digest) = checkpoint(extra_fields)?;
-        verify_sweep_checkpoint(&extra_fields, digest, None)?;
+        let (resolved_extra_fields, checkpoint_digest) = checkpoint(extra_fields)?;
+        verify_sweep_checkpoint(&resolved_extra_fields, checkpoint_digest, None)?;
 
         for invalid in [
             token_request(Value::Text(String::new()))?,
@@ -1059,15 +1068,15 @@ mod tests {
             )])),
             token_request(Value::Null)?,
         ] {
-            let (checkpoint, digest) = checkpoint(invalid)?;
+            let (checkpoint, sweep_digest) = checkpoint(invalid)?;
             assert_eq!(
-                verify_sweep_checkpoint(&checkpoint, digest, None),
+                verify_sweep_checkpoint(&checkpoint, sweep_digest, None),
                 Err(SnapshotError::InvalidCursor)
             );
         }
-        let (valid, _) = checkpoint(token_request(Value::Text("next".to_owned()))?)?;
+        let (owned_valid, _) = checkpoint(token_request(Value::Text("next".to_owned()))?)?;
         assert_eq!(
-            verify_sweep_checkpoint(&valid, [0; 32], None),
+            verify_sweep_checkpoint(&owned_valid, [0; 32], None),
             Err(SnapshotError::InvalidCursor)
         );
 
@@ -1078,9 +1087,9 @@ mod tests {
                 Value::Text(String::new()),
             )])),
         )]));
-        let (nested_empty, digest) = checkpoint(nested_empty)?;
+        let (resolved_nested_empty, verified_digest) = checkpoint(nested_empty)?;
         assert_eq!(
-            verify_sweep_checkpoint(&nested_empty, digest, None),
+            verify_sweep_checkpoint(&resolved_nested_empty, verified_digest, None),
             Err(SnapshotError::InvalidCursor)
         );
         Ok(())
@@ -1252,10 +1261,10 @@ mod tests {
             Key::Field(FieldId::new(9)?),
             Value::Bool(false),
         )])))?;
-        let mut session =
+        let mut next_session =
             SnapshotSession::new_with_page_plan(second_source.clone(), &[], &boolean_plan)?;
         assert_eq!(
-            session.accept_page(SourcePage {
+            next_session.accept_page(SourcePage {
                 source: &second_source,
                 cursor: None,
                 continuation_digest: None,
@@ -1268,7 +1277,7 @@ mod tests {
             PageProgress::Advanced { accepted_pages: 1 }
         );
         assert_eq!(
-            session.accept_page(SourcePage {
+            next_session.accept_page(SourcePage {
                 source: &second_source,
                 cursor: Some(&boolean.0),
                 continuation_digest: Some(boolean.1),
@@ -1281,7 +1290,7 @@ mod tests {
             PageProgress::Complete { accepted_pages: 2 }
         );
         assert!(matches!(
-            session.take_publication()?,
+            next_session.take_publication()?,
             Some(publication) if publication.children().is_empty()
         ));
 
@@ -1295,13 +1304,13 @@ mod tests {
                 Value::Text("next".to_owned()),
             )])),
         )])))?;
-        let mut session = SnapshotSession::new_with_page_plan(
+        let mut rebuilt_session = SnapshotSession::new_with_page_plan(
             string_source.clone(),
             std::slice::from_ref(&string_child),
             &string_plan,
         )?;
         assert_eq!(
-            session.accept_page(SourcePage {
+            rebuilt_session.accept_page(SourcePage {
                 source: &string_source,
                 cursor: None,
                 continuation_digest: None,
@@ -1319,7 +1328,7 @@ mod tests {
             evidence: ChildEvidence::Verified,
         }];
         assert_eq!(
-            session.accept_page(SourcePage {
+            rebuilt_session.accept_page(SourcePage {
                 source: &string_source,
                 cursor: Some(&string.0),
                 continuation_digest: Some(string.1),
@@ -1331,13 +1340,13 @@ mod tests {
             }),
             Err(SnapshotError::CursorLoop)
         );
-        assert_eq!(session.accepted_pages(), 1);
-        assert_eq!(session.status(), SessionStatus::Incomplete);
+        assert_eq!(rebuilt_session.accepted_pages(), 1);
+        assert_eq!(rebuilt_session.status(), SessionStatus::Incomplete);
         assert_eq!(
-            session.child_readiness(&string_child),
+            rebuilt_session.child_readiness(&string_child),
             Some(ChildReadiness::Pending)
         );
-        assert!(session.take_publication()?.is_none());
+        assert!(rebuilt_session.take_publication()?.is_none());
         Ok(())
     }
 

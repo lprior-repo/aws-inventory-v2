@@ -66,8 +66,8 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/aws-models/models");
     let mut expected = BTreeSet::new();
     for entry in fs::read_dir(&root)? {
-        let entry = entry?;
-        let name = entry
+        let resolved_entry = entry?;
+        let name = resolved_entry
             .file_name()
             .into_string()
             .map_err(|_| "non-UTF8 model directory")?;
@@ -87,14 +87,14 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
     assert_eq!(actual, expected);
     assert_eq!(policies.len(), 96);
     for policy in &policies {
-        let actual = policy
+        let next_actual = policy
             .operations()
             .keys()
             .map(|name| name.as_str().to_owned())
             .collect();
         assert_eq!(
             pinned_operations(&root, policy.service())?,
-            actual,
+            next_actual,
             "{}",
             policy.service()
         );

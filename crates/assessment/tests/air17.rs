@@ -551,8 +551,8 @@ fn filtered_html_distinguishes_unknown_selected_metadata_from_known_matches()
                 .as_html()
                 .contains("data-filter-uncertain=\"true\"")
         );
-        let known = render_report_html(view, selected, metadata)?;
-        assert!(!known.as_html().contains("data-filter-uncertain"));
+        let resolved_known = render_report_html(view, selected, metadata)?;
+        assert!(!resolved_known.as_html().contains("data-filter-uncertain"));
         let unfiltered = render_report_html(view, ReportFilter::default(), &missing_lifecycle)?;
         assert!(!unfiltered.as_html().contains("data-filter-uncertain"));
         Ok(())

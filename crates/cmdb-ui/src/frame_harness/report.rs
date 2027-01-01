@@ -25,6 +25,7 @@ pub fn percentile<T: Copy>(sorted: &[T], percent: usize) -> Option<T> {
     sorted.get(rank.checked_sub(1)?).copied()
 }
 
+#[must_use]
 pub fn missed(intervals: &[Sample], refresh_hz: f64) -> Option<(usize, f64)> {
     if !refresh_hz.is_finite() || refresh_hz <= 0.0 || intervals.is_empty() {
         return None;
@@ -55,7 +56,7 @@ pub fn series(name: &str, samples: &mut [Sample]) {
 
 fn metric(value: Option<f64>) -> String {
     match value {
-        Some(value) => format!("{value:.6}"),
+        Some(present_value) => format!("{present_value:.6}"),
         None => "unavailable".to_owned(),
     }
 }
@@ -85,6 +86,7 @@ pub fn metadata(cx: &Cx, window: Option<(f64, f64, f64)>) {
     }
 }
 
+#[must_use]
 pub fn stated(variable: &str) -> String {
     match std::env::var_os(variable) {
         Some(value) if value.len() <= 256 => value.to_string_lossy().replace(['\n', '\r'], " "),

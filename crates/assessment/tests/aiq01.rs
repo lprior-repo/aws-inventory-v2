@@ -644,12 +644,12 @@ fn assert_inventory_page_rejection_recovery(
     assert_eq!(first.coverage(), ScopeCoverageState::Complete);
     assert_invalid_inventory_page_requests(snapshot, catalog, cancel)?;
     let recovered = page(snapshot, catalog, scope(), None, 1, cancel)?;
-    let row = recovered
+    let next_row = recovered
         .rows()
         .next()
         .ok_or("recovered page row missing")??;
-    assert_eq!(row.identity.id, "i-a");
-    assert_eq!(row.display_name, Some("shared-name"));
+    assert_eq!(next_row.identity.id, "i-a");
+    assert_eq!(next_row.display_name, Some("shared-name"));
     assert_eq!(recovered.as_of_ms(), 200);
     Ok(())
 }

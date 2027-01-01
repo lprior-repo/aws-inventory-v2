@@ -17,6 +17,7 @@ use crate::waste::webs01::{
     classify,
 };
 
+#[must_use]
 pub fn volume_subject_key(resource: &ResourceKey) -> Vec<u8> {
     resource.id.as_str().as_bytes().to_vec()
 }
@@ -190,7 +191,9 @@ fn record_volume_observation_inner(
                     scope_id.extend_from_slice(region.as_bytes());
                     Ok(scope_id)
                 });
-            scope_id.and_then(|scope_id| EvidenceContext::known(Eligibility::Eligible, &scope_id))
+            scope_id.and_then(|item_scope_id| {
+                EvidenceContext::known(Eligibility::Eligible, &item_scope_id)
+            })
         }
         DependencyScope::Unknown => Ok(EvidenceContext::unknown_scope(Eligibility::Unknown)),
     };
@@ -436,18 +439,21 @@ fn publish_recorded_section<'a>(
             fallback_observed_at_ms = fallback_observed_at_ms.max(observation.observed_at_ms);
             continue;
         }
-        if let Some(finding) = finding {
-            findings.push(finding);
-            bindings.push(FindingResourceBinding::new(finding, observation.resource));
-            source_links.push((observation.resource, finding.evidence_source()));
-            let context = finding.selected_context();
+        if let Some(present_finding) = finding {
+            findings.push(present_finding);
+            bindings.push(FindingResourceBinding::new(
+                present_finding,
+                observation.resource,
+            ));
+            source_links.push((observation.resource, present_finding.evidence_source()));
+            let context = present_finding.selected_context();
             resource_coverage.push(ResourceCoverageEvidence::new(
                 observation.resource,
                 context.eligibility(),
                 !matches!(context.scope(), ResourceScope::Unknown),
-                finding.evidence_source(),
+                present_finding.evidence_source(),
             ));
-            observed_at_ms = observed_at_ms.max(finding.envelope().observed_at_ms());
+            observed_at_ms = observed_at_ms.max(present_finding.envelope().observed_at_ms());
         }
     }
     if observed_at_ms == 0 {
@@ -473,7 +479,7 @@ fn publish_recorded_section<'a>(
     };
     let (eligible_resources, default_resources, expected_scopes) =
         section_denominators(&resource_coverage, unknown_coverage)?;
-    let status = if resource_coverage.is_empty()
+    let inner_status = if resource_coverage.is_empty()
         || (findings.is_empty()
             && resource_coverage.iter().all(|coverage| {
                 coverage.eligibility() == Eligibility::Unknown && !coverage.observed()
@@ -484,7 +490,7 @@ fn publish_recorded_section<'a>(
     };
     let input = SectionInput {
         id: section_id,
-        status,
+        status: inner_status,
         findings: &findings,
         eligible_resources,
         default_resources,
@@ -498,9 +504,9 @@ fn publish_recorded_section<'a>(
     match builder.replace_section_with_finding_resources(input, &bindings) {
         Ok(()) => Ok(()),
         Err(ViewError::SectionNotFound) => {
-            let input = SectionInput {
+            let next_input = SectionInput {
                 id: section_id,
-                status,
+                status: inner_status,
                 findings: &findings,
                 eligible_resources,
                 default_resources,
@@ -511,7 +517,7 @@ fn publish_recorded_section<'a>(
                 scope_explanations: &[],
                 observed_at_ms,
             };
-            builder.add_section_with_finding_resources(input, &bindings)?;
+            builder.add_section_with_finding_resources(next_input, &bindings)?;
             Ok(())
         }
         Err(error) => Err(error.into()),
@@ -727,22 +733,27 @@ impl<'owner, 'finding> Webs01SavingsRecommendation<'finding> {
         .map_err(|_| Webs01ProjectionError::NoPricedAmount)
     }
 
+    #[must_use]
     pub fn amount(&self) -> Option<SavingsAmount<'_>> {
         SavingsAmount::new(&self.amount).ok()
     }
 
+    #[must_use]
     pub fn currency(&self) -> CurrencyCode<'static> {
         self.currency
     }
 
+    #[must_use]
     pub fn billing_period(&self) -> BillingPeriod {
         self.billing_period
     }
 
+    #[must_use]
     pub fn evidence_period(&self) -> u64 {
         self.finding.finding().period()
     }
 
+    #[must_use]
     pub fn finding_id(&self) -> crate::evidence::fact::StableId {
         self.finding.stable_id()
     }
@@ -789,12 +800,12 @@ fn recommendation_from_findings<'a>(
         .ok_or(Webs01ProjectionError::IdentityNotBound)?;
     let amount =
         priced_amount_micros(finding.finding()).ok_or(Webs01ProjectionError::NoPricedAmount)?;
-    let amount = decimal_string(amount)?;
+    let resolved_amount = decimal_string(amount)?;
     let currency =
         CurrencyCode::new("USD").map_err(|_| Webs01ProjectionError::UnsupportedCurrency)?;
     Ok(Webs01SavingsRecommendation {
         finding,
-        amount,
+        amount: resolved_amount,
         currency,
         billing_period,
     })

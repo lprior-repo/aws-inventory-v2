@@ -53,15 +53,15 @@ async fn writer_committing_between_metadata_and_scope_query_is_invisible() -> Te
     check_eq!(b.observation, None);
     let fresh = read_scopes(db.snapshot().await?, "s", &keys, &cancel).await?;
     check_eq!(fresh.metadata.ended_at, Some(12));
-    let [a, b] = fresh.rows.as_slice() else {
+    let [next_a, next_b] = fresh.rows.as_slice() else {
         return Err("missing committed scopes".into());
     };
     check_eq!(
-        a.observation.as_ref().map(|o| o.outcome),
+        next_a.observation.as_ref().map(|o| o.outcome),
         Some(ScopeOutcome::Complete)
     );
     check_eq!(
-        b.observation.as_ref().map(|o| o.outcome),
+        next_b.observation.as_ref().map(|o| o.outcome),
         Some(ScopeOutcome::Partial)
     );
     fixture.finish().await

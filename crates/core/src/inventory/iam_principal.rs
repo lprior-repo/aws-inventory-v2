@@ -7,6 +7,7 @@ pub enum IamPrincipalKind {
 }
 
 impl IamPrincipalKind {
+    #[must_use]
     pub fn canonical_kind(self) -> &'static str {
         match self {
             Self::Role => "AWS::IAM::Role",
@@ -17,6 +18,7 @@ impl IamPrincipalKind {
     }
 }
 
+#[must_use]
 pub fn iam_principal_resource_kind(resource: &str) -> Option<IamPrincipalKind> {
     if resource.len() > 2048
         || !resource.is_ascii()
@@ -49,10 +51,10 @@ fn iam_name_with_path(suffix: &str) -> bool {
         .rsplit_once('/')
         .map_or((None, suffix), |(path, terminal)| (Some(path), terminal));
     name(terminal, 64, b"_+=,.@-")
-        && path.is_none_or(|path| {
-            !path.is_empty()
-                && path.len() <= 510
-                && path.bytes().all(|byte| (b'!'..=b'~').contains(&byte))
+        && path.is_none_or(|item_path| {
+            !item_path.is_empty()
+                && item_path.len() <= 510
+                && item_path.bytes().all(|byte| (b'!'..=b'~').contains(&byte))
         })
 }
 

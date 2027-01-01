@@ -26,6 +26,7 @@ pub enum FieldIdentity<'a> {
 }
 
 impl<'a> FieldIdentity<'a> {
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         match self {
             Self::Tags => TAGS_FIELD,
@@ -227,6 +228,7 @@ pub enum AbsenceDecision {
     Unknown(AbsenceReason),
 }
 
+#[must_use]
 pub fn classify_item_absence(
     resource: &ResourceKey,
     expected_scope: &ScopeKey,
@@ -263,6 +265,7 @@ pub fn classify_item_absence(
     AbsenceDecision::Permit
 }
 
+#[must_use]
 pub fn classify_absence(query: AbsenceQuery<'_, '_, '_>) -> AbsenceDecision {
     let AbsenceQuery {
         eligibility,
@@ -279,13 +282,13 @@ pub fn classify_absence(query: AbsenceQuery<'_, '_, '_>) -> AbsenceDecision {
     if eligibility != ResourceEligibility::Eligible {
         return AbsenceDecision::Unknown(AbsenceReason::IneligibleSubject);
     }
-    let Some(absence) = absence else {
+    let Some(present_absence) = absence else {
         return AbsenceDecision::Unknown(AbsenceReason::MissingDeployment);
     };
-    if absence.resource != resource {
+    if present_absence.resource != resource {
         return AbsenceDecision::Unknown(AbsenceReason::SubjectMismatch);
     }
-    let Some(deployment) = absence.deployment else {
+    let Some(deployment) = present_absence.deployment else {
         return AbsenceDecision::Unknown(AbsenceReason::MissingDeployment);
     };
     match validate_absence(ValidationEvidence {
@@ -293,7 +296,7 @@ pub fn classify_absence(query: AbsenceQuery<'_, '_, '_>) -> AbsenceDecision {
         observation,
         expected_scope,
         scopes,
-        absence,
+        absence: present_absence,
         deployment,
         freshness,
     }) {
@@ -493,19 +496,19 @@ fn validate_scope_authority(
     maximum_age_ms: i64,
 ) -> Result<bool, AbsenceReason> {
     validate_scope_outcome(scopes, expected_scope)?;
-    let Some(source) = source else {
+    let Some(present_source) = source else {
         return Err(AbsenceReason::MissingScopeObservation);
     };
-    if source.scope != expected_scope {
+    if present_source.scope != expected_scope {
         return Err(AbsenceReason::ScopeMismatch);
     }
-    if source.outcome != ScopeOutcome::Complete {
-        return Err(AbsenceReason::IncompleteScope(source.outcome));
+    if present_source.outcome != ScopeOutcome::Complete {
+        return Err(AbsenceReason::IncompleteScope(present_source.outcome));
     }
-    let Some(last_complete_at_ms) = source.last_complete_at_ms else {
+    let Some(last_complete_at_ms) = present_source.last_complete_at_ms else {
         return Err(AbsenceReason::MissingScopeObservation);
     };
-    validate_freshness(source.observed_at_ms, as_of_ms, maximum_age_ms)?;
+    validate_freshness(present_source.observed_at_ms, as_of_ms, maximum_age_ms)?;
     validate_freshness(last_complete_at_ms, as_of_ms, maximum_age_ms)?;
     Ok(true)
 }

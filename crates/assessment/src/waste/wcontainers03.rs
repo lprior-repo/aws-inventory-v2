@@ -10,6 +10,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnattachedVolume => "wcontainers03.unattached_volume",
@@ -17,6 +18,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnattachedVolume => ("ec2:DescribeVolumes", "GiB-month"),
@@ -53,6 +55,7 @@ pub struct ContainersPolicy {
 
 #[cfg(not(inventory_verus))]
 impl ContainersPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             volume_threshold: 10,
@@ -70,6 +73,7 @@ pub struct ContainersRates {
 
 #[cfg(any(test, kani))]
 impl ContainersRates {
+    #[must_use]
     pub const fn resolved(rate_per_unit: i128) -> Self {
         Self {
             rate_per_unit: Some(rate_per_unit),
@@ -255,6 +259,7 @@ impl ContainersAssessment {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: ContainersEvidence,
@@ -428,6 +433,7 @@ fn priced_gate(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {

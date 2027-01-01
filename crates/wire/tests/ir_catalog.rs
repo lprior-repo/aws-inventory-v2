@@ -51,32 +51,48 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
     let services = Services::new(catalog)?;
     let mut compiled = 0_usize;
     for service in catalog.services()? {
-        let service = service?;
-        let name = service.name()?;
+        let resolved_service = service?;
+        let name = resolved_service.name()?;
         let ir = services.get(name)?;
-        same(&ir.version.as_ref(), &service.version()?, name)?;
-        same(&ir.sdk_id.as_deref(), &service.sdk_id()?, name)?;
-        same(&ir.signing_name.as_deref(), &service.signing_name()?, name)?;
+        same(&ir.version.as_ref(), &resolved_service.version()?, name)?;
+        same(&ir.sdk_id.as_deref(), &resolved_service.sdk_id()?, name)?;
+        same(
+            &ir.signing_name.as_deref(),
+            &resolved_service.signing_name()?,
+            name,
+        )?;
         same(
             &ir.endpoint_prefix.as_deref(),
-            &service.endpoint_prefix()?,
+            &resolved_service.endpoint_prefix()?,
             name,
         )?;
         same(
             &ir.aws_query_compatible,
-            &service.aws_query_compatible()?,
+            &resolved_service.aws_query_compatible()?,
             name,
         )?;
-        for (raw, compiled) in service.shapes()?.zip(&ir.shapes) {
-            let raw = raw?;
-            let wire = raw.wire()?;
-            same(&compiled.xml_name.as_deref(), &wire.xml_name()?, name)?;
-            same(&compiled.timestamp_format, &wire.timestamp_format()?, name)?;
-            same(&compiled.media_type.as_deref(), &wire.media_type()?, name)?;
-            same(&compiled.streaming, &wire.streaming()?, name)?;
+        for (raw, current_compiled) in resolved_service.shapes()?.zip(&ir.shapes) {
+            let resolved_raw = raw?;
+            let wire = resolved_raw.wire()?;
             same(
-                &compiled.error.as_ref().map(|e| e.kind),
-                &raw.error()?.map(|e| e.kind),
+                &current_compiled.xml_name.as_deref(),
+                &wire.xml_name()?,
+                name,
+            )?;
+            same(
+                &current_compiled.timestamp_format,
+                &wire.timestamp_format()?,
+                name,
+            )?;
+            same(
+                &current_compiled.media_type.as_deref(),
+                &wire.media_type()?,
+                name,
+            )?;
+            same(&current_compiled.streaming, &wire.streaming()?, name)?;
+            same(
+                &current_compiled.error.as_ref().map(|e| e.kind),
+                &resolved_raw.error()?.map(|e| e.kind),
                 name,
             )?;
         }
@@ -89,8 +105,8 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
             let input = ir.shape(operation.input)?;
             for segment in &operation.uri.segments {
                 if let UriSegment::Label { member, .. } = segment {
-                    let member = input.member(*member).ok_or("label member absent")?;
-                    same(&member.binding, &Binding::Label, name)?;
+                    let resolved_member = input.member(*member).ok_or("label member absent")?;
+                    same(&resolved_member.binding, &Binding::Label, name)?;
                 }
             }
         }
@@ -99,8 +115,8 @@ fn every_catalog_service_compiles_and_resolves_its_references() -> TestResult<()
                 ir.shape(member.target)?;
                 let (_, found) = shape.member_by_field(member.field).ok_or("field index")?;
                 same(&found.name, &member.name, name)?;
-                let (_, found) = shape.member_by_name(&member.name).ok_or("name index")?;
-                same(&found.field, &member.field, name)?;
+                let (_, resolved_found) = shape.member_by_name(&member.name).ok_or("name index")?;
+                same(&resolved_found.field, &member.field, name)?;
                 let (_, xml) = shape
                     .member_by_xml_name(member.xml_name())
                     .ok_or("XML index")?;
@@ -162,7 +178,9 @@ fn protocol_selection_and_operation_shape_follow_the_runtime_catalog() -> TestRe
             UriSegment::Literal(text) => Ok(text.to_string()),
             UriSegment::Label { member, greedy } => input
                 .member(*member)
-                .map(|member| format!("<{}{}>", member.name, if *greedy { "+" } else { "" }))
+                .map(|item_member| {
+                    format!("<{}{}>", item_member.name, if *greedy { "+" } else { "" })
+                })
                 .ok_or("label member absent"),
         })
         .collect::<Result<String, _>>()?;

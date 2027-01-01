@@ -51,7 +51,7 @@ impl EventBudget {
         let metadata = metadata_byte_len(event_arn, source_id, region, None, None)
             .and_then(|bytes| bytes.checked_add(epoch_millis_len(start)))
             .and_then(|bytes| match end {
-                Some(end) => bytes.checked_add(epoch_millis_len(end)),
+                Some(present_end) => bytes.checked_add(epoch_millis_len(present_end)),
                 None => Some(bytes),
             })
             .filter(|bytes| *bytes <= MAX_HEALTH_EVENT_EVIDENCE_BYTES)
@@ -159,8 +159,8 @@ pub(super) fn validate_record(
     resources: Option<&[ResourceKey]>,
 ) -> Result<(), HealthEvidenceError> {
     let mut budget = EventBudget::new(event_arn, source_id, region, Some(start), end)?;
-    if let Some(resources) = resources {
-        budget.admit_targets(resources)?;
+    if let Some(present_resources) = resources {
+        budget.admit_targets(present_resources)?;
     }
     Ok(())
 }
@@ -174,8 +174,8 @@ pub(super) fn validate_scheduled_change(
     resources: Option<&[ResourceKey]>,
 ) -> Result<(), HealthEvidenceError> {
     let mut budget = EventBudget::new_parsed(event_arn, source_id, region, start, end)?;
-    if let Some(resources) = resources {
-        budget.admit_targets(resources)?;
+    if let Some(present_resources) = resources {
+        budget.admit_targets(present_resources)?;
     }
     Ok(())
 }
@@ -297,8 +297,8 @@ mod retained_storage_tests {
         .expect("one target fits even when the caller reserved too many slots");
 
         assert_compact_text(change.0.source, SOURCE);
-        let targets = change.0.targets.expect("one explicit target");
-        assert_eq!(targets.as_slice(), &[target]);
-        assert_eq!(targets.capacity(), 1);
+        let next_targets = change.0.targets.expect("one explicit target");
+        assert_eq!(next_targets.as_slice(), &[target]);
+        assert_eq!(next_targets.capacity(), 1);
     }
 }

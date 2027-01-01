@@ -151,7 +151,7 @@ fn collect_pulumi_matches<'declaration, 'inventory, 'scope, 'provider>(
         },
     )
     .map_err(|error| match error {
-        MatchVisitError::Matching(error) => error,
+        MatchVisitError::Matching(matching_error) => matching_error,
         MatchVisitError::Visitor(never) => match never {},
     })?;
     Ok(results)
@@ -307,27 +307,27 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
         ))
         .copied();
     let resource = candidate.flatten();
-    let exact_identity_matches = resource.is_some_and(|resource| {
+    let exact_identity_matches = resource.is_some_and(|inner_resource| {
         decision::exact_scoped_identity(
             id,
-            resource.id.as_str(),
+            inner_resource.id.as_str(),
             account,
-            resource.account.as_str(),
+            inner_resource.account.as_str(),
             region,
-            resource.region.as_str(),
+            inner_resource.region.as_str(),
         )
     });
-    let kind_matches = resource.is_some_and(|resource| {
+    let kind_matches = resource.is_some_and(|inner_resource| {
         decision::aws_resource_type_matches_kind(
             declaration.resource_type(),
-            resource.kind.as_str(),
+            inner_resource.kind.as_str(),
         )
     });
-    let ambiguous = candidate.is_some_and(|candidate| candidate.is_none());
-    let edge = resource.and_then(|resource| {
+    let ambiguous = candidate.is_some_and(|inner_candidate| inner_candidate.is_none());
+    let edge = resource.and_then(|inner_resource| {
         inventory
             .verified_edges
-            .get(&node_identity(resource))
+            .get(&node_identity(inner_resource))
             .copied()
     });
     let decision = decision::resolve_candidate(
@@ -340,14 +340,14 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
     );
     match decision {
         decision::CandidateDecision::Linked => match (resource, edge) {
-            (Some(resource), Some(evidence)) => PulumiResourceMatch::Linked {
+            (Some(present_resource), Some(evidence)) => PulumiResourceMatch::Linked {
                 declaration,
-                inventory_resource: resource,
+                inventory_resource: present_resource,
                 evidence,
             },
             _ => unresolved(declaration, PulumiUnresolvedReason::UnverifiedEvidence),
         },
-        decision => unresolved_candidate_decision(declaration, decision),
+        matched_decision => unresolved_candidate_decision(declaration, matched_decision),
     }
 }
 
@@ -366,7 +366,9 @@ fn unresolved_candidate_decision<'declaration, 'inventory>(
         decision::CandidateDecision::AmbiguousInventoryIdentity => {
             PulumiUnresolvedReason::AmbiguousInventoryIdentity
         }
-        _ => PulumiUnresolvedReason::UnknownId,
+        decision::CandidateDecision::Linked | decision::CandidateDecision::UnknownId => {
+            PulumiUnresolvedReason::UnknownId
+        }
     };
     unresolved(declaration, reason)
 }

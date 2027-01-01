@@ -20,7 +20,7 @@ impl ChildProbeSamples {
     #[must_use]
     pub fn new(count: usize) -> Option<Self> {
         NonZeroUsize::new(count)
-            .filter(|count| count.get() <= Self::MAX)
+            .filter(|item_count| item_count.get() <= Self::MAX)
             .map(Self)
     }
 }
@@ -40,7 +40,7 @@ pub struct ProbeChildren<'a, 'catalog> {
 
 impl<'a, 'catalog> ProbeChildren<'a, 'catalog> {
     #[must_use]
-    pub fn new(
+    pub const fn new(
         plans: &'a [Plan<'a, 'catalog>],
         parents: Vec<Parent<'a, 'catalog>>,
         samples: ChildProbeSamples,
@@ -99,7 +99,7 @@ pub async fn probe_children<'a, 'catalog>(
         parents = stream::iter(tasks.into_iter().map(send))
             .buffered(8)
             .fold(Ok(Vec::new()), |next, result| {
-                std::future::ready(next.and_then(|next| wave.record(next, result)))
+                std::future::ready(next.and_then(|item_next| wave.record(item_next, result)))
             })
             .await?;
     }
@@ -131,7 +131,9 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
     ) -> Result<Wave<'a, 'catalog, 'scope>, SweepError> {
         Ok(Wave {
             index: ConsumerIndex::build(catalog).map_err(|error| match error {
-                ConsumerIndexError::Allocation(error) => SweepError::Allocation(error),
+                ConsumerIndexError::Allocation(allocation_error) => {
+                    SweepError::Allocation(allocation_error)
+                }
                 _ => SweepError::Operation("reviewed consumer index construction failed"),
             })?,
             states: plans
@@ -165,7 +167,7 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
         tasks: &mut Vec<Bound<'a, 'catalog>>,
     ) -> Result<(), SweepError> {
         let branch = branch_at(parent, page.branch);
-        let branch_name = branch.map(|branch| branch.discriminator.as_str());
+        let branch_name = branch.map(|inner_branch| inner_branch.discriminator.as_str());
         let mut pending = Vec::new();
         for plan in self.index.candidates_for_branch(
             parent.service_name(),
@@ -252,16 +254,16 @@ impl State {
         tasks: &mut Vec<Bound<'a, 'catalog>>,
     ) -> Result<(), SweepError> {
         let task = match sample {
-            Ok(sample) => sample.bind(plan, context, home),
+            Ok(resolved_sample) => resolved_sample.bind(plan, context, home),
             Err(error) => {
                 self.note_binding_error(error);
                 return Ok(());
             }
         };
         match task {
-            Ok(Some(task)) => {
+            Ok(Some(present_task)) => {
                 tasks.try_reserve(1)?;
-                tasks.push(task);
+                tasks.push(present_task);
                 self.requests = self.requests.saturating_add(1);
             }
             Ok(None) => {}
@@ -304,13 +306,13 @@ impl RetainedPage {
         branch: Option<&'a ExecutionBranch>,
     ) -> Result<impl Iterator<Item = Result<Sample<'a>, SweepError>> + 'a, SweepError> {
         let (_, selected) = record::item_selection(&self.response, plan.items())?;
-        let branch_name = branch.map(|branch| branch.discriminator.as_str());
+        let branch_name = branch.map(|inner_branch| inner_branch.discriminator.as_str());
         Ok(selected.enumerate().filter_map(move |(ordinal, row)| {
-            row.and_then(|row| {
-                let Some(row) = crate::resource_projection::select_item(
+            row.and_then(|item_row| {
+                let Some(present_row) = crate::resource_projection::select_item(
                     plan,
                     branch,
-                    row,
+                    item_row,
                     &self.request,
                     &self.response,
                 )?
@@ -320,7 +322,7 @@ impl RetainedPage {
                 let frame = child::project_frame(
                     plan,
                     ordinal,
-                    &row,
+                    &present_row,
                     &self.request,
                     &self.response,
                     (&self.service, &self.operation, branch_name),
@@ -330,7 +332,7 @@ impl RetainedPage {
                     .push(frame)
                     .map_err(|_| SweepError::Operation("discovery ancestry exceeds bounds"))?;
                 Ok(Some(Sample {
-                    row,
+                    row: present_row,
                     region: &self.region,
                     branch: branch_name,
                     ancestry,
@@ -379,7 +381,7 @@ impl Sample<'_> {
             return Ok(None);
         }
         let region = child::child_region(
-            branch.map_or(plan.scope(), |branch| branch.scope),
+            branch.map_or_else(|| plan.scope(), |item_branch| item_branch.scope),
             self.region,
             home,
         );
@@ -387,7 +389,7 @@ impl Sample<'_> {
             plan,
             &region,
             home,
-            branch.map(|branch| branch.discriminator.as_str()),
+            branch.map(|item_branch| item_branch.discriminator.as_str()),
         )?;
         let FieldResolution::Ready(fields) =
             child::fields(context, plan, row, branch, &request_region)?

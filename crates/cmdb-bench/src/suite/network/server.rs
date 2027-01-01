@@ -230,13 +230,13 @@ async fn serve(listener: TcpListener, context: ServerContext) -> SuiteResult {
         .ok_or("network connection budget overflow")?;
     let incoming = stream::try_unfold(
         (listener, context.cancel.clone()),
-        |(listener, cancel)| async move {
+        |(item_listener, cancel)| async move {
             tokio::select! {
                 biased;
                 () = cancel.cancelled() => Ok(None),
-                accepted = listener.accept() => {
+                accepted = item_listener.accept() => {
                     let (socket, _) = accepted?;
-                    Ok::<_, std::io::Error>(Some((socket, (listener, cancel))))
+                    Ok::<_, std::io::Error>(Some((socket, (item_listener, cancel))))
                 }
             }
         },

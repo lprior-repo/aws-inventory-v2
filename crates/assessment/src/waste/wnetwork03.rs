@@ -36,6 +36,7 @@ verus! {
 pub const PRICE_SCALE: i128 = 10_000_000_000;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == price_scale_spec()))]
+#[must_use]
 pub const fn price_scale() -> i128 {
     PRICE_SCALE
 }
@@ -48,6 +49,7 @@ pub enum PolicyId {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PolicyId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::EmptyTransitGateway => "wnetwork03.empty_transit_gateway",
@@ -71,6 +73,7 @@ pub enum EvidenceSource {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 impl EvidenceSource {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Ec2TransitGatewayAttachments => "ec2:transit-gateway-attachments",
@@ -169,6 +172,7 @@ verus! {
     id == PolicyId::VpnSustainedIdle ==> result.lookback_ms == 2_592_000_000,
     result.threshold >= 0,
 ))]
+#[must_use]
 pub const fn rule_for(id: PolicyId) -> Rule {
     let result = match id {
         PolicyId::EmptyTransitGateway => RULES[0],
@@ -503,6 +507,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_admits_spec(duration_ms as int, lookback_ms as int)))]
 #[cfg_attr(flux, flux::sig(fn(duration_ms: i128, lookback_ms: i128) -> bool[duration_ms > 0 && duration_ms >= lookback_ms]))]
+#[must_use]
 pub const fn interval_admits(duration_ms: i128, lookback_ms: i128) -> bool {
     duration_ms > 0 && duration_ms >= lookback_ms
 }
@@ -510,6 +515,7 @@ pub const fn interval_admits(duration_ms: i128, lookback_ms: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == vpn_signal_is_idle_spec(both_tunnels_up, traffic_bytes, threshold)))]
 #[cfg_attr(flux, flux::sig(fn(both_tunnels_up: bool, traffic_bytes: i128, threshold: i128) -> bool[both_tunnels_up && traffic_bytes == threshold && threshold == 0]))]
+#[must_use]
 pub const fn vpn_signal_is_idle(
     both_tunnels_up: bool,
     traffic_bytes: i128,
@@ -815,6 +821,7 @@ fn interval_duration(start_ms: i64, end_ms: i64) -> i128 {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classification(observation, rule)))]
+#[must_use]
 pub fn classify(observation: Observation, rule: Rule) -> Decision {
     let result = if observation.subject.is_none() {
         Decision::Unknown(UnknownReason::MissingSubject)
@@ -939,6 +946,7 @@ pub fn classify(observation: Observation, rule: Rule) -> Decision {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result.matches_observation(observation, rule)))]
+#[must_use]
 pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
     let decision = classify(observation, rule);
     let evidence = match decision {
@@ -954,7 +962,7 @@ pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
             bytes: observation.bytes,
             series: observation.series,
         }),
-        _ => None,
+        Decision::NoMatch | Decision::Unknown(_) => None,
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -1056,34 +1064,42 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PriceAmount {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.minor_spec()))]
+    #[must_use]
     pub const fn minor(self) -> i128 {
         self.minor
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.unit_spec()))]
+    #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency_spec()))]
+    #[must_use]
     pub const fn currency(self) -> [u8; 3] {
         self.currency
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.rate_scaled_spec()))]
+    #[must_use]
     pub const fn rate_scaled(self) -> i128 {
         self.rate_scaled
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.quantity_scaled_spec()))]
+    #[must_use]
     pub const fn quantity_scaled(self) -> i128 {
         self.quantity_scaled
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.source_spec()))]
+    #[must_use]
     pub const fn source(self) -> EvidenceSource {
         self.source
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.provenance_spec()))]
+    #[must_use]
     pub const fn provenance(self) -> Provenance {
         self.provenance
     }
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.scope_spec()))]
+    #[must_use]
     pub const fn scope(self) -> DependencyScope {
         self.scope
     }

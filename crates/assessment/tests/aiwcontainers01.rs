@@ -444,14 +444,14 @@ fn missing_evidence_invalidates_prior_success_in_every_section() -> Result<(), B
     );
 
     let current = intake.view()?;
-    let section_a = current
+    let next_section_a = current
         .section("section-a")
         .ok_or("invalidated section A missing")?;
-    assert_eq!(section_a.status(), SectionStatus::Unavailable);
-    assert!(section_a.findings().is_empty());
-    assert_eq!(section_a.resource_coverage().len(), 1);
+    assert_eq!(next_section_a.status(), SectionStatus::Unavailable);
+    assert!(next_section_a.findings().is_empty());
+    assert_eq!(next_section_a.resource_coverage().len(), 1);
     assert_eq!(
-        section_a.resource_coverage()[0].eligibility(),
+        next_section_a.resource_coverage()[0].eligibility(),
         Eligibility::Unknown
     );
     let section_b = current

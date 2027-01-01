@@ -28,27 +28,22 @@ mod tests {
         let (sampled, sample_ready) = mpsc::sync_channel(1);
         let (resume, resume_ready) = mpsc::sync_channel(1);
         thread::scope(|threads| {
-            let exhausted = &exhausted;
-            let early = threads.spawn(move || {
-                may_claim(
-                    exhausted,
-                    || false,
-                    || {
-                        let expired = false;
-                        assert!(sampled.send(()).is_ok());
-                        assert!(resume_ready.recv_timeout(timeout).is_ok());
-                        expired
-                    },
-                )
-            });
+            let exhausted_ref = &exhausted;
+            let sample = move || {
+                let expired = false;
+                assert!(sampled.send(()).is_ok());
+                assert!(resume_ready.recv_timeout(timeout).is_ok());
+                expired
+            };
+            let early = threads.spawn(move || may_claim(exhausted_ref, || false, sample));
             assert!(sample_ready.recv_timeout(timeout).is_ok());
-            assert!(!may_claim(exhausted, || false, || true));
-            assert!(exhausted.load(Relaxed));
+            assert!(!may_claim(exhausted_ref, || false, || true));
+            assert!(exhausted_ref.load(Relaxed));
             assert!(resume.send(()).is_ok());
 
             assert!(matches!(early.join(), Ok(true)));
-            assert!(exhausted.load(Relaxed));
-            assert!(!may_claim(exhausted, || false, || false));
+            assert!(exhausted_ref.load(Relaxed));
+            assert!(!may_claim(exhausted_ref, || false, || false));
         });
     }
 

@@ -127,37 +127,39 @@ pub(super) fn response(page: usize) -> TestResult<Json> {
 
 pub(super) fn json_value(value: ValueRef<'_>, fields: &smithy::Registry) -> TestResult<Json> {
     match value {
-        ValueRef::Text(value) => Ok(json!(value)),
-        ValueRef::Int(value) => Ok(json!(value)),
-        ValueRef::Bool(value) => Ok(json!(value)),
-        ValueRef::Float(value) => Ok(json!(value.to_f64())),
-        ValueRef::Time(value) => {
-            let seconds = f64::from(i32::try_from(value.seconds())?);
+        ValueRef::Text(text_value) => Ok(json!(text_value)),
+        ValueRef::Int(int_value) => Ok(json!(int_value)),
+        ValueRef::Bool(bool_value) => Ok(json!(bool_value)),
+        ValueRef::Float(float_value) => Ok(json!(float_value.to_f64())),
+        ValueRef::Time(time_value) => {
+            let seconds = f64::from(i32::try_from(time_value.seconds())?);
             Ok(json!(
-                seconds + f64::from(value.nanoseconds()) / 1_000_000_000.0
+                seconds + f64::from(time_value.nanoseconds()) / 1_000_000_000.0
             ))
         }
         ValueRef::List(values) => Ok(Json::Array(
             values
                 .iter()?
-                .map(|value| json_value(value?, fields))
+                .map(|item_value| json_value(item_value?, fields))
                 .collect::<TestResult<_>>()?,
         )),
         ValueRef::Map(values) => Ok(Json::Object(
             values
                 .iter()?
                 .map(|entry| {
-                    let (key, value) = entry?;
+                    let (key, resolved_value) = entry?;
                     let name = match key {
                         KeyRef::Field(id) => {
                             fields.name(id).ok_or("unknown persisted field")?.to_owned()
                         }
                         KeyRef::Name(name) => name.to_owned(),
                     };
-                    Ok((name, json_value(value, fields)?))
+                    Ok((name, json_value(resolved_value, fields)?))
                 })
                 .collect::<TestResult<_>>()?,
         )),
-        _ => Err("unexpected non-metadata value in GameLift container fleet".into()),
+        ValueRef::Null | ValueRef::Bytes(_) => {
+            Err("unexpected non-metadata value in GameLift container fleet".into())
+        }
     }
 }

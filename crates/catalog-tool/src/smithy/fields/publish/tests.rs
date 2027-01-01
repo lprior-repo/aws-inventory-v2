@@ -32,13 +32,13 @@ fn rename_failure_removes_owned_temporary_file_and_preserves_original_error()
 
     let result = write_and_rename(&path, &temporary, &mut file, "new\n");
     drop(file);
-    let result = finish_publication(&temporary, result);
+    let inner_result = finish_publication(&temporary, result);
     let Err(Error::Io {
         file: failed,
         source,
-    }) = result
+    }) = inner_result
     else {
-        return Err(format!("expected rename I/O error, got {result:?}").into());
+        return Err(format!("expected rename I/O error, got {inner_result:?}").into());
     };
     assert_eq!(failed, path);
     let expected = if cfg!(windows) {

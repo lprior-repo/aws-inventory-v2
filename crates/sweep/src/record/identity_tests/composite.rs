@@ -26,9 +26,9 @@ fn compiled_composite_identity_accepts_exact_bound_and_rejects_oversize_componen
     assert_eq!(accepted.as_str().len(), 4096);
     [(2043, 2043), (1_048_576, 1), (1, 1_048_576)]
         .into_iter()
-        .try_for_each(|(first, second)| -> TestResult {
+        .try_for_each(|(item_first, item_second)| -> TestResult {
             let result = resource_id(
-                &encode(&"a".repeat(first), &"b".repeat(second))?,
+                &encode(&"a".repeat(item_first), &"b".repeat(item_second))?,
                 plan.identity(),
                 None,
             );

@@ -55,6 +55,7 @@ impl<'page> PageStaging<'page> {
 }
 
 impl StagedPage<'_> {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         self.staged.as_bytes()
     }
@@ -106,7 +107,7 @@ pub fn commit_with_children_qualified(
     } = page.into_parts();
     let source = lease.source();
     let scope = lease.scope();
-    let page = Page {
+    let next_page = Page {
         lease: lease.lease(),
         observed_at_ms,
         next_token,
@@ -114,8 +115,10 @@ pub fn commit_with_children_qualified(
         done,
         keep_ms,
     };
-    validate_queue_input(&page, &children, MAX_INCOMING_CHILD_BYTES)?;
-    transition::commit_admitted_page_from(queue, Some(source), scope, page, children, |_| Ok(()))
+    validate_queue_input(&next_page, &children, MAX_INCOMING_CHILD_BYTES)?;
+    transition::commit_admitted_page_from(queue, Some(source), scope, next_page, children, |_| {
+        Ok(())
+    })
 }
 
 pub fn commit_charged_page(
@@ -214,9 +217,9 @@ fn commit_charged_page_with_limit<C: ChargeChild>(
     {
         return Err(PageCommitError::Projection);
     }
-    transition::commit_admitted_page(queue, scope, page, children, |queue| {
+    transition::commit_admitted_page(queue, scope, page, children, |item_queue| {
         let bytes = charge.payload_bytes_with_limit(limit)?;
-        queue
+        item_queue
             .page_pool
             .as_ref()
             .map(|pool| pool.try_reserve(bytes))
@@ -271,15 +274,15 @@ fn write_canonical_payload(
         }
     }
     for child in &page.children {
-        let child = child.work_charge();
-        write_bytes(writer, child.sweep.as_bytes())?;
-        write_scope(writer, child.scope)?;
-        write_bytes(writer, child.bindings)?;
-        write_bytes(writer, child.context)?;
-        if let Some(cursor) = child.token {
+        let inner_child = child.work_charge();
+        write_bytes(writer, inner_child.sweep.as_bytes())?;
+        write_scope(writer, inner_child.scope)?;
+        write_bytes(writer, inner_child.bindings)?;
+        write_bytes(writer, inner_child.context)?;
+        if let Some(cursor) = inner_child.token {
             write_bytes(writer, cursor)?;
         }
-        if let Some(member) = child.scope_member {
+        if let Some(member) = inner_child.scope_member {
             write_bytes(writer, member.as_str().as_bytes())?;
         }
     }
@@ -547,11 +550,11 @@ mod tests {
     fn charged_fixture(
         account: &str,
     ) -> Result<(ScopeKey, ScopeKey, [Observation; 1]), InventoryError> {
-        let account = AccountId::parse(account)?;
+        let parsed_account = AccountId::parse(account)?;
         let region = Region::Global;
         let scope = |operation| {
             ScopeKey::new(
-                account.clone(),
+                parsed_account.clone(),
                 region.clone(),
                 ServiceId::parse("example")?,
                 OperationId::parse(operation)?,
@@ -561,7 +564,7 @@ mod tests {
         let root = scope("ListRoot")?;
         let child = scope("ListChild")?;
         let key = ResourceKey {
-            account,
+            account: parsed_account,
             region,
             kind: Kind::parse("AWS::Example::Thing")?,
             id: ResourceId::parse("r")?,
@@ -900,25 +903,26 @@ mod tests {
         let before = queue.checkpoint_digest();
         let member = ResourceId::parse("member")?;
         let (context, digest) = DiscoveryContext::empty().encode_with_discriminator()?;
-        let attempt = |queue: &mut QueueState<'_>, context: &[u8], expected: ContentHash| {
-            let scope = child.clone().with_context(expected);
-            let encoded = contextual_child_scope(expected);
-            let children = [MemberChild {
-                scope: &scope,
-                member: &member,
-                context,
-            }];
-            let charge = typed_charge(&root, generation, &observations, &children);
-            charge.validate_identity_and_children()?;
-            commit_charged_page_with_limit(
-                queue,
-                ROOT,
-                charged_page(generation, b"next"),
-                vec![charged_seed(&encoded, context)?],
-                &charge,
-                super::MAX_PAGE_PAYLOAD_BYTES,
-            )
-        };
+        let attempt =
+            |next_queue: &mut QueueState<'_>, next_context: &[u8], expected: ContentHash| {
+                let scope = child.clone().with_context(expected);
+                let encoded = contextual_child_scope(expected);
+                let children = [MemberChild {
+                    scope: &scope,
+                    member: &member,
+                    context: next_context,
+                }];
+                let charge = typed_charge(&root, generation, &observations, &children);
+                charge.validate_identity_and_children()?;
+                commit_charged_page_with_limit(
+                    next_queue,
+                    ROOT,
+                    charged_page(generation, b"next"),
+                    vec![charged_seed(&encoded, next_context)?],
+                    &charge,
+                    super::MAX_PAGE_PAYLOAD_BYTES,
+                )
+            };
         let wrong_digest = ContentHash::from_bytes([0; 32]);
         assert_ne!(digest, wrong_digest);
         for (bytes, expected) in [

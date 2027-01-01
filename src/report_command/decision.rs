@@ -80,12 +80,15 @@ pub(crate) const fn read_step(
     bytes: usize,
     charge: usize,
 ) -> Result<(usize, usize), Reason> {
-    let Some(records) = records.checked_add(1) else {
+    let Some(present_records) = records.checked_add(1) else {
         return Err(Reason::SourceTooLarge);
     };
     match bytes.checked_add(charge) {
-        Some(bytes) if !over(records, MAX_SOURCE_RECORDS) && !over(bytes, MAX_SOURCE_BYTES) => {
-            Ok((records, bytes))
+        Some(matched_bytes)
+            if !over(present_records, MAX_SOURCE_RECORDS)
+                && !over(matched_bytes, MAX_SOURCE_BYTES) =>
+        {
+            Ok((present_records, matched_bytes))
         }
         _ => Err(Reason::SourceTooLarge),
     }

@@ -41,6 +41,7 @@ impl DecodeError {
         Self::Malformed(detail.into())
     }
 
+    #[must_use]
     pub fn unsupported(shape: &ShapeIr) -> Self {
         Self::Unsupported {
             shape: shape.name.clone(),
@@ -67,6 +68,7 @@ pub struct DecodeContext<'a> {
 }
 
 impl<'a> DecodeContext<'a> {
+    #[must_use]
     pub fn new(service: &'a ServiceIr, exclusions: MemberExclusions) -> Self {
         Self {
             service,
@@ -75,6 +77,7 @@ impl<'a> DecodeContext<'a> {
         }
     }
 
+    #[must_use]
     pub fn with_plan(self, plan: MemberExclusions) -> Self {
         Self { plan, ..self }
     }
@@ -119,6 +122,7 @@ impl<'a> DecodeContext<'a> {
     }
 }
 
+#[must_use]
 pub fn single(value: f64) -> f64 {
     if value.is_nan() {
         return f64::NAN;

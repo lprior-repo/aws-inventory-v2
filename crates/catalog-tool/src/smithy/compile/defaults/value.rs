@@ -37,7 +37,7 @@ fn boolean(value: &Json) -> Result<Value, CompileError> {
 fn string(value: &Json) -> Result<Value, CompileError> {
     value
         .as_str()
-        .map(|value| Value::Text(value.to_owned()))
+        .map(|text_value| Value::Text(text_value.to_owned()))
         .ok_or_else(|| invalid("string default must be a string"))
 }
 
@@ -50,8 +50,8 @@ fn float(value: &Json) -> Result<Value, CompileError> {
     }
     value
         .as_f64()
-        .filter(|value| value.is_finite())
-        .map(|value| Value::Float(Float::new(value)))
+        .filter(|item_value| item_value.is_finite())
+        .map(|item_value| Value::Float(Float::new(item_value)))
         .ok_or_else(|| invalid("float default must be finite"))
 }
 
@@ -62,8 +62,8 @@ enum Task<'a> {
 }
 
 fn compound(value: &Json, kind: Option<&str>) -> Result<Value, CompileError> {
-    if let Json::Number(value) = value {
-        return number(value, kind);
+    if let Json::Number(number_value) = value {
+        return number(number_value, kind);
     }
     let mut tasks = vec![Task::Visit(value)];
     let mut results = Vec::new();
@@ -134,19 +134,18 @@ fn number(value: &Number, kind: Option<&str>) -> Result<Value, CompileError> {
     ) {
         return integer(value, kind);
     }
-    if let Some(value) = value.as_i64() {
-        return Ok(Value::Int(value));
+    if let Some(present_value) = value.as_i64() {
+        return Ok(Value::Int(present_value));
     }
-    if let Some(value) = value.as_u64() {
-        return Ok(i64::try_from(value)
-            .map(Value::Int)
-            .unwrap_or_else(|_| Value::Text(value.to_string())));
+    if let Some(present_value) = value.as_u64() {
+        return Ok(i64::try_from(present_value)
+            .map_or_else(|_| Value::Text(present_value.to_string()), Value::Int));
     }
     finite_or_text(value)
 }
 
 fn integer(value: &Number, kind: Option<&str>) -> Result<Value, CompileError> {
-    let Some(value) = value.as_i64() else {
+    let Some(present_value) = value.as_i64() else {
         return if kind == Some("bigInteger") {
             Ok(Value::Text(value.to_string()))
         } else {
@@ -159,16 +158,19 @@ fn integer(value: &Number, kind: Option<&str>) -> Result<Value, CompileError> {
         Some("integer") => i64::from(i32::MIN)..=i64::from(i32::MAX),
         _ => i64::MIN..=i64::MAX,
     };
-    if range.contains(&value) {
-        Ok(Value::Int(value))
+    if range.contains(&present_value) {
+        Ok(Value::Int(present_value))
     } else {
         Err(invalid("integer default is out of target range"))
     }
 }
 
 fn finite_or_text(value: &Number) -> Result<Value, CompileError> {
-    if let Some(value) = value.as_f64().filter(|value| value.is_finite()) {
-        return Ok(Value::Float(Float::new(value)));
+    if let Some(present_value) = value
+        .as_f64()
+        .filter(|present_value_2| present_value_2.is_finite())
+    {
+        return Ok(Value::Float(Float::new(present_value)));
     }
     Ok(Value::Text(value.to_string()))
 }
@@ -176,7 +178,7 @@ fn finite_or_text(value: &Number) -> Result<Value, CompileError> {
 fn timestamp(value: &Json) -> Result<Value, CompileError> {
     let seconds = value
         .as_f64()
-        .filter(|value| value.is_finite())
+        .filter(|item_value| item_value.is_finite())
         .ok_or_else(|| invalid("timestamp default must be finite seconds"))?;
     let whole = seconds.floor();
     timestamp_parts(whole, seconds)
@@ -184,19 +186,19 @@ fn timestamp(value: &Json) -> Result<Value, CompileError> {
 
 fn timestamp_parts(whole: f64, seconds: f64) -> Result<Value, CompileError> {
     let rounded_nanos = ((seconds - whole) * 1_000_000_000.0).round();
-    let mut seconds = whole
+    let mut next_seconds = whole
         .to_i64()
         .ok_or_else(|| invalid("timestamp seconds out of range"))?;
     let mut nanos = rounded_nanos
         .to_u32()
         .ok_or_else(|| invalid("timestamp nanos out of range"))?;
     if nanos == 1_000_000_000 {
-        seconds = seconds
+        next_seconds = next_seconds
             .checked_add(1)
             .ok_or_else(|| invalid("timestamp seconds out of range"))?;
         nanos = 0;
     }
-    Time::new(seconds, nanos)
+    Time::new(next_seconds, nanos)
         .map(Value::Time)
         .map_err(|_| invalid("timestamp nanos out of range"))
 }

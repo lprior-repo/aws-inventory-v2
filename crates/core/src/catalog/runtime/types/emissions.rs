@@ -49,13 +49,10 @@ impl ResourceEmissions {
                             }),
                     )
                     .collect::<BTreeSet<_>>();
-                candidates.into_iter().try_for_each(|kind| {
-                    if kinds.insert(kind) {
-                        Ok(())
-                    } else {
-                        Err(RuntimeCatalogError::Capability)
-                    }
-                })
+                if candidates.into_iter().any(|kind| !kinds.insert(kind)) {
+                    return Err(RuntimeCatalogError::Capability);
+                }
+                Ok(())
             })?;
         Ok(Self {
             primary,
@@ -63,15 +60,18 @@ impl ResourceEmissions {
         })
     }
 
+    #[must_use]
     pub fn primary(&self) -> &ResourceEmissionPlan {
         &self.primary
     }
     pub fn iter(&self) -> impl Iterator<Item = &ResourceEmissionPlan> {
         std::iter::once(&self.primary).chain(self.additional.iter())
     }
+    #[must_use]
     pub fn len(&self) -> usize {
         self.additional.len().saturating_add(1)
     }
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         false
     }

@@ -305,10 +305,10 @@ async fn assert_sqlstate(fixture: &Fixture, sql: &str, expected: &str) -> TestRe
             format!("expected PostgreSQL SQLSTATE {expected} for {sql}, got {error}").into(),
         );
     };
-    let database = database
+    let inner_database = database
         .as_database_error()
         .ok_or("expected a PostgreSQL error")?;
-    assert_eq!(database.code().as_deref(), Some(expected), "{sql}");
+    assert_eq!(inner_database.code().as_deref(), Some(expected), "{sql}");
     Ok(())
 }
 

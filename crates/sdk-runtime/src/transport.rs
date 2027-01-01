@@ -258,7 +258,7 @@ impl ClientFactory {
             .enable_http1()
             .enable_http2()
             .wrap_connector(tcp);
-        let connector = MetadataConnector {
+        let inner_connector = MetadataConnector {
             inner: connector,
             permits: self.permits.as_ref().map(Arc::clone),
             dials: dials.as_ref().map(Arc::clone),
@@ -279,7 +279,7 @@ impl ClientFactory {
             .http2_keep_alive_interval(H2_KEEPALIVE_INTERVAL)
             .http2_keep_alive_timeout(H2_KEEPALIVE_TIMEOUT)
             .http2_keep_alive_while_idle(true)
-            .build(connector)
+            .build(inner_connector)
     }
 }
 
@@ -315,10 +315,10 @@ fn tls_config(options: &HttpClientOptions) -> Result<rustls::ClientConfig, ApiEr
     if let Some(pem) = options.extra_ca_pem.as_deref() {
         let mut certificate_count = 0_usize;
         CertificateDer::pem_slice_iter(pem).try_for_each(|certificate| {
-            let certificate =
+            let inner_certificate =
                 certificate.map_err(|error| ApiError::InvalidConfig(error.to_string()))?;
             roots
-                .add(certificate)
+                .add(inner_certificate)
                 .map_err(|error| ApiError::InvalidConfig(error.to_string()))?;
             certificate_count = certificate_count.saturating_add(1);
             Ok::<(), ApiError>(())
@@ -391,6 +391,18 @@ impl fmt::Debug for SdkConnector {
     }
 }
 
+fn required_origin<'a>(
+    uri: &Uri,
+    storage: &'a mut [u8],
+) -> Result<std::borrow::Cow<'a, str>, ConnectorError> {
+    request_origin(uri, storage).ok_or_else(|| {
+        ConnectorError::other(
+            Box::new(io::Error::other("request URI has no origin")),
+            None,
+        )
+    })
+}
+
 impl HttpConnector for SdkConnector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
         let factory = Arc::clone(&self.factory);
@@ -401,21 +413,11 @@ impl HttpConnector for SdkConnector {
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(&telemetry);
             }
-            let mut request = request
+            let mut inner_request = request
                 .try_into_http1x()
                 .map_err(|error| ConnectorError::other(Box::new(error), None))?;
-            let uri = request.uri();
-            let missing_origin = || {
-                ConnectorError::other(
-                    Box::new(io::Error::other("request URI has no origin")),
-                    None,
-                )
-            };
-            if uri.scheme().is_none() || uri.authority().is_none() {
-                return Err(missing_origin());
-            }
             let mut storage = [0; 320];
-            let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
+            let host = required_origin(inner_request.uri(), &mut storage)?;
             let (client, activity) = if shared {
                 (
                     std::borrow::Cow::Borrowed(factory.shared.get_or_init(|| factory.build(None))),
@@ -425,36 +427,45 @@ impl HttpConnector for SdkConnector {
                 let (client, activity) = idle.client_for_scoped_request(&host, &factory);
                 (std::borrow::Cow::Owned(client), Some(activity))
             };
-            wire::trim(request.headers_mut());
-            request
+            wire::trim(inner_request.headers_mut());
+            inner_request
                 .headers_mut()
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
-            let response = client.request(request);
-            let response = demand::request(response).await;
-            let mut response = response.map_err(|error| {
-                if let Some(activity) = &activity {
-                    activity.finish();
+            let response = client.request(inner_request);
+            let completed_response = demand::request(response).await;
+            let mut inner_response = completed_response.map_err(|error| {
+                if let Some(present_activity) = &activity {
+                    present_activity.finish();
                 }
                 connection_error(Box::new(error), &telemetry)
             })?;
-            if let Some(activity) = &activity {
-                response.extensions_mut().insert(Arc::clone(activity));
+            if let Some(present_activity) = &activity {
+                inner_response
+                    .extensions_mut()
+                    .insert(Arc::clone(present_activity));
             }
-            let connection_id = response.extensions().get::<ConnInfo>().map(|info| info.id);
-            let version = response.version();
-            let mut response = response.map(SdkBody::from_body_1_x);
-            response.extensions_mut().insert(ResponseBodyEof::new());
-            if let Some(connection_id) = connection_id {
-                response.extensions_mut().insert(connection_id);
+            let connection_id = inner_response
+                .extensions()
+                .get::<ConnInfo>()
+                .map(|info| info.id);
+            let version = inner_response.version();
+            let mut inner_response_2 = inner_response.map(SdkBody::from_body_1_x);
+            inner_response_2
+                .extensions_mut()
+                .insert(ResponseBodyEof::new());
+            if let Some(present_connection_id) = connection_id {
+                inner_response_2
+                    .extensions_mut()
+                    .insert(present_connection_id);
             }
-            response.extensions_mut().insert(version);
-            let mut response = HttpResponse::try_from(response)
+            inner_response_2.extensions_mut().insert(version);
+            let mut converted_response = HttpResponse::try_from(inner_response_2)
                 .map_err(|error| ConnectorError::other(Box::new(error), None))?;
-            if let Some(activity) = activity {
-                response.add_extension(activity);
+            if let Some(present_activity) = activity {
+                converted_response.add_extension(present_activity);
             }
-            Ok(response)
+            Ok(converted_response)
         })
     }
 }
@@ -586,7 +597,7 @@ impl HttpConnector for CappedConnector {
             )
             .await
             {
-                Ok(response) => Ok(response),
+                Ok(resolved_response) => Ok(resolved_response),
                 Err(error) => {
                     if !http_error {
                         stats.request_error();

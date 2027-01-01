@@ -1576,11 +1576,11 @@ fn exclusion_case<'a>(
     } else {
         full_legacy(&case, key)?
     };
-    let evidence = Ec2Evidence {
+    let inner_evidence = Ec2Evidence {
         exclusion: Some(exclusion),
         ..evidence.clone()
     };
-    Ok(wec203::assess_all(&evidence))
+    Ok(wec203::assess_all(&inner_evidence))
 }
 
 #[test]
@@ -1795,12 +1795,12 @@ fn burstable_core_requires_billed_charge_and_approved_alternative() -> Result<()
         credit_cost_scaled: None,
         ..wec203::core::EvidenceFacts::default()
     };
-    let classification = |facts, target| {
+    let classification = |next_facts, next_target| {
         wec203::core::classify(
             CheckId::BurstableCreditPremium,
             deployed,
-            target,
-            facts,
+            next_target,
+            next_facts,
             CONFIG,
         )
         .classification
@@ -2340,15 +2340,15 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         view_of(&mismatched, &mismatched_key, source),
         "bind mismatched-subject finding",
     )?;
-    let bound = wec203::recommendation_projection(
+    let next_bound = wec203::recommendation_projection(
         &outcome,
         mismatched_bound,
         "USD",
         Wec203BillingPeriod::Monthly,
     );
     ensure!(
-        matches!(bound, Err(wec203::ProjectionError::SubjectKeyMismatch)),
-        "subject mismatch should be SubjectKeyMismatch, got {bound:?}"
+        matches!(next_bound, Err(wec203::ProjectionError::SubjectKeyMismatch)),
+        "subject mismatch should be SubjectKeyMismatch, got {next_bound:?}"
     );
     let unbound = finding_with_rule_and_scope(
         b"ec2.legacy_generation_price_gap",
@@ -2363,7 +2363,7 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         kind: key.kind.clone(),
         id: key.id.clone(),
     };
-    let (_, unbound) = stage(
+    let (_, inner_unbound) = stage(
         view_of(&unbound, &other_key, source),
         "bind same-subject finding to another account",
     )?;
@@ -2391,7 +2391,7 @@ fn recommendation_projection_rejects_mismatched_subject_after_valid_csv()
         matches!(
             wec203::recommendation_projection(
                 &outcome,
-                unbound,
+                inner_unbound,
                 "USD",
                 Wec203BillingPeriod::Monthly,
             ),
@@ -2493,15 +2493,18 @@ fn recommendation_input_rejects_mismatched_period_and_reference() -> Result<(), 
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
     let finding = finding(source, b"i-0abc1234", 99)?;
     let (_view, bound) = view_of(&finding, &key, source)?;
-    let bound =
+    let inner_bound =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
     ensure!(
-        matches!(bound, Err(wec203::ProjectionError::EvidencePeriodMismatch)),
-        "period mismatch should be EvidencePeriodMismatch, got {bound:?}"
+        matches!(
+            inner_bound,
+            Err(wec203::ProjectionError::EvidencePeriodMismatch)
+        ),
+        "period mismatch should be EvidencePeriodMismatch, got {inner_bound:?}"
     );
     let other_reference = finding_other_reference(source, b"i-0abc1234", 17)?;
     let (_other_view, other_bound) = view_of(&other_reference, &key, source)?;
-    let bound = wec203::recommendation_projection(
+    let next_bound = wec203::recommendation_projection(
         &outcome,
         other_bound,
         "USD",
@@ -2509,10 +2512,10 @@ fn recommendation_input_rejects_mismatched_period_and_reference() -> Result<(), 
     );
     ensure!(
         matches!(
-            bound,
+            next_bound,
             Err(wec203::ProjectionError::EvidenceReferenceMismatch)
         ),
-        "reference mismatch should be EvidenceReferenceMismatch, got {bound:?}"
+        "reference mismatch should be EvidenceReferenceMismatch, got {next_bound:?}"
     );
     Ok(())
 }
@@ -2628,10 +2631,13 @@ fn post_validation_amount_and_identity_tampering_are_rejected() -> Result<(), Bo
     let mut identity_tampered =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
     identity_tampered.subject_key = "i-other-subject";
-    let encoded = wec203::encode_savings_projection(&view, &safe, &identity_tampered);
+    let next_encoded = wec203::encode_savings_projection(&view, &safe, &identity_tampered);
     ensure!(
-        matches!(encoded, Err(wec203::ProjectionError::TamperedProjection)),
-        "consumer identity substitution must be rejected: {encoded:?}"
+        matches!(
+            next_encoded,
+            Err(wec203::ProjectionError::TamperedProjection)
+        ),
+        "consumer identity substitution must be rejected: {next_encoded:?}"
     );
     Ok(())
 }
@@ -2671,11 +2677,11 @@ fn invalid_currency_is_rejected_not_silently_accepted() -> Result<(), Box<dyn Er
         matches!(encoded, Err(wec203::ProjectionError::CurrencyMismatch)),
         "encoding must reject post-validation currency relabeling: {encoded:?}"
     );
-    let bound =
+    let inner_bound =
         wec203::recommendation_projection(&outcome, bound, "us", Wec203BillingPeriod::Monthly);
     ensure!(
-        matches!(bound, Err(wec203::ProjectionError::InvalidCurrency)),
-        "lowercase currency should be InvalidCurrency, got {bound:?}"
+        matches!(inner_bound, Err(wec203::ProjectionError::InvalidCurrency)),
+        "lowercase currency should be InvalidCurrency, got {inner_bound:?}"
     );
     Ok(())
 }

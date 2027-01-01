@@ -30,9 +30,12 @@ fn resolve_value(service: Service<'_>, target: Target, value: &Value) -> Result<
     let mut values = Vec::new();
     for _ in 0..514 {
         match tasks.pop() {
-            Some(Action::Visit((target, value), depth)) => {
-                visit(service, target, value, (&mut tasks, &mut values, depth))?
-            }
+            Some(Action::Visit((matched_target, matched_value), depth)) => visit(
+                service,
+                matched_target,
+                matched_value,
+                (&mut tasks, &mut values, depth),
+            )?,
             Some(Action::Finish(keys, length)) => finish(keys, length, &mut values)?,
             None => return complete_modeled(values),
         }
@@ -82,7 +85,7 @@ fn visit<'a>(
             );
         }
         Value::Map(items) => map(service, target, items, (tasks, next))?,
-        value => values.push(value.clone()),
+        matched_value => values.push(matched_value.clone()),
     }
     Ok(())
 }
@@ -96,8 +99,8 @@ fn map<'a>(
     let fields = items
         .iter()
         .map(|(key, value)| {
-            let (key, target) = map_field(service, target, key)?;
-            Ok((key, target, value))
+            let (resolved_key, resolved_target) = map_field(service, target, key)?;
+            Ok((resolved_key, resolved_target, value))
         })
         .collect::<Result<Vec<_>, SeedError>>()?;
     tasks.push(Action::Finish(
@@ -108,7 +111,7 @@ fn map<'a>(
         fields
             .into_iter()
             .rev()
-            .map(|(_, target, value)| Action::Visit((target, value), depth)),
+            .map(|(_, item_target, value)| Action::Visit((item_target, value), depth)),
     );
     Ok(())
 }

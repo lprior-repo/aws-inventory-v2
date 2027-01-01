@@ -107,8 +107,11 @@ fn json_page(
     }
     let mut value = serde_json::Map::new();
     value.insert("data".to_owned(), Value::Array(records));
-    if let Some(token) = token {
-        value.insert("$skipToken".to_owned(), Value::String(token.to_owned()));
+    if let Some(present_token) = token {
+        value.insert(
+            "$skipToken".to_owned(),
+            Value::String(present_token.to_owned()),
+        );
     }
     serde_json::to_vec(&Value::Object(value))
 }
@@ -164,9 +167,7 @@ async fn assert_adverse_capture_is_withheld_then_recovered(
     );
     assert_eq!(
         adverse.errors,
-        expected_row_error
-            .map(|error| vec![(S1.to_owned(), error)])
-            .unwrap_or_default()
+        expected_row_error.map_or_else(Vec::new, |error| vec![(S1.to_owned(), error)]),
     );
     assert!(!adverse.is_complete());
     assert!(adverse.captured_bodies.is_empty());

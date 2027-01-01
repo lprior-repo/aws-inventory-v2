@@ -34,9 +34,14 @@ struct Tags {
 impl Tags {
     fn collect(&mut self, plan: &TagPlan, value: ValueRef<'_>) -> Result<(), SweepError> {
         match (plan, value) {
-            (TagPlan::List { key, value, .. }, ValueRef::List(list)) => {
-                self.list(list, *key, *value)
-            }
+            (
+                TagPlan::List {
+                    key,
+                    value: matched_value,
+                    ..
+                },
+                ValueRef::List(list),
+            ) => self.list(list, *key, *matched_value),
             (TagPlan::Map { .. }, ValueRef::Map(map)) => self.map(map),
             _ => Err(SweepError::Operation(
                 "modeled tags do not match the compiled shape",
@@ -143,8 +148,8 @@ fn list_pair(item: ValueRef<'_>, key: FieldId, value: FieldId) -> Result<Tag, Sw
         ));
     };
     match (map.get_field(key)?, map.get_field(value)?) {
-        (Some(ValueRef::Text(key)), Some(ValueRef::Text(value))) => {
-            Tag::new(key, value).map_err(SweepError::from)
+        (Some(ValueRef::Text(text_key)), Some(ValueRef::Text(text_value))) => {
+            Tag::new(text_key, text_value).map_err(SweepError::from)
         }
         _ => Err(SweepError::Operation(
             "modeled tag pair requires string key and value",
@@ -154,8 +159,8 @@ fn list_pair(item: ValueRef<'_>, key: FieldId, value: FieldId) -> Result<Tag, Sw
 
 fn map_pair((key, value): (KeyRef<'_>, ValueRef<'_>)) -> Result<Tag, SweepError> {
     match (key, value) {
-        (KeyRef::Name(key), ValueRef::Text(value)) => {
-            Tag::new(key, value).map_err(SweepError::from)
+        (KeyRef::Name(name_key), ValueRef::Text(text_value)) => {
+            Tag::new(name_key, text_value).map_err(SweepError::from)
         }
         _ => Err(SweepError::Operation(
             "modeled tag map requires string keys and values",

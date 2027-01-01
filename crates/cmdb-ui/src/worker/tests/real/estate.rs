@@ -210,14 +210,14 @@ fn given_a_relationship_to_an_excluded_record_when_estate_is_built_then_only_edg
         assert_eq!(listed, deployed);
         assert_eq!(estate.nodes.as_slice(), deployed.as_slice());
         assert_eq!((estate.excluded, estate.unclassified), (1, 0));
-        let kept = ui_edge(&kept)?;
+        let resolved_kept = ui_edge(&kept)?;
         assert!(!estate.edges.is_empty());
         assert!(
             estate
                 .edges
                 .iter()
                 .all(|edge| (edge.from.as_str(), edge.to.as_str())
-                    == (kept.from.as_str(), kept.to.as_str())),
+                    == (resolved_kept.from.as_str(), resolved_kept.to.as_str())),
             "estate kept an edge to an excluded record: {:?}",
             estate.edges
         );
@@ -309,15 +309,19 @@ fn given_a_reversed_edge_and_duplicate_parents_then_each_directed_relation_is_dr
                 (from, to, edge.label.as_str())
             })
             .collect();
-        let a = graph_node_key(&a)?;
-        let b = graph_node_key(&b)?;
-        let d = graph_node_key(&d)?;
-        let (a, b, d) = (a.as_str(), b.as_str(), d.as_str());
+        let resolved_a = graph_node_key(&a)?;
+        let resolved_b = graph_node_key(&b)?;
+        let resolved_d = graph_node_key(&d)?;
+        let (inner_a, inner_b, inner_d) = (
+            resolved_a.as_str(),
+            resolved_b.as_str(),
+            resolved_d.as_str(),
+        );
         let mut expected = [
-            (b, a, "references"),
-            (a, b, "references"),
-            (d, b, "IN"),
-            (b, a, "IN"),
+            (inner_b, inner_a, "references"),
+            (inner_a, inner_b, "references"),
+            (inner_d, inner_b, "IN"),
+            (inner_b, inner_a, "IN"),
         ];
         edges.sort_unstable();
         expected.sort_unstable();
@@ -373,12 +377,12 @@ fn given_a_record_rewritten_from_excluded_to_deployed_with_the_same_count_when_r
             WorkerEvent::Snapshot {
                 counts,
                 rows,
-                total,
+                total: next_total,
                 error,
                 ..
             } => {
                 assert_eq!(error, None);
-                assert_eq!((counts.resources, total), (2, 2));
+                assert_eq!((counts.resources, next_total), (2, 2));
                 let mut expected = rewritten;
                 expected.sort_by(|left, right| left.id.cmp(&right.id));
                 assert_eq!(rows, expected);
@@ -1149,8 +1153,11 @@ fn given_a_refresh_abandoned_after_classifying_when_refreshed_again_then_the_est
         match fixtures::await_event(&worker, true).await? {
             WorkerEvent::Snapshot { rows, error, .. } => {
                 assert!(rows.is_empty());
-                let error = error.unwrap_or_default();
-                assert!(error.contains("timed out"), "unexpected error: {error}");
+                let inner_error = error.unwrap_or_default();
+                assert!(
+                    inner_error.contains("timed out"),
+                    "unexpected error: {inner_error}"
+                );
             }
             other => return Err(format!("expected the timed-out snapshot, got {other:?}").into()),
         }
@@ -1205,11 +1212,11 @@ fn filter_reuses_the_loaded_snapshot_until_an_explicit_refresh() -> TestResult {
         assert_eq!(total, 0);
         assert!(filtered.is_empty());
         worker.refresh(filter)?;
-        let (_, refreshed, total) = snapshot(&worker).await?;
-        assert_eq!(total, 1);
+        let (_, refreshed, resolved_total) = snapshot(&worker).await?;
+        assert_eq!(resolved_total, 1);
         assert_eq!(refreshed.first().map(|row| row.id.as_str()), Some("fresh"));
-        let (current, error) = estate(&worker).await?;
-        assert_eq!(error, None);
+        let (current, resolved_error) = estate(&worker).await?;
+        assert_eq!(resolved_error, None);
         assert_eq!(current.nodes.len(), 2);
         drop(worker);
         fixture.finish().await

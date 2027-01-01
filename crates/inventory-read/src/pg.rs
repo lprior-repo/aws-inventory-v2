@@ -166,7 +166,7 @@ pub(crate) fn valid_pool_options(max_connections: u32, acquire_timeout: Duration
 fn open_error(error: sqlx::Error) -> StoreError {
     match error
         .as_database_error()
-        .and_then(|error| error.code())
+        .and_then(sqlx::error::DatabaseError::code)
         .as_deref()
     {
         Some("28P01" | "28000") => StoreError::PostgresAuthentication,
@@ -198,7 +198,7 @@ fn row_tags(
     let observation = row
         .try_get::<Option<&str>, _>("coverage")?
         .map(|coverage| {
-            let coverage = match coverage {
+            let inner_coverage = match coverage {
                 "complete" => TagCoverage::Complete,
                 "partial" => TagCoverage::Partial,
                 "failed" => TagCoverage::Failed,
@@ -206,7 +206,7 @@ fn row_tags(
                 _ => return Err(StoreError::StoredRow),
             };
             Ok(StoredTagObservation {
-                coverage,
+                coverage: inner_coverage,
                 observed_at_ms: row.try_get("observed_at")?,
                 last_complete_at_ms: row.try_get("last_complete_at")?,
                 sweep_id: row.try_get("tag_sweep")?,
@@ -313,7 +313,7 @@ fn decode_rows(
     rows: Vec<PgRow>,
     lengths: &BTreeMap<ResourceKey, usize>,
 ) -> Result<(Vec<ResourceRow>, bool), StoreError> {
-    let (rows, _, truncated) = rows.into_iter().try_fold(
+    let (rows_iter, _, truncated) = rows.into_iter().try_fold(
         (Vec::new(), 0_usize, false),
         |(mut result, bytes, truncated), row| {
             if truncated {
@@ -351,5 +351,5 @@ fn decode_rows(
             Ok::<_, StoreError>((result, total, false))
         },
     )?;
-    Ok((rows, truncated))
+    Ok((rows_iter, truncated))
 }

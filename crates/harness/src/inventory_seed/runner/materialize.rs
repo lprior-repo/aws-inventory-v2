@@ -34,14 +34,14 @@ pub(super) fn template(state: &SeedState, template: &PreparedTemplate) -> Result
 }
 
 fn select<'a>(value: &'a mut Value, path: &[Selector]) -> Result<&'a mut Value, SeedError> {
-    path.iter().try_fold(value, |value, selector| {
-        let value = match (value, selector) {
+    path.iter().try_fold(value, |item_value, selector| {
+        let inner_value = match (item_value, selector) {
             (Value::List(items), Selector::Index(index)) => items.get_mut(*index),
             (Value::Map(items), Selector::Field(field)) => items.get_mut(&Key::Field(*field)),
             (Value::Map(items), Selector::Name(name)) => {
-                items.iter_mut().find_map(|(key, value)| {
-                    if matches!(key, Key::Name(key) if key == name) {
-                        Some(value)
+                items.iter_mut().find_map(|(key, matched_value)| {
+                    if matches!(key, Key::Name(name_key) if name_key == name) {
+                        Some(matched_value)
                     } else {
                         None
                     }
@@ -49,7 +49,7 @@ fn select<'a>(value: &'a mut Value, path: &[Selector]) -> Result<&'a mut Value, 
             }
             _ => None,
         };
-        value.ok_or(SeedError::Invalid(
+        inner_value.ok_or(SeedError::Invalid(
             "nested seed destination is missing or has the wrong container type",
         ))
     })

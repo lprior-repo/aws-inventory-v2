@@ -72,15 +72,15 @@ impl Snapshot {
             .bind(scope_key)
             .fetch_optional(&mut *self.tx)
             .await?;
-        row.map(|row| {
-            let observed_at_ms: i64 = row.try_get("observed_at")?;
-            let last_complete_at_ms: Option<i64> = row.try_get("last_complete_at")?;
+        row.map(|item_row| {
+            let observed_at_ms: i64 = item_row.try_get("observed_at")?;
+            let last_complete_at_ms: Option<i64> = item_row.try_get("last_complete_at")?;
             if observed_at_ms < 0 || last_complete_at_ms.is_some_and(|time| time < 0) {
                 return Err(StoreError::StoredRow);
             }
             Ok(LatestScopeObservation {
-                sweep_id: row.try_get("sweep_id")?,
-                outcome: outcome(row.try_get("outcome")?)?,
+                sweep_id: item_row.try_get("sweep_id")?,
+                outcome: outcome(item_row.try_get("outcome")?)?,
                 observed_at_ms,
                 last_complete_at_ms,
             })

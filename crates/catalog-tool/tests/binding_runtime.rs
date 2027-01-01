@@ -135,7 +135,7 @@ fn given_empty_nine_duplicate_missing_or_incompatible_producers_when_compiled_th
 
 fn map(value: &mut Value) -> TestResult<&mut BTreeMap<Key, Value>> {
     match value {
-        Value::Map(value) => Ok(value),
+        Value::Map(map_value) => Ok(map_value),
         _ => Err("not map".into()),
     }
 }
@@ -153,9 +153,9 @@ fn tamper(bytes: &[u8], corrupt: usize) -> TestResult<Record> {
     let child = plans
         .iter_mut()
         .find(|plan| match plan {
-            Value::Map(fields) => fields
-                .values()
-                .any(|value| matches!(value, Value::Text(value) if value == "ListChildren")),
+            Value::Map(fields) => fields.values().any(
+                |value| matches!(value, Value::Text(text_value) if text_value == "ListChildren"),
+            ),
             _ => false,
         })
         .ok_or("child metadata missing")?;

@@ -133,7 +133,7 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
         return Err(format!("unexpected library query show: {library_query}").into());
     }
 
-    let second = cli(&["query", "show", "Q2"])?;
+    let resolved_second = cli(&["query", "show", "Q2"])?;
     let named_first = cli(&["query", "show", "sample_resources"])?;
     if !named_first.status.success() {
         return Err(format!(
@@ -148,14 +148,14 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
     {
         return Err(format!("unexpected query resolved by name: {named_first_query}").into());
     }
-    if !second.status.success() {
+    if !resolved_second.status.success() {
         return Err(format!(
             "query show Q2 failed: {}",
-            String::from_utf8_lossy(&second.stderr)
+            String::from_utf8_lossy(&resolved_second.stderr)
         )
         .into());
     }
-    let second_query = json(&second)?;
+    let second_query = json(&resolved_second)?;
     if second_query.get("id").and_then(Value::as_str) != Some("Q2")
         || second_query.get("name").and_then(Value::as_str) != Some("sample_resource_locations")
     {

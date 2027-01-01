@@ -104,11 +104,10 @@ fn descriptor_of(name: &str, kind: &str, arns: &BTreeSet<String>, paths: &Paths)
 }
 
 fn native_kind(service: &str, resource: &str, name: &str) -> String {
-    NATIVE
-        .iter()
-        .find(|(key, _)| *key == name)
-        .map(|(_, value)| (*value).to_string())
-        .unwrap_or_else(|| format!("aws_{}_{}", snake(service), snake(resource)))
+    NATIVE.iter().find(|(key, _)| *key == name).map_or_else(
+        || format!("aws_{}_{}", snake(service), snake(resource)),
+        |(_, value)| (*value).to_string(),
+    )
 }
 
 fn document_row(
@@ -149,8 +148,7 @@ fn arn_template(name: &str) -> Json {
     ARN_TEMPLATES
         .iter()
         .find(|(key, _)| *key == name)
-        .map(|(_, value)| Json::string(*value))
-        .unwrap_or(Json::Null)
+        .map_or(Json::Null, |(_, value)| Json::string(*value))
 }
 
 fn arn_identifier_pointer(name: &str, primary: &[String]) -> Json {

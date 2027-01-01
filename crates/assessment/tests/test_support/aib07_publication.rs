@@ -70,39 +70,42 @@ pub(super) fn assert_published_totals(
         .ok_or("published currency totals missing")?;
     let expected = coverage.totals()?;
     assert_eq!(published.len(), expected.len());
-    for (published, expected) in published.iter().zip(&expected) {
-        let evidence = expected.evidence();
-        let currency = String::from_utf8_lossy(&expected.currency().code()).into_owned();
+    for (current_published, current_expected) in published.iter().zip(&expected) {
+        let evidence = current_expected.evidence();
+        let currency = String::from_utf8_lossy(&current_expected.currency().code()).into_owned();
         assert_eq!(
-            published.get("currency").and_then(Value::as_str),
+            current_published.get("currency").and_then(Value::as_str),
             Some(currency.as_str())
         );
-        let state = match expected.state() {
+        let state = match current_expected.state() {
             AttributionCoverageState::Unknown => "unknown",
             AttributionCoverageState::Partial => "partial",
             AttributionCoverageState::Complete => "complete",
             _ => return Err("unknown currency total state".into()),
         };
-        assert_eq!(published.get("state").and_then(Value::as_str), Some(state));
+        assert_eq!(
+            current_published.get("state").and_then(Value::as_str),
+            Some(state)
+        );
         for (field, count) in [
             ("observed_lines", evidence.observed_lines()),
             ("matched_lines", evidence.matched_lines()),
             ("unresolved_lines", evidence.unresolved_lines()),
         ] {
             assert_eq!(
-                published.get(field).and_then(Value::as_u64),
+                current_published.get(field).and_then(Value::as_u64),
                 Some(u64::try_from(count)?)
             );
         }
         for (field, amount) in [
-            ("observed_scaled_units", expected.observed()),
-            ("matched_scaled_units", expected.matched()),
-            ("unresolved_scaled_units", expected.unresolved()),
+            ("observed_scaled_units", current_expected.observed()),
+            ("matched_scaled_units", current_expected.matched()),
+            ("unresolved_scaled_units", current_expected.unresolved()),
         ] {
-            let amount = amount.scaled_units().to_string();
+            let owned_amount = amount.scaled_units().to_string();
             assert_eq!(
-                published.get(field).and_then(Value::as_str),
-                Some(amount.as_str())
+                current_published.get(field).and_then(Value::as_str),
+                Some(owned_amount.as_str())
             );
         }
     }
@@ -138,7 +141,7 @@ pub(super) fn assert_extensions_round_trip(
     let round_trip_value: Value = serde_json::from_str(&round_trip)?;
     let round_trip_extension = round_trip_value
         .get("finance_attribution")
-        .and_then(|finance| finance.get("future_extension"))
+        .and_then(|item_finance| item_finance.get("future_extension"))
         .ok_or("finance extension was not retained")?;
     assert_eq!(round_trip_extension, &extension);
     assert_invalid_finance_field(&document, "finance_attribution.evidence", |report| {
@@ -228,7 +231,7 @@ pub(super) fn assert_extensions_round_trip(
     let mut inconsistent = document.clone();
     let evidence = inconsistent
         .get_mut("finance_attribution")
-        .and_then(|finance| finance.get_mut("evidence"))
+        .and_then(|item_finance| item_finance.get_mut("evidence"))
         .and_then(Value::as_object_mut)
         .ok_or("published evidence object missing")?;
     let matched = evidence
@@ -495,7 +498,7 @@ fn assert_keys(
         let first_key = inconsistent
             .get_mut("keys")
             .and_then(Value::as_array_mut)
-            .and_then(|keys| keys.first_mut())
+            .and_then(|item_keys| item_keys.first_mut())
             .and_then(Value::as_object_mut)
             .ok_or("published first key missing")?;
         let observed = first_key

@@ -31,9 +31,9 @@ fn given_identical_relations_when_provenance_changes_then_authority_digests_diff
     rule.edge_source = inventory_core::inventory::EdgeSource::Model;
     let mut model = Sha256::new();
     relation(&mut model, &rule)?;
-    let reviewed: [u8; 32] = reviewed.finalize().into();
-    let model: [u8; 32] = model.finalize().into();
-    if reviewed == model {
+    let inner_reviewed: [u8; 32] = reviewed.finalize().into();
+    let inner_model: [u8; 32] = model.finalize().into();
+    if inner_reviewed == inner_model {
         return Err("distinct provenance produced the same authority digest".into());
     }
     Ok(())

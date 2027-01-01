@@ -395,7 +395,7 @@ fn malformed_date_is_rejected_and_absent_dates_after_success_stay_undated()
 
     let malformed_date = parse_date("2031-02-30");
     assert_eq!(malformed_date, Err(LifecycleInputError::InvalidDate));
-    let malformed_date = malformed_date.ok();
+    let inner_malformed_date = malformed_date.ok();
     let mixed = [
         LifecycleSignal::Unknown {
             source_id: "lifecycle:valid",
@@ -406,7 +406,7 @@ fn malformed_date_is_rejected_and_absent_dates_after_success_stay_undated()
         LifecycleSignal::Unknown {
             source_id: "lifecycle:invalid-date",
             kind: MilestoneKind::StandardSupportEnd,
-            date: malformed_date,
+            date: inner_malformed_date,
             target: Some("rds:postgres"),
         },
         LifecycleSignal::Unknown {

@@ -15,16 +15,19 @@ pub struct NeighbourRow {
 }
 
 impl NeighbourRow {
+    #[must_use]
     pub fn arrow(&self) -> &'static str {
         if self.outgoing { "→" } else { "←" }
     }
 
+    #[must_use]
     pub fn off_canvas(&self) -> usize {
         self.total.saturating_sub(self.shown)
     }
 }
 
 impl ExploreGraph {
+    #[must_use]
     pub fn neighbour_rows(&self, id: &str) -> Vec<NeighbourRow> {
         let mut rows: Vec<NeighbourRow> = self
             .neighbours(id)
@@ -58,7 +61,10 @@ impl ExploreGraph {
             0
         };
         let (total, partial) = match stack {
-            Some((_, stack)) => (stack.total.unwrap_or(held).max(held), stack.partial),
+            Some((_, matched_stack)) => (
+                matched_stack.total.unwrap_or(held).max(held),
+                matched_stack.partial,
+            ),
             None => (held, false),
         };
         NeighbourRow {
@@ -72,6 +78,7 @@ impl ExploreGraph {
         }
     }
 
+    #[must_use]
     pub fn selection_shown(&self, id: &str) -> bool {
         self.nodes
             .get(id)
@@ -79,10 +86,12 @@ impl ExploreGraph {
     }
 }
 
+#[must_use]
 pub fn kind_label(kind: &str) -> String {
     super::model::short_kind(kind)
 }
 
+#[must_use]
 pub fn next_match(count: usize, current: Option<usize>) -> Option<usize> {
     if count == 0 {
         return None;
@@ -263,11 +272,11 @@ mod tests {
         }
         graph.set_kind_hidden("Subnet", false);
         graph.set_relation_hidden("uses", false);
-        let legend = graph.legend();
-        if legend
+        let next_legend = graph.legend();
+        if next_legend
             .kinds
             .iter()
-            .chain(legend.relations.iter())
+            .chain(next_legend.relations.iter())
             .any(|row| row.hidden)
         {
             return Err("shown again should clear the hidden state".to_owned());

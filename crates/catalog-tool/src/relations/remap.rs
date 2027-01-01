@@ -279,12 +279,12 @@ fn map_rule(
         return Ok(Err(Reason::Source));
     };
     let path = source_path(sources, &rule.pointer)?;
-    let path = match path {
-        Ok(path) => path,
+    let inner_path = match path {
+        Ok(resolved_path) => resolved_path,
         Err(reason) => return Ok(Err(reason)),
     };
     let target_cfn = if rule.target_kind == "aws_reference" {
-        let Some(member) = path.path.rsplit('.').next() else {
+        let Some(member) = inner_path.path.rsplit('.').next() else {
             return Ok(Err(Reason::NoEnumeratedKind));
         };
         match inferred_target(member, rule, kind, kinds, endpoints) {
@@ -298,19 +298,19 @@ fn map_rule(
         }
     };
     let target = canonical(kinds, target_cfn);
-    let Some((target, items)) =
-        target.and_then(|kind| endpoints.get(kind).map(|items| (kind, items)))
+    let Some((present_target, items)) =
+        target.and_then(|item_kind| endpoints.get(item_kind).map(|items| (item_kind, items)))
     else {
         return Ok(Err(Reason::Target));
     };
     let (target_path, scope) = match target_path(items, &rule.target_format)? {
-        Ok(path) => path,
+        Ok(resolved_path) => resolved_path,
         Err(reason) => return Ok(Err(reason)),
     };
     Ok(Ok(Row {
         kind: kind.to_owned(),
-        path: path.path,
-        target: target.to_owned(),
+        path: inner_path.path,
+        target: present_target.to_owned(),
         target_path: target_path.path,
         label: rule.relation.clone(),
         scope: match scope {
@@ -318,7 +318,7 @@ fn map_rule(
             Some(Scope::HomeRegion) => "home_region",
             _ => "account_region",
         },
-        traversal: path.traversal.merge(target_path.traversal),
+        traversal: inner_path.traversal.merge(target_path.traversal),
     }))
 }
 
@@ -399,8 +399,8 @@ fn target_path(
     for endpoint in items {
         if let Some(path) = model::identity_path(endpoint.identity, format) {
             let pointer = format!("/{}", path.replace('.', "/"));
-            if let Ok(path) = checked_pointer(endpoint, &pointer)? {
-                candidates.record(Ok(path), endpoint.scope);
+            if let Ok(resolved_path) = checked_pointer(endpoint, &pointer)? {
+                candidates.record(Ok(resolved_path), endpoint.scope);
             }
         }
     }

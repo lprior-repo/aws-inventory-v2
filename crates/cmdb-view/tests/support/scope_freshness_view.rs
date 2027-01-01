@@ -102,11 +102,11 @@ fn take_text(input: &mut &[u8]) -> TestResult<String> {
     let (length, tail) = rest
         .split_at_checked(4)
         .ok_or("truncated scope text length")?;
-    let length = usize::try_from(u32::from_be_bytes(length.try_into()?))?;
-    let (text, tail) = tail
-        .split_at_checked(length)
+    let converted_length = usize::try_from(u32::from_be_bytes(length.try_into()?))?;
+    let (text, inner_tail) = tail
+        .split_at_checked(converted_length)
         .ok_or("truncated scope text")?;
-    *input = tail;
+    *input = inner_tail;
     Ok(std::str::from_utf8(text)?.to_owned())
 }
 

@@ -18,9 +18,9 @@ async fn cancelled_warm_job_preserves_committed_cursor_and_recovers_in_the_same_
         session.fixture.configure_probe(1, &json!({}), None, &json!({}))?;
         let worker = Worker::launch(&session).await?;
         let exercised = tokio::time::timeout(DEADLINE, exercise(&session, &worker, &script)).await;
-        let exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };
+        let inner_exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };
         script.release();
-        let (evidence, summary) = worker.finish(exercised).await?;
+        let (evidence, summary) = worker.finish(inner_exercised).await?;
         ensure!(number(&summary, "/jobs_complete")? == 2 && number(&summary, "/jobs_cancelled")? == 1, "cancellation summary: {summary}");
         no_owner(&session).await?;
         println!("{}", json!({

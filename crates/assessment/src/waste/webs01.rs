@@ -26,6 +26,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnattachedVolume => "ebs.unattached_volume",
@@ -190,6 +191,7 @@ impl ResolvedRates {
     #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
         storage_rate(self) == result
     ))]
+    #[must_use]
     pub const fn storage_usd_micros_per_gib_month(self) -> Option<i128> {
         self.storage_usd_micros_per_gib_month
     }
@@ -198,6 +200,7 @@ impl ResolvedRates {
     #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures
         iops_rate(self) == result
     ))]
+    #[must_use]
     pub const fn iops_usd_micros_per_unit_month(self) -> Option<i128> {
         self.iops_usd_micros_per_unit_month
     }
@@ -239,6 +242,7 @@ impl ResolvedRates {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl ResolvedRates {
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             storage_usd_micros_per_gib_month: Some(8_000_000),
@@ -384,6 +388,7 @@ const STALE_IOPS_SPEC: CheckSpec = CheckSpec {
 pub const CHECK_TABLE: [CheckSpec; 2] = [UNATTACHED_SPEC, STALE_IOPS_SPEC];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn spec_for(check: CheckId) -> CheckSpec {
     match check {
         CheckId::UnattachedVolume => UNATTACHED_SPEC,
@@ -395,12 +400,14 @@ webs01_exec! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == 0int))]
 #[cfg_attr(flux, flux::sig(fn(_volume_type: VolumeType) -> i128[0]))]
+#[must_use]
 pub const fn free_iops_baseline(_volume_type: VolumeType) -> i128 {
     0
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == bills_iops(volume_type)))]
 #[cfg_attr(flux, flux::sig(fn(volume_type: VolumeType[@kind]) -> bool{v: v == (kind == 2 || kind == 3)}))]
+#[must_use]
 pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
     match volume_type {
         VolumeType::Io1 | VolumeType::Io2 => true,
@@ -415,6 +422,7 @@ pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result as int == 31int))]
 #[cfg_attr(flux, flux::sig(fn(_check: CheckId) -> i128[31]))]
+#[must_use]
 pub const fn stale_threshold(_check: CheckId) -> i128 {
     31
 }
@@ -422,6 +430,7 @@ pub const fn stale_threshold(_check: CheckId) -> i128 {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == 30int))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@code]) -> i128[30]))]
+#[must_use]
 pub const fn lookback_days(_check: CheckId) -> i128 {
     LOOKBACK_DAYS
 }
@@ -436,6 +445,7 @@ pub(crate) const fn threshold_met(days: i128, threshold: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(all(inventory_verus, not(flux)), verus_spec(result => ensures result == if check == CheckId::UnattachedVolume { Remediation::DeleteVolume } else { Remediation::ReduceIopsToBaseline }))]
 #[cfg_attr(flux, flux::sig(fn(check: CheckId[@code]) -> Remediation[if code == 0 { 0 } else { 1 }]))]
+#[must_use]
 pub const fn remediation_for(check: CheckId) -> Remediation {
     match check {
         CheckId::UnattachedVolume => Remediation::DeleteVolume,
@@ -730,6 +740,7 @@ pub(super) fn classify_stale_iops(
         },
     },
 ))]
+#[must_use]
 pub fn classify(check: CheckId, vol: VolumeEvidence, rates: ResolvedRates) -> Classification {
     match vol.scope {
         DependencyScope::Unknown => {

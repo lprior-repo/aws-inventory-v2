@@ -45,14 +45,14 @@ async fn shadow_cancel_between_fences_allows_explicit_retry() -> TestResult {
         .await?;
         let scope_count = i64::try_from(N)?;
         assert_eq!(counts, (1, 1, scope_count, scope_count, 1, 1));
-        let rows: Vec<(Vec<u8>, bool)> = sqlx::query_as(
+        let next_rows: Vec<(Vec<u8>, bool)> = sqlx::query_as(
             "SELECT scope_key, outcome='complete' AND detail IS NULL FROM inventory.scope_outcomes",
         )
         .fetch_all(&fresh)
         .await?;
-        assert_eq!(rows.len(), N);
-        assert!(rows.iter().all(|(_, complete)| *complete));
-        let scopes = rows.iter().map(|(bytes, _)| decode_scope_key(bytes)).collect::<Result<BTreeSet<_>, _>>()?;
+        assert_eq!(next_rows.len(), N);
+        assert!(next_rows.iter().all(|(_, complete)| *complete));
+        let scopes = next_rows.iter().map(|(bytes, _)| decode_scope_key(bytes)).collect::<Result<BTreeSet<_>, _>>()?;
         assert_eq!(scopes, expected_scopes);
         let resources: Vec<(String, String)> = sqlx::query_as("SELECT region,id FROM inventory.resources")
             .fetch_all(&fresh).await?;

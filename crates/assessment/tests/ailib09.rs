@@ -413,14 +413,17 @@ async fn complete_absent_database_status_is_null_but_incomplete_absence_is_exclu
     let outcome = run_pack(&pack, Question::ByState, &projection, None, None).await?;
     let null_state = row(vec![text(ACCOUNT_A), text(EAST), Scalar::Null, integer(1)]);
     match outcome {
-        QueryOutcome::Complete { rows, .. } => {
+        QueryOutcome::Complete {
+            rows: matched_rows, ..
+        } => {
             assert_eq!(
-                rows.iter()
+                matched_rows
+                    .iter()
                     .filter(|row| row.0.get(2) == Some(&Scalar::Null))
                     .count(),
                 1
             );
-            assert!(rows.contains(&null_state));
+            assert!(matched_rows.contains(&null_state));
         }
         other => {
             return Err(std::io::Error::other(format!(

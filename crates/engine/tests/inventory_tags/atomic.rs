@@ -202,8 +202,8 @@ async fn tags_late_checkpoint_failure_rolls_back_children_cursor_coverage_and_ou
         .err()
         .ok_or("checkpoint fault was not returned")?;
     assert!(
-        matches!(&error, StoreError::Postgres(sqlx::Error::Database(error))
-        if error.message() == "owned checkpoint fault")
+        matches!(&error, StoreError::Postgres(sqlx::Error::Database(database_error))
+        if database_error.message() == "owned checkpoint fault")
     );
     assert_eq!(state::database_state(&pool).await?, before);
     sqlx::query("DROP TRIGGER reject_checkpoint ON work_queue")

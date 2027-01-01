@@ -65,18 +65,21 @@ fn given_real_seeds_when_known_input_gaps_are_removed_then_remaining_kinds_are_a
     let mut selection = seeded(&args)?;
     assert!(selection.remove("AWS::ChimeSDKMeetings::Meeting"));
     select(&mut args, &selection)?;
-    let error = read(&args)
+    let next_error = read(&args)
         .err()
         .ok_or("expected unmapped CFN kind error")?;
     assert_eq!(
-        error.to_string(),
+        next_error.to_string(),
         "Cloud Control seeded kinds have no mapped target: [\"AWS::DataSync::LocationAzureBlob\", \"AWS::DataSync::LocationS3\", \"AWS::ECS::CapacityProvider\", \"AWS::Glue::Table\", \"AWS::IoT::Thing\", \"AWS::MediaPackage::Asset\", \"AWS::MediaPackage::Channel\", \"AWS::MediaTailor::PlaybackConfiguration\", \"AWS::Organizations::OrganizationalUnit\"]"
     );
-    let HarnessError::CloudControl(CloudControlError::UnmappedKinds { kinds }) = error else {
+    let HarnessError::CloudControl(CloudControlError::UnmappedKinds {
+        kinds: cloud_control_kinds,
+    }) = next_error
+    else {
         return Err("expected typed unmapped CFN kind error".into());
     };
     let gaps = UNMAPPED_GAPS;
-    assert_eq!(kinds, gaps);
+    assert_eq!(cloud_control_kinds, gaps);
     for kind in gaps {
         assert!(selection.remove(kind));
     }

@@ -96,9 +96,9 @@ fn recipe_services(args: &RunArgs) -> Result<BTreeSet<String>, SeedError> {
                 .steps()
                 .iter()
                 .filter(|step| !step.kind.is_empty())
-                .fold(services, |mut services, step| {
-                    services.insert(step.service.clone());
-                    services
+                .fold(services, |mut item_services, step| {
+                    item_services.insert(step.service.clone());
+                    item_services
                 }))
         })
 }

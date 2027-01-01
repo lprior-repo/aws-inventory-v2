@@ -115,7 +115,7 @@ fn given_account_and_home_region_targets_when_remapped_then_exact_scope_is_emitt
         let mut items = endpoints(&identity)?;
         items
             .get_mut("AWS::EC2::VPC")
-            .and_then(|items| items.first_mut())
+            .and_then(|item_items| item_items.first_mut())
             .ok_or("missing target")?
             .scope = Some(scope);
         let output = remap::build(&catalogs("/VpcId")?, &kinds()?, &items)?;
@@ -252,7 +252,7 @@ fn given_invalid_or_non_text_pointer_when_resolved_then_exact_reason_is_returned
     let items = endpoints(&identity)?;
     let endpoint = items
         .get("AWS::EC2::Subnet")
-        .and_then(|items| items.first())
+        .and_then(|item_items| item_items.first())
         .ok_or("missing source")?;
     let oversized = format!("/{}", "x".repeat(1024));
     for (pointer, expected) in [
@@ -288,9 +288,9 @@ fn nested_item(
         .ok_or("missing structure")?
         .members()?
         .try_fold(None, |found, member| {
-            let member = member?;
-            Ok::<_, CatalogError>(if member.name()? == name {
-                Some(member.target)
+            let resolved_member = member?;
+            Ok::<_, CatalogError>(if resolved_member.name()? == name {
+                Some(resolved_member.target)
             } else {
                 found
             })
@@ -401,14 +401,14 @@ fn given_target_endpoints_disagree_on_identity_member_when_reordered_then_rule_s
         scope: first.scope,
     };
     targets.push(other);
-    let first = remap::build(&catalogs("/VpcId")?, &kinds()?, &items)?;
-    assert_eq!(first.rows, "");
-    assert_eq!(reason(&first), Some("ambiguous target endpoints"));
+    let resolved_first = remap::build(&catalogs("/VpcId")?, &kinds()?, &items)?;
+    assert_eq!(resolved_first.rows, "");
+    assert_eq!(reason(&resolved_first), Some("ambiguous target endpoints"));
     items
         .get_mut("AWS::EC2::VPC")
         .ok_or("missing target")?
         .reverse();
     let second = remap::build(&catalogs("/VpcId")?, &kinds()?, &items)?;
-    assert_eq!(second.report, first.report);
+    assert_eq!(second.report, resolved_first.report);
     Ok(())
 }

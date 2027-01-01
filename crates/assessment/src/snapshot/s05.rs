@@ -116,15 +116,19 @@ impl<'a> Endpoint<'a> {
         })
     }
 
+    #[must_use]
     pub fn account(&self) -> &'a str {
         self.account
     }
+    #[must_use]
     pub fn region(&self) -> &'a str {
         self.region
     }
+    #[must_use]
     pub fn kind(&self) -> &'a str {
         self.kind
     }
+    #[must_use]
     pub fn id(&self) -> &'a str {
         self.id
     }
@@ -189,6 +193,7 @@ pub struct EndpointEvidence<'a> {
 }
 
 impl<'a> EndpointEvidence<'a> {
+    #[must_use]
     pub fn new(observation: &'a Observation, bound_contexts: &'a [BoundContext<'a>]) -> Self {
         Self {
             observation,
@@ -196,6 +201,7 @@ impl<'a> EndpointEvidence<'a> {
         }
     }
 
+    #[must_use]
     pub fn endpoint(&self) -> Endpoint<'a> {
         Endpoint::from_key(self.observation.key())
     }
@@ -360,28 +366,36 @@ impl<'a> Reference<'a> {
         Ok(self)
     }
 
+    #[must_use]
     pub fn components(&self) -> &[ReferenceTerm<'a>] {
         &self.components
     }
 
+    #[must_use]
     pub fn account(&self) -> &'a str {
         self.account
     }
+    #[must_use]
     pub fn region(&self) -> &'a str {
         self.region
     }
+    #[must_use]
     pub fn kind(&self) -> &'a str {
         self.kind
     }
+    #[must_use]
     pub fn mode(&self) -> RelationTargetMode {
         self.primary.mode()
     }
+    #[must_use]
     pub fn path(&self) -> &[u32] {
         self.primary.path()
     }
+    #[must_use]
     pub fn value(&self) -> &'a str {
         self.primary.value()
     }
+    #[must_use]
     pub fn candidate_kinds(&self) -> &[&'a str] {
         &self.candidate_kinds
     }
@@ -560,9 +574,10 @@ fn field_at<'a>(
     source: TraversalSource<'_>,
     budget: &mut ScanBudget,
 ) -> Result<Option<ValueRef<'a>>, CodecError> {
-    let field = FieldId::new(field).map_err(|_| CodecError::Target)?;
+    let resolved_field = FieldId::new(field).map_err(|_| CodecError::Target)?;
     source.charge(budget)?;
-    root.get_field(field).map_err(|_| CodecError::Resolution)
+    root.get_field(resolved_field)
+        .map_err(|_| CodecError::Resolution)
 }
 
 pub type Resolution<'a> = decision::ResolverOutcome<Endpoint<'a>, Box<[Endpoint<'a>]>>;
@@ -594,18 +609,23 @@ impl std::fmt::Debug for EvidenceEdge<'_> {
 }
 
 impl<'a> EvidenceEdge<'a> {
+    #[must_use]
     pub fn from(&self) -> Endpoint<'a> {
         Endpoint::from_parts(self.0.from)
     }
+    #[must_use]
     pub fn to(&self) -> Endpoint<'a> {
         Endpoint::from_parts(self.0.to)
     }
+    #[must_use]
     pub fn relation(&self) -> &'a str {
         self.0.relation
     }
+    #[must_use]
     pub fn provenance(&self) -> EdgeSource {
         self.0.provenance
     }
+    #[must_use]
     pub fn evidence_keys(&self) -> &'a [&'a str] {
         self.0.evidence_keys
     }
@@ -783,18 +803,23 @@ impl<'a> ReferenceOutcome<'a> {
         )
     }
 
+    #[must_use]
     pub fn from(&self) -> Endpoint<'a> {
         self.from
     }
+    #[must_use]
     pub fn relation(&self) -> &'a str {
         self.relation
     }
+    #[must_use]
     pub fn provenance(&self) -> EdgeSource {
         self.provenance
     }
+    #[must_use]
     pub fn target(&self) -> &Reference<'a> {
         &self.target
     }
+    #[must_use]
     pub fn resolution(&self) -> ResolutionStatus {
         match (&self.resolution, &self.verified) {
             (Resolution::Unresolved, _) => ResolutionStatus::Unresolved,
@@ -803,9 +828,11 @@ impl<'a> ReferenceOutcome<'a> {
             _ => ResolutionStatus::UnverifiedClaim,
         }
     }
+    #[must_use]
     pub fn claimed_resolution(&self) -> &Resolution<'a> {
         &self.resolution
     }
+    #[must_use]
     pub fn evidence_keys(&self) -> &[&'a str] {
         &self.evidence_keys.values
     }
@@ -816,7 +843,9 @@ impl<'a> ReferenceOutcome<'a> {
             (Some(left), Some(right)) => {
                 let endpoints_match = match (&left.endpoint, &right.endpoint) {
                     (None, None) => true,
-                    (Some(left), Some(right)) => left.same_verified_endpoint(right),
+                    (Some(present_left), Some(present_right)) => {
+                        present_left.same_verified_endpoint(present_right)
+                    }
                     _ => false,
                 };
                 endpoints_match
@@ -828,11 +857,13 @@ impl<'a> ReferenceOutcome<'a> {
         }
     }
 
+    #[must_use]
     pub fn evidence_traceable(&self) -> bool {
         self.resolution() == ResolutionStatus::VerifiedResolved
             && self.evidence_keys.order == OrderedUniqueEvidence::Multiple
     }
 
+    #[must_use]
     pub fn edge(&self) -> Option<EvidenceEdge<'_>> {
         self.edge_matching(None)
     }

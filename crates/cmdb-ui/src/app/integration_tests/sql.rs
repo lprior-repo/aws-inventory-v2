@@ -48,9 +48,10 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
 
     text_action(&mut app, &mut cx, ids!(sql_input), "SELECT 42 AS answer");
     click(&mut app, &mut cx, ids!(sql_run));
-    wait_for_condition(&mut app, &mut cx, |app, cx| {
-        app.ui
-            .label(cx, ids!(sql_status))
+    wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+        item_app
+            .ui
+            .label(item_cx, ids!(sql_status))
             .text()
             .contains("Read complete")
     })?;
@@ -74,9 +75,10 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
         "DELETE FROM inventory.resources",
     );
     click(&mut app, &mut cx, ids!(sql_run));
-    wait_for_condition(&mut app, &mut cx, |app, cx| {
-        app.ui
-            .label(cx, ids!(sql_status))
+    wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+        item_app
+            .ui
+            .label(item_cx, ids!(sql_status))
             .text()
             .contains("SQL denied")
     })?;
@@ -84,9 +86,10 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
 
     text_action(&mut app, &mut cx, ids!(sql_input), "SELECT 42 AS answer");
     click(&mut app, &mut cx, ids!(sql_run));
-    wait_for_condition(&mut app, &mut cx, |app, cx| {
-        app.ui
-            .label(cx, ids!(sql_status))
+    wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+        item_app
+            .ui
+            .label(item_cx, ids!(sql_status))
             .text()
             .contains("Read complete")
     })?;
@@ -97,9 +100,10 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
         "SELECT 1 AS empty WHERE false",
     );
     click(&mut app, &mut cx, ids!(sql_run));
-    wait_for_condition(&mut app, &mut cx, |app, cx| {
-        app.ui
-            .label(cx, ids!(sql_status))
+    wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+        item_app
+            .ui
+            .label(item_cx, ids!(sql_status))
             .text()
             .contains("Read complete")
     })?;
@@ -115,9 +119,10 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
         "SELECT generate_series(1, 200) AS value",
     );
     click(&mut app, &mut cx, ids!(sql_run));
-    wait_for_condition(&mut app, &mut cx, |app, cx| {
-        app.ui
-            .label(cx, ids!(sql_status))
+    wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+        item_app
+            .ui
+            .label(item_cx, ids!(sql_status))
             .text()
             .contains("Read complete")
     })?;
@@ -152,9 +157,10 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
     });
     text_action(&mut app, &mut cx, ids!(sql_input), "SELECT 42 AS answer");
     click(&mut app, &mut cx, ids!(sql_run));
-    wait_for_condition(&mut app, &mut cx, |app, cx| {
-        app.ui
-            .label(cx, ids!(sql_status))
+    wait_for_condition(&mut app, &mut cx, |item_app, item_cx| {
+        item_app
+            .ui
+            .label(item_cx, ids!(sql_status))
             .text()
             .contains("reader role")
     })?;
@@ -192,7 +198,9 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
         app.ui.label(&mut cx, ids!(sql_status)).text(),
         "Database changed · previous query discarded"
     );
-    wait_for_condition(&mut app, &mut cx, |app, _| app.sql_action.is_idle())?;
+    wait_for_condition(&mut app, &mut cx, |item_app, _| {
+        item_app.sql_action.is_idle()
+    })?;
     let stopped: bool =
         sqlx::query_scalar("SELECT NOT EXISTS (SELECT FROM pg_stat_activity WHERE pid=$1)")
             .bind(pid)
@@ -213,8 +221,8 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
 
 fn click(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
-    let actions = cx.capture_actions(|cx| {
-        cx.widget_action(
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.widget_action(
             button.widget_uid(),
             ButtonAction::Clicked(Default::default()),
         )

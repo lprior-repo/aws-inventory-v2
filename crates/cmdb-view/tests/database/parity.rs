@@ -13,7 +13,7 @@ pub(super) fn record_with_padding(id: &str, at: i64, padding: usize) -> TestResu
         (5, Value::Bytes(vec![0; padding])),
     ]
     .into_iter()
-    .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
+    .map(|(item_id, value)| Ok((Key::Field(FieldId::new(item_id)?), value)))
     .collect::<TestResult<BTreeMap<_, _>>>()?;
     Ok(Record::encode(&Value::Map(fields))?)
 }
@@ -141,18 +141,18 @@ async fn missing_record(reader: &Database) -> TestResult {
         .err()
         .ok_or("expected missing row")?;
     assert_eq!(error.to_string(), "invalid stored resource row");
-    let error = reader
+    let next_error = reader
         .page(&ResourceFilter::default(), request(None))
         .await
         .err()
         .ok_or("expected missing payload")?;
-    assert_eq!(error.to_string(), "invalid stored resource row");
-    let error = reader
+    assert_eq!(next_error.to_string(), "invalid stored resource row");
+    let reader_error = reader
         .detail(&pg::root())
         .await
         .err()
         .ok_or("expected missing detail")?;
-    assert_eq!(error.to_string(), "invalid stored resource row");
+    assert_eq!(reader_error.to_string(), "invalid stored resource row");
     assert_eq!(
         reader
             .detail(&pg::node("111111111111", "global", 0, "absent"))
@@ -275,8 +275,8 @@ async fn postgres_given_independent_filters_when_reading_then_each_filter_constr
         let page = reader.page_rows(filter, request(None)).await?;
         assert_eq!(page.total_matching, u64::try_from(expected.len())?);
         assert_eq!(&locations(&page.rows), expected);
-        let page = reader.page(filter, request(None)).await?;
-        assert_eq!(page.total_matching, u64::try_from(expected.len())?);
+        let resolved_page = reader.page(filter, request(None)).await?;
+        assert_eq!(resolved_page.total_matching, u64::try_from(expected.len())?);
     }
     fixture.finish().await
 }
@@ -435,10 +435,13 @@ async fn postgres_given_wildcard_decoys_when_searching_then_escape_characters_ar
             page.rows.first().and_then(|row| row.name.as_deref()),
             Some("literal!%_token")
         );
-        let page = reader.page(&filter, request(None)).await?;
-        assert_eq!(page.total_matching, 1);
+        let resolved_page = reader.page(&filter, request(None)).await?;
+        assert_eq!(resolved_page.total_matching, 1);
         assert_eq!(
-            page.resources.first().map(|row| row.key.region.as_str()),
+            resolved_page
+                .resources
+                .first()
+                .map(|row| row.key.region.as_str()),
             Some("global")
         );
     }
@@ -477,11 +480,14 @@ async fn postgres_given_exact_tag_limit_when_reading_then_no_truncation_is_repor
     let row = page.rows.first().ok_or("missing tagged row")?;
     assert_eq!((row.tags.len(), row.tags_truncated), (1000, false));
     assert_eq!(row.tags, detail.tags);
-    let page = reader
+    let next_page = reader
         .page(&ResourceFilter::default(), request(None))
         .await?;
-    assert_eq!((page.resources.len(), page.next), (4, None));
-    let resource = page.resources.first().ok_or("missing tagged resource")?;
+    assert_eq!((next_page.resources.len(), next_page.next), (4, None));
+    let resource = next_page
+        .resources
+        .first()
+        .ok_or("missing tagged resource")?;
     assert_eq!(
         (resource.tags.len(), resource.tags_truncated),
         (1000, false)
@@ -537,10 +543,13 @@ async fn postgres_given_out_of_order_tags_when_reading_then_sorted_pairs_stay_as
     let row = page.rows.first().ok_or("missing tagged row")?;
     assert_eq!(row.tags, expected);
     assert_eq!((row.tags.len(), row.tags_truncated), (7, false));
-    let page = reader
+    let next_page = reader
         .page(&ResourceFilter::default(), request(None))
         .await?;
-    let resource = page.resources.first().ok_or("missing tagged resource")?;
+    let resource = next_page
+        .resources
+        .first()
+        .ok_or("missing tagged resource")?;
     assert_eq!(resource.tags, expected);
     assert_eq!((resource.tags.len(), resource.tags_truncated), (7, false));
     fixture.finish().await

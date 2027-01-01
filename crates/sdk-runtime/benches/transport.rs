@@ -75,14 +75,14 @@ impl Loopback {
                     return;
                 };
                 task_counts.connections.fetch_add(1, Ordering::Relaxed);
-                let acceptor = acceptor.clone();
-                let counts = Arc::clone(&task_counts);
+                let acceptor_copy = acceptor.clone();
+                let counts_copy = Arc::clone(&task_counts);
                 tokio::spawn(async move {
-                    let Ok(stream) = acceptor.accept(stream).await else {
+                    let Ok(resolved_stream) = acceptor_copy.accept(stream).await else {
                         return;
                     };
                     let service = service_fn(move |_request| {
-                        counts.requests.fetch_add(1, Ordering::Relaxed);
+                        counts_copy.requests.fetch_add(1, Ordering::Relaxed);
                         async {
                             Ok::<_, std::convert::Infallible>(Response::new(Full::new(
                                 Bytes::from_static(BODY),
@@ -91,7 +91,7 @@ impl Loopback {
                     });
                     if let Err(error) = hyper::server::conn::http1::Builder::new()
                         .keep_alive(true)
-                        .serve_connection(TokioIo::new(stream), service)
+                        .serve_connection(TokioIo::new(resolved_stream), service)
                         .await
                     {
                         eprintln!("loopback HTTP failure: {error}");
@@ -162,10 +162,10 @@ async fn validate(
         .into());
     }
     request(&connector(ca_pem), &loopback.endpoint).await?;
-    let counts = loopback.counts.snapshot();
-    if counts != (3, 2) {
+    let next_counts = loopback.counts.snapshot();
+    if next_counts != (3, 2) {
         return Err(format!(
-            "cold transport setup validation got {counts:?}, expected (3 requests, 2 connections)"
+            "cold transport setup validation got {next_counts:?}, expected (3 requests, 2 connections)"
         )
         .into());
     }

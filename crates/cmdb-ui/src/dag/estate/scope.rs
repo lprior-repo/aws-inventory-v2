@@ -9,10 +9,12 @@ pub struct ServiceChip {
     pub color: u32,
 }
 
+#[must_use]
 pub fn swatch(color: u32) -> [f32; 3] {
     rgb(color)
 }
 
+#[must_use]
 pub fn toggle(current: Option<&str>, clicked: &str) -> Option<String> {
     if current == Some(clicked) {
         None
@@ -21,6 +23,7 @@ pub fn toggle(current: Option<&str>, clicked: &str) -> Option<String> {
     }
 }
 
+#[must_use]
 pub fn scope_line(scope: Option<&str>) -> String {
     match scope {
         None => "All services".to_owned(),
@@ -28,6 +31,7 @@ pub fn scope_line(scope: Option<&str>) -> String {
     }
 }
 
+#[must_use]
 pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
     window
         .iter()
@@ -55,16 +59,19 @@ pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
         .collect()
 }
 
+#[must_use]
 pub fn page_services(services: &[ServiceEntry], page: usize) -> &[ServiceEntry] {
     let window = chip_window(services.len(), page);
     let end = window.start.saturating_add(window.len);
     services.get(window.start..end).unwrap_or_default()
 }
 
+#[must_use]
 pub fn clamp_page(total: usize, page: usize) -> usize {
     page.min(page_count(total).saturating_sub(1))
 }
 
+#[must_use]
 pub fn page_label(total: usize, page: usize) -> String {
     if total == 0 {
         return String::new();
@@ -75,6 +82,7 @@ pub fn page_label(total: usize, page: usize) -> String {
     format!("{first}\u{2013}{last} of {total}")
 }
 
+#[must_use]
 pub fn is_service(services: &[ServiceEntry], name: &str) -> bool {
     services.iter().any(|service| service.name == name)
 }

@@ -45,6 +45,7 @@ pub struct RunFailure {
 }
 
 impl RunFailure {
+    #[must_use]
     pub fn failed(code: &'static str) -> Self {
         Self {
             outcome: Outcome::Failed,
@@ -106,6 +107,11 @@ pub async fn run(
     Ok(report)
 }
 
+const CANCELLED_BEFORE_START: RunFailure = RunFailure {
+    outcome: Outcome::Cancelled,
+    code: "cancelled_before_start",
+};
+
 pub(crate) async fn execute(
     target: &Target,
     runner: &impl AccountRunner,
@@ -116,17 +122,7 @@ pub(crate) async fn execute(
 ) -> (inventory_fleet_core::TargetId, AccountReport) {
     let started = Instant::now();
     if parent.is_cancelled() {
-        return (
-            target.id(),
-            failed(
-                target,
-                RunFailure {
-                    outcome: Outcome::Cancelled,
-                    code: "cancelled_before_start",
-                },
-                started,
-            ),
-        );
+        return (target.id(), failed(target, CANCELLED_BEFORE_START, started));
     }
     let cancel = parent.child_token();
     let deadline = match tokio::time::Instant::now().checked_add(timeout) {
@@ -143,19 +139,7 @@ pub(crate) async fn execute(
         }
     };
     let observer = deadline::Observer::start(cancel.clone(), deadline);
-    let work = async {
-        if cancel.is_cancelled() {
-            return Err(RunFailure {
-                outcome: Outcome::Cancelled,
-                code: "cancelled_before_start",
-            });
-        }
-        if multiplexed {
-            runner.run_multiplexed(target, cancel.clone()).await
-        } else {
-            runner.run(target, cancel.clone()).await
-        }
-    };
+    let work = run_account(target, runner, &cancel, multiplexed);
     tokio::pin!(work);
     let (stop_result, work_outcome) = tokio::select! {
         biased;
@@ -184,6 +168,22 @@ pub(crate) async fn execute(
             (target.id(), report)
         }
         Err(error) => (target.id(), failed(target, error, started)),
+    }
+}
+
+async fn run_account(
+    target: &Target,
+    runner: &impl AccountRunner,
+    cancel: &CancellationToken,
+    multiplexed: bool,
+) -> std::result::Result<AccountReport, RunFailure> {
+    if cancel.is_cancelled() {
+        return Err(CANCELLED_BEFORE_START);
+    }
+    if multiplexed {
+        runner.run_multiplexed(target, cancel.clone()).await
+    } else {
+        runner.run(target, cancel.clone()).await
     }
 }
 

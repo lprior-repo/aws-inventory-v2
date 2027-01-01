@@ -408,8 +408,8 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
         .ok_or("missing inherited row")?
         .evidence
         .completed_sweeps = vec!["a-second-miss"];
-    let encoded = singleton.encode()?;
-    assert_eq!(AuthoritySnapshot::decode(&encoded)?, singleton);
+    let resolved_encoded = singleton.encode()?;
+    assert_eq!(AuthoritySnapshot::decode(&resolved_encoded)?, singleton);
 
     let mut live = singleton.clone();
     live.scopes[0].members[0].evidence = SweepEvidence {
@@ -479,16 +479,19 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
         completed_sweeps: vec!["a-second-miss"],
         missing_complete: 0,
     };
-    let bytes = unrelated_scope_history.encode()?;
-    assert_eq!(AuthoritySnapshot::decode(&bytes)?, unrelated_scope_history);
+    let resolved_bytes = unrelated_scope_history.encode()?;
+    assert_eq!(
+        AuthoritySnapshot::decode(&resolved_bytes)?,
+        unrelated_scope_history
+    );
 
     let mut unordered_scope_histories = unrelated_scope_history.clone();
     unordered_scope_histories.scopes[0]
         .sweeps
         .retain(|sweep| sweep.sweep_id != "shared-timeline-anchor");
-    let bytes = unordered_scope_histories.encode()?;
+    let snapshot_bytes = unordered_scope_histories.encode()?;
     assert_eq!(
-        AuthoritySnapshot::decode(&bytes)?,
+        AuthoritySnapshot::decode(&snapshot_bytes)?,
         unordered_scope_histories
     );
     let mut collision = unordered_scope_histories.clone();
@@ -526,8 +529,8 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
         edge_retirement: None,
         parent_identity: None,
     });
-    let bytes = drained.encode()?;
-    let reopened = AuthoritySnapshot::decode(&bytes)?;
+    let wire_payload = drained.encode()?;
+    let reopened = AuthoritySnapshot::decode(&wire_payload)?;
     assert!(reopened.scopes[0].members.is_empty());
     assert_eq!(
         reopened.scopes[0].retired_members,
@@ -621,9 +624,9 @@ fn inherited_retirement_uses_parent_membership_authority_without_child_authority
         live_membership.validate(),
         Err(AuthorityCodecError::Invalid("invalid scope evidence"))
     );
-    let bytes = linked_historical_retirement.encode()?;
+    let authority_bytes = linked_historical_retirement.encode()?;
     assert_eq!(
-        AuthoritySnapshot::decode(&bytes)?,
+        AuthoritySnapshot::decode(&authority_bytes)?,
         linked_historical_retirement
     );
 

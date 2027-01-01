@@ -102,6 +102,7 @@ pub struct LambdaSupplementalFacts {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn resolve_published_rate(
     index: &PriceIndex,
     partition: Partition,
@@ -160,8 +161,9 @@ fn has_attribute(attributes: &[(String, String)], key: &str, value: &str) -> boo
 
 #[cfg(not(inventory_verus))]
 fn hash_length(hasher: &mut blake3::Hasher, length: usize) -> Result<(), LambdaTelemetryError> {
-    let length = u64::try_from(length).map_err(|_| LambdaTelemetryError::InvalidCounts)?;
-    hasher.update(&length.to_le_bytes());
+    let converted_length =
+        u64::try_from(length).map_err(|_| LambdaTelemetryError::InvalidCounts)?;
+    hasher.update(&converted_length.to_le_bytes());
     Ok(())
 }
 
@@ -476,21 +478,22 @@ impl LambdaTelemetryObservation {
                 evidence.recursive_chain_depth = peak_count;
             }
         }
-        let bound_facts = facts.filter(|facts| {
-            facts.function_arn == self.resource.id.as_str()
-                && facts.region == self.resource.region
-                && facts.window_start_ms == self.window_start_ms
-                && facts.evidence_id == self.provenance.source_evidence_id
+        let bound_facts = facts.filter(|inner_facts| {
+            inner_facts.function_arn == self.resource.id.as_str()
+                && inner_facts.region == self.resource.region
+                && inner_facts.window_start_ms == self.window_start_ms
+                && inner_facts.evidence_id == self.provenance.source_evidence_id
         });
-        if let Some(facts) = bound_facts {
+        if let Some(present_facts) = bound_facts {
             match check {
                 CheckId::HighRetrySpend => {
-                    evidence.dlq_async_complete = Some(facts.dlq_async_complete);
-                    evidence.retry_gb_seconds = Some(facts.retry_gb_seconds);
+                    evidence.dlq_async_complete = Some(present_facts.dlq_async_complete);
+                    evidence.retry_gb_seconds = Some(present_facts.retry_gb_seconds);
                 }
                 CheckId::RecursiveInvocationCost => {
-                    evidence.recursion_guard_complete = Some(facts.recursion_guard_complete);
-                    evidence.recursive_gb_seconds = Some(facts.recursive_gb_seconds);
+                    evidence.recursion_guard_complete =
+                        Some(present_facts.recursion_guard_complete);
+                    evidence.recursive_gb_seconds = Some(present_facts.recursive_gb_seconds);
                 }
             }
         }
@@ -542,6 +545,7 @@ pub struct LambdaBinding {
 
 impl LambdaBinding {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn from_finding(finding: FindingView<'_>) -> Self {
         Self {
             source: finding.finding().evidence_source().to_vec(),
@@ -585,6 +589,7 @@ pub enum SavingsOutcome {
 
 #[cfg(not(inventory_verus))]
 impl<'view> SavingsRecommendation<'view> {
+    #[must_use]
     pub fn priced_window_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {
@@ -594,6 +599,7 @@ impl<'view> SavingsRecommendation<'view> {
         }
     }
 
+    #[must_use]
     pub fn window_amount_text(&self) -> Option<String> {
         let micros = self.priced_window_savings_micros()?;
         let mut text = String::new();
@@ -682,6 +688,7 @@ fn assessment_from_items(mut items: Vec<LambdaResult>) -> LambdaAssessment {
     }
 }
 
+#[must_use]
 pub fn assess_lambda(
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
@@ -818,6 +825,7 @@ fn lambda_binding_matches(input: &LambdaInput, finding: FindingView<'_>) -> bool
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_lambda_bound(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -864,6 +872,7 @@ fn lambda_outcome(classification: Classification) -> SavingsOutcome {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn lambda_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,

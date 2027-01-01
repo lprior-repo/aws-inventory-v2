@@ -94,8 +94,8 @@ pub fn decode_root(
             }
             _ => continue,
         };
-        if let Some(value) = value {
-            fields.insert(Key::Field(member.field), value);
+        if let Some(present_value) = value {
+            fields.insert(Key::Field(member.field), present_value);
         }
     }
     if !owned && document {
@@ -191,8 +191,8 @@ fn prefixed(
     for (key, name) in header_parse::headers_for_prefix(names, prefix) {
         let text = header_parse::one_or_none_bytes::<String>(values(headers, name))
             .map_err(|error| wrap(member, PREFIX_HEADER, prefix, Fault::Parse(error)))?;
-        if let Some(text) = text {
-            entries.insert(Key::Name(key.to_owned()), Value::Text(text));
+        if let Some(present_text) = text {
+            entries.insert(Key::Name(key.to_owned()), Value::Text(present_text));
         }
     }
     Ok(Value::Map(entries))
@@ -284,7 +284,9 @@ impl Bound<'_> {
         if self.legacy || whole(target) {
             let text = header_parse::one_or_none_bytes::<String>(found)?;
             return match text {
-                Some(text) if target.media_type.is_some() => Ok(Some(Value::Text(media(&text)?))),
+                Some(present_text) if target.media_type.is_some() => {
+                    Ok(Some(Value::Text(media(&present_text)?)))
+                }
                 other => Ok(other.map(Value::Text)),
             };
         }

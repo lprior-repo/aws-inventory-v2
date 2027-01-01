@@ -42,16 +42,17 @@ pub struct ConsumerReport {
 }
 
 impl ConsumerReport {
+    #[must_use]
     pub fn items(&self) -> &[ConsumerItem] {
         &self.items
     }
 }
 
 fn scope_matches(scope: ResourceScope, account: &[u8], region: &[u8]) -> bool {
-    let ResourceScope::Known(scope) = scope else {
+    let ResourceScope::Known(known_scope) = scope else {
         return false;
     };
-    let bytes = scope.as_bytes();
+    let bytes = known_scope.as_bytes();
     bytes
         .strip_prefix(account)
         .and_then(|rest| rest.strip_prefix(b"/"))
@@ -73,21 +74,22 @@ pub fn consume(assessment: &Assessment) -> Result<ConsumerReport, ConsumerError>
             None => None,
         };
         match (item.classification, finding) {
-            (Classification::Finding, Some(finding))
-                if finding.rule_id() == CheckId::ExpiredPreviewEnvironment.as_str().as_bytes()
-                    && finding.rule_version() == b"1"
-                    && finding.subject_key() == item.resource.id.as_str().as_bytes()
-                    && finding.period() == item.period
-                    && finding.selected_provenance().evidence_reference()
+            (Classification::Finding, Some(present_finding))
+                if present_finding.rule_id()
+                    == CheckId::ExpiredPreviewEnvironment.as_str().as_bytes()
+                    && present_finding.rule_version() == b"1"
+                    && present_finding.subject_key() == item.resource.id.as_str().as_bytes()
+                    && present_finding.period() == item.period
+                    && present_finding.selected_provenance().evidence_reference()
                         == item.evidence_reference
-                    && finding.selected_provenance().source()
+                    && present_finding.selected_provenance().source()
                         == b"cloudformation:DescribeStacks/ListStackResources"
-                    && finding.envelope().coverage_class() == CoverageClass::Fresh
-                    && finding.envelope().reason_code() == ReasonCode::None
-                    && finding.envelope().amount_basis()
+                    && present_finding.envelope().coverage_class() == CoverageClass::Fresh
+                    && present_finding.envelope().reason_code() == ReasonCode::None
+                    && present_finding.envelope().amount_basis()
                         == (AmountBasis::Uncertain { usd_micros: 0 })
                     && scope_matches(
-                        finding.selected_context().scope(),
+                        present_finding.selected_context().scope(),
                         item.resource.account.as_str().as_bytes(),
                         item.resource.region.as_str().as_bytes(),
                     ) => {}

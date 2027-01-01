@@ -29,13 +29,13 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         catalog: &'a RuntimeCatalog<'catalog>,
         limits: ExecutionIndexLimits,
     ) -> Result<Self, ExecutionIndexError> {
-        let limits = limits.validate()?;
-        let mut stages = stages::Stages::build(catalog.plans(), limits)?;
-        let graph = graph::Graph::build(catalog, &stages, limits)?;
+        let resolved_limits = limits.validate()?;
+        let mut stages = stages::Stages::build(catalog.plans(), resolved_limits)?;
+        let graph = graph::Graph::build(catalog, &stages, resolved_limits)?;
         for (stage, depth) in stages.items.iter_mut().zip(&graph.depths) {
             stage.depth = *depth;
         }
-        let consumers = consumers::Consumers::build(catalog, &stages, limits)?;
+        let consumers = consumers::Consumers::build(catalog, &stages, resolved_limits)?;
         Ok(Self {
             catalog,
             stages,
@@ -45,6 +45,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         })
     }
 
+    #[must_use]
     pub fn catalog(&self) -> &'a RuntimeCatalog<'catalog> {
         self.catalog
     }
@@ -53,20 +54,24 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         std::ptr::eq(self.catalog, catalog)
     }
 
+    #[must_use]
     pub fn plan(&self, id: PlanId) -> Option<&'a CallablePlan<'catalog>> {
         id.index().and_then(|index| self.catalog.plans().get(index))
     }
 
+    #[must_use]
     pub fn plan_id(&self, service: &str, operation: &str) -> Option<PlanId> {
         self.catalog
             .plan_index(service, operation)
             .and_then(|index| PlanId::new(index).ok())
     }
 
+    #[must_use]
     pub fn stage(&self, id: StageId) -> Option<&ExecutionStage<'a>> {
         id.index().and_then(|index| self.stages.items.get(index))
     }
 
+    #[must_use]
     pub fn stage_id(
         &self,
         service: &str,
@@ -76,18 +81,22 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         self.stages.find(self.plan_id(service, operation)?, branch)
     }
 
+    #[must_use]
     pub fn stages(&self) -> &[ExecutionStage<'a>] {
         &self.stages.items
     }
 
+    #[must_use]
     pub fn stages_for_plan(&self, plan: PlanId) -> &[ExecutionStage<'a>] {
         self.stages.for_plan(plan)
     }
 
+    #[must_use]
     pub fn roots(&self) -> &[StageId] {
         &self.stages.roots
     }
 
+    #[must_use]
     pub fn requires_region_discovery(&self) -> bool {
         self.roots()
             .iter()
@@ -95,26 +104,32 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
             .any(|stage| stage.scope() == PlanScope::Region)
     }
 
+    #[must_use]
     pub fn topology(&self) -> &[StageId] {
         &self.graph.topology
     }
 
+    #[must_use]
     pub fn parents(&self, id: StageId) -> &[StageId] {
         self.graph.parents.get(id.index())
     }
 
+    #[must_use]
     pub fn dependents(&self, id: StageId) -> &[StageId] {
         self.graph.children.get(id.index())
     }
 
+    #[must_use]
     pub fn downstream_count(&self, stage: StageId) -> usize {
         self.graph.descendant_count(stage)
     }
 
+    #[must_use]
     pub fn bootstrap(&self) -> &BootstrapPlans {
         &self.stages.bootstrap
     }
 
+    #[must_use]
     pub fn stats(&self) -> ExecutionIndexStats {
         ExecutionIndexStats {
             plans: self.catalog.plans().len(),
@@ -145,7 +160,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         branch: Option<&str>,
     ) -> impl Iterator<Item = &'a CallablePlan<'catalog>> + '_ {
         let parent = self.plan_id(service, operation);
-        let stage = parent.and_then(|parent| self.stages.find(parent, branch));
+        let stage = parent.and_then(|inner_parent| self.stages.find(inner_parent, branch));
         self.consumers
             .candidates(parent, stage)
             .filter(move |consumer| !self.skipped(parent, *consumer))
@@ -159,7 +174,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         branch: Option<&str>,
     ) -> impl Iterator<Item = &'a CallablePlan<'catalog>> + '_ {
         let parent = self.plan_id(service, operation);
-        let stage = parent.and_then(|parent| self.stages.find(parent, branch));
+        let stage = parent.and_then(|inner_parent| self.stages.find(inner_parent, branch));
         self.consumers
             .candidates(parent, stage)
             .filter_map(|id| self.plan(id))
@@ -174,14 +189,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         if !selectors.is_empty() {
             selected.try_reserve_exact(count)?;
             selected.resize(count, false);
-            for selector in selectors {
-                if let Some((service, operation)) = selector.split_once(':')
-                    && let Some(ordinal) = self.catalog.plan_index(service, operation)
-                    && let Some(flag) = selected.get_mut(ordinal)
-                {
-                    *flag = true;
-                }
-            }
+            self.mark_selected(selectors, &mut selected);
         }
         let mut pending = Vec::new();
         for (ordinal, plan) in self.catalog.plans().iter().enumerate() {
@@ -195,10 +203,14 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
             let [parent] = self.parents(stage.id()) else {
                 continue;
             };
-            let Some(parent) = self.stage(*parent).and_then(|s| self.plan(s.plan_id())) else {
+            let Some(present_parent) = self.stage(*parent).and_then(|s| self.plan(s.plan_id()))
+            else {
                 return Err(ExecutionIndexError::Inconsistent);
             };
-            if plan.is_detail_of(parent, self.catalog.name_path(parent.kind())) {
+            if plan.is_detail_of(
+                present_parent,
+                self.catalog.name_path(present_parent.kind()),
+            ) {
                 pending.try_reserve(1)?;
                 pending.push((std::cmp::Reverse(stage.depth()), ordinal, id, stage.id()));
             }
@@ -209,20 +221,34 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         self.listed_details.resize(count, false);
         loop {
             let before = pending.len();
-            pending.retain(|&(_, ordinal, id, stage)| {
-                if self.has_live_consumers(id, stage) {
-                    return true;
-                }
-                if let Some(flag) = self.listed_details.get_mut(ordinal) {
-                    *flag = true;
-                }
-                false
-            });
+            pending
+                .retain(|&(_, ordinal, id, stage)| self.retain_pending_detail(ordinal, id, stage));
             if pending.is_empty() || pending.len() == before {
                 break;
             }
         }
         Ok(())
+    }
+
+    fn mark_selected(&self, selectors: &[String], selected: &mut [bool]) {
+        for selector in selectors {
+            if let Some((service, operation)) = selector.split_once(':')
+                && let Some(ordinal) = self.catalog.plan_index(service, operation)
+                && let Some(flag) = selected.get_mut(ordinal)
+            {
+                *flag = true;
+            }
+        }
+    }
+
+    fn retain_pending_detail(&mut self, ordinal: usize, id: PlanId, stage: StageId) -> bool {
+        if self.has_live_consumers(id, stage) {
+            return true;
+        }
+        if let Some(flag) = self.listed_details.get_mut(ordinal) {
+            *flag = true;
+        }
+        false
     }
 
     pub fn listed_detail_skipped(&self, service: &str, operation: &str) -> bool {
@@ -235,7 +261,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
     fn has_live_consumers(&self, id: PlanId, stage: StageId) -> bool {
         self.dependents(stage).iter().any(|dependent| {
             self.stage(*dependent)
-                .is_none_or(|dependent| !self.skipped(Some(id), dependent.plan_id()))
+                .is_none_or(|item_dependent| !self.skipped(Some(id), item_dependent.plan_id()))
         }) || self.consumers(stage).next().is_some()
     }
 
@@ -250,12 +276,12 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         parent
             .and_then(|id| self.plan(id))
             .zip(self.plan(child))
-            .is_some_and(|(parent, child)| {
-                parent.service_name() == child.service_name()
-                    && parent
+            .is_some_and(|(item_parent, item_child)| {
+                item_parent.service_name() == item_child.service_name()
+                    && item_parent
                         .skips()
                         .iter()
-                        .any(|skip| skip.as_ref() == child.operation_name())
+                        .any(|skip| skip.as_ref() == item_child.operation_name())
             })
     }
 }

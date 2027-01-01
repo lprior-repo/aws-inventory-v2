@@ -12,6 +12,7 @@ fn single_structure_expansion(expansions: &[ExpansionBinding]) -> bool {
             .is_some_and(|expansion| expansion.output_kind == Some(SelectionKind::Structure))
 }
 
+#[must_use]
 pub fn infer_work_only(
     item_is_scalar_or_identifier_only: bool,
     expansions: &[ExpansionBinding],
@@ -19,6 +20,7 @@ pub fn infer_work_only(
     item_is_scalar_or_identifier_only && single_structure_expansion(expansions)
 }
 
+#[must_use]
 pub fn expansion_conditions_met(expansions: &[ExpansionBinding]) -> bool {
     single_structure_expansion(expansions)
 }

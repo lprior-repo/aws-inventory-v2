@@ -7,6 +7,7 @@ use super::*;
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(count as int, threshold as int, at_least)))]
+#[must_use]
 pub fn threshold_met(count: i128, threshold: i128, at_least: bool) -> bool {
     if at_least {
         count >= threshold

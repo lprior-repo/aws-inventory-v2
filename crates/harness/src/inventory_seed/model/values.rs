@@ -72,10 +72,15 @@ impl Compiler<'_, '_> {
             SeedInputValue::List(items) => {
                 let element = members::element(self.service, target)?;
                 tasks.push(Task::Finish(None, items.len()));
-                tasks.extend(items.iter().rev().map(|value| Task::Visit(element, value)));
+                tasks.extend(
+                    items
+                        .iter()
+                        .rev()
+                        .map(|visit_value| Task::Visit(element, visit_value)),
+                );
             }
             SeedInputValue::Structure(fields) => self.fields(target, fields, tasks)?,
-            value => values.push(self.scalar(target, value)?),
+            matched_value => values.push(self.scalar(target, matched_value)?),
         }
         Ok(())
     }
@@ -86,14 +91,18 @@ impl Compiler<'_, '_> {
         value: &SeedInputValue,
     ) -> Result<PreparedInputValue, SeedError> {
         match value {
-            SeedInputValue::Text(value) => self.text(target, value),
-            SeedInputValue::Boolean(value) => Ok(PreparedInputValue::Boolean(*value)),
-            SeedInputValue::Integer(value) => Ok(PreparedInputValue::Integer(*value)),
-            SeedInputValue::Literal(value) => Ok(PreparedInputValue::Literal(
-                super::super::literal::resolve(self.service, target, value)?,
+            SeedInputValue::Text(text_value) => self.text(target, text_value),
+            SeedInputValue::Boolean(boolean_value) => {
+                Ok(PreparedInputValue::Boolean(*boolean_value))
+            }
+            SeedInputValue::Integer(integer_value) => {
+                Ok(PreparedInputValue::Integer(*integer_value))
+            }
+            SeedInputValue::Literal(literal_value) => Ok(PreparedInputValue::Literal(
+                super::super::literal::resolve(self.service, target, literal_value)?,
             )),
-            SeedInputValue::Template(value) => {
-                template::prepare(self.operations, self.service, target, value)
+            SeedInputValue::Template(template_value) => {
+                template::prepare(self.operations, self.service, target, template_value)
             }
             SeedInputValue::PreviousOutput { step, path } => {
                 previous_output(self.operations, *step, path)
@@ -132,9 +141,9 @@ impl Compiler<'_, '_> {
         let children = fields
             .iter()
             .map(|(name, value)| {
-                let (key, target) = self.field(target, name)?;
+                let (key, resolved_target) = self.field(target, name)?;
                 keys.push(key);
-                Ok(Task::Visit(target, value))
+                Ok(Task::Visit(resolved_target, value))
             })
             .collect::<Result<Vec<_>, SeedError>>()?;
         tasks.push(Task::Finish(Some(keys), fields.len()));
@@ -185,7 +194,9 @@ fn finish(
         .ok_or(SeedError::Invalid("prepared seed container is incomplete"))?;
     let children = values.split_off(start);
     values.push(match keys {
-        Some(keys) => PreparedInputValue::Structure(keys.into_iter().zip(children).collect()),
+        Some(present_keys) => {
+            PreparedInputValue::Structure(present_keys.into_iter().zip(children).collect())
+        }
         None => PreparedInputValue::List(children),
     });
     Ok(())

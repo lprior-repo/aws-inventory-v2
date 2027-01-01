@@ -55,25 +55,30 @@ impl Trust<'_, '_> {
         output: Vec<UnresolvedReference>,
         statement: ValueRef<'_>,
     ) -> Result<Vec<UnresolvedReference>, SweepError> {
-        let ValueRef::Map(statement) = statement else {
+        let ValueRef::Map(map_statement) = statement else {
             return Err(SweepError::Operation("invalid trust summary statement"));
         };
-        if !matches!(statement.get_name("effect")?, Some(ValueRef::Text("Allow"))) {
+        if !matches!(
+            map_statement.get_name("effect")?,
+            Some(ValueRef::Text("Allow"))
+        ) {
             return Ok(output);
         }
-        let Some(ValueRef::Map(principals)) = statement.get_name("principals")? else {
+        let Some(ValueRef::Map(principals)) = map_statement.get_name("principals")? else {
             return Ok(output);
         };
-        principals.iter()?.try_fold(output, |output, principal| {
-            let (principal_type, values) = principal?;
-            if !matches!(
-                principal_type,
-                inventory_core::record::KeyRef::Name("AWS" | "Federated")
-            ) {
-                return Ok(output);
-            }
-            self.principals(output, values)
-        })
+        principals
+            .iter()?
+            .try_fold(output, |item_output, principal| {
+                let (principal_type, values) = principal?;
+                if !matches!(
+                    principal_type,
+                    inventory_core::record::KeyRef::Name("AWS" | "Federated")
+                ) {
+                    return Ok(item_output);
+                }
+                self.principals(item_output, values)
+            })
     }
 
     fn principals(
@@ -81,14 +86,14 @@ impl Trust<'_, '_> {
         output: Vec<UnresolvedReference>,
         values: ValueRef<'_>,
     ) -> Result<Vec<UnresolvedReference>, SweepError> {
-        let ValueRef::List(values) = values else {
+        let ValueRef::List(list_values) = values else {
             return Err(SweepError::Operation("invalid trust principal list"));
         };
-        values.iter()?.try_fold(output, |output, value| {
-            let ValueRef::Text(value) = value? else {
+        list_values.iter()?.try_fold(output, |item_output, value| {
+            let ValueRef::Text(text_value) = value? else {
                 return Err(SweepError::Operation("invalid trust principal"));
             };
-            self.append(output, value)
+            self.append(item_output, text_value)
         })
     }
 

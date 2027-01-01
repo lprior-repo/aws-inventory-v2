@@ -194,11 +194,13 @@ pub struct AssessmentReport {
 }
 
 impl AssessmentReport {
+    #[must_use]
     pub fn rows(&self) -> &[ReportEvidence] {
         &self.rows
     }
 }
 
+#[must_use]
 pub const fn policy(id: PolicyId) -> &'static Policy {
     match id {
         PolicyId::UnusedCapacityReservation => &UNUSED_RESERVATION_POLICY,
@@ -206,6 +208,7 @@ pub const fn policy(id: PolicyId) -> &'static Policy {
     }
 }
 
+#[must_use]
 pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
     let policy = policy(id);
     let (check, kind) = match id {
@@ -354,6 +357,7 @@ fn classify_unpriced(
     )
 }
 
+#[must_use]
 pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
     [
         assess(PolicyId::UnusedCapacityReservation, evidence),
@@ -363,11 +367,11 @@ pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
 
 pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
     let assessments = consume_subjects(rows);
-    let rows = assessments
+    let next_rows = assessments
         .into_iter()
         .map(project_report_evidence)
         .collect();
-    AssessmentReport { rows }
+    AssessmentReport { rows: next_rows }
 }
 
 fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
@@ -411,6 +415,7 @@ fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
     }
 }
 
+#[must_use]
 pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
     try_consume_subjects(rows).unwrap_or_default()
 }

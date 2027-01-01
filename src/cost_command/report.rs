@@ -59,6 +59,7 @@ pub fn reconcile<'id, 'data>(
     })
 }
 
+#[must_use]
 pub fn candidate_keys(reconciliation: &BillReconciliation<'_, '_>) -> Vec<Option<CandidateKey>> {
     reconciliation
         .contributions()
@@ -76,6 +77,7 @@ pub fn candidate_keys(reconciliation: &BillReconciliation<'_, '_>) -> Vec<Option
         .collect()
 }
 
+#[must_use]
 pub fn distinct_keys(keys: &[Option<CandidateKey>]) -> Vec<CandidateKey> {
     keys.iter()
         .flatten()
@@ -85,11 +87,12 @@ pub fn distinct_keys(keys: &[Option<CandidateKey>]) -> Vec<CandidateKey> {
         .collect()
 }
 
+#[must_use]
 pub fn verdicts(keys: &[Option<CandidateKey>], stored: &BTreeSet<CandidateKey>) -> Vec<Verdict> {
     keys.iter()
         .map(|key| match key {
             None => Verdict::Unnormalized,
-            Some(key) if stored.contains(key) => Verdict::Matched,
+            Some(matched_key) if stored.contains(matched_key) => Verdict::Matched,
             Some(_) => Verdict::NotStored,
         })
         .collect()
@@ -113,6 +116,7 @@ pub struct Report {
     pub candidate: Option<CandidateCounts>,
 }
 
+#[must_use]
 pub const fn category_index(category: ChargeCategory) -> usize {
     match category {
         ChargeCategory::Unclassified => 0,
@@ -137,6 +141,7 @@ pub const CATEGORY_NAMES: [&str; CATEGORY_COUNT] = [
     "commitment",
 ];
 
+#[must_use]
 pub fn account_name(account: AccountIdentity<'_>) -> String {
     match account {
         AccountIdentity::Account(id) => id.to_owned(),
@@ -144,6 +149,7 @@ pub fn account_name(account: AccountIdentity<'_>) -> String {
     }
 }
 
+#[must_use]
 pub fn region_name(kind: RegionKind<'_>) -> String {
     match kind {
         RegionKind::Global => "global".to_owned(),
@@ -153,6 +159,7 @@ pub fn region_name(kind: RegionKind<'_>) -> String {
     }
 }
 
+#[must_use]
 pub fn currency_name(currency: Currency) -> String {
     String::from_utf8_lossy(&currency.code()).into_owned()
 }
@@ -238,7 +245,9 @@ pub fn build_report(
         }
     }
     let candidate = match verdicts {
-        Some(verdicts) if verdicts.len() == contributions.len() => Some(count_verdicts(verdicts)),
+        Some(present_verdicts) if present_verdicts.len() == contributions.len() => {
+            Some(count_verdicts(present_verdicts))
+        }
         Some(_) => {
             return Err(refuse(
                 Reason::Overflow,
@@ -256,6 +265,7 @@ pub fn build_report(
     })
 }
 
+#[must_use]
 pub fn money_text(units: i128) -> String {
     const SCALE: u128 = 10_000_000_000;
     let magnitude = units.unsigned_abs();
@@ -284,10 +294,12 @@ fn buckets(map: &BTreeMap<String, Sum>, key: &str) -> Value {
     )
 }
 
+#[must_use]
 pub fn render_json(report: &Report) -> String {
     format!("{:#}\n", report_value(report))
 }
 
+#[must_use]
 pub fn report_value(report: &Report) -> Value {
     let currencies: Vec<Value> = report
         .currencies

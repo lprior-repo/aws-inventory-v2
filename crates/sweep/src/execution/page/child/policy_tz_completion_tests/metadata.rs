@@ -13,7 +13,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
             &["ListLenses", "ListAgentProfiles"],
         )
         .await?;
-    let (scenario, seen) = scenario.drain(&catalog, "wellarchitected", |plan, request, wire, resumed| {
+    let (inner_scenario, seen) = scenario.drain(&catalog, "wellarchitected", |plan, request, wire, resumed| {
         assert_replay_host(wire)?;
         let p = if resumed { "2" } else { "1" };
         let endpoint = routing::resolve(plan, &RegionId::parse("us-east-1")?)?;
@@ -65,7 +65,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
             ("ListAgentGoals".to_owned(), 4)
         ])
     );
-    scenario
+    inner_scenario
         .assert_ids(
             "AWS::WellArchitected::Lens",
             ["1", "2"]
@@ -73,7 +73,7 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
                 .to_vec(),
         )
         .await?;
-    scenario
+    inner_scenario
         .assert_ids(
             "AWS::WellArchitected::AgentProfile",
             ["1", "2"]
@@ -86,15 +86,15 @@ async fn given_custom_lenses_and_agent_profiles_when_native_pages_execute_then_o
         )
         .await?;
     let goals = ["1", "2"].into_iter().flat_map(|profile| ["1", "2"].map(move |goal| correlated(&[&format!("arn:aws:wellarchitected:us-east-1:123456789012:agent-profile/profile-{profile}"), &format!("goal-{goal}")]))).collect();
-    scenario
+    inner_scenario
         .assert_ids("AWS::WellArchitected::AgentGoal", goals)
         .await?;
-    scenario.assert_edges("AWS::WellArchitected::AgentGoal","IN_PROFILE",
+    inner_scenario.assert_edges("AWS::WellArchitected::AgentGoal","IN_PROFILE",
         ["1","2"].into_iter().flat_map(|profile| ["1","2"].map(move |goal| {
             let arn = format!("arn:aws:wellarchitected:us-east-1:123456789012:agent-profile/profile-{profile}");
             (correlated(&[&arn,&format!("goal-{goal}")]),"AWS::WellArchitected::AgentProfile".to_owned(),arn)
         })).collect()).await?;
-    let reader = scenario.reader().await?;
+    let reader = inner_scenario.reader().await?;
     let scopes: Vec<(String,)> = sqlx::query_as("SELECT DISTINCT region FROM resource_facets")
         .fetch_all(&reader)
         .await?;

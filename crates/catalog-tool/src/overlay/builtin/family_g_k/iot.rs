@@ -4,8 +4,31 @@ use crate::overlay::{
     RowPredicate, RowValueType,
 };
 
-reviewed_service! {
-    "iot", vec![
+type Operations = Vec<(&'static str, OperationOverlay)>;
+
+macro_rules! operation_batch {
+    ($name:ident, [$($operation:expr),+ $(,)?]) => {
+        fn $name(operations: &mut Operations) -> Result<(), NameError> {
+            $(operations.push($operation);)+
+            Ok(())
+        }
+    };
+}
+
+fn approved() -> Result<Operations, NameError> {
+    let mut operations = Vec::with_capacity(44);
+    group_and_provider_operations(&mut operations)?;
+    resource_configs(&mut operations)?;
+    resource_listings(&mut operations)?;
+    certificate_listings(&mut operations)?;
+    command_and_template_listings(&mut operations)?;
+    audit_and_job_listings(&mut operations)?;
+    version_and_suppression_listings(&mut operations)?;
+    Ok(operations)
+}
+
+operation_batch! {
+    group_and_provider_operations, [
         regional!(ListThingGroups => "thingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
         listing!(ListAttachedPolicies =>
             "policies", qualified("target", "policyArn")?, policy::MARKER,
@@ -56,6 +79,11 @@ reviewed_service! {
             "DescribeDimension", ("name", "ListDimensions", "$"),
             "arn", &["arn", "name", "type", "stringValues"], &[],
         )?,
+    ]
+}
+
+operation_batch! {
+    resource_configs, [
         bound_config(
             "DescribeDomainConfiguration", ("domainConfigurationName", "ListDomainConfigurations", "domainConfigurationName"),
             "domainConfigurationArn", &[
@@ -103,6 +131,11 @@ reviewed_service! {
                 "thingGroupProperties"
             ], &[],
         )?,
+    ]
+}
+
+operation_batch! {
+    resource_listings, [
         regional!(ListThingTypes => "thingTypes", arn("thingTypeArn"), policy::NEXT_LOWER)?,
         regional!(ListPolicies => "policies", arn("policyArn", "policyName"), policy::MARKER)?,
         regional!(ListBillingGroups => "billingGroups", arn("groupArn", "groupName"), policy::NEXT_LOWER)?,
@@ -136,6 +169,11 @@ reviewed_service! {
             &["$"],
         )?,
         regional!(ListAuthorizers => "authorizers", arn("authorizerArn", "authorizerName"), policy::MARKER)?,
+    ]
+}
+
+operation_batch! {
+    certificate_listings, [
         regional!(ListCACertificates => "certificates", arn(
             "certificateArn", "certificateId"
         ), policy::MARKER)?,
@@ -166,6 +204,11 @@ reviewed_service! {
                 &["outgoingCertificates.transferMessage"],
             )?,
         ),
+    ]
+}
+
+operation_batch! {
+    command_and_template_listings, [
         regional!(ListCommands => "commands", arn("commandArn", "commandId"), policy::NEXT_LOWER)?,
         regional!(ListFleetMetrics => "fleetMetrics", arn("metricArn", "metricName"), policy::NEXT_LOWER)?,
         regional!(ListMitigationActions => "actionIdentifiers", arn(
@@ -178,6 +221,11 @@ reviewed_service! {
         regional!(ListProvisioningTemplates => "templates", arn(
             "templateArn", "templateName"
         ), policy::NEXT_LOWER)?,
+    ]
+}
+
+operation_batch! {
+    audit_and_job_listings, [
         regional!(ListScheduledAudits => "scheduledAudits", arn(
             "scheduledAuditArn", "scheduledAuditName"
         ), policy::NEXT_LOWER)?,
@@ -185,6 +233,11 @@ reviewed_service! {
         regional!(ListTopicRules => "rules", arn("ruleArn", "ruleName"), policy::NEXT_LOWER)?,
         regional!(ListOTAUpdates => "otaUpdates", arn("otaUpdateArn", "otaUpdateId"), policy::NEXT_LOWER)?,
         regional!(ListJobs => "jobs", arn("jobArn", "jobId"), policy::NEXT_LOWER)?,
+    ]
+}
+
+operation_batch! {
+    version_and_suppression_listings, [
         ("ListPackageVersions", package_versions()?),
         listing!(ListPolicyVersions =>
             "policyVersions", qualified("policyName", "versionId")?, None, &["versionId"],
@@ -214,7 +267,11 @@ reviewed_service! {
             policy::NEXT_LOWER,
             &["checkName"],
         )?,
-    ];
+    ]
+}
+
+reviewed_service! {
+    "iot", approved()?;
     defer "Account-owned identifier/configuration list summaries and parent-bound package/policy/provisioning-template version metadata are approved. Scalar metric/dimension names construct documented ARNs from trusted account/region context only. ListThings documents charges and is denied; DescribeEndpoint creates an endpoint and is denied; job/template bodies and credentials remain denied. Thing inventory is not claimed." => [
         DescribeAccountAuditConfiguration DescribeAuditFinding DescribeAuditMitigationActionsTask
         DescribeAuditSuppression DescribeAuditTask DescribeCertificate

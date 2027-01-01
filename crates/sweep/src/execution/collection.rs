@@ -77,12 +77,12 @@ pub(super) fn standalone_sdk_config(
         return sdk;
     }
     let protection = StalledStreamProtectionConfig::enabled().upload_enabled(false);
-    let protection = match connect_timeout.filter(|t| *t > Duration::from_secs(5)) {
+    let inner_protection = match connect_timeout.filter(|t| *t > Duration::from_secs(5)) {
         Some(timeout) => protection.grace_period(timeout),
         None => protection,
     };
     sdk.to_builder()
-        .stalled_stream_protection(protection.build())
+        .stalled_stream_protection(inner_protection.build())
         .build()
 }
 
@@ -177,8 +177,8 @@ impl Resources {
         } = options;
         let settings = executor_config();
         let lease_ms = lease_budget(settings)?;
-        let executor = match executor {
-            Some(executor) => executor,
+        let inner_executor = match executor {
+            Some(present_executor) => present_executor,
             None => ApiExecutor::new(settings)?.with_hedging(),
         };
         let home = match config.regional_emulators.as_ref() {
@@ -198,30 +198,29 @@ impl Resources {
             ),
             None => config.endpoint_override()?.map(str::to_owned),
         };
-        let regional_call_scopes = config
-            .regional_emulators
-            .as_ref()
-            .map(|routes| {
-                routes
-                    .all()
-                    .map(|(region, route)| inventory_sdk_runtime::RegionalCallScope {
-                        region: region.to_owned(),
-                        endpoint_url: route.endpoint().to_owned(),
-                        credentials_provider: route.credentials_provider(),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let regional_call_scopes =
+            config
+                .regional_emulators
+                .as_ref()
+                .map_or_else(Default::default, |routes| {
+                    routes
+                        .all()
+                        .map(|(region, route)| inventory_sdk_runtime::RegionalCallScope {
+                            region: region.to_owned(),
+                            endpoint_url: route.endpoint().to_owned(),
+                            credentials_provider: route.credentials_provider(),
+                        })
+                        .collect()
+                });
         let statistics_baseline = statistics.snapshot();
         let context = Context::new(
             ContextOptions {
                 region: aws_types::region::Region::new(home.as_str().to_owned()),
                 endpoint_url,
-                credentials_provider: config
-                    .regional_emulators
-                    .as_ref()
-                    .map(|routes| routes.credentials_provider())
-                    .unwrap_or_else(|| credentials.credentials_provider()),
+                credentials_provider: config.regional_emulators.as_ref().map_or_else(
+                    || credentials.credentials_provider(),
+                    crate::RegionalEmulators::credentials_provider,
+                ),
                 regional_call_scopes,
                 timeout: REQUEST_DEADLINE,
 
@@ -239,7 +238,7 @@ impl Resources {
             statistics,
             statistics_baseline,
             report_transport_statistics,
-            executor,
+            executor: inner_executor,
             home,
             lease_ms,
             metrics: Accumulators::default(),
@@ -258,8 +257,8 @@ impl Resources {
     }
 
     pub(super) fn set_shutdown_grace(&mut self, grace: Option<Duration>) {
-        if let Some(grace) = grace {
-            self.shutdown_grace = self.shutdown_grace.min(grace);
+        if let Some(present_grace) = grace {
+            self.shutdown_grace = self.shutdown_grace.min(present_grace);
         }
     }
 
@@ -337,7 +336,7 @@ async fn seed_and_drain(
         .iter()
         .filter_map(|region| match region {
             Region::Global => None,
-            Region::Regional(region) => Some(region.as_str().to_owned()),
+            Region::Regional(regional_region) => Some(regional_region.as_str().to_owned()),
         })
         .collect::<std::collections::BTreeSet<_>>();
     let roots = seed_enumerations(context, sweep, &regions, admit, |hosts| {
@@ -360,9 +359,9 @@ async fn seed_and_drain(
         Some(seconds) => SliceBudget::starting_at(now_ms()?, seconds),
         None => SliceBudget::unbounded(),
     };
-    let started = Instant::now();
+    let next_started = Instant::now();
     let mut summary = drain_work(context, sweep, budget).await?;
     summary.enabled_regions = enabled_regions;
-    metrics.drain_ms = elapsed_ms(started);
+    metrics.drain_ms = elapsed_ms(next_started);
     Ok(summary)
 }

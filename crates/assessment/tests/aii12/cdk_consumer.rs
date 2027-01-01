@@ -496,17 +496,22 @@ fn cdk_macro_root_with_empty_resources_is_partial_and_recovers() -> Result<(), B
         path,
         bytes: transformed,
     }];
-    let report = extract_declarations(manifest, &transformed_files)?;
+    let resolved_report = extract_declarations(manifest, &transformed_files)?;
     let unsupported = DeclarationError::Template(TemplateError::UnsupportedRootIntrinsic);
-    assert_report(&report, Partial, &[("App", Err(&unsupported))], &[]);
+    assert_report(
+        &resolved_report,
+        Partial,
+        &[("App", Err(&unsupported))],
+        &[],
+    );
 
     let recovered_files = [ArtifactFile {
         path,
         bytes: recovered,
     }];
-    let report = extract_declarations(manifest, &recovered_files)?;
+    let declaration_report = extract_declarations(manifest, &recovered_files)?;
     assert_report(
-        &report,
+        &declaration_report,
         Complete,
         &[("App", Ok(1))],
         &[("App", "Events", "AWS::SQS::Queue", None)],
@@ -552,16 +557,16 @@ fn cdk_source_report_retains_healthy_siblings_then_clears_on_stackless_input()
             bytes: table,
         },
     ];
-    let report = extract_declarations(manifest, &partial_files)?;
+    let resolved_report = extract_declarations(manifest, &partial_files)?;
     assert_report(
-        &report,
+        &resolved_report,
         Partial,
         &[("App", Err(&MALFORMED)), ("Db", Ok(1))],
         &[("Db", "New", "AWS::DynamoDB::Table", None)],
     );
 
-    let report = extract_declarations(stackless, &partial_files)?;
-    assert_report(&report, Complete, &[], &[]);
+    let recovered_report = extract_declarations(stackless, &partial_files)?;
+    assert_report(&recovered_report, Complete, &[], &[]);
     let recovered = extract_declarations(manifest, &initial_files)?;
     assert_report(
         &recovered,
@@ -612,7 +617,10 @@ fn assert_template_association(
                 declaration.logical_id.as_str(),
                 declaration.resource_type.as_str(),
             );
-            let Some(index) = expected.iter().position(|expected| *expected == identity) else {
+            let Some(index) = expected
+                .iter()
+                .position(|expected_iter| *expected_iter == identity)
+            else {
                 panic!("CDK manifest association had an unexpected declaration");
             };
             assert!(
@@ -744,7 +752,7 @@ fn cdk_source_report_preserves_healthy_stacks_at_aggregate_limit_and_recovers()
         path,
         bytes: &template,
     }];
-    let report = extract_declarations(manifest.as_bytes(), &files)?;
+    let resolved_report = extract_declarations(manifest.as_bytes(), &files)?;
     let stacks: Vec<_> = ids
         .iter()
         .map(|&id| {
@@ -760,15 +768,15 @@ fn cdk_source_report_preserves_healthy_stacks_at_aggregate_limit_and_recovers()
         .iter()
         .map(|&id| (id, "Data", "AWS::S3::Bucket", None))
         .collect();
-    assert_report(&report, Partial, &stacks, &declarations);
+    assert_report(&resolved_report, Partial, &stacks, &declarations);
 
     let after = [ArtifactFile {
         path,
         bytes: br#"{"Resources":{"Events":{"Type":"AWS::SQS::Queue"}}}"#,
     }];
-    let report = extract_declarations(single.as_bytes(), &after)?;
+    let extracted_report = extract_declarations(single.as_bytes(), &after)?;
     assert_report(
-        &report,
+        &extracted_report,
         Complete,
         &[(limited, Ok(1))],
         &[(limited, "Events", "AWS::SQS::Queue", None)],

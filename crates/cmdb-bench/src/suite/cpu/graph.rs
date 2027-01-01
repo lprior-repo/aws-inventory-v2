@@ -9,25 +9,32 @@ pub(super) fn cases(profile: Profile) -> Vec<Case> {
     let (lengths, names, edges) = dimensions(profile);
     let mut cases = Vec::new();
     for &id_bytes in lengths {
-        for &name_chars in names {
-            for escaping in [false, true] {
-                if name_chars == 0 && escaping {
-                    continue;
-                }
-                cases.push(Case::GraphNode {
-                    id_bytes,
-                    name_chars,
-                    escaping,
-                });
-            }
-        }
-        for &edges in edges {
-            cases.push(Case::GraphEdges { edges, id_bytes });
+        append_node_cases(&mut cases, id_bytes, names);
+        for &current_edges in edges {
+            cases.push(Case::GraphEdges {
+                edges: current_edges,
+                id_bytes,
+            });
         }
     }
     #[cfg(feature = "desktop")]
     cases.extend(hierarchy_cases(profile));
     cases
+}
+
+fn append_node_cases(cases: &mut Vec<Case>, id_bytes: u16, names: &[u16]) {
+    for &name_chars in names {
+        for escaping in [false, true] {
+            if name_chars == 0 && escaping {
+                continue;
+            }
+            cases.push(Case::GraphNode {
+                id_bytes,
+                name_chars,
+                escaping,
+            });
+        }
+    }
 }
 
 #[cfg(feature = "desktop")]
@@ -47,24 +54,34 @@ fn hierarchy_cases(profile: Profile) -> Vec<Case> {
         accounts: 1,
         regions: 1,
     }];
-    for &nodes in nodes {
-        for &accounts in accounts {
-            for &regions in regions {
-                let groups = u32::from(accounts)
-                    .saturating_mul(u32::from(regions))
-                    .saturating_mul(3);
-                if nodes < groups {
-                    continue;
-                }
-                cases.push(Case::Hierarchy {
-                    nodes,
-                    accounts,
-                    regions,
-                });
-            }
-        }
+    for &current_nodes in nodes {
+        append_hierarchy_cases(&mut cases, current_nodes, accounts, regions);
     }
     cases
+}
+
+#[cfg(feature = "desktop")]
+fn append_hierarchy_cases(
+    cases: &mut Vec<Case>,
+    current_nodes: u32,
+    accounts: &[u16],
+    regions: &[u16],
+) {
+    for &current_accounts in accounts {
+        for &current_regions in regions {
+            let groups = u32::from(current_accounts)
+                .saturating_mul(u32::from(current_regions))
+                .saturating_mul(3);
+            if current_nodes < groups {
+                continue;
+            }
+            cases.push(Case::Hierarchy {
+                nodes: current_nodes,
+                accounts: current_accounts,
+                regions: current_regions,
+            });
+        }
+    }
 }
 
 type Dimensions = (&'static [u16], &'static [u16], &'static [u16]);
@@ -153,7 +170,7 @@ fn node(id_bytes: u16, name_chars: u16, escaping: bool, seed: u64) -> SuiteResul
 
 fn node_oracle(row: &NodeRow) -> SuiteResult<String> {
     let name = row.name.as_ref().ok_or("node fixture name missing")?;
-    let name = name
+    let inner_name = name
         .replace('\\', "\\\\")
         .replace('\'', "\\'")
         .replace('\n', "\\n")
@@ -161,7 +178,7 @@ fn node_oracle(row: &NodeRow) -> SuiteResult<String> {
     let key = base16ct::lower::encode_string(row.key.digest().as_bytes());
     let hash = base16ct::lower::encode_string(&row.content_hash);
     Ok(format!(
-        "CYPHER key='{key}' account='123456789012' region='us-east-1' kind='AWS::S3::Bucket' id='{}' name='{name}' content_hash='{hash}' MERGE (n:Resource {{key:$key}}) SET n.account=$account,n.region=$region,n.kind=$kind,n.id=$id,n.name=$name,n.content_hash=$content_hash",
+        "CYPHER key='{key}' account='123456789012' region='us-east-1' kind='AWS::S3::Bucket' id='{}' name='{inner_name}' content_hash='{hash}' MERGE (n:Resource {{key:$key}}) SET n.account=$account,n.region=$region,n.kind=$kind,n.id=$id,n.name=$name,n.content_hash=$content_hash",
         row.key.id.as_str()
     ))
 }
@@ -204,61 +221,70 @@ fn edges(count: u16, id_bytes: u16, seed: u64) -> SuiteResult<Observation> {
         .try_fold(owner.id.as_str().len(), |bytes, row| {
             bytes
                 .checked_add(row.from.id.as_str().len())
-                .and_then(|bytes| bytes.checked_add(row.to.id.as_str().len()))
-                .and_then(|bytes| bytes.checked_add(row.relation.as_str().len()))
-                .and_then(|bytes| bytes.checked_add(row.provenance.as_str().len()))
+                .and_then(|item_bytes| item_bytes.checked_add(row.to.id.as_str().len()))
+                .and_then(|item_bytes| item_bytes.checked_add(row.relation.as_str().len()))
+                .and_then(|item_bytes| item_bytes.checked_add(row.provenance.as_str().len()))
                 .ok_or("graph input byte overflow")
         })?;
     measure(
         iterations(bytes)?,
         bytes,
         || Ok(cypher::replace_edges(black_box(&owner), black_box(&rows))?),
-        |actual| {
-            ensure(
-                actual.matches("{source:").count() == usize::from(count),
-                "graph edge query row count mismatch",
-            )?;
-            ensure(
-                expected_rows.iter().all(|(source, target)| {
-                    actual.contains(&format!("{{source:'{source}',target:'{target}',relation:'contains',provenance:'benchmark'}}"))
-                }),
-                "graph edge query changed an edge endpoint or metadata",
-            )?;
-            ensure(
-                if count == 0 {
-                    actual.contains("OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old")
-                } else {
-                    actual.contains(
-                        "OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old)",
-                    )
-                },
-                "graph edge replacement did not clear old edges",
-            )?;
-            ensure(
-                actual.ends_with(if count == 0 {
-                    " RETURN owner.key"
-                } else {
-                    " RETURN owner.key, expected, merged"
-                }),
-                "graph edge replacement omitted completion result",
-            )?;
-            ensure(
-                actual.contains(&format!("key='{owner_key}'")),
-                "graph edge query used the wrong owner key",
-            )?;
-            ensure(
-                if count == 0 {
-                    !actual.contains("MERGE ")
-                } else {
-                    actual.contains(
-                        "MERGE (s)-[:`contains` {relation:row.relation,provenance:row.provenance}]->(t)",
-                    )
-                },
-                "graph edge query changed source-to-target orientation or emitted an empty merge",
-            )?;
-            Ok(6)
-        },
+        |actual| verify_edges(actual, count, &expected_rows, &owner_key),
     )
+}
+
+fn verify_edges(
+    actual: &str,
+    count: u16,
+    expected_rows: &BTreeSet<(String, String)>,
+    owner_key: &str,
+) -> SuiteResult<u64> {
+    ensure(
+        actual.matches("{source:").count() == usize::from(count),
+        "graph edge query row count mismatch",
+    )?;
+    ensure(
+        expected_rows.iter().all(|(source, target)| {
+            actual.contains(&format!(
+                "{{source:'{source}',target:'{target}',relation:'contains',provenance:'benchmark'}}"
+            ))
+        }),
+        "graph edge query changed an edge endpoint or metadata",
+    )?;
+    ensure(
+        if count == 0 {
+            actual.contains("OPTIONAL MATCH (owner)-[old]-(other:Resource) DELETE old")
+        } else {
+            actual.contains(
+                "OPTIONAL MATCH (owner)-[old]-(other:Resource) FOREACH (_ IN CASE WHEN expected=merged AND old IS NOT NULL THEN [1] ELSE [] END | DELETE old)",
+            )
+        },
+        "graph edge replacement did not clear old edges",
+    )?;
+    ensure(
+        actual.ends_with(if count == 0 {
+            " RETURN owner.key"
+        } else {
+            " RETURN owner.key, expected, merged"
+        }),
+        "graph edge replacement omitted completion result",
+    )?;
+    ensure(
+        actual.contains(&format!("key='{owner_key}'")),
+        "graph edge query used the wrong owner key",
+    )?;
+    ensure(
+        if count == 0 {
+            !actual.contains("MERGE ")
+        } else {
+            actual.contains(
+                "MERGE (s)-[:`contains` {relation:row.relation,provenance:row.provenance}]->(t)",
+            )
+        },
+        "graph edge query changed source-to-target orientation or emitted an empty merge",
+    )?;
+    Ok(6)
 }
 
 #[cfg(feature = "desktop")]

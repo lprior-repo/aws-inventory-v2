@@ -20,6 +20,7 @@ impl FleetOwner {
         Ok(Self(value.to_ascii_lowercase()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -35,22 +36,27 @@ pub struct FleetLease {
 }
 
 impl FleetLease {
+    #[must_use]
     pub fn account(&self) -> &AccountId {
         &self.account
     }
 
+    #[must_use]
     pub fn owner(&self) -> &FleetOwner {
         &self.owner
     }
 
+    #[must_use]
     pub fn epoch(&self) -> i64 {
         self.epoch
     }
 
+    #[must_use]
     pub fn contract_hash(&self) -> &[u8; 32] {
         &self.contract_hash
     }
 
+    #[must_use]
     pub fn lease_until_ms(&self) -> i64 {
         self.lease_until_ms
     }

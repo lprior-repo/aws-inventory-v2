@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    ChildEligibility, ContextSource, Identity, NameError, RowOperand, RowPredicate, RowValueType,
+    Scope, ServiceOverlay, bind, correlated, insert, inventory, name, path, paths, token,
+};
 use crate::overlay::FixedValue;
 
 pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {

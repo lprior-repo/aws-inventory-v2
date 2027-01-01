@@ -41,16 +41,19 @@ pub struct CertificateExpiry<T = EpochMillis> {
 }
 
 impl CertificateExpiry {
+    #[must_use]
     pub fn certificate_id(&self) -> &str {
         &self.certificate_id
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures value == self.expiry,))]
+    #[must_use]
     pub fn expiry(&self) -> CertificateExpiryValue {
         self.expiry
     }
 
+    #[must_use]
     pub fn source(&self) -> &CertificateExpirySource {
         &self.source
     }
@@ -122,8 +125,10 @@ impl CertificateExpirySource {
         let source = Self::validate(source_id)?;
         #[cfg(inventory_verus)]
         proof! { use_type_invariant(&source); }
-        let source_id = compact_identity(source.source_id, capacity, reserve)?;
-        Ok(Self { source_id })
+        let resolved_source_id = compact_identity(source.source_id, capacity, reserve)?;
+        Ok(Self {
+            source_id: resolved_source_id,
+        })
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
@@ -154,7 +159,9 @@ impl CertificateExpirySource {
             CertificateEvidenceError::EmptySource,
             CertificateEvidenceError::SourceTooLong,
         ) {
-            Ok(source_id) => Ok(Self { source_id }),
+            Ok(resolved_source_id) => Ok(Self {
+                source_id: resolved_source_id,
+            }),
             Err(error) => Err(error),
         }
     }
@@ -164,6 +171,7 @@ impl CertificateExpirySource {
         value@ == self.identity(),
         0 < encode_utf8(value@).len() <= MAX_SOURCE_ID_BYTES,
     ))]
+    #[must_use]
     pub fn as_str(&self) -> &str {
         #[cfg(inventory_verus)]
         proof! { use_type_invariant(self); }
@@ -613,19 +621,19 @@ fn retain_expiry_from_utc_nanos<F: FnOnce(usize) -> Option<IdentityReservation>>
 ) -> Result<CertificateExpiry, CertificateEvidenceError> {
     let normalized = normalize_observed_expiry(observed);
     let CertificateExpiry {
-        certificate_id,
+        certificate_id: inner_certificate_id,
         expiry,
-        source,
+        source: inner_source,
     } = expiry_from_observation(certificate_id, source, normalized, MAX_SOURCE_ID_BYTES)?;
-    let certificate_id = compact_identity(certificate_id, capacity, reserve)?;
-    let expiry = match expiry {
+    let resolved_certificate_id = compact_identity(inner_certificate_id, capacity, reserve)?;
+    let inner_expiry = match expiry {
         Expiry::Unknown => Expiry::Unknown,
         Expiry::Known(millis) => Expiry::Known(construct_epoch_millis(millis)?),
     };
     Ok(CertificateExpiry {
-        certificate_id,
-        expiry,
-        source,
+        certificate_id: resolved_certificate_id,
+        expiry: inner_expiry,
+        source: inner_source,
     })
 }
 
@@ -653,7 +661,10 @@ fn parse_certificate_expiries_with_reservations(
         let expiry = parse_certificate_expiry_with_reservation(row, &mut reserve_identity)
             .map_err(|source| match source {
                 CertificateEvidenceError::Allocation => CertificateBatchError::Allocation,
-                source => CertificateBatchError::Invalid { index, source },
+                matched_source => CertificateBatchError::Invalid {
+                    index,
+                    source: matched_source,
+                },
             })?;
         expiries.push(expiry);
     }
@@ -676,14 +687,14 @@ fn oversized_identity_reservation_failure_is_reported() -> Result<(), Certificat
     let source = CertificateExpirySource::new(String::from("source"))?;
     let mut certificate_id = String::with_capacity(OVERSIZED);
     certificate_id.push_str("cert");
-    let capacity = certificate_id.capacity();
+    let next_capacity = certificate_id.capacity();
     let observed = observe_rfc3339_utc_nanos("1970-01-01T00:00:00.125Z");
     assert_eq!(
         retain_expiry_from_utc_nanos(
             certificate_id,
             source,
             Some(observed),
-            capacity,
+            next_capacity,
             fail_reservation,
         ),
         Err(CertificateEvidenceError::Allocation),
@@ -694,9 +705,9 @@ fn oversized_identity_reservation_failure_is_reported() -> Result<(), Certificat
             reserve_identity_storage(bytes).ok_or(CertificateEvidenceError::Allocation)?;
         let mut identity = String::with_capacity(OVERSIZED);
         identity.push_str("cert");
-        let capacity = identity.capacity();
+        let reserved_capacity = identity.capacity();
         assert_eq!(
-            compact_identity(identity, capacity, |_| Some(reserved)),
+            compact_identity(identity, reserved_capacity, |_| Some(reserved)),
             Err(CertificateEvidenceError::Allocation),
         );
     }

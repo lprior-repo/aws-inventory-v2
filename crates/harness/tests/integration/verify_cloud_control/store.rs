@@ -104,8 +104,8 @@ async fn write(
             .or_insert_with(Vec::new)
             .push(row);
     }
-    for rows in groups.into_values() {
-        write_scope(store, &rows, bucket_request).await?;
+    for current_rows in groups.into_values() {
+        write_scope(store, &current_rows, bucket_request).await?;
     }
     Ok(())
 }

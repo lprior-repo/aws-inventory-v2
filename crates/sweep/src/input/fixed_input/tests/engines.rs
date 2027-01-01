@@ -33,13 +33,13 @@ fn given_mixed_database_engines_when_query_filters_signed_then_each_request_sele
         let Value::List(selected) = filter_input(&input, "Values")? else {
             return Err("Values list absent".into());
         };
-        let [Value::Text(selected)] = selected.as_slice() else {
+        let [Value::Text(text_selected)] = selected.as_slice() else {
             return Err("engine value absent".into());
         };
-        assert_eq!(selected, engine);
+        assert_eq!(text_selected, engine);
         let observed = rows
             .iter()
-            .filter(|(_, row_engine)| *row_engine == selected.as_str())
+            .filter(|(_, row_engine)| *row_engine == text_selected.as_str())
             .map(|(id, _)| *id)
             .collect::<Vec<_>>();
         assert_eq!(observed, vec![expected]);

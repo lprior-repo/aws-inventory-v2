@@ -53,7 +53,7 @@ impl DeniedRoute {
             TlsAcceptor::from(Arc::new(config)),
             proxy.address(),
             cancel.clone(),
-            denied.clone(),
+            Arc::clone(&denied),
         ));
         Ok(Self {
             endpoint,
@@ -118,10 +118,10 @@ async fn serve(
             result = children.join_next(), if !children.is_empty() => check_child(result)?,
             accepted = listener.accept(), if children.len() < 64 => {
                 let (socket, _) = accepted?;
-                let acceptor = acceptor.clone();
-                let denied = denied.clone();
+                let acceptor_copy = acceptor.clone();
+                let denied_copy = Arc::clone(&denied);
                 children.spawn(async move {
-                    tokio::time::timeout(Duration::from_secs(30), forward(socket, acceptor, upstream, denied)).await
+                    tokio::time::timeout(Duration::from_secs(30), forward(socket, acceptor_copy, upstream, denied_copy)).await
                         .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "owned denied route request timeout"))?
                 });
             }

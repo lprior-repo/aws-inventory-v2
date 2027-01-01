@@ -17,8 +17,8 @@ pub fn endpoint(url: Value, conditions: Value) -> Value {
 
 pub fn resolve(document: &Value, params: Value) -> Result<Outcome, Box<dyn std::error::Error>> {
     let rules = RuleSet::parse(Path::new("hand-written.json"), document)?;
-    let params: BTreeMap<String, Value> = serde_json::from_value(params)?;
-    Ok(rules.evaluate(&params)?)
+    let resolved_params: BTreeMap<String, Value> = serde_json::from_value(params)?;
+    Ok(rules.evaluate(&resolved_params)?)
 }
 
 pub fn result(url: &str) -> Outcome {
@@ -50,7 +50,9 @@ pub fn assert_value(expression: Value, expected: Value) -> TestResult {
             assert_eq!(resolve(&document, json!({}))?, result(&value));
             Ok(())
         }
-        _ => Err("unsupported assertion value".into()),
+        Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            Err("unsupported assertion value".into())
+        }
     }
 }
 

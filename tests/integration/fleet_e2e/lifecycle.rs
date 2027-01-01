@@ -47,8 +47,8 @@ async fn warm_lifecycle(multiplexed: bool) -> Result<()> {
         session.fixture.request_every_region()?;
         let worker = Worker::launch(&session).await?;
         let exercised = tokio::time::timeout(DEADLINE, exercise(&session, &worker, &script)).await;
-        let exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };
-        let (evidence, summary) = worker.finish(exercised).await?;
+        let inner_exercised = match exercised { Ok(result) => result, Err(error) => Err(error.into()) };
+        let (evidence, summary) = worker.finish(inner_exercised).await?;
         ensure!(number(&summary, "/jobs_complete")? == 4 && number(&summary, "/jobs_partial")? == 1, "lifecycle job summary: {summary}");
         no_owner(&session).await?;
         println!("{}", json!({
@@ -157,7 +157,7 @@ async fn changed_and_denied(
         .run(Phase::DeniedMissing.label(), session.fixture.root.path())
         .await?;
     check_job(&denied, JobState::Partial, 21, 0)?;
-    let _sweeps = assertions::settled(session, false).await?;
+    let _completed_sweeps = assertions::settled(session, false).await?;
     assertions::sql_state(session, Image::Changed).await?;
     ensure!(
         assertions::missing(session).await? == Some(1),

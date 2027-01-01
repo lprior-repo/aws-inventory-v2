@@ -104,18 +104,18 @@ impl<'a> SweepOutcome<'a> {
         let outcome = super::decode_outcome_record(input)?;
         let authority_complete = input.bool()?;
         let prefix_count = input.array()?.ok_or(Error::Invalid("indefinite array"))?;
-        let prefix_count = usize::try_from(prefix_count)
+        let converted_prefix_count = usize::try_from(prefix_count)
             .map_err(|_| Error::Invalid("array count exceeds platform limit"))?;
-        if prefix_count > MAX_AUTHORITY_PREFIXES
-            || prefix_count > input.input().len().saturating_sub(input.position())
+        if converted_prefix_count > MAX_AUTHORITY_PREFIXES
+            || converted_prefix_count > input.input().len().saturating_sub(input.position())
         {
             return Err(Error::Invalid("array count exceeds limit"));
         }
         let mut selected_prefixes = Vec::new();
         selected_prefixes
-            .try_reserve_exact(prefix_count)
+            .try_reserve_exact(converted_prefix_count)
             .map_err(|_| Error::Invalid("row allocation failed"))?;
-        for _ in 0..prefix_count {
+        for _ in 0..converted_prefix_count {
             selected_prefixes.push(input.str()?);
         }
         Ok(Self {
@@ -180,7 +180,7 @@ impl<'a> SweepIndex<'a> {
                 .ok();
         }
         let entry = self.by_id.binary_search_by_key(&id, |entry| entry.0).ok()?;
-        self.by_id.get(entry).map(|entry| entry.1)
+        self.by_id.get(entry).map(|item_entry| item_entry.1)
     }
 }
 
@@ -582,18 +582,18 @@ impl<'a> SweepEvidence<'a> {
     fn decode(input: &mut Decoder<'a>) -> Result<Self, Error> {
         let observed_sweep = input.str()?;
         let completed_count = input.array()?.ok_or(Error::Invalid("indefinite array"))?;
-        let completed_count = usize::try_from(completed_count)
+        let converted_completed_count = usize::try_from(completed_count)
             .map_err(|_| Error::Invalid("array count exceeds platform limit"))?;
-        if completed_count > 2
-            || completed_count > input.input().len().saturating_sub(input.position())
+        if converted_completed_count > 2
+            || converted_completed_count > input.input().len().saturating_sub(input.position())
         {
             return Err(Error::Invalid("array count exceeds limit"));
         }
         let mut completed_sweeps = Vec::new();
         completed_sweeps
-            .try_reserve_exact(completed_count)
+            .try_reserve_exact(converted_completed_count)
             .map_err(|_| Error::Invalid("row allocation failed"))?;
-        for _ in 0..completed_count {
+        for _ in 0..converted_completed_count {
             completed_sweeps.push(input.str()?);
         }
         Ok(Self {

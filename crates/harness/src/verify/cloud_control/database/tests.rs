@@ -57,7 +57,7 @@ async fn given_engine_inventory_when_reading_then_kind_is_filtered_and_writes_ar
         assert_eq!(
             error
                 .as_database_error()
-                .and_then(|error| error.code())
+                .and_then(|item_error| item_error.code())
                 .as_deref(),
             Some("25006")
         );

@@ -14,9 +14,9 @@ pub fn record_with_name(
     kind: &str,
     name: &str,
 ) -> FixtureResult<Record> {
-    let kind = Kind::parse(kind)?;
+    let parsed_kind = Kind::parse(kind)?;
     let path = catalog
-        .name_path(&kind)
+        .name_path(&parsed_kind)
         .ok_or_else(|| std::io::Error::other("catalog kind has no display-name path"))?;
     let (last, parents) = path
         .path

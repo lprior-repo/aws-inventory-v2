@@ -9,7 +9,7 @@ pub(crate) async fn measure(target: BenchDatabase) -> Result<(), Box<dyn Error>>
     let started = Instant::now();
     let counts = database.counts().await?;
     let counts_time = started.elapsed();
-    let started = Instant::now();
+    let next_started = Instant::now();
     let request = PageRequest {
         limit: 500,
         after: None,
@@ -17,7 +17,7 @@ pub(crate) async fn measure(target: BenchDatabase) -> Result<(), Box<dyn Error>>
     let page = database
         .page_rows(&ResourceFilter::default(), request)
         .await?;
-    let page_time = started.elapsed();
+    let page_time = next_started.elapsed();
     println!(
         "accounts={} regions={} services={} resources={} counts_us={} page_rows={} page_us={}",
         counts.accounts,

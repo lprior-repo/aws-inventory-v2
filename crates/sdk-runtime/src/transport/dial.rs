@@ -327,8 +327,8 @@ impl Turnstile {
             state.owner = None;
             Self::dispatch(&mut state);
         } else {
-            let state = &mut *state;
-            let Some(Some(queue)) = state.origins.get_mut(id) else {
+            let state_ref = &mut *state;
+            let Some(Some(queue)) = state_ref.origins.get_mut(id) else {
                 return;
             };
             if queue
@@ -336,16 +336,18 @@ impl Turnstile {
                 .as_ref()
                 .is_some_and(|(first, _)| *first == sequence)
             {
-                state.order.remove(&(Reverse(queue.demand), sequence, id));
+                state_ref
+                    .order
+                    .remove(&(Reverse(queue.demand), sequence, id));
                 drop(queue.pop());
                 if let Some(next) = queue.priority(id) {
-                    state.order.insert(next);
+                    state_ref.order.insert(next);
                 }
             } else if queue.tail.remove(&sequence).is_none() {
                 return;
             }
-            state.queued = state.queued.saturating_sub(1);
-            Self::release_origin(state, id);
+            state_ref.queued = state_ref.queued.saturating_sub(1);
+            Self::release_origin(state_ref, id);
         }
         drop(state);
         if full {
@@ -690,7 +692,7 @@ impl Pace {
 
 fn duration_us(duration: Option<Duration>) -> u64 {
     duration
-        .map(|duration| duration.as_micros())
+        .map(|item_duration| item_duration.as_micros())
         .and_then(|micros| u64::try_from(micros).ok())
         .unwrap_or(u64::MAX)
 }
@@ -730,9 +732,9 @@ impl DialGate {
         if let Some(origin) = origins.get(name) {
             return Arc::clone(origin);
         }
-        let name = Arc::<str>::from(name);
+        let converted_name = Arc::<str>::from(name);
         let origin = Arc::new(Origin {
-            name: Arc::clone(&name),
+            name: Arc::clone(&converted_name),
             state: Mutex::new(OriginState {
                 dialing: 0,
                 recent: 0,
@@ -744,12 +746,12 @@ impl DialGate {
             mix: Arc::clone(&self.mix),
         });
         if origins.len() >= MAX_ORIGINS {
-            origins.retain(|_, origin| Arc::strong_count(origin) > 1);
+            origins.retain(|_, item_origin| Arc::strong_count(item_origin) > 1);
             if origins.len() >= MAX_ORIGINS {
                 return origin;
             }
         }
-        origins.insert(name, Arc::clone(&origin));
+        origins.insert(converted_name, Arc::clone(&origin));
         origin
     }
 
@@ -772,8 +774,8 @@ impl DialGate {
                     None
                 }
             };
-            if let Some(admitted) = admitted {
-                break admitted;
+            if let Some(present_admitted) = admitted {
+                break present_admitted;
             }
             changed.await;
         };
@@ -842,11 +844,12 @@ impl DialGate {
     }
 
     pub(super) fn record_bytes(&self, bytes: usize) {
-        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        let converted_bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
         if let Some(upstream) = &self.upstream {
-            upstream.wrote(bytes);
+            upstream.wrote(converted_bytes);
         }
-        self.bytes_written.fetch_add(bytes, Ordering::Relaxed);
+        self.bytes_written
+            .fetch_add(converted_bytes, Ordering::Relaxed);
     }
 
     #[cfg(test)]
@@ -916,9 +919,9 @@ impl DialSlot {
                         Protocol::Http1 { .. } => Some(&self.origin.mix.http1),
                         Protocol::Unknown => None,
                     };
-                    if let Some(total) = total {
+                    if let Some(present_total) = total {
                         state.counted = true;
-                        total.fetch_add(1, Ordering::Relaxed);
+                        present_total.fetch_add(1, Ordering::Relaxed);
                     }
                 }
             }

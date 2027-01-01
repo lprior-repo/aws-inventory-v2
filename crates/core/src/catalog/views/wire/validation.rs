@@ -119,17 +119,19 @@ fn binding(fields: &Fields<'_>) -> Result<(), CatalogError> {
         })?;
     match found {
         None
-        | Some((
-            CatalogKey::HttpLabel
-            | CatalogKey::HttpQueryParams
-            | CatalogKey::HttpPayload
-            | CatalogKey::HttpResponseCode,
-            ValueRef::Bool(true),
-        ))
-        | Some((
-            CatalogKey::HttpQuery | CatalogKey::HttpHeader | CatalogKey::HttpPrefixHeaders,
-            ValueRef::Text(_),
-        )) => Ok(()),
+        | Some(
+            (
+                CatalogKey::HttpLabel
+                | CatalogKey::HttpQueryParams
+                | CatalogKey::HttpPayload
+                | CatalogKey::HttpResponseCode,
+                ValueRef::Bool(true),
+            )
+            | (
+                CatalogKey::HttpQuery | CatalogKey::HttpHeader | CatalogKey::HttpPrefixHeaders,
+                ValueRef::Text(_),
+            ),
+        ) => Ok(()),
         _ => Err(CatalogError::Reference),
     }
 }

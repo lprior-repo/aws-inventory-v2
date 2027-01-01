@@ -47,18 +47,18 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
             .map(Ok::<_, SweepError>)
             .try_fold(
                 (PageParts::default(), 0, selected),
-                |(mut parts, mut tags, mut selected), chunk_index| async move {
+                |(mut parts, mut tags, mut item_selected), chunk_index| async move {
                     assembly::checkpoint(self.context.executor)?;
                     if chunk_index > 0 {
                         tokio::task::yield_now().await;
                     }
-                    let raw = selected
+                    let raw = item_selected
                         .by_ref()
                         .take(assembly::ROWS_PER_CHECKPOINT)
                         .collect::<Result<Vec<_>, _>>()?;
                     let next = self.chunk(raw)?;
                     assembly::append(&mut parts, next, &mut tags)?;
-                    Ok((parts, tags, selected))
+                    Ok((parts, tags, item_selected))
                 },
             )
             .await
@@ -68,7 +68,7 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
     pub(super) fn chunk(&self, raw: Vec<RecordView<'_>>) -> Result<PageParts, SweepError> {
         let items = selected(self.emission, raw)?;
         let identities = self.identities(&items)?;
-        let items = items
+        let inner_items = items
             .into_iter()
             .map(RecordView::into_record)
             .collect::<Vec<_>>();
@@ -76,14 +76,14 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
             self.context.catalog,
             self.plan,
             &self.request.region,
-            &items,
+            &inner_items,
             &identities,
             &self.request.record,
             self.lease.scope().parent(),
         )?;
-        let tags = rows::emission_tags(self.emission, &items, &identities)?;
+        let tags = rows::emission_tags(self.emission, &inner_items, &identities)?;
         let observations = rows::observations(
-            items,
+            inner_items,
             identities,
             self.emission.hash_exclusions(),
             self.plan.facet_precedence(),

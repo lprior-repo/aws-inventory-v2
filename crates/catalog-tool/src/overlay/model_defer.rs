@@ -93,14 +93,14 @@ fn required_selectors(
 }
 
 fn tag_observation(required: &str, tags: &Regex, doc: Option<&str>) -> String {
-    let required = if required.is_empty() {
+    let inner_required = if required.is_empty() {
         "semantic resource selector documented by API"
     } else {
         required
     };
     let purpose = purpose(tags, doc, 300);
     format!(
-        "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: {required}. Pinned purpose: {purpose}"
+        "Tag-only observation must join the originating resource identity with complete-snapshot semantics, not be persisted as a separate resource. Required request members: {inner_required}. Pinned purpose: {purpose}"
     )
 }
 
@@ -120,7 +120,7 @@ fn model_excerpt(required: &str, tags: &Regex, doc: Option<&str>) -> String {
     } else {
         format!("Model requires {required}. {REASON}")
     };
-    if let Some(excerpt) = doc.and_then(|doc| excerpt(tags, doc)) {
+    if let Some(excerpt) = doc.and_then(|present_doc| excerpt(tags, present_doc)) {
         text.push_str(" Model: ");
         text.push_str(&excerpt);
     }
@@ -136,7 +136,7 @@ fn pinned_first_sentence(required: &str, tags: &Regex, doc: Option<&str>) -> Str
             .unwrap_or(PARENT_BINDING_REASON);
         format!("Requires {required}; no {reason}")
     };
-    if let Some(excerpt) = doc.and_then(|doc| first_sentence(tags, doc)) {
+    if let Some(excerpt) = doc.and_then(|present_doc| first_sentence(tags, present_doc)) {
         text.push_str(" Pinned operation: ");
         text.push_str(&excerpt);
     }
@@ -150,8 +150,9 @@ fn first_sentence(tags: &Regex, doc: &str) -> Option<String> {
     let sentence = text
         .split_once(". ")
         .map_or_else(|| text.to_owned(), |(first, _)| format!("{first}."));
-    let sentence: String = sentence.chars().take(FIRST_SENTENCE_LIMIT).collect();
-    (!sentence.is_empty() && !sentence.chars().any(char::is_control)).then_some(sentence)
+    let collected_sentence: String = sentence.chars().take(FIRST_SENTENCE_LIMIT).collect();
+    (!collected_sentence.is_empty() && !collected_sentence.chars().any(char::is_control))
+        .then_some(collected_sentence)
 }
 
 fn normalize(text: &str, limit: usize) -> String {
@@ -164,14 +165,14 @@ fn normalize(text: &str, limit: usize) -> String {
 fn excerpt(tags: &Regex, doc: &str) -> Option<String> {
     let plain = tags.replace_all(doc, "");
     let text = normalize(&plain, EXCERPT_LIMIT + 2);
-    let text = text.trim_end();
-    if text.is_empty() || text.chars().any(char::is_control) {
+    let inner_text = text.trim_end();
+    if inner_text.is_empty() || inner_text.chars().any(char::is_control) {
         return None;
     }
-    let Some((end, _)) = text.char_indices().nth(EXCERPT_LIMIT) else {
-        return Some(text.to_owned());
+    let Some((end, _)) = inner_text.char_indices().nth(EXCERPT_LIMIT) else {
+        return Some(inner_text.to_owned());
     };
-    let prefix = text.get(..end)?;
+    let prefix = inner_text.get(..end)?;
     let truncated = prefix.rsplit_once(' ').map_or(prefix, |(left, _)| left);
     Some(format!("{truncated}…"))
 }

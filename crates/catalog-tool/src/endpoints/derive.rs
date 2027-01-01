@@ -104,7 +104,7 @@ impl RuleSet {
                     need: OverlayNeed::Parameter(a),
                 }
             }
-            outcomes => failed_outcomes(outcomes),
+            matched_outcomes => failed_outcomes(matched_outcomes),
         }
     }
 }

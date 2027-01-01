@@ -45,6 +45,7 @@ pub enum Error {
 }
 
 impl Error {
+    #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
             Self::Invalid(_) | Self::Json(_) | Self::Cbor(_) => "invalid_request",

@@ -217,6 +217,7 @@ pub const POLICY_TABLE: [PolicyDescriptor; 2] = [
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExtendedSupportPremium => "wrds06.extended_support_premium",
@@ -224,6 +225,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::ExtendedSupportPremium => b"wrds06.extended_support_premium",
@@ -260,6 +262,7 @@ pub struct ClassRates {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl ClassRates {
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             base_rate_per_hour: Some(2_400_000),
@@ -295,6 +298,7 @@ pub enum Classification {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     match core::threshold_classification(delta, threshold) {
         (0, amount) => Classification::Priced {
@@ -368,6 +372,7 @@ pub fn previous_generation_delta(
     result.current_rate == rates.current_rate_per_hour.unwrap_or(0),
     result.threshold == threshold,
 ))]
+#[must_use]
 pub fn core_classification_input(
     check: CheckId,
     evidence: RdsEvidence,
@@ -402,6 +407,7 @@ pub fn core_classification_input(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     e: RdsEvidence,
@@ -730,7 +736,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             current_rate_per_hour: Some(-1_200_000),
             ..rates()
         };
@@ -738,7 +744,7 @@ mod tests {
             classify(
                 CheckId::PreviousGenerationDelta,
                 deployed(false, GenerationClass::Previous),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -761,7 +767,7 @@ mod tests {
             classify(CheckId::ExtendedSupportPremium, e, r, THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             previous_rate_per_hour: Some(i128::MAX),
             current_rate_per_hour: Some(0),
             ..rates()
@@ -770,7 +776,7 @@ mod tests {
             classify(
                 CheckId::PreviousGenerationDelta,
                 deployed(false, GenerationClass::Previous),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)

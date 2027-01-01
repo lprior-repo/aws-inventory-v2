@@ -40,6 +40,7 @@ impl<'a> TieredCharge<'a> {
         Ok(Money::new(self.amount_units, self.rate.amount().currency()))
     }
 
+    #[must_use]
     pub const fn amount_remainder(&self) -> i128 {
         self.amount_remainder
     }
@@ -206,10 +207,10 @@ fn collect_tier<'a>(
 ) -> Result<Tier<'a>, TieredPriceError> {
     let rate = resolved.rate();
     validate_rate_identity(resolved, first)?;
-    if let (Some(first_metadata), Some(positions)) = (first_metadata, metadata_positions) {
+    if let (Some(present_first_metadata), Some(positions)) = (first_metadata, metadata_positions) {
         let metadata = rate_metadata(first.offer(), rate, positions)?;
-        if metadata.term_attributes() != first_metadata.term_attributes()
-            || metadata.applies_to() != first_metadata.applies_to()
+        if metadata.term_attributes() != present_first_metadata.term_attributes()
+            || metadata.applies_to() != present_first_metadata.applies_to()
         {
             return Err(TieredPriceError::MixedRateMetadata);
         }

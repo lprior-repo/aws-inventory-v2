@@ -161,33 +161,34 @@ async fn given_invalid_tag_pairs_or_missing_completion_when_decoded_then_known_s
     store.close().await;
     database.finish().await?;
 
-    let (database, store, owner, sweep) = seeded(&compiled, "explicit-false-completion").await?;
-    let lease = claim(&store, &sweep, 2).await?;
+    let (resolved_database, resolved_store, resolved_owner, resolved_sweep) =
+        seeded(&compiled, "explicit-false-completion").await?;
+    let resolved_lease = claim(&resolved_store, &resolved_sweep, 2).await?;
     let record = sdk_decode(
         &catalog,
         plan,
         "<ListRoleTagsResponse><ListRoleTagsResult><Tags/><Marker>resume</Marker><IsTruncated>false</IsTruncated></ListRoleTagsResult></ListRoleTagsResponse>",
     )
     .await?;
-    let response = call::DecodedResponse {
+    let next_response = call::DecodedResponse {
         http_version: None,
         record,
         headers: http::HeaderMap::new(),
     };
-    let parts = consume(&catalog, &lease, response, 10)?;
+    let parts = consume(&catalog, &resolved_lease, next_response, 10)?;
     assert!(
         parts.next.is_none(),
         "present false IsTruncated must complete even when Marker exists"
     );
-    store
-        .finish_scope(lease, ScopeOutcome::Failed, 3, None)
+    resolved_store
+        .finish_scope(resolved_lease, ScopeOutcome::Failed, 3, None)
         .await?;
     assert_eq!(
-        tags(&store, &owner).await?,
+        tags(&resolved_store, &resolved_owner).await?,
         vec![("known".into(), "old".into())]
     );
-    store.close().await;
-    database.finish().await?;
+    resolved_store.close().await;
+    resolved_database.finish().await?;
     Ok(())
 }
 
@@ -234,10 +235,10 @@ async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() ->
     );
 
     seed_sweep(&store, &compiled, &catalog, &recovery).await?;
-    let lease = claim(&store, &recovery, 4).await?;
+    let resolved_lease = claim(&store, &recovery, 4).await?;
     let response = xml(&catalog, plan, Some(&[]), None).await?;
-    let parts = consume(&catalog, &lease, response, 10)?;
-    commit(&store, lease, parts, 5).await?;
+    let parts = consume(&catalog, &resolved_lease, response, 10)?;
+    commit(&store, resolved_lease, parts, 5).await?;
     assert_eq!(
         read().fetch_one(&mut connection).await?,
         ("complete".to_owned(), 5, Some(5))

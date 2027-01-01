@@ -564,7 +564,7 @@ async fn work_rows(pool: &sqlx::PgPool, sweep: &SweepId) -> TestResult<Vec<(Scop
     .bind(sweep.as_str())
     .fetch_all(pool)
     .await?;
-    let mut rows = rows
+    let mut inner_rows = rows
         .into_iter()
         .map(|(scope, last_complete, early_start)| {
             Ok((
@@ -574,8 +574,8 @@ async fn work_rows(pool: &sqlx::PgPool, sweep: &SweepId) -> TestResult<Vec<(Scop
             ))
         })
         .collect::<TestResult<Vec<_>>>()?;
-    rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-    Ok(rows)
+    inner_rows.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    Ok(inner_rows)
 }
 
 async fn queue_claim_order(pool: &sqlx::PgPool, sweep: &SweepId) -> TestResult<Vec<ScopeKey>> {

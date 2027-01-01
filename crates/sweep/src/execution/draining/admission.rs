@@ -27,8 +27,11 @@ pub(in crate::execution) fn queue_report(
     claimed: usize,
 ) -> (Option<u64>, usize) {
     if claimed == 0 {
-        let depth = (in_flight != 0).then_some(in_flight);
-        return (depth.and_then(|pages| u64::try_from(pages).ok()), in_flight);
+        let next_depth = (in_flight != 0).then_some(in_flight);
+        return (
+            next_depth.and_then(|pages| u64::try_from(pages).ok()),
+            in_flight,
+        );
     }
     (depth, in_flight.saturating_add(claimed))
 }
@@ -416,18 +419,18 @@ mod tests {
         assert_eq!(slots.available_permits(), 0);
         let transferred = transfer_permit(Some(current), Some(successor));
         assert_eq!(slots.available_permits(), 1);
-        let successor = pools
+        let next_successor = pools
             .try_acquire_successor()
             .ok_or("successor reserve was not returned")?;
-        let transferred = transfer_permit(transferred, Some(successor));
+        let inner_transferred = transfer_permit(transferred, Some(next_successor));
         assert_eq!(slots.available_permits(), 1);
-        drop(transferred);
+        drop(inner_transferred);
         assert_eq!(slots.available_permits(), 2);
 
-        let current = pools
+        let next_current = pools
             .try_acquire_primary()
             .ok_or("primary permit missing")?;
-        let fallback = transfer_permit(Some(current), None);
+        let fallback = transfer_permit(Some(next_current), None);
         assert_eq!(slots.available_permits(), 1);
         drop(fallback);
         assert_eq!(slots.available_permits(), 2);
@@ -467,12 +470,12 @@ mod tests {
                 .map_err(|_| SweepError::Operation("stage signal was dropped"))?;
             Ok::<u8, SweepError>(2)
         };
-        let mut current = Box::pin(current);
-        let mut next = Box::pin(next);
+        let mut inner_current = Box::pin(current);
+        let mut inner_next = Box::pin(next);
         let next_commits = AtomicUsize::new(0);
-        let (result, staged) = match race_page(current.as_mut(), next.as_mut()).await {
+        let (result, staged) = match race_page(inner_current.as_mut(), inner_next.as_mut()).await {
             PageRace::Commit(result, _) => (result, None),
-            PageRace::Staged(staged, current) => (current.await, Some(staged)),
+            PageRace::Staged(staged, staged_current) => (staged_current.await, Some(staged)),
         };
         if result.is_ok() && staged.is_some() {
             next_commits.fetch_add(1, Ordering::Relaxed);

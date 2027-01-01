@@ -48,21 +48,21 @@ fn snapshot(root: &Path) -> Result<([u8; 32], Vec<PathBuf>), Failure> {
     for name in SOURCE_ROOTS {
         collect(&root.join(name), &mut files)?;
     }
-    let mut files = files
+    let mut inner_files = files
         .into_iter()
         .map(|path| Ok((relative(root, &path)?, path)))
         .collect::<Result<Vec<_>, Failure>>()?;
-    files.sort_by(|left, right| left.0.cmp(&right.0));
+    inner_files.sort_by(|left, right| left.0.cmp(&right.0));
     let mut hash = Sha256::new();
     hash.update(b"catalog-tool-embedded-sources-v1\0");
-    for (name, path) in &files {
+    for (name, path) in &inner_files {
         hash.update(u64::try_from(name.len())?.to_le_bytes());
         hash.update(name.as_bytes());
         hash_file(path, &mut hash)?;
     }
     Ok((
         hash.finalize().into(),
-        files.into_iter().map(|(_, path)| path).collect(),
+        inner_files.into_iter().map(|(_, path)| path).collect(),
     ))
 }
 
@@ -110,7 +110,7 @@ fn hash_file(path: &Path, hash: &mut Sha256) -> Result<(), Failure> {
         }
         total = total
             .checked_add(u64::try_from(read)?)
-            .filter(|total| *total <= length)
+            .filter(|item_total| *item_total <= length)
             .ok_or("embedded source changed during capture")?;
         hash.update(
             buffer
@@ -144,10 +144,10 @@ fn thin_services(root: &Path, output: &Path) -> Result<(), Failure> {
     if services.is_empty() {
         return Err("thin seed service set is empty".into());
     }
-    let services = services.into_iter().collect::<Vec<_>>();
+    let services_iter = services.into_iter().collect::<Vec<_>>();
     fs::write(
         output.join("thin_services.rs"),
-        format!("const THIN_SERVICES: &[&str] = &{services:?};\n"),
+        format!("const THIN_SERVICES: &[&str] = &{services_iter:?};\n"),
     )?;
     Ok(())
 }

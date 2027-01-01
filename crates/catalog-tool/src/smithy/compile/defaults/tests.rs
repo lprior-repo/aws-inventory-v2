@@ -16,10 +16,10 @@ fn target_defaults_normalize_blob_timestamp_and_null() -> Result<(), CompileErro
         return Err(CompileError::Trait("timestamp".into()));
     };
     assert_eq!((time.seconds(), time.nanoseconds()), (1, 250_000_000));
-    let Value::Time(time) = normalize(&Json::from(0.999_999_999_9), Some("timestamp"))? else {
+    let Value::Time(time_time) = normalize(&Json::from(0.999_999_999_9), Some("timestamp"))? else {
         return Err(CompileError::Trait("timestamp carry".into()));
     };
-    assert_eq!((time.seconds(), time.nanoseconds()), (1, 0));
+    assert_eq!((time_time.seconds(), time_time.nanoseconds()), (1, 0));
     Ok(())
 }
 

@@ -82,18 +82,21 @@ verus! {
 impl<'declaration, 'source, D> SourceLinkedDeclaration<'declaration, 'source, D> {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().0,))]
+    #[must_use]
     pub fn declaration(&self) -> &'declaration D {
         self.declaration
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().1,))]
+    #[must_use]
     pub fn source(&self) -> SourceKey<'source> {
         self.source
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payload().2,))]
+    #[must_use]
     pub fn kind(&self) -> SourceKind {
         self.kind
     }
@@ -424,8 +427,8 @@ pub fn try_visit_pulumi_matches_with<'artifact, 'source, 'inventory, E>(
         visit((associate_artifact(artifact, provenance), matched))
     })
     .map_err(|error| match error {
-        MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
-        MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),
+        MatchVisitError::Matching(matching_error) => PulumiAssociationError::Match(matching_error),
+        MatchVisitError::Visitor(visitor_error) => PulumiAssociationError::Visitor(visitor_error),
     })
 }
 
@@ -486,8 +489,8 @@ pub fn try_visit_pulumi_matches_with_candidates<
         visit((associate_artifact(artifact, provenance), matched))
     })
     .map_err(|error| match error {
-        MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
-        MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),
+        MatchVisitError::Matching(matching_error) => PulumiAssociationError::Match(matching_error),
+        MatchVisitError::Visitor(visitor_error) => PulumiAssociationError::Visitor(visitor_error),
     })
 }
 

@@ -75,9 +75,9 @@ pub(super) fn version_field(plan: &CallablePlan<'_>) -> Result<FieldId, SweepErr
     shape
         .members()?
         .try_fold(None, |field, member| {
-            let member = member?;
-            Ok::<_, SweepError>(if member.name()? == "FunctionVersion" {
-                Some(member.id)
+            let resolved_member = member?;
+            Ok::<_, SweepError>(if resolved_member.name()? == "FunctionVersion" {
+                Some(resolved_member.id)
             } else {
                 field
             })

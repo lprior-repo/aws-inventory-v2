@@ -53,10 +53,10 @@ pub fn parse_date(value: &str) -> Result<CalendarDate, LifecycleInputError> {
 pub(super) fn observe_time_date(
     (year, month, day): DateComponents,
 ) -> Option<(CalendarDate, DateComponents)> {
-    let month = Month::try_from(month).ok()?;
-    let date = Date::from_calendar_date(year, month, day).ok()?;
-    let (year, month, day) = date.to_calendar_date();
-    Some((date, (year, u8::from(month), day)))
+    let converted_month = Month::try_from(month).ok()?;
+    let date = Date::from_calendar_date(year, converted_month, day).ok()?;
+    let (next_year, next_month, next_day) = date.to_calendar_date();
+    Some((date, (next_year, u8::from(next_month), next_day)))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

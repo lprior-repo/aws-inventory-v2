@@ -110,6 +110,7 @@ pub const POLICY_SPECS: [PolicySpec; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn policy_for(check: CheckId) -> Option<&'static PolicySpec> {
     POLICY_SPECS.iter().find(|policy| policy.id == check)
 }
@@ -243,6 +244,7 @@ pub(crate) fn newest_epoch_day(days: &[i64]) -> Observed<i64> {
         protection,
     ),
 ))]
+#[must_use]
 pub fn classify_stale_ami_chain(
     newest_snapshot_epoch_day: Observed<i64>,
     newest_ami_creation_epoch_day: Observed<i64>,
@@ -287,7 +289,7 @@ pub fn classify_stale_ami_chain(
     }
     let ami_age = match i128::from(end).checked_sub(i128::from(ami_day)) {
         Some(age) if age >= 0 && age <= i128::from(i64::MAX) => match i64::try_from(age) {
-            Ok(age) => age,
+            Ok(resolved_age) => resolved_age,
             Err(_) => return CoreOutcome::ArithmeticOverflow,
         },
         Some(_) => return CoreOutcome::ArithmeticOverflow,
@@ -313,6 +315,7 @@ pub fn classify_stale_ami_chain(
         protection,
     ),
 ))]
+#[must_use]
 pub fn classify_stale_ami(
     newest_epoch_day: Observed<i64>,
     window_start: Observed<i64>,
@@ -779,7 +782,7 @@ pub(crate) fn derive_active_schedule_pairs(
 
 #[cfg(not(inventory_verus))]
 mod schedule_pair_identity {
-    use super::*;
+    use super::{BackupSchedulePair, DerivedSchedulePair, Observed, derive_active_schedule_pairs};
 
     fn schedule_identity_bytes(pair: &BackupSchedulePair) -> Vec<u8> {
         let mut identity = Vec::new();
@@ -942,7 +945,14 @@ pub(crate) fn classify_duplicate_schedules(
 
 #[cfg(not(inventory_verus))]
 mod native {
-    use super::*;
+    use super::{
+        AMI_CHAIN_SOURCE, CheckId, CheckResult, CoreOutcome, DUPLICATE_SCHEDULE_COUNT,
+        DUPLICATE_SCHEDULE_LOOKBACK_DAYS, Disposition, EconomicEffect, EvidenceSummary,
+        FindingClass, FindingReason, MissingField, NoEconomicClaimReason, NoFindingReason,
+        NotAssessedReason, Observed, PLAN_SCHEDULE_SOURCE, PredicateObserved, Remediation,
+        ResourceKind, STALE_AMI_AGE_DAYS, Wbackup03Evidence, classify_duplicate_schedules,
+        classify_stale_ami_chain, newest_epoch_day, policy_for, schedule_pair_identity,
+    };
 
     fn finding_reason_for(check: CheckId) -> FindingReason {
         match check {
@@ -1164,7 +1174,7 @@ mod native {
                         if scopes_complete {
                             match schedule_count {
                                 Observed::Known(n) if n >= 0 => Some(n),
-                                _ => None,
+                                Observed::Known(_) | Observed::Missing | Observed::Partial => None,
                             }
                         } else {
                             None
@@ -1183,8 +1193,8 @@ mod native {
 
     fn age_days_i64(day: Observed<i64>, window_end: Observed<i64>) -> Option<i64> {
         match (day, window_end) {
-            (Observed::Known(day), Observed::Known(w)) => {
-                let age = i128::from(w).checked_sub(i128::from(day))?;
+            (Observed::Known(known_day), Observed::Known(w)) => {
+                let age = i128::from(w).checked_sub(i128::from(known_day))?;
                 if age >= 0 && age <= i128::from(i64::MAX) {
                     i64::try_from(age).ok()
                 } else {
@@ -1195,6 +1205,7 @@ mod native {
         }
     }
 
+    #[must_use]
     pub fn classify(check: CheckId, ev: &Wbackup03Evidence) -> CheckResult {
         let eligible = policy_for(check).is_some_and(|policy| ev.kind == policy.eligible_kind);
         if !eligible {
@@ -1246,6 +1257,7 @@ mod native {
         }
     }
 
+    #[must_use]
     pub fn evaluate_wbackup03(ev: &Wbackup03Evidence) -> CheckResult {
         let check = match ev.kind {
             ResourceKind::AmiBackingChain => CheckId::StaleAmiBackingChain,
@@ -1254,6 +1266,7 @@ mod native {
         classify(check, ev)
     }
 
+    #[must_use]
     pub fn evaluate_pack(evidences: &[Wbackup03Evidence]) -> Vec<CheckResult> {
         enum Observation<'a> {
             Original(&'a Wbackup03Evidence),

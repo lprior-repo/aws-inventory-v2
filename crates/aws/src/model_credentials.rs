@@ -66,7 +66,7 @@ impl ProfileCredentials {
         region.map(options::validate_region).transpose()?;
         let config = timeout(
             options.configuration_timeout,
-            load_config(profile, region, options),
+            load_config(profile, region, &options),
         )
         .await
         .map_err(|_| CredentialError::Timeout)?;
@@ -84,15 +84,15 @@ impl ProfileCredentials {
         options.validate()?;
         let region = config.region().ok_or(CredentialError::UnresolvedRegion)?;
         options::validate_region(region.as_ref())?;
-        let region = region.as_ref().into();
+        let region_ref = region.as_ref().into();
         let provider = config
             .credentials_provider()
             .ok_or(CredentialError::MissingProvider)?;
         Ok(Self {
             inner: Arc::new(Inner {
                 provider,
-                config: bounded_config(config, options),
-                region,
+                config: bounded_config(config, &options),
+                region: region_ref,
                 options,
                 cache: cache::Cache::default(),
                 refresh: tokio::sync::Semaphore::new(1),
@@ -102,10 +102,12 @@ impl ProfileCredentials {
         })
     }
 
+    #[must_use]
     pub fn region(&self) -> &str {
         &self.inner.region
     }
 
+    #[must_use]
     pub fn source_config(&self) -> SdkConfig {
         self.inner
             .config
@@ -128,6 +130,7 @@ impl ProfileCredentials {
         self.refresh().await
     }
 
+    #[must_use]
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
         SharedCredentialsProvider::new(self.clone())
     }
@@ -242,7 +245,7 @@ impl inventory_sweep::CredentialSource for ProfileCredentials {
 async fn load_config(
     profile: Option<&str>,
     region: Option<&str>,
-    options: CredentialCacheOptions,
+    options: &CredentialCacheOptions,
 ) -> SdkConfig {
     let mut loader = aws_config::defaults(BehaviorVersion::latest())
         .retry_config(RetryConfig::standard().with_max_attempts(1))
@@ -256,7 +259,7 @@ async fn load_config(
     loader.load().await
 }
 
-fn bounded_config(config: SdkConfig, options: CredentialCacheOptions) -> SdkConfig {
+fn bounded_config(config: SdkConfig, options: &CredentialCacheOptions) -> SdkConfig {
     let timeouts = options.timeouts(config.timeout_config());
     let mut builder = config
         .to_builder()

@@ -140,14 +140,14 @@ fn disagreeing_duplicates_conflict_identically_in_every_order() {
             if third == other {
                 continue;
             }
-            let case = format!("{case} + {third_case}");
-            let results =
-                permutations([&valid, other, third]).map(|rows| assess_both(&rows, &case));
+            let inner_case = format!("{case} + {third_case}");
+            let results = permutations([&valid, other, third])
+                .map(|item_rows| assess_both(&item_rows, &inner_case));
             assert!(
                 results
                     .array_windows::<2>()
                     .all(|[left, right]| left == right),
-                "{case}"
+                "{inner_case}"
             );
         }
     }
@@ -193,7 +193,7 @@ fn a_conflict_keeps_first_seen_order_and_leaves_other_subjects_priced() {
         check: CheckId::HighRetrySpend,
         resource: ResourceKey {
             id: match ResourceId::parse(id) {
-                Ok(id) => id,
+                Ok(resolved_id) => resolved_id,
                 Err(error) => unreachable!("fixture function id: {error}"),
             },
             ..key.clone()

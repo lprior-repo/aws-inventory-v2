@@ -50,7 +50,7 @@ fn validate_source(
         model_path::optional_resolve(service, target, path)?
     };
     match resolved {
-        Some(target) => validate_terminal(service, target, terminal).map(|()| true),
+        Some(present_target) => validate_terminal(service, present_target, terminal).map(|()| true),
         None => Ok(false),
     }
 }
@@ -75,13 +75,13 @@ fn validate_terminal(
     target: Target,
     terminal: Terminal,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let target = match terminal {
+    let inner_target = match terminal {
         Terminal::TextOrList if model_path::kind(service, target)? == "list" => {
             model_path::list_element(service, target)?
         }
         Terminal::Text | Terminal::TextOrList => target,
     };
-    model_path::string_target(service, target)
+    model_path::string_target(service, inner_target)
 }
 
 fn contextual_error(
@@ -97,7 +97,7 @@ fn contextual_error(
                 reason: "path does not end in a string",
             }
         }
-        error => error,
+        matched_error => matched_error,
     }
 }
 
@@ -112,9 +112,9 @@ fn missing_source(
         .iter()
         .find(|row| row.kind == kind);
     match row {
-        Some(row) => Err(RuntimeCatalogCompileError::CapabilityContext {
-            service: row.service.to_owned(),
-            operation: row.operation.to_owned(),
+        Some(present_row) => Err(RuntimeCatalogCompileError::CapabilityContext {
+            service: present_row.service.to_owned(),
+            operation: present_row.operation.to_owned(),
             path: path.to_owned(),
         }),
         None => Err(RuntimeCatalogCompileError::KindContext {

@@ -144,10 +144,10 @@ fn evidence_scope_matches(
     scope: crate::evidence::fact::ResourceScope,
     finding: FindingView<'_>,
 ) -> bool {
-    let crate::evidence::fact::ResourceScope::Known(scope) = scope else {
+    let crate::evidence::fact::ResourceScope::Known(known_scope) = scope else {
         return false;
     };
-    scope
+    known_scope
         .as_bytes()
         .strip_prefix(b"aws/")
         .is_some_and(|account| account == finding.resource().account.as_str().as_bytes())
@@ -185,15 +185,15 @@ fn resolve_price_queries<'a>(
         .map(|binding| resolve_price_evidence(finding, binding))
         .transpose()?;
     match (check, base, current) {
-        (CheckId::ExtendedSupportPremium, Some(base), None) => Ok(CheckPriceQueries {
-            base,
+        (CheckId::ExtendedSupportPremium, Some(present_base), None) => Ok(CheckPriceQueries {
+            base: present_base,
             adverse,
             current: adverse,
         }),
-        (CheckId::PreviousGenerationDelta, None, Some(current)) => Ok(CheckPriceQueries {
+        (CheckId::PreviousGenerationDelta, None, Some(present_current)) => Ok(CheckPriceQueries {
             base: adverse,
             adverse,
-            current,
+            current: present_current,
         }),
         _ => Err(SavingsProjectionError::InvalidPriceQuery),
     }
@@ -380,6 +380,7 @@ pub struct SavingsProjectionInput<'a, 'view> {
 }
 
 impl<'a, 'view> SavingsProjectionInput<'a, 'view> {
+    #[must_use]
     pub fn new(row: SavingsProjectionRow<'a, 'view>) -> Self {
         let (check, finding, evidence, queries, threshold) = row;
         Self {
@@ -404,12 +405,12 @@ pub fn project_savings_row<'a, 'view>(
     row: impl Into<SavingsProjectionInput<'a, 'view>>,
     index: &PriceIndex,
 ) -> Result<String, SavingsProjectionError> {
-    let row = row.into();
-    let (amount, _) = price_row(view, safe_report, row, index)?;
+    let inner_row = row.into();
+    let (amount, _) = price_row(view, safe_report, inner_row, index)?;
     Ok(encode_monthly_usd(
         view,
         safe_report,
-        &[(row.finding, amount)],
+        &[(inner_row.finding, amount)],
     )?)
 }
 
@@ -418,7 +419,7 @@ impl From<EncodeError> for SavingsProjectionError {
         match error {
             EncodeError::Amount => Self::AmountNotRepresentable,
             EncodeError::TooLarge => Self::OutputTooLarge,
-            EncodeError::Projection(error) => Self::Projection(error),
+            EncodeError::Projection(projection_error) => Self::Projection(projection_error),
         }
     }
 }
@@ -467,15 +468,17 @@ fn price_row(
         return Err(SavingsProjectionError::InvalidPriceQuery);
     }
     let price_binding = evidence.price_binding_digest;
-    let evidence = evidence.evidence;
-    if evidence
+    let inner_evidence = evidence.evidence;
+    if inner_evidence
         .observed_running_hours
-        .is_some_and(|hours| hours < 0 || hours > evidence.lookback_hours.unwrap_or(0))
-        || evidence.lookback_hours.is_some_and(|hours| hours <= 0)
+        .is_some_and(|hours| hours < 0 || hours > inner_evidence.lookback_hours.unwrap_or(0))
+        || inner_evidence
+            .lookback_hours
+            .is_some_and(|hours| hours <= 0)
     {
         return Err(SavingsProjectionError::NotPriced(super::classify(
             check,
-            evidence,
+            inner_evidence,
             ClassRates {
                 base_rate_per_hour: None,
                 premium_rate_per_hour: None,
@@ -495,7 +498,7 @@ fn price_row(
     }
     let missing_quantity = super::classify(
         check,
-        evidence,
+        inner_evidence,
         ClassRates {
             base_rate_per_hour: None,
             premium_rate_per_hour: None,
@@ -521,7 +524,7 @@ fn price_row(
         }
         return Ok((None, missing_quantity));
     }
-    let lookback = evidence
+    let lookback = inner_evidence
         .lookback_hours
         .ok_or(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(super::NotAssessedReason::MissingLookbackHours),
@@ -558,7 +561,7 @@ fn price_row(
     {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
-    let result = super::classify(check, evidence, rates, threshold);
+    let result = super::classify(check, inner_evidence, rates, threshold);
     let Classification::Priced { monthly_savings } = result else {
         return Err(SavingsProjectionError::NotPriced(result));
     };

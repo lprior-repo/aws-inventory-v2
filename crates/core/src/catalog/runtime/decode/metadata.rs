@@ -23,23 +23,18 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
         let mut has_out_of_range_field = false;
         for entry in map.field_positions()? {
             let (key, position) = entry?;
-            match key {
-                KeyRef::Field(id) => {
-                    let Some(index) = id
-                        .value()
-                        .checked_sub(1)
-                        .and_then(|index| usize::try_from(index).ok().filter(|index| *index < N))
-                    else {
-                        has_out_of_range_field = true;
-                        continue;
-                    };
-                    *positions
-                        .get_mut(index)
-                        .ok_or(RuntimeCatalogError::Bounds)? =
-                        u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
-                }
-                KeyRef::Name(_) => has_other_key = true,
-            }
+            let KeyRef::Field(id) = key else {
+                has_other_key = true;
+                continue;
+            };
+            let Some(index) = Self::field_index(id.value()) else {
+                has_out_of_range_field = true;
+                continue;
+            };
+            *positions
+                .get_mut(index)
+                .ok_or(RuntimeCatalogError::Bounds)? =
+                u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
         }
         Ok(Self {
             map,
@@ -53,11 +48,14 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
         self.map
     }
 
+    fn field_index(key: u32) -> Option<usize> {
+        usize::try_from(key.checked_sub(1)?)
+            .ok()
+            .filter(|index| *index < N)
+    }
+
     pub(super) fn get(self, key: u32) -> Result<Option<ValueRef<'a>>, RuntimeCatalogError> {
-        if let Some(index) = key
-            .checked_sub(1)
-            .and_then(|index| usize::try_from(index).ok().filter(|index| *index < N))
-        {
+        if let Some(index) = Self::field_index(key) {
             let position = *self
                 .positions
                 .get(index)
@@ -65,10 +63,11 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
             if position == 0 {
                 return Ok(None);
             }
-            let position = usize::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
+            let converted_position =
+                usize::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
             return self
                 .map
-                .indexed_value(position)
+                .indexed_value(converted_position)
                 .map(Some)
                 .map_err(Into::into);
         }
@@ -201,7 +200,7 @@ pub(super) fn only_fields(
         let (key, _) = entry?;
         match key {
             KeyRef::Field(id) if allowed.contains(&id.value()) => Ok(()),
-            _ => Err(RuntimeCatalogError::Capability),
+            KeyRef::Field(_) | KeyRef::Name(_) => Err(RuntimeCatalogError::Capability),
         }
     })
 }
@@ -260,7 +259,7 @@ fn coverage_entry(value: ValueRef<'_>) -> Result<super::super::KindCoverage, Run
     let fields = map(value)?;
     let cfn_type = optional_text(&fields, 1)?;
     let kind = optional_text(&fields, 2)?
-        .map(|value| crate::inventory::Kind::parse(&value))
+        .map(|item_value| crate::inventory::Kind::parse(&item_value))
         .transpose()?;
     let mapped = boolean(&fields, 3)?;
     let reason = optional_text(&fields, 4)?;
@@ -331,8 +330,10 @@ fn decision(value: ValueRef<'_>) -> Result<ReviewDecision, RuntimeCatalogError> 
     fields.only_fields(&[1, 2, 3, 4])?;
     let kind = fields.integer(3)?;
     let reason = match fields.get(4)? {
-        Some(ValueRef::Text(value)) if !value.is_empty() && value.len() <= 16_384 => {
-            Some(value.to_owned())
+        Some(ValueRef::Text(text_value_2))
+            if !text_value_2.is_empty() && text_value_2.len() <= 16_384 =>
+        {
+            Some(text_value_2.to_owned())
         }
         Some(ValueRef::Null) | None => None,
         _ => return Err(RuntimeCatalogError::Capability),
@@ -466,11 +467,11 @@ mod tests {
             base(1, None),
             base(2, None),
         ] {
-            assert!(matches!(
-                encode(bad),
-                Err(RuntimeCatalogError::Capability)
-            ));
+            assert!(matches!(encode(bad), Err(RuntimeCatalogError::Capability)));
         }
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

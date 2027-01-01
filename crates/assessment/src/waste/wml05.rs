@@ -13,6 +13,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnusedInferenceComponent => "wml05.unused_inference_component",
@@ -20,6 +21,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnusedInferenceComponent => (
@@ -66,6 +68,7 @@ pub struct WmlPolicy {
 
 #[cfg(any(test, kani, inventory_verus))]
 impl WmlPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             component_threshold: 10,
@@ -85,6 +88,7 @@ pub struct WmlRates {
 
 impl WmlRates {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn unsupported() -> Self {
         Self {
             rate_per_unit: None,
@@ -92,6 +96,7 @@ impl WmlRates {
     }
 
     #[cfg(any(test, kani))]
+    #[must_use]
     pub const fn test_rate(rate_per_unit: i128) -> Self {
         Self {
             rate_per_unit: Some(rate_per_unit),
@@ -356,6 +361,7 @@ pub struct WmlInput {
 
 #[cfg(not(inventory_verus))]
 impl WmlInput {
+    #[must_use]
     pub fn from_captured(mut binding: WmlBinding, check: CheckId, evidence: WmlEvidence) -> Self {
         binding.evidence_reference = wml_payload_reference(&binding, check, evidence);
         Self {
@@ -404,6 +410,7 @@ impl WmlAssessment {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: WmlEvidence,
@@ -640,6 +647,7 @@ fn priced_gate(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
@@ -658,6 +666,7 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[WmlInput],
@@ -704,6 +713,7 @@ pub fn classify_batch(
     )
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_wml(view: &AssessmentView<'_>, request: &WmlRequest) -> WmlAssessment {
     let mut items = classify_batch(view, &request.inputs, request.policy, request.rates);
     let aggregate = items

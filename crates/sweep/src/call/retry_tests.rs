@@ -119,13 +119,19 @@ async fn list_delivery_streams(
     let (_, mut inputs) = super::AttemptInputs::page(&base, &[])?;
     Ok(executor
         .execute("firehose", || {
-            let input = inputs.next_attempt();
+            let next_input = inputs.next_attempt();
             async move {
-                let input = input?;
-                invoke(catalog, context, "firehose", "ListDeliveryStreams", input)
-                    .await
-                    .map(drop)
-                    .map_err(SdkServiceError::into_api_error)
+                let resolved_input = next_input?;
+                invoke(
+                    catalog,
+                    context,
+                    "firehose",
+                    "ListDeliveryStreams",
+                    resolved_input,
+                )
+                .await
+                .map(drop)
+                .map_err(SdkServiceError::into_api_error)
             }
         })
         .await)

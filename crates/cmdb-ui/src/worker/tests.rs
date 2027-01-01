@@ -343,8 +343,8 @@ fn given_saturated_queue_when_terminal_graph_failure_is_blocked_then_it_is_deliv
     assert!(producer.join().is_ok());
     let second = worker.drain();
     let third = worker.drain();
-    let terminal = |events: &[WorkerEvent]| {
-        events
+    let terminal = |next_events: &[WorkerEvent]| {
+        next_events
             .iter()
             .filter(|event| {
                 matches!(event, WorkerEvent::Graph { error: Some(error), .. } if error == "terminal graph failure")

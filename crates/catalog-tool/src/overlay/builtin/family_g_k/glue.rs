@@ -148,10 +148,10 @@ fn capped_query(
     members: &[&str],
     max: i64,
 ) -> Result<(&'static str, OperationOverlay), NameError> {
-    let (name, mut plan) =
+    let (inner_name, mut plan) =
         policy::regional_query(name, items, policy::key(key)?, policy::NEXT, members)?;
     plan.page_size = Some(max);
-    Ok((name, plan))
+    Ok((inner_name, plan))
 }
 
 fn evaluation_config_identity() -> Result<Identity, NameError> {

@@ -160,12 +160,12 @@ pub async fn commit(
         OperationId::parse("ListThings")?,
         None,
     )?;
-    let sweep = SweepId::new(sweep.into())?;
+    let resolved_sweep = SweepId::new(sweep.into())?;
     store
-        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, vec![1])?])
+        .seed_works(&[WorkSpec::new(resolved_sweep.clone(), scope, None, vec![1])?])
         .await?;
     let lease = store
-        .claim(&sweep, at, 10_000)
+        .claim(&resolved_sweep, at, 10_000)
         .await?
         .ok_or("missing consumer fixture lease")?;
     store

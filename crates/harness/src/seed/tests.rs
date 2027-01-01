@@ -23,10 +23,10 @@ fn legacy_seed_requires_a_loopback_endpoint_and_emulator_ca_before_client_setup(
         b"-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n",
     )
     .map_err(|error| HarnessError::invalid(error.to_string()))?;
-    let ca = ca
+    let inner_ca = ca
         .to_str()
         .ok_or_else(|| HarnessError::invalid("fixture CA path is not UTF-8"))?;
-    let absent = super::local_seed_config(None, Some(ca), Some("us-east-1"))
+    let absent = super::local_seed_config(None, Some(inner_ca), Some("us-east-1"))
         .err()
         .map(|error| error.to_string());
     assert_eq!(
@@ -35,18 +35,21 @@ fn legacy_seed_requires_a_loopback_endpoint_and_emulator_ca_before_client_setup(
     );
     let remote = super::local_seed_config(
         Some("https://s3.us-east-1.amazonaws.com:443"),
-        Some(ca),
+        Some(inner_ca),
         Some("us-east-1"),
     )
     .err()
     .map(|error| error.to_string());
     assert!(remote.is_some_and(|error| error.contains("seed endpoint must be loopback")));
-    let local =
-        super::local_seed_config(Some("https://127.0.0.1:12345"), Some(ca), Some("us-east-1"))?;
+    let local = super::local_seed_config(
+        Some("https://127.0.0.1:12345"),
+        Some(inner_ca),
+        Some("us-east-1"),
+    )?;
     assert_eq!(local.endpoint(), "https://127.0.0.1:12345");
     assert_eq!(
         local.ca_bundle().len(),
-        std::fs::read(Path::new(ca))
+        std::fs::read(Path::new(inner_ca))
             .map_err(|error| HarnessError::invalid(error.to_string()))?
             .len()
     );

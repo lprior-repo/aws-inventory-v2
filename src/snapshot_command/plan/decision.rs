@@ -113,23 +113,23 @@ pub(crate) fn admission(
     length: u64,
     limits: Limits,
 ) -> Decision {
-    let Some(listing) = listing else {
+    let Some(present_listing) = listing else {
         return Decision::Refuse(Refusal::HistoryInvalid);
     };
-    if restates_latest && listing.latest_finished_ms.is_some() {
+    if restates_latest && present_listing.latest_finished_ms.is_some() {
         Decision::Unchanged
-    } else if listing
+    } else if present_listing
         .latest_finished_ms
         .is_some_and(|latest| latest >= finished_ms)
     {
         Decision::Refuse(Refusal::Stale)
-    } else if listing
+    } else if present_listing
         .files
         .checked_add(1)
         .is_none_or(|files| files > limits.files)
     {
         Decision::Refuse(Refusal::Count)
-    } else if listing
+    } else if present_listing
         .bytes
         .checked_add(length)
         .is_none_or(|bytes| bytes > limits.bytes)

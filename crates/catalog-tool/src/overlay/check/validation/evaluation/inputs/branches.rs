@@ -46,12 +46,12 @@ pub(super) fn apply(state: &mut State<'_, '_, '_>) {
             .collect();
         complete_required(&mut context, &state.provided, &supplied, state.candidate);
         Some(match shared {
-            Some(shared) => provided.intersection(&shared).cloned().collect(),
+            Some(present_shared) => provided.intersection(&present_shared).cloned().collect(),
             None => provided,
         })
     });
-    if let Some(shared) = shared {
-        state.provided.extend(shared);
+    if let Some(present_shared) = shared {
+        state.provided.extend(present_shared);
     }
 }
 

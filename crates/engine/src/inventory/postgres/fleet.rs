@@ -36,9 +36,9 @@ pub(super) async fn validate(
     guard: Option<&FleetLease>,
     account: &AccountId,
 ) -> Result<(), StoreError> {
-    if let Some(guard) = guard {
-        same_account(guard, account)?;
-        state::require(tx, guard).await?;
+    if let Some(present_guard) = guard {
+        same_account(present_guard, account)?;
+        state::require(tx, present_guard).await?;
     }
     Ok(())
 }

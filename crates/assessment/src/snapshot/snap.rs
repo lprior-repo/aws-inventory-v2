@@ -56,13 +56,14 @@ record! {
 impl<'a> Snapshot<'a> {
     fn validate_tag_scopes(&self) -> Result<(), SnapshotError> {
         for history in self.tag_histories()? {
-            let history = history?;
-            if !history_scope_is_complete(&self.sweep, history.resource()) {
+            let resolved_history = history?;
+            if !history_scope_is_complete(&self.sweep, resolved_history.resource()) {
                 return Err(FrameValidationError::InvalidPayload.into());
             }
         }
         Ok(())
     }
+    #[must_use]
     pub fn manifest(&self) -> SnapshotManifest<'_, 'a> {
         SnapshotManifest {
             major: SNAPSHOT_MAJOR,
@@ -75,6 +76,7 @@ impl<'a> Snapshot<'a> {
         }
     }
 
+    #[must_use]
     pub fn section(&self, kind: s01::SectionKind) -> Option<VerifiedSection<'a>> {
         self.sections
             .get(usize::from(kind.byte()))
@@ -117,6 +119,7 @@ impl<'a> Snapshot<'a> {
         }))
     }
 
+    #[must_use]
     pub fn sweep_id(&self) -> &ResourceId {
         self.sweep.identity().sweep_id()
     }

@@ -95,16 +95,19 @@ impl<'a> RdsDeployment<'a> {
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource))]
+    #[must_use]
     pub fn resource(&self) -> &'a ResourceKey {
         self.resource
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.engine))]
+    #[must_use]
     pub fn engine(&self) -> &'a EngineId {
         self.engine
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.version))]
+    #[must_use]
     pub fn version(&self) -> &'a EngineVersion {
         self.version
     }
@@ -242,6 +245,7 @@ pub struct RdsExposureReport<'resource, 'calendar> {
                     horizon_end(as_of, horizon_days),
                 ),
 ))]
+#[must_use]
 pub fn assess_rds_exposure<'resource, 'calendar>(
     resources: &'resource [RdsDeployment<'resource>],
     calendar: &'calendar [RdsMilestone],
@@ -337,7 +341,7 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
             support_window_valid,
         );
 
-        if let Some(reason) = reason {
+        if let Some(present_reason) = reason {
             if unknowns.try_reserve(1).is_err() {
                 return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
             }
@@ -347,7 +351,7 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
                     resource: projection.resource,
                     engine: deployment.engine,
                     version: deployment.version,
-                    reason,
+                    reason: present_reason,
                 });
             }
             continue;
@@ -492,12 +496,12 @@ fn exposure_for_milestone<'resource, 'calendar>(
     };
     let projection = decision::project_lifecycle(deployment.resource, date);
     match projection.state {
-        decision::LifecycleProjectionState::Observed { date } => Some(RdsExposure {
+        decision::LifecycleProjectionState::Observed { date: matched_date } => Some(RdsExposure {
             resource: projection.resource,
             engine: deployment.engine,
             version: deployment.version,
             milestone_kind: milestone.kind(),
-            milestone_date: date,
+            milestone_date: matched_date,
             milestone_source_id: milestone.source_id(),
         }),
         decision::LifecycleProjectionState::Unknown => None,
@@ -578,7 +582,7 @@ pub fn assess_rds_cost_report<'a>(
     milestones.sort_unstable_by(|left, right| compare_milestones(left, right));
     let enrollment_source_id = request.enrollment.source_id();
     let extended_support = assess_extended_support(request)?;
-    let extended_support = match (lifecycle.status, extended_support) {
+    let inner_extended_support = match (lifecycle.status, extended_support) {
         (RdsExposureStatus::Unknown, ExtendedSupportAssessment::Charged(_)) => {
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::LifecycleUnavailable,
@@ -589,7 +593,7 @@ pub fn assess_rds_cost_report<'a>(
     };
     Ok(RdsCostReport {
         lifecycle,
-        extended_support,
+        extended_support: inner_extended_support,
         calendar: milestones,
     })
 }

@@ -104,12 +104,15 @@ impl AccountOutcome {
             report,
         })
     }
+    #[must_use]
     pub fn target(&self) -> TargetId {
         self.target
     }
+    #[must_use]
     pub fn report(&self) -> &AccountReport {
         &self.report
     }
+    #[must_use]
     pub fn into_report(self) -> AccountReport {
         self.report
     }
@@ -158,6 +161,7 @@ impl std::ops::Deref for FleetTotals {
 }
 
 impl FleetTotals {
+    #[must_use]
     pub fn new(plan: &FleetPlan) -> Self {
         Self {
             plan: Some(*plan.fingerprint()),
@@ -210,10 +214,12 @@ impl FleetTotals {
         Ok(())
     }
 
+    #[must_use]
     pub fn reported_accounts(&self) -> usize {
         self.reported
     }
 
+    #[must_use]
     pub fn is_complete(&self, expected: usize) -> bool {
         expected > 0
             && self.reported == expected
@@ -411,6 +417,27 @@ targets = [
         Ok(())
     }
 
+    fn settled_totals(
+        plan: &FleetPlan,
+        incomplete: u64,
+        details: &Option<IncompleteScopes>,
+    ) -> Result<FleetTotals> {
+        let mut totals = FleetTotals::new(plan);
+        for (index, target) in plan.targets().iter().enumerate() {
+            let mut row = if index == 0 || incomplete == 0 {
+                AccountReport {
+                    outcome: Outcome::Complete,
+                    ..report(target.account(), 0, None)
+                }
+            } else {
+                report(target.account(), incomplete, *details)
+            };
+            row.work_remaining = 0;
+            totals.record(&AccountOutcome::new(plan, target.id(), row)?)?;
+        }
+        Ok(totals)
+    }
+
     #[test]
     fn settled_fleet_requires_every_scope_to_be_complete() -> Result<()> {
         let plan = plan()?;
@@ -421,19 +448,7 @@ targets = [
             (3, None, empty, 3),
             (3, Some(reasons), reasons, 0),
         ] {
-            let mut totals = FleetTotals::new(&plan);
-            for (index, target) in plan.targets().iter().enumerate() {
-                let mut row = if index == 0 || incomplete == 0 {
-                    AccountReport {
-                        outcome: Outcome::Complete,
-                        ..report(target.account(), 0, None)
-                    }
-                } else {
-                    report(target.account(), incomplete, details)
-                };
-                row.work_remaining = 0;
-                totals.record(&AccountOutcome::new(&plan, target.id(), row)?)?;
-            }
+            let totals = settled_totals(&plan, incomplete, &details)?;
             assert_eq!(totals.reported_accounts(), 2);
             assert_eq!(totals.work_remaining, 0);
             assert_eq!(

@@ -225,11 +225,11 @@ async fn drain_grace_expiry_reports_that_leases_may_remain()
     assert_eq!(report.totals.accounts_timed_out, 1);
     let account = report.accounts.first();
     assert_eq!(
-        account.map(|account| account.outcome),
+        account.map(|item_account| item_account.outcome),
         Some(Outcome::TimedOut)
     );
     assert_eq!(
-        account.and_then(|account| account.error_code.as_deref()),
+        account.and_then(|item_account| item_account.error_code.as_deref()),
         Some("shutdown_deadline_leases_may_remain")
     );
     Ok(())

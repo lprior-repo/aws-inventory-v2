@@ -17,10 +17,10 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_item(
     let (path, kind) = match items {
         ItemPlan::Nested {
             parents,
-            items,
+            items: inner_items,
             owner,
         } => {
-            return nested_item(service, operation, parents, *items, *owner);
+            return nested_item(service, operation, parents, *inner_items, *owner);
         }
         ItemPlan::Root => return Ok(operation.output()?),
         ItemPlan::Path(path) => {
@@ -140,14 +140,14 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
             {
                 return Err(RuntimeCatalogError::Capability);
             }
-            request_url.as_ref().map_or(Ok(()), |path| {
+            request_url.as_ref().map_or(Ok(()), |item_path| {
                 text(
                     parts.service,
-                    tags::resolve(parts.service, parts.operation.input()?, path)?,
+                    tags::resolve(parts.service, parts.operation.input()?, item_path)?,
                 )
             })
         }
-        _ => Err(RuntimeCatalogError::Capability),
+        IdentityPlan::Arn(_) | IdentityPlan::Template(_) | IdentityPlan::Key(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -171,7 +171,10 @@ fn leaf(
             IdentityPart::Field(path) => {
                 scalar(parts.service, tags::resolve(parts.service, item, path)?)
             }
-            _ => Ok(()),
+            IdentityPart::Literal(_)
+            | IdentityPart::Partition
+            | IdentityPart::Account
+            | IdentityPart::Region => Ok(()),
         }),
         IdentityLeafPlan::Fields(fields) => fields
             .iter()
@@ -348,8 +351,8 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_projection(
                             }
                         }
                     };
-                    if normalized.is_some_and(|path| {
-                        path.starts_with(protected) || protected.starts_with(path)
+                    if normalized.is_some_and(|item_path| {
+                        item_path.starts_with(protected) || protected.starts_with(item_path)
                     }) {
                         return Err(RuntimeCatalogError::Capability);
                     }

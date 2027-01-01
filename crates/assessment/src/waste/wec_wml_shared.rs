@@ -36,7 +36,7 @@ impl<C: Debug + PartialEq + Eq> From<EncodeError> for SavingsProjectionError<C> 
         match error {
             EncodeError::Amount => Self::AmountNotRepresentable,
             EncodeError::TooLarge => Self::OutputTooLarge,
-            EncodeError::Projection(error) => Self::Projection(error),
+            EncodeError::Projection(projection_error) => Self::Projection(projection_error),
         }
     }
 }

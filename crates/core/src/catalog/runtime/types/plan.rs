@@ -35,30 +35,30 @@ pub(crate) struct EndpointException {
 
 impl EndpointTemplate {
     pub(crate) fn adapt_legacy_policy(&mut self, routing: &RequestRouting) {
-        self.payload_header_policy = match routing {
-            RequestRouting::S3
-            | RequestRouting::S3MultiRegionAccessPoint { .. }
-            | RequestRouting::S3Control
-            | RequestRouting::S3Outposts
-            | RequestRouting::S3ExpressControl => PayloadHeaderPolicy::Sha256,
-            _ if self.signing_name == "s3" => PayloadHeaderPolicy::Sha256,
-            _ => PayloadHeaderPolicy::Omit,
-        };
-        self.path_mode = match routing {
-            RequestRouting::S3 => EndpointPathMode::S3,
+        let route_mode = match routing {
+            RequestRouting::S3 => Some(EndpointPathMode::S3),
             RequestRouting::S3MultiRegionAccessPoint { .. }
             | RequestRouting::S3Control
             | RequestRouting::S3Outposts
-            | RequestRouting::S3ExpressControl => EndpointPathMode::S3Control,
-            _ if self.path_mode == EndpointPathMode::S3 => EndpointPathMode::S3,
-            _ if self.signing_name == "s3" && is_s3_control_endpoint(&self.url) => {
-                EndpointPathMode::S3Control
-            }
-            _ if self.signing_name == "s3" && is_s3_object_endpoint(&self.url) => {
-                EndpointPathMode::S3
-            }
-            _ => self.path_mode,
+            | RequestRouting::S3ExpressControl => Some(EndpointPathMode::S3Control),
+            RequestRouting::Regional
+            | RequestRouting::FixedRegion { .. }
+            | RequestRouting::Discovered { .. } => None,
         };
+        self.payload_header_policy = if route_mode.is_some() || self.signing_name == "s3" {
+            PayloadHeaderPolicy::Sha256
+        } else {
+            PayloadHeaderPolicy::Omit
+        };
+        if let Some(mode) = route_mode {
+            self.path_mode = mode;
+        } else if self.path_mode != EndpointPathMode::S3 && self.signing_name == "s3" {
+            if is_s3_control_endpoint(&self.url) {
+                self.path_mode = EndpointPathMode::S3Control;
+            } else if is_s3_object_endpoint(&self.url) {
+                self.path_mode = EndpointPathMode::S3;
+            }
+        }
     }
 
     pub(crate) fn resolve(
@@ -237,10 +237,12 @@ pub struct CallablePlan<'a> {
 }
 
 impl<'a> CallablePlan<'a> {
+    #[must_use]
     pub fn explicit_quota_group(&self) -> Option<&str> {
         self.parts.quota_group.as_deref()
     }
 
+    #[must_use]
     pub fn quota_group(&self) -> &str {
         self.parts
             .quota_group
@@ -248,11 +250,13 @@ impl<'a> CallablePlan<'a> {
             .unwrap_or(&self.parts.service_name)
     }
 
+    #[must_use]
     pub fn skips(&self) -> &[Box<str>] {
         &self.parts.skips
     }
 
-    pub fn excluded_members(&self) -> crate::record::MemberExclusions {
+    #[must_use]
+    pub const fn excluded_members(&self) -> crate::record::MemberExclusions {
         self.parts.excluded_members
     }
 
@@ -290,20 +294,22 @@ impl<'a> CallablePlan<'a> {
             .chain(branch.into_iter().flat_map(|stage| stage.bindings.iter()))
     }
 
+    #[must_use]
     pub fn effective_emission(&self, branch: Option<&ExecutionBranch>) -> Emission {
         branch
             .and_then(|stage| stage.emission)
-            .unwrap_or(self.emission())
+            .unwrap_or_else(|| self.emission())
     }
-    pub(crate) fn new(parts: PlanParts<'a>) -> Self {
+    pub(crate) const fn new(parts: PlanParts<'a>) -> Self {
         Self { parts }
     }
 
-    pub fn facet_precedence(&self) -> u16 {
+    #[must_use]
+    pub const fn facet_precedence(&self) -> u16 {
         self.parts.facet_precedence
     }
 
-    pub(crate) fn set_facet_precedence(&mut self, precedence: u16) {
+    pub(crate) const fn set_facet_precedence(&mut self, precedence: u16) {
         self.parts.facet_precedence = precedence;
     }
 
@@ -324,57 +330,71 @@ impl<'a> CallablePlan<'a> {
         Ok(())
     }
 
-    pub fn routing(&self) -> &RequestRouting {
+    #[must_use]
+    pub const fn routing(&self) -> &RequestRouting {
         &self.parts.routing
     }
 
-    pub fn branches(&self) -> &[ExecutionBranch] {
+    #[must_use]
+    pub const fn branches(&self) -> &[ExecutionBranch] {
         &self.parts.branches
     }
 
-    pub fn projection(&self) -> Option<&ResourceProjectionPlan> {
+    #[must_use]
+    pub const fn projection(&self) -> Option<&ResourceProjectionPlan> {
         self.parts.projection.as_ref()
     }
 
-    pub fn classification(&self) -> Option<&KindClassificationPlan> {
+    #[must_use]
+    pub const fn classification(&self) -> Option<&KindClassificationPlan> {
         self.parts.classification.as_ref()
     }
 
-    pub fn emission(&self) -> Emission {
+    #[must_use]
+    pub const fn emission(&self) -> Emission {
         self.parts.emission
     }
-    pub fn resource_emissions(&self) -> &ResourceEmissions {
+    #[must_use]
+    pub const fn resource_emissions(&self) -> &ResourceEmissions {
         &self.parts.resources
     }
-    pub fn row_policy(&self) -> &RowPolicyPlan {
+    #[must_use]
+    pub const fn row_policy(&self) -> &RowPolicyPlan {
         &self.parts.row_policy
     }
 
-    pub fn context_projection(&self) -> &ContextProjectionPlan {
+    #[must_use]
+    pub const fn context_projection(&self) -> &ContextProjectionPlan {
         &self.parts.context_projection
     }
 
-    pub fn service(&self) -> crate::catalog::Service<'a> {
+    #[must_use]
+    pub const fn service(&self) -> crate::catalog::Service<'a> {
         self.parts.service
     }
 
-    pub fn operation(&self) -> crate::catalog::Operation<'a> {
+    #[must_use]
+    pub const fn operation(&self) -> crate::catalog::Operation<'a> {
         self.parts.operation
     }
 
-    pub fn kind(&self) -> &Kind {
+    #[must_use]
+    pub const fn kind(&self) -> &Kind {
         &self.parts.kind
     }
 
-    pub fn scope(&self) -> PlanScope {
+    #[must_use]
+    pub const fn scope(&self) -> PlanScope {
         self.parts.scope
     }
 
-    pub fn items(&self) -> &ItemPlan {
+    #[must_use]
+    pub const fn items(&self) -> &ItemPlan {
         &self.parts.items
     }
 
-    pub fn identity(&self) -> &IdentityPlan {
+    #[must_use]
+    pub const fn identity(&self) -> &IdentityPlan {
         &self.parts.identity
     }
 
@@ -390,31 +410,38 @@ impl<'a> CallablePlan<'a> {
             .ok_or(RuntimeCatalogError::Capability)
     }
 
-    pub fn tags(&self) -> Option<&TagPlan> {
+    #[must_use]
+    pub const fn tags(&self) -> Option<&TagPlan> {
         self.parts.tags.as_ref()
     }
 
-    pub fn bindings(&self) -> &[BindingPlan] {
+    #[must_use]
+    pub const fn bindings(&self) -> &[BindingPlan] {
         &self.parts.bindings
     }
 
-    pub fn pagination(&self) -> &PagePlan {
+    #[must_use]
+    pub const fn pagination(&self) -> &PagePlan {
         &self.parts.pagination
     }
 
-    pub fn hash_exclusions(&self) -> &Exclusions {
+    #[must_use]
+    pub const fn hash_exclusions(&self) -> &Exclusions {
         &self.parts.exclusions
     }
 
-    pub fn review(&self) -> &ReviewProvenance {
+    #[must_use]
+    pub const fn review(&self) -> &ReviewProvenance {
         &self.parts.review
     }
 
-    pub fn purpose(&self) -> &PlanPurpose {
+    #[must_use]
+    pub const fn purpose(&self) -> &PlanPurpose {
         &self.parts.purpose
     }
 
-    pub fn protocol(&self) -> RuntimeProtocol {
+    #[must_use]
+    pub const fn protocol(&self) -> RuntimeProtocol {
         self.parts.protocol
     }
 
@@ -432,29 +459,36 @@ impl<'a> CallablePlan<'a> {
     ) -> Result<ResolvedEndpoint, RuntimeCatalogError> {
         self.parts.endpoint.resolve(region, scope)
     }
-    pub fn signing_mode(&self) -> SigningMode {
+    #[must_use]
+    pub const fn signing_mode(&self) -> SigningMode {
         self.parts.endpoint.signing_mode
     }
+    #[must_use]
     pub fn endpoint_signing_name(&self) -> &str {
         &self.parts.endpoint.signing_name
     }
 
-    pub fn payload_header_policy(&self) -> PayloadHeaderPolicy {
+    #[must_use]
+    pub const fn payload_header_policy(&self) -> PayloadHeaderPolicy {
         self.parts.endpoint.payload_header_policy
     }
 
-    pub fn endpoint_path_mode(&self) -> EndpointPathMode {
+    #[must_use]
+    pub const fn endpoint_path_mode(&self) -> EndpointPathMode {
         self.parts.endpoint.path_mode
     }
 
-    pub fn endpoint_class(&self) -> EndpointClass {
+    #[must_use]
+    pub const fn endpoint_class(&self) -> EndpointClass {
         self.parts.endpoint.class
     }
 
+    #[must_use]
     pub fn service_name(&self) -> &str {
         &self.parts.service_name
     }
 
+    #[must_use]
     pub fn operation_name(&self) -> &str {
         &self.parts.operation_name
     }

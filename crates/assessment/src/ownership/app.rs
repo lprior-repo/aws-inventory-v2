@@ -121,10 +121,12 @@ record! {
 }
 
 impl CatalogEntry {
+    #[must_use]
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
 
+    #[must_use]
     pub fn source_ref(&self) -> &SourceRef {
         &self.source_ref
     }
@@ -197,6 +199,7 @@ impl ApprovedMapping {
         })
     }
 
+    #[must_use]
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
@@ -248,6 +251,7 @@ impl StackRelationship {
         })
     }
 
+    #[must_use]
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
@@ -395,14 +399,17 @@ record! {
 }
 
 impl ApplicationGroup {
+    #[must_use]
     pub fn application_id(&self) -> &ApplicationId {
         &self.application_id
     }
 
+    #[must_use]
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
 
+    #[must_use]
     pub fn provenance_for(&self, resource: &ResourceKey) -> &[ApplicationProvenance] {
         self.member_provenance
             .binary_search_by(|(member, _)| member.cmp(resource))
@@ -411,6 +418,7 @@ impl ApplicationGroup {
             .map_or(&[], |(_, provenance)| provenance)
     }
 
+    #[must_use]
     pub fn contains_resource(&self, resource: &ResourceKey) -> bool {
         self.members
             .binary_search_by(|member| member.resource.cmp(resource))
@@ -429,10 +437,12 @@ record! {
 }
 
 impl ApplicationCandidateRef {
+    #[must_use]
     pub fn application_id(&self) -> &ApplicationId {
         &self.application_id
     }
 
+    #[must_use]
     pub fn environment_id(&self) -> Option<&EnvironmentId> {
         self.environment_id.as_ref()
     }
@@ -502,6 +512,7 @@ impl ApplicationGroupingOutcome {
         self.groups.get(group_index)
     }
 
+    #[must_use]
     pub fn classify_members<'a>(
         &'a self,
         left: &ResourceKey,

@@ -49,9 +49,9 @@ fn volume(
             attached: Some(true),
             provisioned_gib: Some(100),
             provisioned_iops,
-            observed_iops_p95: p95.map(|p95| {
+            observed_iops_p95: p95.map(|item_p95| {
                 inventory_assessment::waste::webs04::UtilizationObservation {
-                    p95,
+                    p95: item_p95,
                     window_complete_30d: true,
                 }
             }),
@@ -297,9 +297,11 @@ fn public_evaluation_reaches_the_savings_report_consumer() -> Result<(), Box<dyn
         &view,
         &inventory_assessment::report::redaction::RedactionPolicy::new(&[], &[], &[]),
     )?;
-    let csv = evaluate_webs04_report_csv(&assessment, &view, &safe)?;
-    assert!(csv.starts_with(inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER));
-    assert!(csv.contains("123456789012,,USD,monthly,unknown\r\n"));
+    let resolved_csv = evaluate_webs04_report_csv(&assessment, &view, &safe)?;
+    assert!(
+        resolved_csv.starts_with(inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER)
+    );
+    assert!(resolved_csv.contains("123456789012,,USD,monthly,unknown\r\n"));
     let section = view
         .sections()
         .iter()

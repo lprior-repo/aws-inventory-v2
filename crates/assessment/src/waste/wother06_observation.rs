@@ -111,7 +111,7 @@ fn maximum_daily_value(
             Signal::CpuPercent if (0..=100_000).contains(&observation.value_milli) => {
                 observation.value_milli
             }
-            _ => return Err(ObservationError::InvalidValue),
+            Signal::Connections | Signal::CpuPercent => return Err(ObservationError::InvalidValue),
         };
         max_value = Some(max_value.map_or(normalized, |prior: i64| prior.max(normalized)));
     }

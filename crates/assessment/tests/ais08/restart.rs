@@ -132,14 +132,14 @@ fn sweep_snapshot_for_partition(
     second_region: &str,
 ) -> Result<SweepSnapshot, Box<dyn Error>> {
     let account = AccountId::parse("123456789012")?;
-    let first_region = Region::parse(first_region)?;
-    let second_region = Region::parse(second_region)?;
+    let parsed_first_region = Region::parse(first_region)?;
+    let parsed_second_region = Region::parse(second_region)?;
     let service = ServiceId::parse("s3")?;
     let operation = OperationId::parse("ListBuckets")?;
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition,
         accounts: vec![account.clone()],
-        regions: vec![first_region.clone(), second_region.clone()],
+        regions: vec![parsed_first_region.clone(), parsed_second_region.clone()],
         services: vec![service.clone()],
         operations: vec![operation.clone()],
         mode: SweepMode::Full,
@@ -151,14 +151,14 @@ fn sweep_snapshot_for_partition(
     let coverage = vec![
         ScopeCoverage::new(
             account.clone(),
-            first_region,
+            parsed_first_region,
             service.clone(),
             operation.clone(),
             ScopeOutcome::Complete,
         ),
         ScopeCoverage::new(
             account,
-            second_region,
+            parsed_second_region,
             service,
             operation,
             ScopeOutcome::Partial,
@@ -822,9 +822,9 @@ fn cross_partition_edge_cannot_replace_published_snapshot_and_valid_recovery_ope
     verify_restart(&reopened, baseline_length, &digest, 200)?;
 
     publish_snapshot(&destination, &replacement, replacement_length)?;
-    let reopened = fs::read(&destination)?;
-    assert_eq!(reopened, replacement);
-    verify_restart(&reopened, replacement_length, &digest, 300)
+    let resolved_reopened = fs::read(&destination)?;
+    assert_eq!(resolved_reopened, replacement);
+    verify_restart(&resolved_reopened, replacement_length, &digest, 300)
 }
 
 #[test]
@@ -885,9 +885,9 @@ fn typed_partition_mismatch_cannot_replace_published_snapshot() -> TestResult {
 
     let (replacement, replacement_length) = typed_fixture(300, digest)?;
     expected.publish(&destination, &replacement, replacement_length)?;
-    let reopened = fs::read(&destination)?;
-    assert_eq!(reopened, replacement);
-    verify_restart(&reopened, replacement_length, &digest, 300)
+    let resolved_reopened = fs::read(&destination)?;
+    assert_eq!(resolved_reopened, replacement);
+    verify_restart(&resolved_reopened, replacement_length, &digest, 300)
 }
 
 #[test]
@@ -915,9 +915,14 @@ fn resealed_malformed_authority_cannot_replace_reopened_typed_baseline() -> Test
                 inventory_assessment::snapshot::s07::FrameValidationError::InvalidPayload
             ))
         ));
-        let reopened = fs::read(&destination)?;
-        assert_eq!(reopened, baseline);
-        verify_restart(&reopened, super::directory_length(&reopened)?, &digest, 200)?;
+        let resolved_reopened = fs::read(&destination)?;
+        assert_eq!(resolved_reopened, baseline);
+        verify_restart(
+            &resolved_reopened,
+            super::directory_length(&resolved_reopened)?,
+            &digest,
+            200,
+        )?;
     }
     Ok(())
 }
@@ -968,9 +973,9 @@ fn us_east_history_cannot_replace_aws_china_snapshot_and_valid_recovery_opens() 
     verify_restart(&reopened, baseline_length, &digest, 200)?;
 
     publish_snapshot(&destination, &replacement, replacement_length)?;
-    let reopened = fs::read(&destination)?;
-    assert_eq!(reopened, replacement);
-    verify_restart(&reopened, replacement_length, &digest, 300)
+    let resolved_reopened = fs::read(&destination)?;
+    assert_eq!(resolved_reopened, replacement);
+    verify_restart(&resolved_reopened, replacement_length, &digest, 300)
 }
 
 #[test]
@@ -994,9 +999,9 @@ fn header_only_replacement_is_rejected_without_changing_typed_baseline() -> Test
         publish_snapshot(&destination, &header_only, header_only.len()),
         Err(PublishError::Invalid(FrameValidationError::MissingRequired))
     ));
-    let reopened = fs::read(&destination)?;
-    assert_eq!(reopened, baseline);
-    verify_restart(&reopened, baseline_length, &digest, 200)
+    let resolved_reopened = fs::read(&destination)?;
+    assert_eq!(resolved_reopened, baseline);
+    verify_restart(&resolved_reopened, baseline_length, &digest, 200)
 }
 
 #[test]

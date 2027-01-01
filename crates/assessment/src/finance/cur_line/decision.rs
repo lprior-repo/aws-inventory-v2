@@ -373,11 +373,11 @@ pub(super) fn period_parts(bytes: &[u8]) -> Option<(u16, u8)> {
     }
     let year = period_number(bytes, 0, 4)?;
     let month = period_number(bytes, 5, 7)?;
-    let Ok(month) = u8::try_from(month) else {
+    let Ok(converted_month) = u8::try_from(month) else {
         return None;
     };
-    if !month_valid(year, month) {
+    if !month_valid(year, converted_month) {
         return None;
     }
-    Some((year, month))
+    Some((year, converted_month))
 }

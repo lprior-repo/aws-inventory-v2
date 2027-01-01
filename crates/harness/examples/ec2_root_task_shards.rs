@@ -134,7 +134,7 @@ async fn chain_inner(
         let response = match api
             .describe_replace_root_volume_tasks()
             .set_max_results(max_results)
-            .set_filters(filter.clone().map(|filter| vec![filter]))
+            .set_filters(filter.clone().map(|item_filter| vec![item_filter]))
             .set_next_token(token.take())
             .send()
             .await
@@ -148,9 +148,9 @@ async fn chain_inner(
             }
         };
         let rows = response.replace_root_volume_tasks.unwrap_or_default();
-        if let Some(trace) = trace.as_deref_mut() {
+        if let Some(present_trace) = trace.as_deref_mut() {
             let elapsed = page_started.map_or(0, |started| started.elapsed().as_micros());
-            trace(
+            present_trace(
                 walk.requests,
                 elapsed,
                 rows.len(),
@@ -159,8 +159,8 @@ async fn chain_inner(
         }
         let empty = rows.is_empty();
         for row in rows {
-            if let Some(filter) = &filter
-                && !matches_filter(filter, row.instance_id())
+            if let Some(present_filter) = &filter
+                && !matches_filter(present_filter, row.instance_id())
             {
                 walk.reject("task outside requested instance-id shard");
             }
@@ -270,7 +270,7 @@ struct Page {
 fn continuation(next: Option<String>) -> Result<Option<String>, String> {
     match next {
         Some(token) if token.is_empty() => Err("empty continuation token".to_owned()),
-        next => Ok(next),
+        matched_next => Ok(matched_next),
     }
 }
 
@@ -328,13 +328,13 @@ async fn token_walk(api: &Client) -> Result<Vec<Page>, String> {
         let fetched = page(api, token.take()).await?;
         let next = fetched.next.clone();
         pages.push(fetched);
-        let Some(next) = next else {
+        let Some(present_next) = next else {
             return Ok(pages);
         };
-        if !seen.insert(next.clone()) {
+        if !seen.insert(present_next.clone()) {
             return Err("repeated continuation token".to_owned());
         }
-        token = Some(next);
+        token = Some(present_next);
     }
     Err("page budget exceeded".to_owned())
 }
@@ -528,7 +528,7 @@ fn parse_probe(spec: &str) -> Result<Probe, String> {
         }
         let list: Vec<String> = values
             .split(',')
-            .filter(|value| !value.is_empty())
+            .filter(|item_value| !item_value.is_empty())
             .map(str::to_owned)
             .collect();
         let filter = Filter::builder()
@@ -575,7 +575,7 @@ async fn probe_chain(api: &Client, probe: &Probe, name: &str) -> bool {
         };
         let elapsed = started.elapsed().as_micros();
         let rows = response.replace_root_volume_tasks.unwrap_or_default().len();
-        let token_len = next.as_ref().map_or(0, |next| next.len());
+        let token_len = next.as_ref().map_or(0, |next_ref| next_ref.len());
         let shown = if probe.print_tokens {
             next.clone().unwrap_or_default()
         } else {
@@ -599,18 +599,18 @@ async fn probe_chain(api: &Client, probe: &Probe, name: &str) -> bool {
                 return false;
             }
         };
-        let Some(next) = next else {
+        let Some(present_next) = next else {
             return true;
         };
         if page >= 128 {
             println!("{},{},,,,,,page-budget", name, probe.label);
             return false;
         }
-        if !seen.insert(next.clone()) {
+        if !seen.insert(present_next.clone()) {
             println!("{},{},,,,,,repeated-token", name, probe.label);
             return false;
         }
-        token = Some(next);
+        token = Some(present_next);
     }
 }
 

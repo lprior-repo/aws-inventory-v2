@@ -763,12 +763,13 @@ fn generated_page_limits_resume_after_exactly_the_emitted_identity() -> TestResu
                     proptest::prop_assert_eq!(result.as_of_ms(), 200);
                     let mut page_size = 0usize;
                     for row in result.rows() {
-                        let row = row.map_err(|error| TestCaseError::fail(error.to_string()))?;
-                        proptest::prop_assert_eq!(row.identity.account, account);
-                        proptest::prop_assert_eq!(row.scope.account, Some(account));
-                        proptest::prop_assert_eq!(row.scope.region, Some("global"));
-                        proptest::prop_assert_eq!(row.as_of_ms, 200);
-                        observed.push(row.identity.id);
+                        let owned_row =
+                            row.map_err(|error| TestCaseError::fail(error.to_string()))?;
+                        proptest::prop_assert_eq!(owned_row.identity.account, account);
+                        proptest::prop_assert_eq!(owned_row.scope.account, Some(account));
+                        proptest::prop_assert_eq!(owned_row.scope.region, Some("global"));
+                        proptest::prop_assert_eq!(owned_row.as_of_ms, 200);
+                        observed.push(owned_row.identity.id);
                         page_size += 1;
                     }
                     proptest::prop_assert!(page_size <= limit);
@@ -844,12 +845,12 @@ fn scoped_page_limits_preserve_identity_and_exclude_decoys() -> TestResult {
                 assert_eq!(result.coverage(), ScopeCoverageState::Complete);
                 let mut last_id = None;
                 for row in result.rows() {
-                    let row = row?;
-                    assert_eq!(row.scope.account, Some(account));
-                    assert_eq!(row.scope.region, Some("global"));
-                    assert_eq!(row.as_of_ms, 200);
-                    last_id = Some(row.identity.id);
-                    assert!(observed.insert(row.identity.id.to_owned()));
+                    let resolved_row = row?;
+                    assert_eq!(resolved_row.scope.account, Some(account));
+                    assert_eq!(resolved_row.scope.region, Some("global"));
+                    assert_eq!(resolved_row.as_of_ms, 200);
+                    last_id = Some(resolved_row.identity.id);
+                    assert!(observed.insert(resolved_row.identity.id.to_owned()));
                 }
                 cursor = result.next();
                 if let Some(next) = cursor {

@@ -271,7 +271,7 @@ fn resource_rows(
         cursor = page.next();
         if cursor.is_none() {
             return coverage
-                .map(|coverage| (rows, coverage))
+                .map(|item_coverage| (rows, item_coverage))
                 .ok_or(AsOfQueryError::CoverageChanged);
         }
     }
@@ -347,17 +347,20 @@ fn publish_result(
         }
     };
     let publication = decision::publication(class, cancelled);
-    let outcome = match publication {
+    let inner_outcome = match publication {
         decision::Publication::Cancelled => q03::QueryOutcome::Cancelled,
         _ => outcome,
     };
-    let source = match publication {
+    let inner_source = match publication {
         decision::Publication::PublishedComplete
         | decision::Publication::PublishedTruncated
         | decision::Publication::PublishedRejection => source,
         decision::Publication::Unavailable | decision::Publication::Cancelled => None,
     };
-    AsOfQueryResult { outcome, source }
+    AsOfQueryResult {
+        outcome: inner_outcome,
+        source: inner_source,
+    }
 }
 
 fn cancelled_result() -> AsOfQueryResult {

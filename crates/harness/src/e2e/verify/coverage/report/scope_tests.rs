@@ -92,17 +92,17 @@ fn child_scope(
     region: &str,
     parent_id: &str,
 ) -> Result<ScopeKey, Box<dyn std::error::Error>> {
-    let account = AccountId::parse(account)?;
-    let region = Region::parse(region)?;
+    let parsed_account = AccountId::parse(account)?;
+    let parsed_region = Region::parse(region)?;
     let parent = inventory_core::inventory::ResourceKey {
-        account: account.clone(),
-        region: region.clone(),
+        account: parsed_account.clone(),
+        region: parsed_region.clone(),
         kind: inventory_core::inventory::Kind::parse("AWS::EC2::VPC")?,
         id: inventory_core::inventory::ResourceId::parse(parent_id)?,
     };
     Ok(ScopeKey::new(
-        account,
-        region,
+        parsed_account,
+        parsed_region,
         ServiceId::parse("ec2")?,
         OperationId::parse("DescribeVpcAttribute")?,
         Some(parent),

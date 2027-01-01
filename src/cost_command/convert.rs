@@ -30,6 +30,7 @@ pub fn cost_to_decimal(value: f64) -> Result<Decimal, ConvError> {
     Ok(decimal)
 }
 
+#[must_use]
 pub fn round_shortest(text: &str) -> Decimal {
     let bytes = text.as_bytes();
     let (negative, body) = match bytes.split_first() {
@@ -53,8 +54,8 @@ pub fn round_shortest(text: &str) -> Decimal {
     if round_half_even(&mut digits, dropped) {
         digits.insert(0, b'1');
     }
-    let (int, frac) = digits.split_at(digits.len().saturating_sub(MONEY_SCALE));
-    canonical(negative, int, frac, true)
+    let (next_int, next_frac) = digits.split_at(digits.len().saturating_sub(MONEY_SCALE));
+    canonical(negative, next_int, next_frac, true)
 }
 
 pub fn round_half_even(kept: &mut [u8], dropped: &[u8]) -> bool {
@@ -82,27 +83,33 @@ fn increment(digits: &mut [u8]) -> bool {
 }
 
 fn canonical(negative: bool, int: &[u8], frac: &[u8], rounded: bool) -> Decimal {
-    let int = match int.iter().position(|digit| *digit != b'0') {
+    let int_iter = match int.iter().position(|digit| *digit != b'0') {
         Some(start) => int.get(start..).unwrap_or_default(),
         None => b"0",
     };
-    let frac = match frac.iter().rposition(|digit| *digit != b'0') {
+    let frac_iter = match frac.iter().rposition(|digit| *digit != b'0') {
         Some(end) => frac.get(..=end).unwrap_or_default(),
         None => b"",
     };
-    let zero = int == b"0" && frac.is_empty();
-    let mut text = String::with_capacity(int.len().saturating_add(frac.len()).saturating_add(2));
+    let zero = int_iter == b"0" && frac_iter.is_empty();
+    let mut text = String::with_capacity(
+        int_iter
+            .len()
+            .saturating_add(frac_iter.len())
+            .saturating_add(2),
+    );
     if negative && !zero {
         text.push('-');
     }
-    text.extend(int.iter().copied().map(char::from));
-    if !frac.is_empty() {
+    text.extend(int_iter.iter().copied().map(char::from));
+    if !frac_iter.is_empty() {
         text.push('.');
-        text.extend(frac.iter().copied().map(char::from));
+        text.extend(frac_iter.iter().copied().map(char::from));
     }
     Decimal { text, rounded }
 }
 
+#[must_use]
 pub fn exceeds_line_bound(text: &str) -> bool {
     match scaled_magnitude(text) {
         Some(units) => units > MAX_LINE_UNITS,
@@ -110,6 +117,7 @@ pub fn exceeds_line_bound(text: &str) -> bool {
     }
 }
 
+#[must_use]
 pub fn scaled_magnitude(text: &str) -> Option<u128> {
     let body = text.strip_prefix('-').unwrap_or(text);
     let (int, frac) = body.split_once('.').unwrap_or((body, ""));
@@ -160,6 +168,7 @@ impl TimeUnit {
     }
 }
 
+#[must_use]
 pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     let per_second = unit.per_second();
     let seconds = value.checked_div_euclid(per_second)?;
@@ -183,6 +192,7 @@ pub fn timestamp_text(value: i64, unit: TimeUnit) -> Option<String> {
     Some(text)
 }
 
+#[must_use]
 pub fn civil_from_days(days: i64) -> Option<(i64, i64, i64)> {
     let shifted = days.checked_add(719_468)?;
     let era = shifted.checked_div_euclid(146_097)?;
@@ -506,15 +516,15 @@ mod tests {
             let frac = decimal.text.split_once('.').map_or("", |(_, frac)| frac);
             prop_assert!(frac.len() <= MONEY_SCALE);
             prop_assert!(!frac.ends_with('0'));
-            let shortest_frac = shortest.split_once('.').map_or(0, |(_, frac)| frac.len());
+            let shortest_frac = shortest.split_once('.').map_or(0, |(_, next_frac)| next_frac.len());
             prop_assert_eq!(decimal.rounded, shortest_frac > MONEY_SCALE);
             let scale = shortest_frac.max(MONEY_SCALE);
             let unit = u32::try_from(scale - MONEY_SCALE).ok().and_then(|power| 10i128.checked_pow(power));
-            if let (Some(exact), Some(rounded), Some(unit)) = (scaled(&shortest, scale), scaled(&decimal.text, scale), unit) {
+            if let (Some(exact), Some(rounded), Some(present_unit)) = (scaled(&shortest, scale), scaled(&decimal.text, scale), unit) {
                 let error = (exact - rounded).abs();
-                prop_assert!(2 * error <= unit, "{shortest} -> {}", decimal.text);
-                if 2 * error == unit {
-                    let last = rounded / unit;
+                prop_assert!(2 * error <= present_unit, "{shortest} -> {}", decimal.text);
+                if 2 * error == present_unit {
+                    let last = rounded / present_unit;
                     prop_assert_eq!(last % 2, 0, "tie must round to even: {} -> {}", shortest, decimal.text);
                 }
             }

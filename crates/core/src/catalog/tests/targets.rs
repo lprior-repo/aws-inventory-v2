@@ -36,18 +36,18 @@ fn with_container(kind: i64, targets: &[(CatalogKey, i64)]) -> Result<Vec<u8>, R
         (CatalogKey::Kind, Value::Int(kind)),
         (CatalogKey::Members, Value::List(vec![])),
     ];
-    let targets = targets
+    let inner_targets = targets
         .iter()
         .map(|(key, value)| (*key, Value::Int(*value)));
-    let shape = map(fields.into_iter().chain(targets))?;
+    let shape = map(fields.into_iter().chain(inner_targets))?;
     let shapes = vec![shape];
     let offsets = shape_offsets(&shapes)?;
-    let Value::Map(mut fields) = service()? else {
+    let Value::Map(mut map_fields) = service()? else {
         return Err(RecordError::NotMap);
     };
-    fields.insert(Key::Field(CatalogKey::Shapes.field()?), Value::List(shapes));
-    fields.insert(Key::Field(CatalogKey::ShapeOffsets.field()?), offsets);
-    root(Value::Map(fields), CATALOG_VERSION)
+    map_fields.insert(Key::Field(CatalogKey::Shapes.field()?), Value::List(shapes));
+    map_fields.insert(Key::Field(CatalogKey::ShapeOffsets.field()?), offsets);
+    root(Value::Map(map_fields), CATALOG_VERSION)
 }
 
 #[test]

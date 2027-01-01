@@ -136,7 +136,9 @@ async fn report(options: &ReportArgs, cancel: &CancellationToken) -> Run<std::pa
         source: &source,
         selection: &selection,
         account,
-        export: export.as_ref().map(|(export, period)| (export, *period)),
+        export: export
+            .as_ref()
+            .map(|(item_export, period)| (item_export, *period)),
         queries: entries.as_deref(),
     })?);
     let parent = &parsed.request.output.parent;

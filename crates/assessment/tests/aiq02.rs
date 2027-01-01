@@ -62,11 +62,11 @@ fn ec2_record(
             "State" => (26_130, "State"),
             _ => return Err(std::io::Error::other("unknown pinned EC2 field").into()),
         };
-        let field_id = FieldId::new(field_id)?;
-        if catalog.catalog().field_name(field_id).ok() != Some(expected_name) {
+        let resolved_field_id = FieldId::new(field_id)?;
+        if catalog.catalog().field_name(resolved_field_id).ok() != Some(expected_name) {
             return Err(std::io::Error::other("pinned EC2 field ID mismatch").into());
         }
-        Ok(field_id)
+        Ok(resolved_field_id)
     };
     let mut builder = RecordBuilder::new(4096, 64, 10)?;
     builder.begin_map(None)?;
@@ -158,14 +158,20 @@ fn ec2_query_rejects_a_pinned_field_outside_its_kind_path_then_recovers() -> Tes
     );
 
     let correct = ec2_record(&catalog, "i-123", "t3.micro", "running", None)?;
-    let rows = [fixture::InventoryRow {
+    let next_rows = [fixture::InventoryRow {
         kind: "AWS::EC2::Instance",
         id: "i-123",
         record: &correct,
     }];
-    let bytes = fixture::snapshot_scoped(&catalog, 201, &rows, &[("123456789012", "us-east-1")])?;
-    let snapshot = open(&identity, &bytes)?;
-    let view = q02::query(&snapshot, &catalog, request, &CancellationToken::new())?;
+    let resolved_bytes =
+        fixture::snapshot_scoped(&catalog, 201, &next_rows, &[("123456789012", "us-east-1")])?;
+    let resolved_snapshot = open(&identity, &resolved_bytes)?;
+    let view = q02::query(
+        &resolved_snapshot,
+        &catalog,
+        request,
+        &CancellationToken::new(),
+    )?;
     let row = view.rows.first().ok_or("corrected EC2 query row missing")?;
     assert_eq!(row.status, ProjectionStatus::Projected);
     assert_eq!(
@@ -880,12 +886,12 @@ fn record_with_volume_size(
         )),
         inventory_core::record::ValueRef::Text(id),
     )?;
-    if let Some(size) = size {
+    if let Some(present_size) = size {
         builder.scalar(
             Some(inventory_core::record::KeyRef::Field(
                 inventory_core::record::FieldId::new(25098)?,
             )),
-            inventory_core::record::ValueRef::Int(size),
+            inventory_core::record::ValueRef::Int(present_size),
         )?;
     }
     builder.end()?;
@@ -971,8 +977,8 @@ fn additive_source_field_is_reported_without_changing_mapped_values() -> TestRes
         &history,
         &[],
     )?;
-    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    let snapshot = open(&identity, &snapshot_bytes)?;
+    let next_identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let snapshot = open(&next_identity, &snapshot_bytes)?;
     let view = q02::query(
         &snapshot,
         &catalog,

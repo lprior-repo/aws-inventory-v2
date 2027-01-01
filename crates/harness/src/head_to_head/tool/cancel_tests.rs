@@ -150,8 +150,8 @@ async fn given_active_sample_when_test_guard_drops_then_harness_cleans_its_own_s
     let child = spawn_sample_fixture(root.path())?;
     let state = root.path().join("state");
     wait_for(|| Ok(state.is_file()))?;
-    let state = std::fs::read_to_string(state)?;
-    let mut pids = state.lines();
+    let resolved_state = std::fs::read_to_string(state)?;
+    let mut pids = resolved_state.lines();
     let leader = pids.next().ok_or("missing leader")?.parse::<i32>()?;
     let descendant = pids.next().ok_or("missing descendant")?.parse::<i32>()?;
 

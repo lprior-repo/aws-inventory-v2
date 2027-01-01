@@ -15,7 +15,7 @@ fn source(parent: &Path) -> io::Result<std::path::PathBuf> {
 
 fn names(parent: &Path) -> io::Result<Vec<std::ffi::OsString>> {
     let mut names = fs::read_dir(parent)?
-        .map(|entry| entry.map(|entry| entry.file_name()))
+        .map(|entry| entry.map(|item_entry| item_entry.file_name()))
         .collect::<io::Result<Vec<_>>>()?;
     names.sort();
     Ok(names)

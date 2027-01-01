@@ -48,23 +48,23 @@ async fn run_race() -> TestResult {
     let first_seen = Notify::new();
     let server = async {
         let (stream, _) = listener.accept().await?;
-        let mut stream = BufReader::new(acceptor.accept(stream).await?);
-        read_get(&mut stream, "first").await?;
+        let mut resolved_stream = BufReader::new(acceptor.accept(stream).await?);
+        read_get(&mut resolved_stream, "first").await?;
         first_seen.notify_one();
         let (mut spare, _) = listener.accept().await?;
         check_eq(spare.read_u8().await?, 0x16)?;
-        stream
+        resolved_stream
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\na")
             .await?;
-        stream.flush().await?;
-        read_get(&mut stream, "second").await?;
+        resolved_stream.flush().await?;
+        read_get(&mut resolved_stream, "second").await?;
         tokio::io::copy(&mut spare, &mut tokio::io::sink()).await?;
-        stream
+        resolved_stream
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n")
             .await?;
-        stream.flush().await?;
-        stream.write_all(b"b").await?;
-        stream.shutdown().await?;
+        resolved_stream.flush().await?;
+        resolved_stream.write_all(b"b").await?;
+        resolved_stream.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let send = async |path: &'static str, expected: &'static [u8]| {

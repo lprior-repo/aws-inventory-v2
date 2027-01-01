@@ -37,10 +37,12 @@ pub async fn prune(admin_url: &str, older_than_seconds: u64) -> Result<usize, Ha
 }
 
 fn in_use(error: &HarnessError) -> bool {
-    let HarnessError::Sqlx(sqlx::Error::Database(error)) = error else {
+    let HarnessError::Sqlx(sqlx::Error::Database(database_error)) = error else {
         return false;
     };
-    error.code().is_some_and(|code| code == OBJECT_IN_USE)
+    database_error
+        .code()
+        .is_some_and(|code| code == OBJECT_IN_USE)
 }
 
 fn is_old(name: &str, now: u64, age: u64) -> bool {

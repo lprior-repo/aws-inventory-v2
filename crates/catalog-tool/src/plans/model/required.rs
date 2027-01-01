@@ -139,13 +139,13 @@ fn structure_members<'a>(
     model: &Model<'a>,
     shape: ShapeRef<'a>,
 ) -> Result<Option<Iter<'a>>, &'static str> {
-    let shape = model.unwrap_aggregates(shape)?;
-    let members = shape
+    let resolved_shape = model.unwrap_aggregates(shape)?;
+    let members = resolved_shape
         .value
         .get("members")
         .and_then(Value::as_object)
-        .filter(|_| shape_type(shape.value) == Some("structure"));
-    Ok(members.map(|members| members.iter()))
+        .filter(|_| shape_type(resolved_shape.value) == Some("structure"));
+    Ok(members.map(|item_members| item_members.iter()))
 }
 
 fn join_path(prefix: &str, name: &str) -> String {

@@ -134,14 +134,14 @@ pub(crate) const fn scan_step(
     max_rows: usize,
     max_bytes: usize,
 ) -> Result<(usize, usize), Reason> {
-    let Some(rows) = rows.checked_add(1) else {
+    let Some(present_rows) = rows.checked_add(1) else {
         return Err(Reason::TooManyRows);
     };
-    if over(rows, max_rows) {
+    if over(present_rows, max_rows) {
         return Err(Reason::TooManyRows);
     }
     match bytes.checked_add(charge) {
-        Some(bytes) if !over(bytes, max_bytes) => Ok((rows, bytes)),
+        Some(matched_bytes) if !over(matched_bytes, max_bytes) => Ok((present_rows, matched_bytes)),
         _ => Err(Reason::TooLarge),
     }
 }

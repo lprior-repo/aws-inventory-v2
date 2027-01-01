@@ -83,9 +83,9 @@ impl OwnedDirectory {
         let name = path
             .file_name()
             .ok_or_else(|| HarnessError::invalid("directory has no name"))?;
-        let parent = rustix::fs::open(parent, DIRECTORY_FLAGS, Mode::empty())
+        let inner_parent = rustix::fs::open(parent, DIRECTORY_FLAGS, Mode::empty())
             .map_err(std::io::Error::from)?;
-        Ok((parent, name.to_owned()))
+        Ok((inner_parent, name.to_owned()))
     }
 
     fn open(parent: OwnedFd, name: OsString) -> Result<Self, HarnessError> {

@@ -51,8 +51,8 @@ pub(crate) fn compiled_with_operation(
             Ok((*name, policy))
         })
         .collect::<TestResult<Vec<_>>>()?;
-    let policies = [overlay::ServiceOverlay::new(service, policies)?];
-    let checked = overlay::check_policies(source.path(), &policies, &DenyList::builtin())?;
+    let resolved_policies = [overlay::ServiceOverlay::new(service, policies)?];
+    let checked = overlay::check_policies(source.path(), &resolved_policies, &DenyList::builtin())?;
     let registry =
         smithy::Registry::parse(&fs::read_to_string(root.join("catalog/field-ids.txt"))?)?;
     let base = smithy::build_catalog(source.path(), &registry, "lp-extraction-regression")?;
@@ -219,7 +219,7 @@ async fn persist_snapshot(
     let owner = key(plan, &row, "us-east-1")?;
     let tags = plan
         .tags()
-        .map(|plan| tag_observation(&row, &owner, plan))
+        .map(|item_plan| tag_observation(&row, &owner, item_plan))
         .transpose()?
         .into_iter()
         .collect();
@@ -232,17 +232,17 @@ async fn persist_snapshot(
         OperationId::parse(plan.operation_name())?,
         parent,
     )?;
-    let sweep = SweepId::new(sweep.to_owned())?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
     store
         .seed_works(&[WorkSpec::new(
-            sweep.clone(),
+            owned_sweep.clone(),
             scope,
             None,
             input.clone().into_bytes(),
         )?])
         .await?;
     let lease = store
-        .claim(&sweep, at.saturating_sub(1), 100)
+        .claim(&owned_sweep, at.saturating_sub(1), 100)
         .await?
         .ok_or("detail lease absent")?;
     store

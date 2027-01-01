@@ -151,9 +151,9 @@ fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(
     assert_eq!(borrowed.schema_version(), version);
     assert_eq!(borrowed_metadata.schema_version(), version);
     assert_eq!(materialized.schema_version(), version);
-    for plan in [plan, plan_metadata] {
-        assert_eq!(plan.schema_version(), version);
-        let finding_statistics = plan.statistics(SchemaFamily::Finding);
+    for current_plan in [&plan, &plan_metadata] {
+        assert_eq!(current_plan.schema_version(), version);
+        let finding_statistics = current_plan.statistics(SchemaFamily::Finding);
         assert_eq!(finding_statistics.row_count(), 2);
         let section = finding_statistics
             .columns()
@@ -174,9 +174,13 @@ fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(
         19
     );
 
-    for version in [ParquetSchemaVersion::V1, ParquetSchemaVersion::V2] {
+    for current_version in [ParquetSchemaVersion::V1, ParquetSchemaVersion::V2] {
         assert!(matches!(
-            project_rows_for_audience_for_version(&view, ParquetRowsAudience::ShareSafe, version),
+            project_rows_for_audience_for_version(
+                &view,
+                ParquetRowsAudience::ShareSafe,
+                current_version
+            ),
             Err(ParquetRowsError::ShareProjectionUnavailable)
         ));
         assert!(matches!(
@@ -184,7 +188,7 @@ fn duplicate_resource_findings_keep_section_attribution_in_parquet() -> Result<(
                 &view,
                 &metadata,
                 ParquetRowsAudience::ShareSafe,
-                version
+                current_version
             ),
             Err(ParquetRowsError::ShareProjectionUnavailable)
         ));

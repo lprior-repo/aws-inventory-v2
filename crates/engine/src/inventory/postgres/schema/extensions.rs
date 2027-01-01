@@ -407,16 +407,16 @@ async fn ensure_columns(pool: &PgPool) -> Result<(), StoreError> {
     }
     tx.commit().await?;
     if add_bounds {
-        let mut tx = pool.begin().await?;
-        super::kinds::lock(&mut tx).await?;
+        let mut resolved_tx = pool.begin().await?;
+        super::kinds::lock(&mut resolved_tx).await?;
         sqlx::query(
             "ALTER TABLE inventory.work_queue
             VALIDATE CONSTRAINT work_queue_admitted_by_scope_check,
             VALIDATE CONSTRAINT work_queue_planned_root_scope_key_check",
         )
-        .execute(&mut *tx)
+        .execute(&mut *resolved_tx)
         .await?;
-        tx.commit().await?;
+        resolved_tx.commit().await?;
     }
     Ok(())
 }

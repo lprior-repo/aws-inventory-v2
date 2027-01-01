@@ -49,7 +49,8 @@ pub struct FieldRequirement {
 }
 
 impl FieldRequirement {
-    pub fn new(kind: Kind, field: FieldId) -> Self {
+    #[must_use]
+    pub const fn new(kind: Kind, field: FieldId) -> Self {
         Self { kind, field }
     }
 }
@@ -549,11 +550,11 @@ pub fn compile_requests<'a>(
     let eligible_resources = eligible_resources(resources)?;
     let coverage_capacity = field_coverage_capacity(&eligible_resources, &fields)?;
     let scopes = assess_scopes(&operations, scope_evidence)?;
-    let bulk_fields = assess_bulk_fields(bulk_fields, &scopes)?;
+    let resolved_bulk_fields = assess_bulk_fields(bulk_fields, &scopes)?;
     let field_coverage = assess_field_coverage(
         &eligible_resources,
         &fields,
-        &bulk_fields,
+        &resolved_bulk_fields,
         coverage_capacity,
     )?;
     let (targeted, blocked) =
@@ -569,7 +570,7 @@ pub fn compile_requests<'a>(
         fields,
         operations: required_operations,
         resources,
-        bulk_fields,
+        bulk_fields: resolved_bulk_fields,
         field_coverage,
         scopes,
         targeted,
@@ -955,17 +956,17 @@ fn assess_scopes<'a>(
     let mut result = crate::try_vec_exact(operations.len(), PlanError::Allocation)?;
     let mut cursor = 0usize;
     for operation in operations {
-        let operation = *operation;
+        let inner_operation = *operation;
         while ordered
             .get(cursor)
-            .is_some_and(|item| item.scope < operation)
+            .is_some_and(|item| item.scope < inner_operation)
         {
             cursor = cursor.saturating_add(1);
         }
         let start = cursor;
         while ordered
             .get(cursor)
-            .is_some_and(|item| item.scope == operation)
+            .is_some_and(|item| item.scope == inner_operation)
         {
             cursor = cursor.saturating_add(1);
         }
@@ -990,16 +991,16 @@ fn assess_scopes<'a>(
         let state = if conflicting_outcome.is_some() {
             ScopeState::Unknown {
                 reason: UnknownReason::ConflictingScopeEvidence,
-                source: operation,
+                source: inner_operation,
             }
         } else {
             match outcome {
                 None => ScopeState::Pending,
-                Some(value) => scope_state_for_outcome(value, operation),
+                Some(value) => scope_state_for_outcome(value, inner_operation),
             }
         };
         result.push(ScopeAssessment {
-            scope: operation,
+            scope: inner_operation,
             state,
             outcome: if conflicting_outcome.is_some() {
                 None
@@ -1014,7 +1015,7 @@ fn assess_scopes<'a>(
     Ok(result)
 }
 
-fn scope_outcome_rank(outcome: ScopeOutcome) -> u8 {
+const fn scope_outcome_rank(outcome: ScopeOutcome) -> u8 {
     match outcome {
         ScopeOutcome::Complete => 0,
         ScopeOutcome::Partial => 1,
@@ -1090,7 +1091,7 @@ fn assess_bulk_fields<'a>(
         let state = if conflicting_statuses || conflicting_scope {
             BulkEvidenceState::Unknown
         } else {
-            match scope.map(|item| item.state).unwrap_or(ScopeState::Pending) {
+            match scope.map_or(ScopeState::Pending, |item| item.state) {
                 ScopeState::Pending => BulkEvidenceState::Pending,
                 ScopeState::Unknown { .. } => BulkEvidenceState::Unknown,
                 ScopeState::Verified => bulk_status_state(first.status),
@@ -1110,7 +1111,7 @@ fn assess_bulk_fields<'a>(
     Ok(result)
 }
 
-fn bulk_status_rank(status: BulkFieldStatus) -> u8 {
+const fn bulk_status_rank(status: BulkFieldStatus) -> u8 {
     match status {
         BulkFieldStatus::Verified => 0,
         BulkFieldStatus::Partial => 1,
@@ -1118,7 +1119,7 @@ fn bulk_status_rank(status: BulkFieldStatus) -> u8 {
     }
 }
 
-fn bulk_status_state(status: BulkFieldStatus) -> BulkEvidenceState {
+const fn bulk_status_state(status: BulkFieldStatus) -> BulkEvidenceState {
     match status {
         BulkFieldStatus::Verified => BulkEvidenceState::Verified,
         BulkFieldStatus::Partial => BulkEvidenceState::Partial,
@@ -1265,9 +1266,9 @@ fn detail_requests<'a>(
         }
         let mut source_rules = Vec::new();
         for need in group.chunk_by(|left, right| left.rule_id == right.rule_id) {
-            if let Some(need) = need.first() {
+            if let Some(present_need) = need.first() {
                 source_rules.try_reserve(1)?;
-                source_rules.push(need.rule_id);
+                source_rules.push(present_need.rule_id);
             }
         }
         output.push(TargetedRequest {

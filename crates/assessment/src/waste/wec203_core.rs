@@ -224,6 +224,7 @@ wec203_core! {
         pub remediation: Option<Remediation>,
     }
 
+    #[must_use]
     pub fn check_spec(id: CheckId) -> &'static CheckSpec {
         match id {
             CheckId::LegacyGenerationPriceGap => &LEGACY_GENERATION_PRICE_GAP_SPEC,
@@ -231,6 +232,7 @@ wec203_core! {
         }
     }
 
+    #[must_use]
     pub fn registration_entries() -> &'static [CheckSpec; 2] {
         &CHECK_TABLE
     }
@@ -268,6 +270,7 @@ wec203_core! {
 
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(eligible_spec))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == eligible_spec(id, profile),))]
+    #[must_use]
     pub fn eligible(id: CheckId, profile: InstanceProfile) -> bool {
         match id {
             CheckId::LegacyGenerationPriceGap => {
@@ -280,6 +283,7 @@ wec203_core! {
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (hours >= 0 && hours <= lookback_scaled),))]
     #[cfg_attr(flux, flux::sig(fn(hours: i128[@h], lookback_scaled: i128[@limit]) -> bool{v: v == (h >= 0 && h <= limit)}))]
+    #[must_use]
     pub fn quantity_within_scaled_lookback(hours: i128, lookback_scaled: i128) -> bool {
         hours >= 0 && hours <= lookback_scaled
     }
@@ -325,20 +329,21 @@ wec203_core! {
         deployed: InstanceProfile,
         target: Option<InstanceProfile>,
     ) -> Result<InstanceProfile, NotAssessedReason> {
-        let Some(target) = target else {
+        let Some(present_target) = target else {
             return Err(NotAssessedReason::MissingTargetType);
         };
-        if target.family != Family::GeneralPurpose
-            || target.generation != Generation::Current
-            || target.size_code != deployed.size_code
+        if present_target.family != Family::GeneralPurpose
+            || present_target.generation != Generation::Current
+            || present_target.size_code != deployed.size_code
         {
             return Err(NotAssessedReason::InvalidTarget);
         }
-        Ok(target)
+        Ok(present_target)
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == delta_classification_spec(delta, threshold),))]
     #[cfg_attr(flux, flux::sig(fn(delta: i128[@d], threshold: i128[@t]) -> Classification[if d > 0 && d >= t { 0 } else { 1 }, d]))]
+    #[must_use]
     pub fn delta_classification(delta: i128, threshold: i128) -> Classification {
         if super::micros::meets_threshold(delta, threshold) {
             Classification::Priced {
@@ -360,7 +365,7 @@ wec203_core! {
         lookback: i128,
     ) -> Classification {
         let _target = match target_matches(deployed, target) {
-            Ok(target) => target,
+            Ok(resolved_target) => resolved_target,
             Err(reason) => return Classification::NotAssessed(reason),
         };
         let Some(hours) = facts.billed_hours_scaled else {
@@ -389,6 +394,7 @@ wec203_core! {
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == burstable_classification_spec(target, deployed, facts, config, lookback),))]
     #[cfg_attr(flux, flux::sig(fn(target: Option<InstanceProfile>, deployed: InstanceProfile, facts: EvidenceFacts, config: PolicyConfig, lookback: i128) -> Classification[2, 0]))]
+    #[must_use]
     pub fn burstable_classification(
         target: Option<InstanceProfile>,
         deployed: InstanceProfile,
@@ -412,6 +418,7 @@ wec203_core! {
 
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(id, deployed, target, facts, config),))]
+    #[must_use]
     pub fn classify(
         id: CheckId,
         deployed: InstanceProfile,
@@ -492,6 +499,7 @@ wec203_core! {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn report_period_matches_window(
     period: ReportPeriod,
     lookback_hours: Option<i128>,
@@ -720,6 +728,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(profile_for_parts_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == profile_for_parts_spec(family_token, size),))]
+#[must_use]
 pub fn profile_for_parts(family_token: &str, size: &str) -> Option<InstanceProfile> {
     #[cfg(inventory_verus)]
     proof! { reveal(profile_for_parts_spec); }
@@ -828,6 +837,7 @@ pub fn profile_for_parts(family_token: &str, size: &str) -> Option<InstanceProfi
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::LegacyGenerationPriceGap => "legacy-generation-price-gap",
@@ -838,6 +848,7 @@ impl CheckId {
 
 #[cfg(not(inventory_verus))]
 impl Remediation {
+    #[must_use]
     pub const fn guidance(self) -> &'static str {
         match self {
             Self::UpgradeLegacyInstance => {
@@ -852,6 +863,7 @@ impl Remediation {
 
 #[cfg(not(inventory_verus))]
 impl Classification {
+    #[must_use]
     pub fn savings_scaled(self) -> Option<i128> {
         match self {
             Self::Priced { savings_scaled } => Some(savings_scaled),
@@ -862,10 +874,12 @@ impl Classification {
 
 #[cfg(not(inventory_verus))]
 impl Assessment {
+    #[must_use]
     pub fn savings_scaled(self) -> Option<i128> {
         self.classification.savings_scaled()
     }
 
+    #[must_use]
     pub fn is_priced(self) -> bool {
         self.savings_scaled().is_some()
     }

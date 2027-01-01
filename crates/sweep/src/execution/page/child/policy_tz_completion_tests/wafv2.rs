@@ -18,14 +18,14 @@ async fn given_wafv2_scope_branches_when_sweeping_then_only_matching_child_reque
     scenario.home = RegionId::parse("eu-west-1")?;
     seed_roots(&scenario, &catalog).await?;
     let mut transport = transport::FakeTransport::default();
-    let (scenario, seen) = scenario
+    let (inner_scenario, seen) = scenario
         .drain(&catalog, "wafv2", |plan, _, wire, resumed| {
             assert!(!resumed);
             transport.respond(plan, wire)
         })
         .await?;
     assert_requests(&transport, &seen);
-    assert_durable_web_acls(&scenario).await?;
+    assert_durable_web_acls(&inner_scenario).await?;
     Ok(())
 }
 

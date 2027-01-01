@@ -42,10 +42,12 @@ impl QuotaBudget {
         })
     }
 
+    #[must_use]
     pub fn capacity(&self) -> usize {
         self.inner.capacity
     }
 
+    #[must_use]
     pub fn retained_entries(&self) -> usize {
         self.inner
             .capacity
@@ -79,9 +81,9 @@ struct Slot {
 
 impl ExecutorQuotaState {
     pub fn new(config: ExecutorConfig, budget: QuotaBudget) -> Result<Self, ApiError> {
-        let config = config.validate()?;
+        let resolved_config = config.validate()?;
         let state = Arc::new(State {
-            config,
+            config: resolved_config,
             slot: Mutex::new(Slot {
                 registry: Some(Registry::with_budget(budget.clone())),
                 failed: false,

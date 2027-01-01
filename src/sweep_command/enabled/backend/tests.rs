@@ -15,6 +15,38 @@ fn options(database: &str) -> Result<SweepArgs> {
     Ok(Options::try_parse_from(["test", "--database", database])?.sweep)
 }
 
+#[test]
+fn owned_catalog_retains_one_buffer_until_the_last_handle_is_released() -> Result<()> {
+    let bytes = crate::catalog::embedded().to_vec();
+    let original = bytes.as_ptr();
+    let owner = Arc::new(owned_catalog::OwnedCatalog::try_new(bytes, |data| {
+        CompleteCatalog::from_bytes(data)
+    })?);
+    let worker = Arc::clone(&owner);
+    drop(owner);
+    assert_eq!(worker.borrow_dependent().raw_bytes().as_ptr(), original);
+    let cell = Arc::try_unwrap(worker)
+        .map_err(|_| anyhow::anyhow!("catalog still shared after handoff"))?;
+    let recovered = cell.into_owner();
+    assert_eq!(recovered.as_ptr(), original);
+    assert_eq!(recovered, crate::catalog::embedded());
+    Ok(())
+}
+
+#[test]
+fn rejected_catalog_returns_the_original_buffer() -> Result<()> {
+    let invalid = vec![0xff];
+    let original = invalid.as_ptr();
+    let (recovered, _) = owned_catalog::OwnedCatalog::try_new_or_recover(invalid, |data| {
+        CompleteCatalog::from_bytes(data)
+    })
+    .err()
+    .context("invalid catalog unexpectedly accepted")?;
+    assert_eq!(recovered.as_ptr(), original);
+    assert_eq!(recovered, [0xff]);
+    Ok(())
+}
+
 #[cfg(feature = "memory-shadow")]
 #[test]
 fn given_memory_shadow_without_bounds_when_parsed_then_defaults_are_valid() -> Result<()> {
@@ -300,11 +332,11 @@ async fn transport_profile_and_probe_progress_while_the_calling_thread_decodes_t
     let (started, arrivals) = std::sync::mpsc::sync_channel(3);
     let release = CancellationToken::new();
     let input = |name: &'static str| {
-        let started = started.clone();
-        let release = release.clone();
+        let started_copy = started.clone();
+        let release_copy = release.clone();
         async move {
-            started.send(name)?;
-            release.cancelled().await;
+            started_copy.send(name)?;
+            release_copy.cancelled().await;
             Ok(name)
         }
     };
@@ -633,11 +665,17 @@ async fn credentials_resolve_while_transport_and_fresh_probe_are_pending() -> Re
     let profile = start_input(async { Ok("profile") });
     let (release, gate) = tokio::sync::oneshot::channel();
     let probe = start_input(async move { Ok(gate.await?) });
-    let inputs = await_inputs(probe, profile, false, transport, async move |profile| {
-        assert_eq!(profile, "profile");
-        assert!(resolved.send(()).is_ok());
-        Ok("cached")
-    });
+    let inputs = await_inputs(
+        probe,
+        profile,
+        false,
+        transport,
+        async move |completed_profile| {
+            assert_eq!(completed_profile, "profile");
+            assert!(resolved.send(()).is_ok());
+            Ok("cached")
+        },
+    );
     let (pair, readiness) = tokio::time::timeout(Duration::from_secs(1), inputs).await??;
     assert_eq!(pair, ("cached", "client"));
     assert!(release.send("ready").is_ok());

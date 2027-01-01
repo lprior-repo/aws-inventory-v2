@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BindingValue, Budget, FixedValue, Key, RuntimeCatalogCompileError, Service, State, Target,
+    Value, ValueRef, Work, enum_value, shape, text_bound, unsupported,
+};
 
 pub(super) fn strings(
     service: Service<'_>,
@@ -86,7 +89,7 @@ pub(super) fn structure<'a>(
         children
             .into_iter()
             .rev()
-            .map(|(_, value, target)| Work::Read(value, target, depth.saturating_add(1))),
+            .map(|(_, value, read_target)| Work::Read(value, read_target, depth.saturating_add(1))),
     );
     Ok(())
 }

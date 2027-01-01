@@ -155,9 +155,9 @@ fn stable_hash_text(hash: &mut Sha256, value: &str) -> Result<(), RenderError> {
 }
 
 fn stable_hash_sequence(hash: &mut Sha256, count: usize) -> Result<(), RenderError> {
-    let count =
+    let inner_count =
         u64::try_from(count).map_err(|_| RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-    hash.update(count.to_be_bytes());
+    hash.update(inner_count.to_be_bytes());
     Ok(())
 }
 
@@ -174,14 +174,14 @@ fn stable_hash_term(
     path: &[u32],
     value: &str,
 ) -> Result<(), RenderError> {
-    let mode = match mode {
+    let inner_mode = match mode {
         inventory_core::catalog::runtime::RelationTargetMode::SelectedFields => 0,
         inventory_core::catalog::runtime::RelationTargetMode::SelectedRootText => 1,
         inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields => 2,
         inventory_core::catalog::runtime::RelationTargetMode::BoundContextRootText => 3,
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId => 4,
     };
-    hash.update([mode]);
+    hash.update([inner_mode]);
     stable_hash_sequence(hash, path.len())?;
     for field in path {
         hash.update(field.to_be_bytes());
@@ -328,15 +328,15 @@ fn write_identity_fields(
     for field in fields {
         let component_size = decision::identity_component_size(field.len())
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-        let total_size =
+        let next_total_size =
             decision::checked_identity_end_from_component(measured.length, component_size)
                 .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-        let component_size = total_size
+        let next_component_size = next_total_size
             .checked_sub(measured.length)
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-        if !decision::output_admitted(total_size, MAX_DRAWIO_OUTPUT_BYTES) {
+        if !decision::output_admitted(next_total_size, MAX_DRAWIO_OUTPUT_BYTES) {
             return Err(RenderError::OutputLimitExceeded {
-                estimate: total_size,
+                estimate: next_total_size,
                 limit: MAX_DRAWIO_OUTPUT_BYTES,
             });
         }
@@ -356,7 +356,7 @@ fn write_identity_fields(
             .length
             .checked_sub(before)
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?
-            != component_size
+            != next_component_size
         {
             return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
         }
@@ -567,22 +567,22 @@ pub fn render_drawio(
     graph: &CanonicalGraph<'_>,
     limits: RenderLimits,
 ) -> Result<String, RenderError> {
-    let limits = admitted_limits(limits);
-    if graph.nodes().len() > limits.max_nodes {
+    let inner_limits = admitted_limits(limits);
+    if graph.nodes().len() > inner_limits.max_nodes {
         return Err(RenderError::Budget(BudgetError::LimitExceeded {
             resource: BudgetResource::Nodes,
             estimate: graph.nodes().len(),
-            limit: limits.max_nodes,
+            limit: inner_limits.max_nodes,
         }));
     }
-    if graph.edges().len() > limits.max_edges {
+    if graph.edges().len() > inner_limits.max_edges {
         return Err(RenderError::Budget(BudgetError::LimitExceeded {
             resource: BudgetResource::Edges,
             estimate: graph.edges().len(),
-            limit: limits.max_edges,
+            limit: inner_limits.max_edges,
         }));
     }
-    let labels = label_bytes(graph, limits.max_label_bytes)?;
+    let labels = label_bytes(graph, inner_limits.max_label_bytes)?;
     let scene = prepare_scene(graph).map_err(RenderError::Layout)?;
     estimate_budget(
         BudgetInput {
@@ -590,10 +590,10 @@ pub fn render_drawio(
             edges: scene.routes().count(),
             labels,
         },
-        budget_limits(limits),
+        budget_limits(inner_limits),
     )
     .map_err(RenderError::Budget)?;
-    render_scene(&scene, limits)
+    render_scene(&scene, inner_limits)
 }
 
 const _: () = {

@@ -279,7 +279,7 @@ impl AccountRunner for PgRunner<'_, '_> {
     }
 }
 
-fn sweep_failure_code(error: &SweepError) -> &'static str {
+const fn sweep_failure_code(error: &SweepError) -> &'static str {
     match error {
         SweepError::WorkerPanicked => "account_worker_panicked",
         SweepError::WorkerStart(_) => "account_worker_start_failed",
@@ -342,7 +342,7 @@ impl PgRunner<'_, '_> {
             .map_err(|_| RunFailure::failed("account_contract"))?;
         let lease_ms = i64::from(self.plan.budget().spec().lease_seconds)
             .checked_mul(1000)
-            .ok_or(RunFailure::failed("lease_duration"))?;
+            .ok_or_else(|| RunFailure::failed("lease_duration"))?;
         let lease = claim_account_run(self.store, &account, &contract, lease_ms).await?;
         let grace =
             Duration::from_secs(u64::from(self.plan.budget().spec().shutdown_grace_seconds));
@@ -353,24 +353,20 @@ impl PgRunner<'_, '_> {
             attempts: None,
         };
         let work = async {
-            match &self.options.writer {
-                Some(writer) => {
-                    let store = writer.fleet_store(&lease);
-                    let result =
-                        Box::pin(self.collect(target, &account, &store, control, multiplexed))
-                            .await;
-                    store.flush_account().await.map_err(|error| {
-                        tracing::warn!(account = target.account(), %error,
-                                "writer flush did not establish that accepted account pages settled");
-                        RunFailure::failed("shutdown_deadline_leases_may_remain")
-                    })?;
-                    result
-                }
-                None => {
-                    let store = self.store.fleet_store(&lease);
-                    Box::pin(self.collect(target, &account, &store, control, multiplexed)).await
-                }
-            }
+            let Some(writer) = &self.options.writer else {
+                let store = self.store.fleet_store(&lease);
+                return Box::pin(self.collect(target, &account, &store, control, multiplexed))
+                    .await;
+            };
+            let store = writer.fleet_store(&lease);
+            let result =
+                Box::pin(self.collect(target, &account, &store, control, multiplexed)).await;
+            store.flush_account().await.map_err(|error| {
+                tracing::warn!(account = target.account(), %error,
+                        "writer flush did not establish that accepted account pages settled");
+                RunFailure::failed("shutdown_deadline_leases_may_remain")
+            })?;
+            result
         };
 
         if self.account_execution_workers > 1 {
@@ -426,7 +422,7 @@ fn report(
     let outcomes = summary.outcomes;
     let incomplete = outcomes
         .incomplete_count()
-        .ok_or(RunFailure::failed("scope_count_overflow"))?;
+        .ok_or_else(|| RunFailure::failed("scope_count_overflow"))?;
     let complete = outcomes.is_collection_complete(summary.work_remaining);
     Ok(AccountReport {
         account: target.account().to_owned(),

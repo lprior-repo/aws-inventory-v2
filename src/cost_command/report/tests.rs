@@ -98,12 +98,12 @@ fn run(parts: &[Vec<Line>], stored: Option<&BTreeSet<CandidateKey>>) -> Result<R
     let exports: Vec<BillExport<'_, '_, '_>> = ids
         .iter()
         .zip(&views)
-        .filter(|(_, rows)| !rows.is_empty())
-        .map(|(id, rows)| BillExport::new(id, rows))
+        .filter(|(_, item_rows)| !item_rows.is_empty())
+        .map(|(id, item_rows)| BillExport::new(id, item_rows))
         .collect();
     let ledger = reconcile(&exports)?;
     let keys = candidate_keys(&ledger.reconciliation);
-    let verdicts = stored.map(|stored| verdicts(&keys, stored));
+    let verdicts = stored.map(|inner_stored| verdicts(&keys, inner_stored));
     build_report(
         "2026-01",
         parts.len(),
@@ -324,10 +324,10 @@ fn tax_credit_and_refund_lines_without_a_service_still_count() -> Result<(), Ref
         let view = row.view();
         assert_eq!(view.service, Some("AmazonEC2"));
         assert_eq!(view.usage, Some("unknown"));
-        let row = blank(4, kind, "1", None, Some("BoxUsage:m7i.large"));
-        let view = row.view();
-        assert_eq!(view.service, Some("unknown"));
-        assert_eq!(view.usage, Some("BoxUsage:m7i.large"));
+        let next_row = blank(4, kind, "1", None, Some("BoxUsage:m7i.large"));
+        let next_view = next_row.view();
+        assert_eq!(next_view.service, Some("unknown"));
+        assert_eq!(next_view.usage, Some("BoxUsage:m7i.large"));
     }
     for (service, usage) in [
         (None, Some("")),
@@ -335,9 +335,9 @@ fn tax_credit_and_refund_lines_without_a_service_still_count() -> Result<(), Ref
         (Some("AmazonEC2"), None),
     ] {
         let row = blank(1, "Usage", "1", service, usage);
-        let views = [row.view()];
+        let next_views = [row.view()];
         assert_eq!(
-            reconcile(&[BillExport::new("p", &views)])
+            reconcile(&[BillExport::new("p", &next_views)])
                 .map(|_| ())
                 .map_err(|r| r.reason),
             Err(Reason::InvalidLine)
@@ -614,8 +614,8 @@ proptest! {
         seed in any::<u64>(),
         stored_mask in any::<u8>(),
     ) {
-        let split = split.min(lines.len());
-        let parts = vec![lines[..split].to_vec(), lines[split..].to_vec()];
+        let inner_split = split.min(lines.len());
+        let parts = vec![lines[..inner_split].to_vec(), lines[inner_split..].to_vec()];
         let stored: BTreeSet<CandidateKey> = [("a", ACCOUNT_A, "i-0aaaaaaaaaaaaaaaa"), ("b", ACCOUNT_B, "i-0bbbbbbbbbbbbbbbb")]
             .into_iter()
             .enumerate()

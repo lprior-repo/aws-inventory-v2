@@ -137,13 +137,13 @@ fn finding_for_evidence_at(
         1000,
         AmountBasis::Uncertain { usd_micros: 0 },
     )?;
-    let evidence = bind_unbound_fixture_to_supplier(evidence.clone(), resource, source);
+    let evidence_copy = bind_unbound_fixture_to_supplier(evidence.clone(), resource, source);
     Ok(Finding::new(
         rule_id(check),
         b"2",
         subject,
         source,
-        cloudwatch_evidence_reference(check, &evidence, source),
+        cloudwatch_evidence_reference(check, &evidence_copy, source),
         period,
         envelope,
     )?)
@@ -1020,7 +1020,7 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
     let source = b"logs://primary-identity";
     let mut primary_is_group_nine = ingestion(&[(1, 2), (9, 8)]);
     primary_is_group_nine.primary_group_id = Some(9);
-    let primary_is_group_nine = CloudWatchEvidence::Ingestion(primary_is_group_nine);
+    let ingestion_primary_is_group_nine = CloudWatchEvidence::Ingestion(primary_is_group_nine);
     let finding = finding_for_evidence_at(
         CheckId::DuplicateIngestion,
         source,
@@ -1028,7 +1028,7 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
         41,
         b"aws/123456789012",
         &resource,
-        &primary_is_group_nine,
+        &ingestion_primary_is_group_nine,
     )?;
     let view = raw_view(&finding, &resource, source)?;
     let safe = safe_report(&view)?;
@@ -1036,7 +1036,7 @@ fn duplicate_primary_identity_is_evidence_bound_at_public_boundary() -> Result<(
     let accepted = candidate_for(
         &view,
         CheckId::DuplicateIngestion,
-        primary_is_group_nine,
+        ingestion_primary_is_group_nine,
         1,
         CleanupSafety::Clear,
     )?;
@@ -1414,7 +1414,7 @@ fn same_named_resources_replay_independently_with_scoped_suppliers() -> Result<(
 
     let mut unknown_debug = debug_log(31);
     unknown_debug.retention_status = DebugRetentionStatus::Unknown;
-    let unknown_evidence = bind_evidence_to_supplier(
+    let next_unknown_evidence = bind_evidence_to_supplier(
         CloudWatchEvidence::DebugLog(unknown_debug),
         &first,
         replay_source,
@@ -1422,7 +1422,7 @@ fn same_named_resources_replay_independently_with_scoped_suppliers() -> Result<(
     let adverse_first = candidate_from_finding(
         replay_first_bound,
         CheckId::OldDebugRetention,
-        unknown_evidence,
+        next_unknown_evidence,
         3,
         CleanupSafety::Clear,
     )?;

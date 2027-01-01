@@ -47,6 +47,7 @@ impl PgWriteConfig {
         Ok(())
     }
 
+    #[must_use]
     pub fn max_connections(self) -> u32 {
         self.max_connections
     }

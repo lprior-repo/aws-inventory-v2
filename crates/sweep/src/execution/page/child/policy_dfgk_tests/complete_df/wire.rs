@@ -122,8 +122,8 @@ pub(super) fn assert_rpc(
     let mut decoder = minicbor::Decoder::new(body);
     let mut actual = serde_json::Map::new();
     if let Some(n) = decoder.map()? {
-        let n = usize::try_from(n).map_err(|_| "RPC body map size exceeds usize")?;
-        for _ in 0..n {
+        let converted_n = usize::try_from(n).map_err(|_| "RPC body map size exceeds usize")?;
+        for _ in 0..converted_n {
             let key = decoder.str()?.to_owned();
             if actual.contains_key(&key) {
                 return Err(

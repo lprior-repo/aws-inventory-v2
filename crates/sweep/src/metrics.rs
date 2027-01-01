@@ -276,13 +276,13 @@ impl Accumulators {
         elapsed_ns: u64,
     ) {
         self.update_scope(Key(service, operation, region), |totals| {
-            let Some(totals) = totals.phases.get_mut(phase_index(phase)) else {
+            let Some(present_totals) = totals.phases.get_mut(phase_index(phase)) else {
                 return;
             };
             let bucket = phase_bucket(elapsed_ns);
-            totals.samples = totals.samples.saturating_add(1);
-            totals.max_ns = totals.max_ns.max(elapsed_ns);
-            if let Some(count) = totals.buckets.get_mut(bucket) {
+            present_totals.samples = present_totals.samples.saturating_add(1);
+            present_totals.max_ns = present_totals.max_ns.max(elapsed_ns);
+            if let Some(count) = present_totals.buckets.get_mut(bucket) {
                 *count = count.saturating_add(1);
             }
         });
@@ -302,8 +302,8 @@ impl Accumulators {
             return;
         }
         drop(calls);
-        if let Some(shard) = self.scope_calls.get(phase_shard(OTHER_SCOPES)) {
-            update(scope_totals(&mut lock(shard), OTHER_SCOPES));
+        if let Some(present_shard) = self.scope_calls.get(phase_shard(OTHER_SCOPES)) {
+            update(scope_totals(&mut lock(present_shard), OTHER_SCOPES));
         }
     }
 
@@ -408,11 +408,11 @@ impl Accumulators {
     }
 
     pub(crate) fn claimed(&self, leases: usize) {
-        let leases = match u64::try_from(leases) {
+        let converted_leases = match u64::try_from(leases) {
             Ok(value) if value != u64::MAX => value,
             _ => u64::MAX,
         };
-        add(&self.claims, leases);
+        add(&self.claims, converted_leases);
     }
 
     pub(crate) fn claim_timed(&self, waiting: Instant, claiming: Instant, empty: bool) {
@@ -449,22 +449,22 @@ impl Accumulators {
 }
 
 fn phase_snapshot(phases: &OnceLock<PhaseInstants>) -> Option<SweepPhaseTiming> {
-    let phases = phases.get()?;
+    let resolved_phases = phases.get()?;
     Some(SweepPhaseTiming {
-        catalog_loaded_ms: phases.catalog_loaded_ms,
-        first_aws_request_ms: phase_value(&phases.first_aws_request_ms),
-        last_aws_response_ms: phase_value(&phases.last_aws_response_ms),
-        final_commit_ms: phase_value(&phases.final_commit_ms),
-        exit_ms: match phase_value(&phases.exit_ms) {
+        catalog_loaded_ms: resolved_phases.catalog_loaded_ms,
+        first_aws_request_ms: phase_value(&resolved_phases.first_aws_request_ms),
+        last_aws_response_ms: phase_value(&resolved_phases.last_aws_response_ms),
+        final_commit_ms: phase_value(&resolved_phases.final_commit_ms),
+        exit_ms: match phase_value(&resolved_phases.exit_ms) {
             Some(value) => value,
-            None => phase_elapsed_ms(phases.started),
+            None => phase_elapsed_ms(resolved_phases.started),
         },
     })
 }
 
 fn phase_value(value: &AtomicU64) -> Option<u64> {
-    let value = value.load(Ordering::Relaxed);
-    (value != PHASE_NOT_RECORDED).then_some(value)
+    let inner_value = value.load(Ordering::Relaxed);
+    (inner_value != PHASE_NOT_RECORDED).then_some(inner_value)
 }
 
 fn record_latest(slot: &AtomicU64, value: u64) {
@@ -555,37 +555,45 @@ fn percentile(totals: &PhaseTotals, numerator: u64, denominator: u64) -> u64 {
     totals.max_ns
 }
 
+fn append_phase_histograms(
+    output: &mut Vec<PhaseHistogramMetric>,
+    key: &Owned,
+    totals: &ScopeTotals,
+) {
+    for phase in [
+        PhaseKind::Queue,
+        PhaseKind::InternalAdmission,
+        PhaseKind::AttemptSuccess,
+        PhaseKind::AttemptFailure,
+        PhaseKind::RetrySleep,
+        PhaseKind::StoreCommitSuccess,
+        PhaseKind::StoreCommitFailure,
+    ] {
+        let Some(present_totals) = totals.phases.get(phase_index(phase)) else {
+            continue;
+        };
+        if present_totals.samples == 0 {
+            continue;
+        }
+        output.push(PhaseHistogramMetric {
+            service: key.0.clone(),
+            operation: key.1.clone(),
+            region: key.2.clone(),
+            phase: phase_name(phase).to_owned(),
+            samples: present_totals.samples,
+            p50_ns: percentile(present_totals, 50, 100),
+            p99_ns: percentile(present_totals, 99, 100),
+            max_ns: present_totals.max_ns,
+        });
+    }
+}
+
 fn phase_histograms(calls: &ScopeCalls) -> Vec<PhaseHistogramMetric> {
     let mut output = Vec::new();
     for shard in calls {
         let entries = lock(shard);
         for (key, totals) in entries.iter() {
-            for phase in [
-                PhaseKind::Queue,
-                PhaseKind::InternalAdmission,
-                PhaseKind::AttemptSuccess,
-                PhaseKind::AttemptFailure,
-                PhaseKind::RetrySleep,
-                PhaseKind::StoreCommitSuccess,
-                PhaseKind::StoreCommitFailure,
-            ] {
-                let Some(totals) = totals.phases.get(phase_index(phase)) else {
-                    continue;
-                };
-                if totals.samples == 0 {
-                    continue;
-                }
-                output.push(PhaseHistogramMetric {
-                    service: key.0.clone(),
-                    operation: key.1.clone(),
-                    region: key.2.clone(),
-                    phase: phase_name(phase).to_owned(),
-                    samples: totals.samples,
-                    p50_ns: percentile(totals, 50, 100),
-                    p99_ns: percentile(totals, 99, 100),
-                    max_ns: totals.max_ns,
-                });
-            }
+            append_phase_histograms(&mut output, key, totals);
         }
     }
     output.sort_by(|left, right| {
@@ -614,20 +622,17 @@ fn slowest_scopes(scope_calls: &ScopeCalls) -> Vec<SlowScopeMetric> {
                         (totals.wall_ns, key) > (slowest.wall_ns, &slowest.key)
                     }
                 };
-            if replace {
-                let candidate = HeapScope {
-                    wall_ns: totals.wall_ns,
-                    key: key.clone(),
-                    pages: totals.pages,
-                    retries: totals.retries,
-                };
-                if heap.len() == SLOW_SCOPE_LIMIT {
-                    if heap.pop().is_some() {
-                        heap.push(Reverse(candidate));
-                    }
-                } else {
-                    heap.push(Reverse(candidate));
-                }
+            if !replace {
+                return;
+            }
+            let candidate = HeapScope {
+                wall_ns: totals.wall_ns,
+                key: key.clone(),
+                pages: totals.pages,
+                retries: totals.retries,
+            };
+            if heap.len() != SLOW_SCOPE_LIMIT || heap.pop().is_some() {
+                heap.push(Reverse(candidate));
             }
         });
     }
@@ -764,10 +769,10 @@ pub(crate) fn complete(
     metrics.api_attempts = executor.attempts;
     metrics.api_retries = executor.retries;
     metrics.api_throttles = executor.throttles;
-    if let Some(transport) = transport {
+    if let Some(present_transport) = transport {
         macro_rules! publish {
             ($($field:ident),+ $(,)?) => {
-                $(metrics.$field = Some(transport.$field);)+
+                $(metrics.$field = Some(present_transport.$field);)+
             };
         }
         publish!(
@@ -800,8 +805,8 @@ pub(crate) fn complete(
             tls_ns,
             hosts,
         );
-        metrics.network_timeouts = Some(transport.timeouts);
-        metrics.endpoint_phase_histograms = transport.endpoint_phase_histograms;
+        metrics.network_timeouts = Some(present_transport.timeouts);
+        metrics.endpoint_phase_histograms = present_transport.endpoint_phase_histograms;
     }
     if let Some((user, system, rss)) = process::snapshot() {
         metrics.cpu_user_ms = user;
@@ -823,10 +828,10 @@ pub(crate) fn duration_ns(duration: std::time::Duration) -> u64 {
 }
 
 fn bounded(value: u128) -> u64 {
-    let Ok(value) = u64::try_from(value) else {
+    let Ok(converted_value) = u64::try_from(value) else {
         return u64::MAX;
     };
-    value
+    converted_value
 }
 
 fn add(counter: &AtomicU64, amount: u64) {
@@ -837,7 +842,7 @@ fn add(counter: &AtomicU64, amount: u64) {
 
 #[cfg(test)]
 mod scope_timing_tests {
-    use super::{slowest_scopes, Accumulators};
+    use super::{Accumulators, slowest_scopes};
 
     #[test]
     fn scope_timings_aggregate_calls_and_keep_only_the_slowest_ten() {

@@ -99,7 +99,7 @@ fn endpoint_fields() -> Result<NetworkEvidenceFields, Box<dyn std::error::Error>
 }
 
 fn endpoint_scope(snapshot: &SnapshotManifest<'_, '_>) -> NetworkScopeEvidence<'static> {
-    let end_ms = snapshot.finished_at_ms.max(0) as u64;
+    let end_ms = u64::try_from(snapshot.finished_at_ms).unwrap_or_default();
     let start_ms = end_ms.saturating_sub(LOOKBACK_MS);
     NetworkScopeEvidence {
         account: "123456789012",
@@ -196,10 +196,10 @@ fn endpoint_quote_from(
         .charges()
         .iter()
         .find_map(|charge| match charge {
-            ComponentCharge::Priced(charge)
-                if charge.component() == NetworkingComponent::VpcEndpoint =>
+            ComponentCharge::Priced(priced_charge)
+                if priced_charge.component() == NetworkingComponent::VpcEndpoint =>
             {
-                Some(*charge)
+                Some(*priced_charge)
             }
             _ => None,
         })
@@ -326,23 +326,28 @@ fn price_quote_requires_a_matching_real_p06_component() -> Result<(), Box<dyn st
     let mut nat = None;
     let mut endpoint = None;
     for charge in priced.charges() {
-        let ComponentCharge::Priced(charge) = charge else {
+        let ComponentCharge::Priced(priced_charge) = charge else {
             continue;
         };
-        match charge.component() {
-            NetworkingComponent::NatGateway => nat = Some(*charge),
-            NetworkingComponent::VpcEndpoint => endpoint = Some(*charge),
+        match priced_charge.component() {
+            NetworkingComponent::NatGateway => nat = Some(*priced_charge),
+            NetworkingComponent::VpcEndpoint => endpoint = Some(*priced_charge),
             _ => {}
         }
     }
-    let nat = nat.ok_or("real NAT component charge")?;
-    let endpoint = endpoint.ok_or("real endpoint component charge")?;
-    let quote = PriceQuote::from_p06(PolicyId::OrphanedInterfaceEndpoint, endpoint, &index, query)?;
+    let resolved_nat = nat.ok_or("real NAT component charge")?;
+    let resolved_endpoint = endpoint.ok_or("real endpoint component charge")?;
+    let quote = PriceQuote::from_p06(
+        PolicyId::OrphanedInterfaceEndpoint,
+        resolved_endpoint,
+        &index,
+        query,
+    )?;
     let other_index = ingest_offer_file(Partition::Aws, region.clone(), OFFER)?;
     assert!(matches!(
         PriceQuote::from_p06(
             PolicyId::OrphanedInterfaceEndpoint,
-            endpoint,
+            resolved_endpoint,
             &other_index,
             query
         ),
@@ -362,7 +367,7 @@ fn price_quote_requires_a_matching_real_p06_component() -> Result<(), Box<dyn st
     assert!(matches!(
         PriceQuote::from_p06(
             PolicyId::OrphanedInterfaceEndpoint,
-            endpoint,
+            resolved_endpoint,
             &index,
             foreign_query
         ),
@@ -375,13 +380,18 @@ fn price_quote_requires_a_matching_real_p06_component() -> Result<(), Box<dyn st
     assert_eq!(quote.effective_start_ms(), 1_735_689_600_000);
     assert_eq!(quote.effective_end_ms(), None);
     assert!(matches!(
-        PriceQuote::from_p06(PolicyId::OrphanedInterfaceEndpoint, nat, &index, query),
+        PriceQuote::from_p06(
+            PolicyId::OrphanedInterfaceEndpoint,
+            resolved_nat,
+            &index,
+            query
+        ),
         Err(EvidenceError::ComponentMismatch)
     ));
     assert!(matches!(
         PriceQuote::from_p06(
             PolicyId::UnassociatedIpamAllocationCost,
-            endpoint,
+            resolved_endpoint,
             &index,
             query
         ),
@@ -782,7 +792,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
         0,
         end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     )?;
-    let observation = NetworkObservation::from_inventory(
+    let next_observation = NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
         &ipam,
         &snapshot,
@@ -797,7 +807,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
         },
     )?;
     assert!(matches!(
-        assess(observation),
+        assess(next_observation),
         Assessment::NoMatch {
             reason: NoMatchReason::ActiveCounterexample,
             ..
@@ -815,7 +825,7 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
         0,
         end.saturating_sub(LOOKBACK_PLUS_HOUR_MS_I64),
     )?;
-    let observation = NetworkObservation::from_inventory(
+    let incoming_observation = NetworkObservation::from_inventory(
         PolicyId::UnassociatedIpamAllocationCost,
         &orphan,
         &snapshot,
@@ -829,12 +839,12 @@ fn native_endpoint_enis_and_ipam_association_are_active_counterexamples()
             active_counterexample: false,
         },
     )?;
-    let Some(quantity) = observation.quantity else {
+    let Some(quantity) = incoming_observation.quantity else {
         return Err("validated IPAM quantity is present".into());
     };
     assert_eq!(quantity.value(), 256);
     assert!(matches!(
-        assess(observation),
+        assess(incoming_observation),
         Assessment::Match {
             decision: CostDecision::Unpriced { .. },
             ..
@@ -1029,22 +1039,24 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     let rejected = assess_inventory_report(&rejected_inputs)?;
     assert_eq!(rejected.items().len(), 1);
 
-    let Some(endpoint_input) = inputs.get(1).copied() else {
+    let Some(present_endpoint_input) = inputs.get(1).copied() else {
         return Err("endpoint input exists".into());
     };
-    let duplicate_endpoint = assess_inventory_report(&[endpoint_input, endpoint_input])?;
+    let duplicate_endpoint =
+        assess_inventory_report(&[present_endpoint_input, present_endpoint_input])?;
     let mut other_account_endpoint = endpoint.clone();
     other_account_endpoint.key.account = AccountId::parse("210987654321")?;
-    let mut other_account_options = endpoint_input.options;
+    let mut other_account_options = present_endpoint_input.options;
     if let Some(scope) = other_account_options.endpoint_scope.as_mut() {
         scope.account = "210987654321";
     }
     let other_account_input = NetworkInventoryInput {
         resource: &other_account_endpoint,
         options: other_account_options,
-        ..endpoint_input
+        ..present_endpoint_input
     };
-    let distinct_accounts = assess_inventory_report(&[endpoint_input, other_account_input])?;
+    let distinct_accounts =
+        assess_inventory_report(&[present_endpoint_input, other_account_input])?;
     let Some(ipam_input_for_retention) = inputs.first().copied() else {
         return Err("IPAM input exists".into());
     };
@@ -1070,10 +1082,10 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         }] if quantity.value() == 256
     ));
 
-    let Some(ipam_input) = inputs.first().copied() else {
+    let Some(present_ipam_input) = inputs.first().copied() else {
         return Err("IPAM input is present".into());
     };
-    let duplicate_ipam = assess_inventory_report(&[ipam_input, ipam_input])?;
+    let duplicate_ipam = assess_inventory_report(&[present_ipam_input, present_ipam_input])?;
     assert_eq!(duplicate_ipam.items().len(), 1);
     assert_eq!(duplicate_ipam.priced_total_micro_usd(), 0);
     assert!(matches!(

@@ -228,9 +228,9 @@ fn target_mode(mode: inventory_core::catalog::runtime::RelationTargetMode) -> u8
 }
 
 fn length(hash: &mut Sha256, value: usize) -> Result<(), StoreError> {
-    let value = u32::try_from(value)
+    let converted_value = u32::try_from(value)
         .map_err(|_| StoreError::Invalid("relationship authority exceeds encoding bounds"))?;
-    hash.update(value.to_le_bytes());
+    hash.update(converted_value.to_le_bytes());
     Ok(())
 }
 

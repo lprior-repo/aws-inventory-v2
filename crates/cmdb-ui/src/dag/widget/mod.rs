@@ -413,6 +413,7 @@ impl DagView {
         self.redraw(cx);
     }
 
+    #[must_use]
     pub fn selected_node(&self) -> Option<&DagNode> {
         self.selection.and_then(|index| self.graph.node(index))
     }
@@ -421,12 +422,13 @@ impl DagView {
         self.selected_node().map(DagNode::id)
     }
 
+    #[must_use]
     pub fn selected_edge(&self) -> Option<usize> {
         self.selected_edge
     }
 
     pub fn select_edge(&mut self, cx: &mut Cx, slot: Option<usize>) {
-        self.selected_key = slot.and_then(|slot| self.edge_key(slot));
+        self.selected_key = slot.and_then(|inner_slot| self.edge_key(inner_slot));
         if self.selected_edge != slot {
             self.selected_edge = slot;
             self.redraw(cx);
@@ -460,6 +462,7 @@ impl DagView {
         })
     }
 
+    #[must_use]
     pub fn edge_detail(&self, slot: usize) -> Option<EdgeDetail> {
         let key = self.edge_key(slot)?;
         let layout = self.dag.edges().get(slot)?;
@@ -490,6 +493,7 @@ impl DagView {
             .then(|| node.id().to_owned())
     }
 
+    #[must_use]
     pub fn edge_at(&self, abs: DVec2) -> Option<usize> {
         if let Some(slot) = self.chip_at(abs) {
             return Some(slot);
@@ -511,7 +515,7 @@ impl DagView {
                 let emphasized =
                     self.edge_render_emphasized(edge.from, edge.to, chosen, on_path, highlighted);
                 let steps = edge_hit::rendered_steps(
-                    dvec2(end.x - start.x, end.y - start.y).length(),
+                    end.distance(&start),
                     bend,
                     detailed,
                     overview,
@@ -524,13 +528,13 @@ impl DagView {
 
     pub fn select_id(&mut self, cx: &mut Cx, id: &str) -> bool {
         let node = self.graph.index_of(id);
-        let Some(node) = node else {
+        let Some(present_node) = node else {
             return false;
         };
-        if self.selection == Some(node) {
+        if self.selection == Some(present_node) {
             return false;
         }
-        self.selection = Some(node);
+        self.selection = Some(present_node);
         self.flow_changed(cx);
         self.redraw(cx);
         true
@@ -563,10 +567,12 @@ impl DagView {
         }
     }
 
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.dag.node_count()
     }
 
+    #[must_use]
     pub fn displayed_resources_and_links(&self) -> (usize, usize) {
         let resource = |index| {
             self.graph.node(index).is_some_and(|node| {
@@ -588,20 +594,24 @@ impl DagView {
         (resources, links)
     }
 
+    #[must_use]
     pub fn edge_count(&self) -> usize {
         self.graph.edges().len()
     }
 
+    #[must_use]
     pub fn back_edge_count(&self) -> usize {
         self.dag.back_edges()
     }
 
+    #[must_use]
     pub fn dropped_nodes(&self) -> usize {
         self.graph
             .dropped_nodes()
             .saturating_add(self.dag.dropped_nodes())
     }
 
+    #[must_use]
     pub fn dropped_edges(&self) -> usize {
         self.graph
             .dropped_edges()

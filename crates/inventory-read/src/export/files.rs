@@ -25,17 +25,17 @@ impl Paths {
         let parent = output
             .parent()
             .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
+            .unwrap_or_else(|| Path::new("."));
         let directory = tokio::fs::canonicalize(parent).await?;
-        let output = directory.join(name);
-        let identity = output
+        let next_output = directory.join(name);
+        let identity = next_output
             .to_str()
             .ok_or(ReadError::ExportOptions("output path must be UTF-8"))?
             .to_owned();
-        let partial = suffix(&output, ".partial");
-        let checkpoint = suffix(&output, ".checkpoint.cbor");
+        let partial = suffix(&next_output, ".partial");
+        let checkpoint = suffix(&next_output, ".checkpoint.cbor");
         Ok(Self {
-            output,
+            output: next_output,
             live_partial: partial,
             snapshot_partial: None,
             checkpoint,

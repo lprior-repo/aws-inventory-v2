@@ -98,8 +98,8 @@ fn missing_member_targets_and_non_string_arn_payloads_fail_compilation() -> Test
     assert_eq!(shape, "n#Input");
     assert!(matches!(cause, CompileError::Target(name) if name == "Zulu"));
     let malformed = MODEL.replace("\"template\":\"thing/{id}\"", "\"template\":42");
-    let (shape, cause) = shape_failure(&malformed, "Zulu\nAlpha\n")?;
-    assert_eq!(shape, "n#Thing");
-    assert!(matches!(cause, CompileError::Trait(name) if name == "aws.api#arn"));
+    let (resolved_shape, resolved_cause) = shape_failure(&malformed, "Zulu\nAlpha\n")?;
+    assert_eq!(resolved_shape, "n#Thing");
+    assert!(matches!(resolved_cause, CompileError::Trait(name) if name == "aws.api#arn"));
     Ok(())
 }

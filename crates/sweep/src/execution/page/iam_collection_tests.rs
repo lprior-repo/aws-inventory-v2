@@ -51,8 +51,8 @@ fn lambda_alias_and_version_pages_resume_with_the_current_function_binding() -> 
             &IdentityPlan::Arn(Box::new([field(&catalog, identity)?]))
         );
         assert!(plan.bindings().iter().any(|binding| binding.path.as_ref() == [name]
-            && matches!(&binding.source, BindingSource::Operation {service, operation, path}
-                if service.as_ref() == "lambda" && operation.as_ref() == "ListFunctions" && path.as_ref() == [name])));
+            && matches!(&binding.source, BindingSource::Operation {service, operation: next_operation, path}
+                if service.as_ref() == "lambda" && next_operation.as_ref() == "ListFunctions" && path.as_ref() == [name])));
         let page = plan.pagination();
         assert_eq!(page.page_size.as_ref().map(|size| size.max), Some(50));
         let base = merge_input(
@@ -123,16 +123,16 @@ fn packaged_collection_keeps_role_ownership_and_content_restrictions_explicit() 
             "POLICY_OF",
         ),
     ] {
-        let path = field(&catalog, path)?;
-        let target = field(&catalog, target)?;
+        let resolved_path = field(&catalog, path)?;
+        let resolved_target = field(&catalog, target)?;
         assert!(catalog.relationships().iter().any(|rule| {
             rule.source_kind.as_str() == source_kind
                 && rule.scope == RelationScope::Account
                 && rule.source == source
-                && rule.source_path.as_ref() == [path]
+                && rule.source_path.as_ref() == [resolved_path]
                 && rule.relation.as_str() == relation
                 && rule.target_kind.as_str() == "AWS::IAM::Role"
-                && rule.target_path.as_ref() == [target]
+                && rule.target_path.as_ref() == [resolved_target]
         }));
     }
     let roles = field(&catalog, "RoleName")?;
@@ -141,8 +141,8 @@ fn packaged_collection_keeps_role_ownership_and_content_restrictions_explicit() 
             .lookup("iam", operation)
             .ok_or("missing owner-bound IAM plan")?;
         assert!(plan.bindings().iter().any(|binding| binding.path.as_ref() == [roles]
-            && matches!(&binding.source, BindingSource::Operation {service, operation, path}
-                if service.as_ref() == "iam" && operation.as_ref() == "ListRoles" && path.as_ref() == [roles])));
+            && matches!(&binding.source, BindingSource::Operation {service, operation: next_operation, path}
+                if service.as_ref() == "iam" && next_operation.as_ref() == "ListRoles" && path.as_ref() == [roles])));
     }
     let trust = field(&catalog, "AssumeRolePolicyDocument")?;
     for operation in ["ListRoles", "GetRole"] {

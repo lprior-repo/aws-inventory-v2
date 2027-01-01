@@ -2,6 +2,7 @@ pub const DEFAULT_JOBS: usize = 2;
 
 const MAX_JOBS: usize = 8;
 
+#[must_use]
 pub fn valid_jobs(jobs: usize) -> bool {
     (1..=MAX_JOBS).contains(&jobs)
 }

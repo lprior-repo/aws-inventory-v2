@@ -12,12 +12,12 @@ use sqlx::{PgConnection, Postgres, SqlSafeStr, Transaction, postgres::PgCopyIn};
 const FLUSH_BYTES: usize = 65_536;
 
 pub(super) fn kind_stage(table: &SqlName) -> Result<String, StoreError> {
-    let table = table.as_str();
-    if table.len() <= MAX_SQL_NAME_BYTES.saturating_sub("stg_".len()) {
-        Ok(format!("stg_{table}"))
+    let inner_table = table.as_str();
+    if inner_table.len() <= MAX_SQL_NAME_BYTES.saturating_sub("stg_".len()) {
+        Ok(format!("stg_{inner_table}"))
     } else {
         let mut hex = [0; 56];
-        let suffix = base16ct::lower::encode_str(&Sha224::digest(table.as_bytes()), &mut hex)
+        let suffix = base16ct::lower::encode_str(&Sha224::digest(inner_table.as_bytes()), &mut hex)
             .map_err(|_| StoreError::Invalid("PostgreSQL staging name exceeds length limit"))?;
         Ok(format!("stg:{suffix}"))
     }
@@ -63,21 +63,21 @@ async fn send<T>(
     let mut buffer = Vec::new();
     binary::reserve(&mut buffer, FLUSH_BYTES)?;
     buffer.extend_from_slice(binary::HEADER);
-    let (copy, mut buffer) = stream::iter(rows.iter().map(Ok))
-        .try_fold((copy, buffer), |(copy, mut buffer), row| {
-            let encoded = encode(&mut buffer, row);
+    let (copy_iter, mut buffer_iter) = stream::iter(rows.iter().map(Ok))
+        .try_fold((copy, buffer), |(item_copy, mut item_buffer), row| {
+            let encoded = encode(&mut item_buffer, row);
             async move {
                 encoded?;
-                if buffer.len() >= FLUSH_BYTES {
-                    copy.send(buffer.as_slice()).await?;
-                    buffer.clear();
+                if item_buffer.len() >= FLUSH_BYTES {
+                    item_copy.send(item_buffer.as_slice()).await?;
+                    item_buffer.clear();
                 }
-                Ok::<_, StoreError>((copy, buffer))
+                Ok::<_, StoreError>((item_copy, item_buffer))
             }
         })
         .await?;
-    binary::reserve(&mut buffer, binary::TRAILER.len())?;
-    buffer.extend_from_slice(&binary::TRAILER);
-    copy.send(buffer.as_slice()).await?;
+    binary::reserve(&mut buffer_iter, binary::TRAILER.len())?;
+    buffer_iter.extend_from_slice(&binary::TRAILER);
+    copy_iter.send(buffer_iter.as_slice()).await?;
     Ok(())
 }

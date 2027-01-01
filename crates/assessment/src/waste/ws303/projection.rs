@@ -38,6 +38,7 @@ record! {
 }
 
 impl Assessment {
+    #[must_use]
     pub fn subject_key(&self) -> &[u8] {
         let (subject, _) = self.subject_key.split_at(usize::from(self.subject_key_len));
         subject
@@ -188,8 +189,8 @@ fn decimal_usd_micros(text: &str) -> Result<u64, ProjectionError> {
     micros = micros
         .checked_mul(1_000_000)
         .ok_or(ProjectionError::AmountMismatch)?;
-    if let Some(decimal) = decimal {
-        let fraction_start = decimal
+    if let Some(present_decimal) = decimal {
+        let fraction_start = present_decimal
             .checked_add(1)
             .ok_or(ProjectionError::AmountMismatch)?;
         let fraction = bytes

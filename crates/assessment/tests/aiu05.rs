@@ -752,8 +752,8 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let total = &generated.total;
     let mut expected_total = [0usize; 7];
     for row in &expected_by_service {
-        for (total, value) in expected_total.iter_mut().zip(row) {
-            *total += value;
+        for (current_total, value) in expected_total.iter_mut().zip(row) {
+            *current_total += value;
         }
     }
     let [
@@ -805,9 +805,9 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         if total.denominator == 0 {
             assert_eq!(rate, None);
         } else {
-            let rate = rate.ok_or("generated total rate missing")?;
+            let resolved_rate = rate.ok_or("generated total rate missing")?;
             assert_eq!(
-                (rate.numerator, rate.denominator),
+                (resolved_rate.numerator, resolved_rate.denominator),
                 (numerator, *expected_denominator)
             );
         }
@@ -879,7 +879,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             );
         }
     }
-    for (index, service) in generated_services.iter().enumerate() {
+    for (index, current_service) in generated_services.iter().enumerate() {
         let expected = expected_by_service
             .get(index)
             .ok_or("bounded service oracle missing")?;
@@ -895,21 +895,24 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         let actual = generated
             .services
             .iter()
-            .find(|row| &row.service == service);
+            .find(|row| &row.service == current_service);
         if *expected_service_denominator == 0 {
             assert!(actual.is_none());
             continue;
         }
-        let actual = actual.ok_or("generated service aggregate missing")?;
-        assert_eq!(actual.counts.denominator, *expected_service_denominator);
+        let resolved_actual = actual.ok_or("generated service aggregate missing")?;
+        assert_eq!(
+            resolved_actual.counts.denominator,
+            *expected_service_denominator
+        );
         assert_eq!(
             (
-                actual.counts.known,
-                actual.counts.inferred,
-                actual.counts.conflicting,
-                actual.counts.unmapped,
-                actual.counts.unavailable,
-                actual.counts.not_assigned
+                resolved_actual.counts.known,
+                resolved_actual.counts.inferred,
+                resolved_actual.counts.conflicting,
+                resolved_actual.counts.unmapped,
+                resolved_actual.counts.unavailable,
+                resolved_actual.counts.not_assigned
             ),
             (
                 *expected_service_known,
@@ -928,7 +931,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             (CoverageClass::Unavailable, *expected_service_unavailable),
             (CoverageClass::NotAssigned, *expected_service_not_assigned),
         ] {
-            let rate = actual
+            let rate = resolved_actual
                 .counts
                 .rate(class)
                 .ok_or("generated nonempty rate missing")?;

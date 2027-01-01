@@ -86,7 +86,7 @@ fn capture(
     kinds: Vec<(&str, Presence)>,
     resources: Vec<(ResourceKey, Resource)>,
 ) -> Result<Capture, Box<dyn Error>> {
-    let kinds: BTreeMap<Kind, Presence> = kinds
+    let inner_kinds: BTreeMap<Kind, Presence> = kinds
         .into_iter()
         .map(
             |(kind, presence)| -> Result<(Kind, Presence), Box<dyn Error>> {
@@ -95,7 +95,7 @@ fn capture(
         )
         .collect::<Result<_, Box<dyn Error>>>()?;
     let mut services = BTreeMap::new();
-    for kind in kinds.keys() {
+    for kind in inner_kinds.keys() {
         if let Some(service) = canonical_service(kind.as_str()) {
             services.insert(kind.clone(), ServiceId::parse(service)?);
         }
@@ -103,7 +103,7 @@ fn capture(
     Ok(Capture {
         reproduction,
         scopes: scopes.into_iter().collect(),
-        kinds,
+        kinds: inner_kinds,
         services,
         resources: resources.into_iter().collect(),
     })
@@ -755,11 +755,14 @@ proptest! {
         prop_assert!(delta.unproven.is_empty());
 
         for kind in [EC2_KIND, S3_KIND] {
-            let kind = Kind::parse(kind).map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let count = |capture: &Capture| capture.resources.keys().filter(|key| key.kind == kind).count() as i64;
-            let change = count(&head) - count(&base);
+            let parsed_kind = Kind::parse(kind).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let count = |capture: &Capture| -> Result<i64, TestCaseError> {
+                i64::try_from(capture.resources.keys().filter(|key| key.kind == parsed_kind).count())
+                    .map_err(|error| TestCaseError::fail(error.to_string()))
+            };
+            let change = count(&head)? - count(&base)?;
             let expected = if change == 0 { KindDelta::Unchanged } else { KindDelta::Changed(change) };
-            prop_assert_eq!(delta.kinds.get(&kind).copied(), Some(expected));
+            prop_assert_eq!(delta.kinds.get(&parsed_kind).copied(), Some(expected));
         }
     }
 }

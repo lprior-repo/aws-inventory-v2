@@ -24,20 +24,23 @@ struct Workspace {
 
 impl Workspace {
     fn resolve(records: Option<&str>, view: Option<&str>) -> Self {
-        let records = match records {
+        let inner_records = match records {
             Some("all") => Records::All,
             Some("checks") => Records::Checks,
             _ => Records::DeployedOnly,
         };
-        let view = match view {
-            Some("estate-12k") if records == Records::All => StartView::EstateSample,
+        let inner_view = match view {
+            Some("estate-12k") if inner_records == Records::All => StartView::EstateSample,
             Some("estate" | "estate-12k") => StartView::Estate,
             Some("inventory") => StartView::Inventory,
             Some("overview") => StartView::Overview,
-            _ if records == Records::DeployedOnly => StartView::Overview,
+            _ if inner_records == Records::DeployedOnly => StartView::Overview,
             _ => StartView::Inventory,
         };
-        Self { records, view }
+        Self {
+            records: inner_records,
+            view: inner_view,
+        }
     }
 
     fn initial_class(self) -> RecordClass {
@@ -66,10 +69,12 @@ fn workspace() -> Workspace {
     })
 }
 
+#[must_use]
 pub fn deployed_only() -> bool {
     workspace().records == Records::DeployedOnly
 }
 
+#[must_use]
 pub fn start_view() -> StartView {
     workspace().view
 }

@@ -19,13 +19,13 @@ pub(super) async fn enrich_graph(
         .rows_for_keys(&keys)
         .await
         .map_err(|error| error.to_string())?;
-    let mut rows = rows.into_iter().peekable();
+    let mut rows_iter = rows.into_iter().peekable();
     graph
         .nodes
         .iter_mut()
         .zip(keys)
         .try_for_each(|(node, key)| {
-            if let Some(stored) = rows.next_if(|stored| stored.key == key) {
+            if let Some(stored) = rows_iter.next_if(|stored| stored.key == key) {
                 apply_resource_row(node, stored)?;
             }
             Ok::<_, String>(())
@@ -191,12 +191,12 @@ pub(super) async fn prepare_class(
         }
     })
     .await;
-    let pass = pass.map_err(|_| timed_out(limit))??;
+    let resolved_pass = pass.map_err(|_| timed_out(limit))??;
     tokio::time::timeout(timeouts.refresh, snapshot.finish())
         .await
         .map_err(|_| timed_out(timeouts.refresh))?
         .map_err(|error| error.to_string())?;
-    Ok(pass)
+    Ok(resolved_pass)
 }
 
 async fn reclassify(
@@ -209,7 +209,7 @@ async fn reclassify(
     let supplemental = super::extra_edges::Snapshot::load()?;
     let mut deployed = Deployed::classify(snapshot, rule, revision, &supplemental).await?;
     report_timing("classify", start);
-    let start = std::time::Instant::now();
+    let next_start = std::time::Instant::now();
     let (estate, error) = if matches!(
         class,
         crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
@@ -225,7 +225,7 @@ async fn reclassify(
         deployed.select_class(snapshot, class).await?;
         result
     };
-    report_timing("rows_and_edges", start);
+    report_timing("rows_and_edges", next_start);
     if error.is_some() {
         deployed.invalidate_generation();
     }
@@ -280,10 +280,10 @@ fn following_page(
     let page_size = usize::try_from(remaining)
         .unwrap_or(usize::MAX)
         .min(PAGE_LIMIT);
-    for (source, row) in deployed.matching_indexed(filter, source) {
+    for (current_source, row) in deployed.matching_indexed(filter, source) {
         if rows.len() == page_size {
             if remaining > u64::try_from(page_size).unwrap_or(u64::MAX) {
-                next = Some(source);
+                next = Some(current_source);
             }
             break;
         }
@@ -329,7 +329,7 @@ pub(super) async fn query_graph(
 ) -> WorkerEvent {
     if let Some(error) = &state.portable_rejection {
         return match node {
-            Some(node) => scoped_graph_failure(&node, error.message.clone()),
+            Some(present_node) => scoped_graph_failure(&present_node, error.message.clone()),
             None => WorkerEvent::Graph {
                 graph: Graph::default(),
                 error: Some(error.message.clone()),
@@ -343,10 +343,10 @@ pub(super) async fn query_graph(
         };
     };
     let event = match node {
-        Some(node) => {
+        Some(present_node) => {
             source
                 .graph
-                .expand_with_database(&source.database, node, wiring)
+                .expand_with_database(&source.database, present_node, wiring)
                 .await
         }
         None => source.graph.refresh_with_database(&source.database).await,
@@ -575,10 +575,13 @@ mod tests {
                 .await?;
             let changed = prepare_refresh(&state).await?;
             let (new, _) = apply_refresh(&mut state, Filter::default(), Ok(changed));
-            let WorkerEvent::Snapshot { rows, .. } = new else {
+            let WorkerEvent::Snapshot {
+                rows: next_rows, ..
+            } = new
+            else {
                 return Err("missing updated snapshot".into());
             };
-            let latest = rows.first().ok_or("missing updated row")?;
+            let latest = next_rows.first().ok_or("missing updated row")?;
             assert_eq!(latest.content_hash, original.content_hash);
             assert_ne!(latest.record_bytes, original.record_bytes);
             assert_eq!(latest.record_bytes, Some(replacement.as_bytes().len()));
@@ -596,11 +599,17 @@ mod tests {
                 .execute(&pool)
                 .await?;
             let recovered = prepare_refresh(&state).await?;
-            let (new, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
-            let WorkerEvent::Snapshot { rows, .. } = new else {
+            let (next_new, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
+            let WorkerEvent::Snapshot {
+                rows: pending_rows, ..
+            } = next_new
+            else {
                 return Err("missing restored snapshot".into());
             };
-            assert_eq!(rows.first().map(|row| row.name.as_str()), Some("restored"));
+            assert_eq!(
+                pending_rows.first().map(|row| row.name.as_str()),
+                Some("restored")
+            );
             pool.close().await;
             drop(state);
             fixture.finish().await
@@ -681,9 +690,9 @@ mod tests {
             }).await??;
             let recovered = prepare_refresh(&state).await?;
             assert!(matches!(recovered, PreparedRefresh::Reclassified(_)));
-            let (snapshot, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
+            let (next_snapshot, _) = apply_refresh(&mut state, Filter::default(), Ok(recovered));
             assert!(matches!(
-                snapshot,
+                next_snapshot,
                 WorkerEvent::Snapshot {
                     total: 1,
                     error: None,
@@ -707,8 +716,9 @@ mod tests {
 
         let (first, total, next) = first_page(&deployed, &filter);
         assert_eq!((first.len(), total, next), (PAGE_LIMIT, 601, Some(1000)));
-        let (last, next) = following_page(&deployed, &filter, next.unwrap_or(usize::MAX), 101);
-        assert_eq!((last.len(), next), (101, None));
+        let (last, inner_next) =
+            following_page(&deployed, &filter, next.unwrap_or(usize::MAX), 101);
+        assert_eq!((last.len(), inner_next), (101, None));
         let ids: Vec<_> = first
             .iter()
             .chain(&last)

@@ -87,6 +87,7 @@ impl ComparisonSource {
         })
     }
 
+    #[must_use]
     pub fn source_key(&self) -> SourceKey<'_> {
         SourceKey {
             repository: &self.repository,
@@ -95,6 +96,7 @@ impl ComparisonSource {
         }
     }
 
+    #[must_use]
     pub fn kind(&self) -> SourceKind {
         self.kind
     }
@@ -130,6 +132,7 @@ record! {
 }
 
 impl<'a> PropertyComparison<'a> {
+    #[must_use]
     pub fn source_key(&self) -> Option<SourceKey<'_>> {
         match self.source_association.as_ref() {
             DeclarationSourceAssociation::SourceLinked { source } => Some(source.source_key()),
@@ -174,6 +177,7 @@ impl ConfigComparisonCounts {
 pub struct CloudFormationReadOnlyOptIn(());
 
 impl CloudFormationReadOnlyOptIn {
+    #[must_use]
     pub const fn explicitly_allow() -> Self {
         Self(())
     }
@@ -195,6 +199,7 @@ impl std::fmt::Debug for DeploymentScopedPreview<'_> {
 }
 
 impl<'a> DeploymentScopedPreview<'a> {
+    #[must_use]
     pub fn from_unbound_input(input: DeclaredConfigPreviewInput<'a>) -> Self {
         Self {
             input: Some(input),
@@ -202,6 +207,7 @@ impl<'a> DeploymentScopedPreview<'a> {
         }
     }
 
+    #[must_use]
     pub fn from_cloudformation_capture(capture: CloudFormationTemplateCapture) -> Self {
         Self {
             input: None,
@@ -434,10 +440,10 @@ fn compare_declared_preview_set<'a>(
         comparison.source_association = Arc::clone(&association);
         source_associations.push(association);
     }
-    let source_associations = source_associations.into_boxed_slice();
+    let inner_source_associations = source_associations.into_boxed_slice();
     Ok(ConfigComparisonReport {
         comparisons: comparisons.into_boxed_slice(),
-        source_associations,
+        source_associations: inner_source_associations,
         counts,
     })
 }
@@ -515,11 +521,13 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
     let mut identities = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
     for (index, (preview, endpoint)) in previews.iter().zip(endpoints).enumerate() {
         let resource_id = match capture {
-            Some(capture) => captured_resource_id(Some(capture), preview.declaration_id()),
+            Some(present_capture) => {
+                captured_resource_id(Some(present_capture), preview.declaration_id())
+            }
             None => identity_exact_id(preview.identity().authority()),
         };
-        if let Some(resource_id) = resource_id {
-            identities.push((*endpoint, resource_id, index));
+        if let Some(present_resource_id) = resource_id {
+            identities.push((*endpoint, present_resource_id, index));
         }
     }
     identities.sort_unstable_by(
@@ -646,7 +654,7 @@ fn resolve_preview_observation<'a>(
         }
         DeploymentScopeDecision::Matches => {}
     }
-    let source_id = match (source_id, captured_identity, preview.identity().authority()) {
+    let inner_source_id = match (source_id, captured_identity, preview.identity().authority()) {
         (Some(id), _, _) => id,
         (None, true, _) => {
             return PreviewObservation::Unknown(
@@ -682,7 +690,7 @@ fn resolve_preview_observation<'a>(
             );
         }
     };
-    if declaration_endpoint.id() != source_id {
+    if declaration_endpoint.id() != inner_source_id {
         return PreviewObservation::Unknown(
             None,
             ComparisonUnknownReason::DeclarationIdentityMismatch,
@@ -701,7 +709,7 @@ fn resolve_preview_observation<'a>(
     let Some(observation) = matching.next() else {
         let reason = if observations
             .iter()
-            .any(|observation| observation.key().id.as_str() == source_id)
+            .any(|observation| observation.key().id.as_str() == inner_source_id)
         {
             ComparisonUnknownReason::DeclarationIdentityMismatch
         } else {
@@ -729,11 +737,12 @@ fn compare_observation_property<'a>(
 ) -> Result<PropertyComparison<'a>, ConfigComparisonError> {
     let declared = configuration.property(property)?;
     let endpoint = observation_endpoint(observation);
-    let identity_matches = endpoint.is_some_and(|endpoint| {
-        decision::declaration_endpoint_admitted(declaration_endpoint == endpoint, true)
+    let identity_matches = endpoint.is_some_and(|inner_endpoint| {
+        decision::declaration_endpoint_admitted(declaration_endpoint == inner_endpoint, true)
     });
-    let scope_state = endpoint.map(|endpoint| index.neighborhood(endpoint).scope_state());
-    let reference_state = endpoint.map(|endpoint| index.reference_state(endpoint));
+    let scope_state =
+        endpoint.map(|inner_endpoint| index.neighborhood(inner_endpoint).scope_state());
+    let reference_state = endpoint.map(|inner_endpoint| index.reference_state(inner_endpoint));
     let reference_complete = reference_state == Some(ReferenceState::Complete);
     let scope_complete = scope_state == Some(ScopeState::Complete);
     let result = if !identity_matches {

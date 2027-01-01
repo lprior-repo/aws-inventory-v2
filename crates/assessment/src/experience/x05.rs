@@ -23,6 +23,7 @@ use std::{
     io::{self, BufRead, Write},
 };
 
+#[must_use]
 pub fn catalog_digest(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
 }
@@ -128,6 +129,7 @@ impl Counts {
         bump(total)
     }
 
+    #[must_use]
     pub const fn cli_counts(&self) -> BoundaryCounts {
         BoundaryCounts {
             deployed: self.deployed,
@@ -213,8 +215,8 @@ impl Row {
             id: ResourceId::parse(&self.id).map_err(|_| PortableError::InvalidRow("id"))?,
         };
         let mut tags = crate::try_vec_exact(self.tags.len(), PortableError::AllocationFailed)?;
-        tags.extend(self.tags.iter().map(|(key, value)| ResourceTag {
-            key: key.clone(),
+        tags.extend(self.tags.iter().map(|(item_key, value)| ResourceTag {
+            key: item_key.clone(),
             value: value.clone(),
         }));
         let tag_observation = self
@@ -331,9 +333,10 @@ pub fn select_rows(
         };
         let evidence =
             if Evidence::observes(&row.kind) || inventory_deployment::needs_evidence(&row.kind) {
-                record_bytes(&row.record_cbor_hex, &mut scratch)
-                    .map(|bytes| observed.evidence.provenance(row.stored(bytes), catalog))
-                    .unwrap_or_default()
+                record_bytes(&row.record_cbor_hex, &mut scratch).map_or_else(
+                    |_| EvidenceProvenance::default(),
+                    |bytes| observed.evidence.provenance(row.stored(bytes), catalog),
+                )
             } else {
                 EvidenceProvenance::default()
             };

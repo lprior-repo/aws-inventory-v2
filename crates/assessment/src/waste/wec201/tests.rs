@@ -149,11 +149,11 @@ fn stopped_charged_evidence_with_incomplete_inventory_is_not_assessed() {
         c,
         Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
     );
-    let mut evidence = stopped(None, None, Some(10));
-    evidence.attachment_inventory_complete = false;
-    let c = classify(CheckId::StoppedWithAttachedCharges, &evidence, &T);
+    let mut next_evidence = stopped(None, None, Some(10));
+    next_evidence.attachment_inventory_complete = false;
+    let next_c = classify(CheckId::StoppedWithAttachedCharges, &next_evidence, &T);
     assert_eq!(
-        c,
+        next_c,
         Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
     );
 }
@@ -264,20 +264,20 @@ fn stopped_requires_duration_strictly_over_24_hours() {
         classify(CheckId::StoppedWithAttachedCharges, &evidence, &T),
         Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
     );
-    let evidence = Ec2Evidence {
+    let next_evidence = Ec2Evidence {
         stopped_duration_hours: Some(25),
         ..stopped(Some(100), Some(10), None)
     };
     assert_eq!(
-        classify(CheckId::StoppedWithAttachedCharges, &evidence, &T),
+        classify(CheckId::StoppedWithAttachedCharges, &next_evidence, &T),
         Classification::FindingUnpriced
     );
-    let evidence = Ec2Evidence {
+    let halt_evidence = Ec2Evidence {
         stopped_duration_hours: Some(-1),
         ..stopped(Some(100), Some(10), None)
     };
     assert_eq!(
-        classify(CheckId::StoppedWithAttachedCharges, &evidence, &T),
+        classify(CheckId::StoppedWithAttachedCharges, &halt_evidence, &T),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     assert_eq!(
@@ -716,15 +716,17 @@ fn downsize_requires_and_names_the_proven_target_type() {
             target_instance_type,
             ..proven
         };
-        let items = run_slice(&[subject(identity, invalid)], &T);
-        assert_eq!(items.len(), 1);
-        let Some(item) = items.first() else { return };
+        let next_items = run_slice(&[subject(identity, invalid)], &T);
+        assert_eq!(next_items.len(), 1);
+        let Some(present_item) = next_items.first() else {
+            return;
+        };
         assert_eq!(
-            item.classification,
+            present_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingTargetInstanceType)
         );
-        assert_eq!(item.priced_component, None);
-        assert_eq!(item.guidance, None);
+        assert_eq!(present_item.priced_component, None);
+        assert_eq!(present_item.guidance, None);
         assert_eq!(
             cleanup_guidance(CheckId::LowPeakCpuMemoryHeadroom, &invalid),
             None

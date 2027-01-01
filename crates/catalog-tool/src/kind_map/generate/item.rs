@@ -50,20 +50,22 @@ fn selected<'a>(
     let output = model
         .side_root(operation, "output")
         .ok_or("kind: output absent")?;
-    let aggregate = path.map_or(Ok(output), |path| model.resolve_path_from(output, path))?;
-    let aggregate = match &plan.items {
+    let aggregate = path.map_or(Ok(output), |resolved_path| {
+        model.resolve_path_from(output, resolved_path)
+    })?;
+    let inner_aggregate = match &plan.items {
         Some(ItemSelector::Nested(nested)) => {
             let parent = model.unwrap_aggregates(aggregate)?;
             model.resolve_path_from(parent, nested.items.as_str())?
         }
         _ => aggregate,
     };
-    let item = model.unwrap_aggregates(aggregate)?;
+    let item = model.unwrap_aggregates(inner_aggregate)?;
     let resource = if matches!(shape_type(item.value), Some("structure" | "union")) {
         strip_suffix(name(item.id))
     } else {
-        path.and_then(|path| path.rsplit('.').next())
-            .map_or(name(aggregate.id), |path| path)
+        path.and_then(|item_path| item_path.rsplit('.').next())
+            .map_or_else(|| name(inner_aggregate.id), |item_path| item_path)
     };
     Ok((item, resource))
 }
@@ -93,8 +95,11 @@ fn selected_path<'a>(
 fn strip_suffix(name: &str) -> &str {
     ["Summary", "Description", "Info", "Entry", "Item", "Detail"]
         .into_iter()
-        .find_map(|suffix| name.strip_suffix(suffix).filter(|name| !name.is_empty()))
-        .map_or(name, |name| name)
+        .find_map(|suffix| {
+            name.strip_suffix(suffix)
+                .filter(|item_name| !item_name.is_empty())
+        })
+        .map_or(name, |item_name| item_name)
 }
 
 fn display<'a>(model: &Model<'_>, item: ShapeRef<'a>, resource: &str) -> Option<&'a str> {

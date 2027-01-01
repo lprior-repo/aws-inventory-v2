@@ -109,7 +109,12 @@ fn consuming_graph_edges_keeps_first_seen_node_order_and_edge_metadata() -> Resu
     assert_eq!(graph.edges[0].label, "owns");
     assert_eq!(graph.edges[1].label, "uses");
     assert_eq!(graph.edges[2].label, "owns");
-    assert!(graph.edges.iter().all(|edge| edge.provenance == "stored"));
+    assert!(
+        graph
+            .edges
+            .iter()
+            .all(|item_edge| item_edge.provenance == "stored")
+    );
     Ok(())
 }
 

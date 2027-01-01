@@ -32,6 +32,40 @@ fn assert_target(record: &Record) -> TestResult {
 }
 
 #[test]
+fn borrowed_catalog_projections_never_coerce_scalar_kinds() {
+    let raw: &[u8] = b"\xffA\xfe";
+    for value in [
+        ValueRef::Null,
+        ValueRef::Bool(true),
+        ValueRef::Bool(false),
+        ValueRef::Int(i64::MIN),
+        ValueRef::Int(0),
+        ValueRef::Int(i64::MAX),
+        ValueRef::Text(""),
+        ValueRef::Text("9223372036854775807"),
+        ValueRef::Bytes(b""),
+        ValueRef::Bytes(b"7"),
+        ValueRef::Bytes(raw),
+    ] {
+        assert_eq!(
+            value.as_text().is_some(),
+            matches!(value, ValueRef::Text(_))
+        );
+        assert_eq!(
+            value.as_bytes().is_some(),
+            matches!(value, ValueRef::Bytes(_))
+        );
+        assert_eq!(value.as_int().is_some(), matches!(value, ValueRef::Int(_)));
+        assert!(value.as_map().is_none());
+        assert!(value.as_list().is_none());
+    }
+    assert_eq!(ValueRef::Text("7").as_text(), Some("7"));
+    assert_eq!(ValueRef::Bytes(raw).as_bytes(), Some(raw));
+    assert_eq!(ValueRef::Int(i64::MIN).as_int(), Some(i64::MIN));
+    assert_eq!(ValueRef::Int(i64::MAX).as_int(), Some(i64::MAX));
+}
+
+#[test]
 fn adding_a_text_field_splices_canonical_entries_in_key_order() -> TestResult {
     let first = FieldId::new(1)?;
     let middle = FieldId::new(3)?;
@@ -119,14 +153,20 @@ fn replace_text_field_preserves_siblings_and_checks_type_and_presence() -> TestR
             Key::Field(f2),
             Value::Text("arn:aws:lambda:us-east-1:123456789012:function:my-fn:$LATEST".into()),
         ),
-        (Key::Field(f3), Value::List(vec![Value::Int(1), Value::Int(2)])),
+        (
+            Key::Field(f3),
+            Value::List(vec![Value::Int(1), Value::Int(2)]),
+        ),
     ])))?;
     let shortened = "arn:aws:lambda:us-east-1:123456789012:function:my-fn";
     let updated = original.root().replace_text_field(f2, shortened)?;
     let expected = Record::encode(&Value::Map(BTreeMap::from([
         (Key::Field(f1), Value::Int(7)),
         (Key::Field(f2), Value::Text(shortened.into())),
-        (Key::Field(f3), Value::List(vec![Value::Int(1), Value::Int(2)])),
+        (
+            Key::Field(f3),
+            Value::List(vec![Value::Int(1), Value::Int(2)]),
+        ),
     ])))?;
     assert_eq!(updated.as_bytes(), expected.as_bytes());
     // Also exercise shrinking across the 23/24-byte CBOR length-header boundary.
@@ -135,10 +175,7 @@ fn replace_text_field_preserves_siblings_and_checks_type_and_presence() -> TestR
         tiny.root().get_field(f2)?,
         Some(ValueRef::Text("short"))
     ));
-    assert!(matches!(
-        tiny.root().get_field(f1)?,
-        Some(ValueRef::Int(7))
-    ));
+    assert!(matches!(tiny.root().get_field(f1)?, Some(ValueRef::Int(7))));
     assert!(matches!(
         original.root().replace_text_field(f1, "nope"),
         Err(RecordError::KindMismatch { .. })
@@ -276,12 +313,12 @@ fn list_ref_enforces_the_record_size_limit_and_one_definite_array() -> TestResul
     assert_eq!(largest.len(), crate::record::MAX_RECORD_BYTES);
     assert_eq!(ListRef::from_bytes(&largest)?.encoded_bytes()?, largest);
 
-    let mut encoder = minicbor::Encoder::new(Vec::new());
-    encoder
+    let mut next_encoder = minicbor::Encoder::new(Vec::new());
+    next_encoder
         .array(1)?
         .bytes(&vec![0; payload.saturating_add(1)])?;
     assert_eq!(
-        ListRef::from_bytes(&encoder.into_writer()).err(),
+        ListRef::from_bytes(&next_encoder.into_writer()).err(),
         Some(RecordError::SizeLimit)
     );
 
@@ -343,12 +380,12 @@ fn borrowed_map_encoder_canonicalizes_integer_width_and_rejects_unsupported_scal
     assert_eq!(canonical.as_bytes(), &[0xa1, 0x01, 0x01]);
 
     let f32_value = [0xa1, 0x01, 0xfa, 0, 0, 0, 0];
-    let map = super::super::MapRef::from_container_bytes(&f32_value, 32)?;
-    assert!(Record::from_map_ref(map).is_err());
+    let resolved_map = super::super::MapRef::from_container_bytes(&f32_value, 32)?;
+    assert!(Record::from_map_ref(resolved_map).is_err());
 
     let unknown_tag = [0xa1, 0x01, 0xd8, 0x63, 0x00];
-    let map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
-    assert!(Record::from_map_ref(map).is_err());
+    let record_map = super::super::MapRef::from_container_bytes(&unknown_tag, 32)?;
+    assert!(Record::from_map_ref(record_map).is_err());
     Ok(())
 }
 

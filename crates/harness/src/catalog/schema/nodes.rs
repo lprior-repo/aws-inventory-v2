@@ -88,11 +88,12 @@ impl Traversal<'_> {
 
     fn merged_target(&self, node: &Value, reference: &str) -> Result<Value, HarnessError> {
         let mut merged = target(self.root, reference)?.clone();
-        if let (Some(merged_map), Some(original)) = (merged.as_object_mut(), node.as_object()) {
-            for (key, value) in original {
-                if key != "$ref" {
-                    merged_map.insert(key.clone(), value.clone());
-                }
+        let (Some(merged_map), Some(original)) = (merged.as_object_mut(), node.as_object()) else {
+            return Ok(merged);
+        };
+        for (key, value) in original {
+            if key != "$ref" {
+                merged_map.insert(key.clone(), value.clone());
             }
         }
         Ok(merged)

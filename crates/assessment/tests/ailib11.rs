@@ -110,10 +110,10 @@ fn bucket_record(
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
     builder.scalar(Some(KeyRef::Field(*name_field)), ValueRef::Text(name))?;
-    if let Some(bucket_region) = bucket_region {
+    if let Some(present_bucket_region) = bucket_region {
         builder.scalar(
             Some(KeyRef::Field(*region_field)),
-            ValueRef::Text(bucket_region),
+            ValueRef::Text(present_bucket_region),
         )?;
     }
     builder.end()?;

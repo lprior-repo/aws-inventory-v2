@@ -56,32 +56,16 @@ async fn run_open(
         return Err(Error::Invalid("warm service requires if-present resume"));
     }
     let shard = options.shard;
-    let options = RunnerOptions {
+    let inner_options = RunnerOptions {
         collect_aws_limits: false,
         ..options
     };
-    let runner = PgRunner::new(plan, catalog, store, options)
+    let runner = PgRunner::new(plan, catalog, store, inner_options)
         .await
         .map_err(|_| Error::Invalid("fleet runner initialization"))?;
     let lease = monitor::bounded(control, control.acquire()).await?;
     let signals = ServerSignals::default();
-    let server = match Server::bind_endpoint(
-        endpoint,
-        control.clone(),
-        lease.clone(),
-        signals.clone(),
-    )
-    .await
-    {
-        Ok(server) => server,
-        Err(error) => {
-            let released = monitor::bounded(control, control.release(&lease)).await;
-            if let Err(release) = released {
-                tracing::warn!(code = release.code(), "release after socket failure");
-            }
-            return Err(error);
-        }
-    };
+    let server = bind_server(endpoint, control, &lease, &signals).await?;
     let mut tasks = JoinSet::new();
     spawn_service_tasks(&mut tasks, server, control, &lease, &signals, &abort);
     tracing::info!(
@@ -99,6 +83,24 @@ async fn run_open(
     result
 }
 
+async fn bind_server(
+    endpoint: &Endpoint,
+    control: &ControlStore,
+    lease: &Lease,
+    signals: &ServerSignals,
+) -> Result<Server> {
+    match Server::bind_endpoint(endpoint, control.clone(), lease.clone(), signals.clone()).await {
+        Ok(server) => Ok(server),
+        Err(error) => {
+            let released = monitor::bounded(control, control.release(lease)).await;
+            if let Err(release) = released {
+                tracing::warn!(code = release.code(), "release after socket failure");
+            }
+            Err(error)
+        }
+    }
+}
+
 fn spawn_service_tasks(
     tasks: &mut JoinSet<Result<()>>,
     server: Server,
@@ -112,15 +114,15 @@ fn spawn_service_tasks(
         signals.draining.clone(),
         server.run(),
     ));
-    let control = control.clone();
-    let lease = lease.clone();
-    let signals = signals.clone();
-    let abort = abort.clone();
+    let control_copy = control.clone();
+    let lease_copy = lease.clone();
+    let signals_copy = signals.clone();
+    let abort_copy = abort.clone();
     tasks.spawn(async move {
         monitor::guarded(
-            abort.clone(),
-            signals.draining.clone(),
-            monitor::lease(&control, &lease, &signals, &abort),
+            abort_copy.clone(),
+            signals_copy.draining.clone(),
+            monitor::lease(&control_copy, &lease_copy, &signals_copy, &abort_copy),
         )
         .await
     });

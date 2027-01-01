@@ -23,6 +23,7 @@ pub struct AccountOutcome<'a> {
 }
 
 impl<'a> AccountOutcome<'a> {
+    #[must_use]
     pub fn new(account: &'a AccountId, status: ScopeOutcome) -> Self {
         Self { account, status }
     }
@@ -78,10 +79,12 @@ impl<'a> AccountSnapshot<'a> {
         project_account(input)
     }
 
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         self.coverage == AccountCoverage::Complete
     }
 
+    #[must_use]
     pub fn child_scopes(&self) -> &[&'a (ScopeKey, ScopeOutcome)] {
         &self.scopes
     }
@@ -111,6 +114,7 @@ impl<'a> AccountPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&AccountSnapshot<'a>> {
         self.snapshot.as_ref()
     }
@@ -122,12 +126,12 @@ pub fn project_account_snapshot<'a>(
     graph: &SnapshotEvidence<'a>,
     scopes: &'a [(ScopeKey, ScopeOutcome)],
 ) -> Result<AccountSnapshot<'a>, AccountError> {
-    let outcome = checked_outcome(account, outcome)?;
-    let graph = CanonicalGraph::from_snapshot(graph)?;
+    let resolved_outcome = checked_outcome(account, outcome)?;
+    let resolved_graph = CanonicalGraph::from_snapshot(graph)?;
     let evidence = AccountEvidence {
         account,
-        outcome: Some(outcome),
-        graph: &graph,
+        outcome: Some(resolved_outcome),
+        graph: &resolved_graph,
         scopes,
     };
     project_account(&evidence)
@@ -137,11 +141,11 @@ fn checked_outcome<'a>(
     account: &'a AccountId,
     outcome: Option<AccountOutcome<'a>>,
 ) -> Result<AccountOutcome<'a>, AccountError> {
-    let outcome = outcome.ok_or(AccountError::AccountAbsent)?;
-    if outcome.account != account {
+    let resolved_outcome = outcome.ok_or(AccountError::AccountAbsent)?;
+    if resolved_outcome.account != account {
         return Err(AccountError::OutcomeAccountMismatch);
     }
-    Ok(outcome)
+    Ok(resolved_outcome)
 }
 
 pub fn project_account<'a, 'graph>(

@@ -77,7 +77,7 @@ pub fn run(
         BTreeMap::<String, String>::new(),
         |mut prefixes, file| -> Result<_, Error> {
             let service = model_source::service_name(&models, &file)?.to_owned();
-            let prefix = endpoint_prefix(&file)?.unwrap_or(service.clone());
+            let prefix = endpoint_prefix(&file)?.unwrap_or_else(|| service.clone());
             if let Some(first) = prefixes.get(&service) {
                 if first != &prefix {
                     return Err(Error::ConflictingEndpointPrefix {
@@ -108,7 +108,7 @@ pub fn run(
     )?;
     let ssm_regions = region_cache
         .into_iter()
-        .filter_map(|(name, regions)| regions.map(|regions| (name, regions)))
+        .filter_map(|(name, regions)| regions.map(|item_regions| (name, item_regions)))
         .collect();
     let text = render(snapshot_date, &service_ssm_names, &ssm_regions);
     let report_path = root.join("catalog").join(REPORT_FILE);
@@ -250,8 +250,8 @@ fn fetch_regions(service: &str, profile: Option<&str>) -> Result<Option<BTreeSet
         "--output",
         "text",
     ]);
-    if let Some(profile) = profile {
-        command.args(["--profile", profile]);
+    if let Some(present_profile) = profile {
+        command.args(["--profile", present_profile]);
     }
     let output = command.output().map_err(Error::AwsCli)?;
     if !output.status.success() {
@@ -264,24 +264,24 @@ fn fetch_regions(service: &str, profile: Option<&str>) -> Result<Option<BTreeSet
             stderr,
         });
     }
-    let output = String::from_utf8(output.stdout).map_err(|_| Error::InvalidOutput)?;
-    if output.trim().is_empty() || output.trim() == "None" {
+    let resolved_output = String::from_utf8(output.stdout).map_err(|_| Error::InvalidOutput)?;
+    if resolved_output.trim().is_empty() || resolved_output.trim() == "None" {
         return Ok(None);
     }
     let prefix = format!("{path}/");
-    let regions =
-        output
-            .split_ascii_whitespace()
-            .try_fold(BTreeSet::new(), |mut regions, parameter| {
-                let Some(region) = parameter.strip_prefix(&prefix) else {
-                    return Err(Error::InvalidParameter(parameter.to_owned()));
-                };
-                if region.is_empty() || region.contains('/') {
-                    return Err(Error::InvalidParameter(parameter.to_owned()));
-                }
-                regions.insert(region.to_owned());
-                Ok(regions)
-            })?;
+    let regions = resolved_output.split_ascii_whitespace().try_fold(
+        BTreeSet::new(),
+        |mut regions, parameter| {
+            let Some(region) = parameter.strip_prefix(&prefix) else {
+                return Err(Error::InvalidParameter(parameter.to_owned()));
+            };
+            if region.is_empty() || region.contains('/') {
+                return Err(Error::InvalidParameter(parameter.to_owned()));
+            }
+            regions.insert(region.to_owned());
+            Ok(regions)
+        },
+    )?;
     if regions.is_empty() {
         Ok(None)
     } else {
@@ -301,14 +301,14 @@ fn render(
         let Some(regions) = ssm_regions.get(ssm_name) else {
             return text;
         };
-        regions.iter().fold(text, |mut text, region| {
-            text.push_str(service);
-            text.push('\t');
-            text.push_str(ssm_name);
-            text.push('\t');
-            text.push_str(region);
-            text.push('\n');
-            text
+        regions.iter().fold(text, |mut item_text, region| {
+            item_text.push_str(service);
+            item_text.push('\t');
+            item_text.push_str(ssm_name);
+            item_text.push('\t');
+            item_text.push_str(region);
+            item_text.push('\n');
+            item_text
         })
     })
 }

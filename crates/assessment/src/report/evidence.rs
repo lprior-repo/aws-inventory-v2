@@ -38,12 +38,14 @@ record! {
 }
 
 impl EvidenceAnchor {
+    #[must_use]
     pub const fn reference(self) -> EvidenceReference {
         self.0
     }
 }
 
 impl EvidenceLabel {
+    #[must_use]
     pub const fn reference(self) -> EvidenceReference {
         self.0
     }
@@ -79,7 +81,7 @@ fn evidence_reference_slot(report: &EvidenceReport, reference: EvidenceReference
 }
 
 fn evidence_link_for_reference(reference: Option<EvidenceReference>) -> Option<EvidenceLink> {
-    let bytes = reference.map(|reference| *reference.as_bytes());
+    let bytes = reference.map(|inner_reference| *inner_reference.as_bytes());
     let (Some(anchor), Some(label)) = evidence_link_components_if_present(bytes) else {
         return None;
     };
@@ -120,6 +122,7 @@ fn write_evidence_link(
 }
 
 impl EvidenceLink {
+    #[must_use]
     pub const fn resolution(self) -> EvidenceResolution {
         EvidenceResolution::Unresolved
     }
@@ -147,10 +150,12 @@ impl FindingEvidence {
     #[cfg_attr(inventory_verus, verus_spec(availability => ensures
         availability == self.availability,
     ))]
+    #[must_use]
     pub fn availability(&self) -> EvidenceAvailability {
         self.availability
     }
 
+    #[must_use]
     pub fn links(&self) -> &[EvidenceLink] {
         &self.links
     }
@@ -161,14 +166,17 @@ impl FindingEvidence {
     #[cfg_attr(flux, flux::sig(fn(&self) -> bool[
         evidence_availability_has_evidence(self.availability)
     ]))]
+    #[must_use]
     pub fn has_evidence(&self) -> bool {
         evidence_availability_has_evidence(self.availability)
     }
 
+    #[must_use]
     pub const fn is_linked(&self) -> bool {
         matches!(self.availability, EvidenceAvailability::Linked)
     }
 
+    #[must_use]
     pub const fn is_withheld(&self) -> bool {
         matches!(self.availability, EvidenceAvailability::Withheld)
     }
@@ -215,10 +223,12 @@ record! {
 }
 
 impl EvidenceSectionCoverage {
+    #[must_use]
     pub const fn is_complete(self) -> bool {
         self.complete
     }
 
+    #[must_use]
     pub const fn finding_count(self) -> usize {
         self.findings
     }
@@ -290,18 +300,22 @@ impl EvidenceCoverage {
         }
     }
 
+    #[must_use]
     pub const fn includes_partial(&self) -> bool {
         self.partial
     }
 
+    #[must_use]
     pub const fn includes_unknown(&self) -> bool {
         self.unknown
     }
 
+    #[must_use]
     pub const fn includes_unavailable(&self) -> bool {
         self.unavailable
     }
 
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
             && !self.partial
@@ -363,15 +377,16 @@ impl EvidenceReport {
         } else {
             Some(0)
         };
-        let Some(link_count) = link_count else {
+        let Some(present_link_count) = link_count else {
             return Err(EvidenceReportError::TooManyEvidenceLinks);
         };
-        if !within_limit(link_count, MAX_REPORT_EVIDENCE_LINKS) {
+        if !within_limit(present_link_count, MAX_REPORT_EVIDENCE_LINKS) {
             return Err(EvidenceReportError::TooManyEvidenceLinks);
         }
 
         let mut findings = crate::try_vec_exact(finding_count, EvidenceReportError::Allocation)?;
-        let mut anchors = crate::try_vec_exact(link_count, EvidenceReportError::Allocation)?;
+        let mut anchors =
+            crate::try_vec_exact(present_link_count, EvidenceReportError::Allocation)?;
         for finding in view.findings() {
             append_finding(finding, render_scope, &mut findings, &mut anchors)?;
         }
@@ -484,6 +499,7 @@ impl EvidenceReport {
         Ok(found)
     }
 
+    #[must_use]
     pub fn find_anchor(&self, reference: EvidenceReference) -> Option<EvidenceAnchor> {
         self.anchors
             .binary_search_by(|anchor| anchor.0.as_bytes().cmp(reference.as_bytes()))
@@ -491,6 +507,7 @@ impl EvidenceReport {
             .and_then(|index| self.anchors.get(index).copied())
     }
 
+    #[must_use]
     pub fn anchors(&self) -> &[EvidenceAnchor] {
         &self.anchors
     }

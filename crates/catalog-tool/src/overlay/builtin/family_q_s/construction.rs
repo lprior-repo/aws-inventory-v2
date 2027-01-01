@@ -277,8 +277,9 @@ fn bind_input(mut overlay: OperationOverlay, input: &Input) -> Result<OperationO
             overlay.bind.insert(path(member)?, Binding::AccountList);
         }
         Input::Parent(member, operation, source) => {
-            let (member, binding) = lowering::from_entry(path, path, member, operation, source)?;
-            overlay.bind.insert(member, binding);
+            let (resolved_member, binding) =
+                lowering::from_entry(path, path, member, operation, source)?;
+            overlay.bind.insert(resolved_member, binding);
         }
         Input::AnyParent(member, parents) => {
             let alternatives = parents

@@ -30,6 +30,7 @@ pub enum PageChargeError {
 }
 
 impl PageChargeError {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::Bounds => "page exceeds storage bounds",
@@ -153,13 +154,13 @@ impl<C: ChargeChild> PageCharge<'_, C> {
             if observation.observed_at_ms().is_some_and(|at| at < 0) {
                 return Err(PageChargeError::Bounds);
             }
-            let count = count
+            let inner_count = count
                 .checked_add(observation.tags().len())
                 .ok_or(PageChargeError::TagCountOverflow)?;
-            if count > MAX_PAGE_TAGS {
+            if inner_count > MAX_PAGE_TAGS {
                 return Err(PageChargeError::Bounds);
             }
-            Ok(count)
+            Ok(inner_count)
         })?;
         if self.tags.len() > 1 {
             let mut unique = BTreeSet::new();
@@ -226,9 +227,9 @@ impl<C: ChargeChild> PageCharge<'_, C> {
     ) -> Result<Option<usize>, PageChargeError> {
         let mut size = self.non_child_bytes(limit)?;
         for child in self.children {
-            let child = child.work_charge();
-            size.child(child)?;
-            if !predicate(child)? {
+            let inner_child = child.work_charge();
+            size.child(inner_child)?;
+            if !predicate(inner_child)? {
                 return Ok(None);
             }
         }
@@ -480,25 +481,27 @@ pub fn matches_encoded_scope(scope: &ScopeKey, encoded: &[u8]) -> bool {
 }
 
 fn strip_scope<'a>(encoded: &'a [u8], scope: &ScopeKey) -> Option<&'a [u8]> {
-    let encoded = scope_parts(scope)
+    let inner_encoded = scope_parts(scope)
         .into_iter()
         .try_fold(encoded, strip_text)?;
-    let encoded = match scope.parent() {
+    let inner_encoded_2 = match scope.parent() {
         Some(parent) => resource_parts(parent)
             .into_iter()
-            .try_fold(encoded.strip_prefix(&[1])?, strip_text)?,
-        None => encoded.strip_prefix(&[0])?,
+            .try_fold(inner_encoded.strip_prefix(&[1])?, strip_text)?,
+        None => inner_encoded.strip_prefix(&[0])?,
     };
     let context = scope.context();
     let branch = match scope.branch() {
         Some(branch) => branch,
-        None if context.is_none() => return Some(encoded),
+        None if context.is_none() => return Some(inner_encoded_2),
         None => "",
     };
-    let encoded = strip_text(encoded.strip_prefix(&[1])?, branch)?;
+    let resolved_encoded = strip_text(inner_encoded_2.strip_prefix(&[1])?, branch)?;
     match context {
-        Some(context) => encoded.strip_prefix(&[1])?.strip_prefix(context.as_bytes()),
-        None => encoded.strip_prefix(&[0]),
+        Some(present_context) => resolved_encoded
+            .strip_prefix(&[1])?
+            .strip_prefix(present_context.as_bytes()),
+        None => resolved_encoded.strip_prefix(&[0]),
     }
 }
 
@@ -529,15 +532,18 @@ mod tests {
             None,
         )?;
         static CONTEXT: [u8; 65_536] = [0; 65_536];
-        let children = [ChildCharge {
-            sweep: "sweep",
-            scope: &scope,
-            bindings: b"",
-            context: &CONTEXT,
-            token: None,
-            scope_member: None,
-            region_unavailable: false,
-        }; 1024];
+        let children = vec![
+            ChildCharge {
+                sweep: "sweep",
+                scope: &scope,
+                bindings: b"",
+                context: &CONTEXT,
+                token: None,
+                scope_member: None,
+                region_unavailable: false,
+            };
+            1024
+        ];
         let charge = PageCharge {
             lease: LeaseCharge {
                 sweep: "sweep",
@@ -610,12 +616,12 @@ mod tests {
         assert!(matches_encoded_scope(&scope, &without_context));
         let with_context = [encoded.as_slice(), &[1], &[7; 32]].concat();
         assert!(!matches_encoded_scope(&scope, &with_context));
-        let scope = scope.with_context(ContentHash::from_bytes([7; 32]));
-        assert!(matches_encoded_scope(&scope, &with_context));
-        assert!(!matches_encoded_scope(&scope, &without_context));
-        assert!(!matches_encoded_scope(&scope, encoded));
+        let inner_scope = scope.with_context(ContentHash::from_bytes([7; 32]));
+        assert!(matches_encoded_scope(&inner_scope, &with_context));
+        assert!(!matches_encoded_scope(&inner_scope, &without_context));
+        assert!(!matches_encoded_scope(&inner_scope, encoded));
         let trailing = [with_context.as_slice(), &[0]].concat();
-        assert!(!matches_encoded_scope(&scope, &trailing));
+        assert!(!matches_encoded_scope(&inner_scope, &trailing));
         Ok(())
     }
 }

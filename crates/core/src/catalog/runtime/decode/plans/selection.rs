@@ -146,8 +146,8 @@ pub(super) fn filter_transformed(fields: MapRef<'_>) -> Result<BindingSource, Ru
 
 fn field_id(fields: MapRef<'_>, field: u32) -> Result<crate::record::FieldId, RuntimeCatalogError> {
     let value = metadata::integer(fields, field)?;
-    let value = u32::try_from(value).map_err(|_| RuntimeCatalogError::Bounds)?;
-    crate::record::FieldId::new(value).map_err(Into::into)
+    let converted_value = u32::try_from(value).map_err(|_| RuntimeCatalogError::Bounds)?;
+    crate::record::FieldId::new(converted_value).map_err(Into::into)
 }
 
 pub(super) fn url_binding(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {

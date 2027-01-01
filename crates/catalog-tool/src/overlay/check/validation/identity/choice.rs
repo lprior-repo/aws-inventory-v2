@@ -27,10 +27,10 @@ pub(super) fn valid<'m>(
                 && text_map(model, item, path.as_str())
                 && (matches!(resource_kind, crate::overlay::ArnResourceKind::SqsQueue)
                     == request_url.is_some())
-                && request_url.as_ref().is_none_or(|path| {
+                && request_url.as_ref().is_none_or(|item_path| {
                     text(
                         model
-                            .resolve_path(operation, "input", path.as_str())
+                            .resolve_path(operation, "input", item_path.as_str())
                             .ok()
                             .flatten(),
                     )
@@ -50,8 +50,8 @@ pub(super) fn valid<'m>(
                                 let shape = selected(model, item, path.as_str());
                                 scalar(shape)
                                     || (branch.digests_only(path)
-                                        && shape.is_some_and(|shape| {
-                                            shape_type(shape.value) == Some("structure")
+                                        && shape.is_some_and(|item_shape| {
+                                            shape_type(item_shape.value) == Some("structure")
                                         }))
                             }
                             IdentityPredicate::TextEquals { path, .. } => {
@@ -144,10 +144,10 @@ fn valid_field<'m>(
             !key.is_empty() && key.len() <= 4096 && text_map(model, item, path.as_str())
         }
         IdentityField::Context {
-            operation,
+            operation: next_operation,
             source,
             path,
-        } => field_context_valid(operation, source, path, model),
+        } => field_context_valid(next_operation, source, path, model),
     }
 }
 
@@ -182,15 +182,15 @@ fn selected<'m>(model: &Model<'m>, item: ShapeRef<'m>, path: &str) -> Option<Sha
     super::super::paths::resolve_selected(model, item, path)
 }
 fn scalar(shape: Option<ShapeRef<'_>>) -> bool {
-    shape.is_some_and(|shape| {
+    shape.is_some_and(|item_shape| {
         matches!(
-            shape_type(shape.value),
+            shape_type(item_shape.value),
             Some("string" | "enum" | "byte" | "short" | "integer" | "long" | "boolean")
         )
     })
 }
 fn text(shape: Option<ShapeRef<'_>>) -> bool {
-    shape.is_some_and(|shape| matches!(shape_type(shape.value), Some("string" | "enum")))
+    shape.is_some_and(|item_shape| matches!(shape_type(item_shape.value), Some("string" | "enum")))
 }
 fn text_map(model: &Model<'_>, item: ShapeRef<'_>, path: &str) -> bool {
     selected(model, item, path).is_some_and(|shape| {

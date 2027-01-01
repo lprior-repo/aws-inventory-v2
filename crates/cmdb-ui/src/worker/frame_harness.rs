@@ -109,8 +109,8 @@ async fn load_node_edges(
 fn insert_edge(graph: &mut DagGraph, edge: inventory_read::model::GraphEdge) -> Result<(), String> {
     let from = graph.index_of(&graph_node_key(&edge.from)?);
     let to = graph.index_of(&graph_node_key(&edge.to)?);
-    if let (Some(from), Some(to)) = (from, to) {
-        graph.add_relationship_edge(from, to, edge.relation, edge.provenance);
+    if let (Some(present_from), Some(present_to)) = (from, to) {
+        graph.add_relationship_edge(present_from, present_to, edge.relation, edge.provenance);
     }
     Ok(())
 }

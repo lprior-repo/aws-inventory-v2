@@ -315,7 +315,7 @@ fn evaluate_scope_case(
             interval: short_interval,
             ..base
         },
-        _ => base,
+        ScopeCase::Region | ScopeCase::Interval | ScopeCase::InvalidUsage => base,
     };
     let usage_scope = match case {
         ScopeCase::Region => Scope {
@@ -333,7 +333,7 @@ fn evaluate_scope_case(
             },
             ..base
         },
-        _ => base,
+        ScopeCase::Resource | ScopeCase::ObservationRegion | ScopeCase::InvalidUsage => base,
     };
     let hours = if matches!(case, ScopeCase::InvalidUsage) {
         -super::super::HOUR_SCALE
@@ -400,14 +400,14 @@ fn evidence_precedes_pricing_and_cross_scope_mismatches_fail_closed() {
         ScopeCase::ObservationRegion,
         ScopeCase::Interval,
     ] {
-        let result = evaluate_scope_case(&index(true), id, kind, observation(), case)
+        let next_result = evaluate_scope_case(&index(true), id, kind, observation(), case)
             .expect("scope mismatch is a result");
         assert_eq!(
-            result.assessment.decision,
+            next_result.assessment.decision,
             Decision::Unknown(UnknownReason::ConflictingEvidence)
         );
-        assert!(result.amount.is_none());
-        assert!(result.provenance.is_none());
+        assert!(next_result.amount.is_none());
+        assert!(next_result.provenance.is_none());
     }
 
     let short_observation = Evidence {
@@ -460,20 +460,20 @@ fn public_consumer_preserves_sub_cent_amounts_and_cent_boundaries() {
         100
     );
 
-    let below = index_with_amounts("0.0013888888", "0.005");
-    let below = evaluate(
-        &below,
+    let next_below = index_with_amounts("0.0013888888", "0.005");
+    let inner_below = evaluate(
+        &next_below,
         PolicyId::UnreferencedEndpoint,
         "AWS::EC2::VPCEndpoint",
         observation(),
     )
     .expect("below boundary prices");
     assert_eq!(
-        below.assessment.decision,
+        inner_below.assessment.decision,
         Decision::BelowThreshold { amount_minor: 99 }
     );
     let at = index_with_amounts("0.0013888889", "0.005");
-    let at = evaluate(
+    let inner_at = evaluate(
         &at,
         PolicyId::UnreferencedEndpoint,
         "AWS::EC2::VPCEndpoint",
@@ -481,32 +481,32 @@ fn public_consumer_preserves_sub_cent_amounts_and_cent_boundaries() {
     )
     .expect("exact boundary prices");
     assert_eq!(
-        at.assessment.decision,
+        inner_at.assessment.decision,
         Decision::Priced { amount_minor: 100 }
     );
 
-    let below = index_with_amounts("0.01", "0.0027777777");
-    let below = evaluate(
-        &below,
+    let next_below = index_with_amounts("0.01", "0.0027777777");
+    let inner_below = evaluate(
+        &next_below,
         PolicyId::DisabledRegionRetainedAddress,
         "AWS::EC2::EIP",
         observation(),
     )
     .expect("address below boundary prices");
     assert_eq!(
-        below.assessment.decision,
+        inner_below.assessment.decision,
         Decision::BelowThreshold { amount_minor: 199 }
     );
-    let at = index_with_amounts("0.01", "0.0027777778");
-    let at = evaluate(
-        &at,
+    let next_at = index_with_amounts("0.01", "0.0027777778");
+    let inner_at = evaluate(
+        &next_at,
         PolicyId::DisabledRegionRetainedAddress,
         "AWS::EC2::EIP",
         observation(),
     )
     .expect("address exact boundary prices");
     assert_eq!(
-        at.assessment.decision,
+        inner_at.assessment.decision,
         Decision::Priced { amount_minor: 200 }
     );
 }
@@ -679,18 +679,18 @@ fn public_batch_deduplicates_suppresses_conflicts_and_recovers() {
     assert!(duplicate_result.is_ok());
     let duplicate = duplicate_result.ok();
     assert!(duplicate.is_some());
-    let Some(duplicate) = duplicate else {
+    let Some(present_duplicate) = duplicate else {
         return;
     };
-    assert_eq!(duplicate.assessments.len(), 1);
+    assert_eq!(present_duplicate.assessments.len(), 1);
     assert_eq!(
-        duplicate
+        present_duplicate
             .assessments
             .first()
             .map(|item| item.assessment.decision),
         Some(Decision::Priced { amount_minor: 720 })
     );
-    assert_eq!(duplicate.total_savings_minor, 720);
+    assert_eq!(present_duplicate.total_savings_minor, 720);
 
     let rejected_result = assess_batch(&index, &[valid, rejected_input]);
     assert!(rejected_result.is_ok());
@@ -1413,35 +1413,35 @@ fn batch_keeps_endpoint_and_address_policy_results_isolated() {
     let report = assess_batch(&index, &[endpoint, address]).expect("two-policy batch");
     assert_eq!(report.assessments.len(), 2);
     assert_eq!(report.total_savings_minor, 1_080);
-    let endpoint = report
+    let next_endpoint = report
         .assessments
         .iter()
         .find(|item| item.policy.id == PolicyId::UnreferencedEndpoint)
         .expect("endpoint report item");
-    assert_eq!(endpoint.assessment.id, PolicyId::UnreferencedEndpoint);
-    assert_eq!(endpoint.assessment.id, endpoint.policy.id);
-    assert_eq!(endpoint.assessment.evidence, endpoint.observation);
+    assert_eq!(next_endpoint.assessment.id, PolicyId::UnreferencedEndpoint);
+    assert_eq!(next_endpoint.assessment.id, next_endpoint.policy.id);
+    assert_eq!(next_endpoint.assessment.evidence, next_endpoint.observation);
     assert_eq!(
-        endpoint.assessment.decision,
+        next_endpoint.assessment.decision,
         Decision::Priced { amount_minor: 720 }
     );
-    assert!(endpoint.provenance.is_some());
-    let address = report
+    assert!(next_endpoint.provenance.is_some());
+    let next_address = report
         .assessments
         .iter()
         .find(|item| item.policy.id == PolicyId::DisabledRegionRetainedAddress)
         .expect("address report item");
     assert_eq!(
-        address.assessment.id,
+        next_address.assessment.id,
         PolicyId::DisabledRegionRetainedAddress
     );
-    assert_eq!(address.assessment.id, address.policy.id);
-    assert_eq!(address.assessment.evidence, address.observation);
+    assert_eq!(next_address.assessment.id, next_address.policy.id);
+    assert_eq!(next_address.assessment.evidence, next_address.observation);
     assert_eq!(
-        address.assessment.decision,
+        next_address.assessment.decision,
         Decision::Priced { amount_minor: 360 }
     );
-    assert!(address.provenance.is_some());
+    assert!(next_address.provenance.is_some());
 }
 
 #[test]

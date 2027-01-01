@@ -26,26 +26,32 @@ pub struct AttributionCoverageTotals {
 }
 
 impl AttributionCoverageTotals {
+    #[must_use]
     pub const fn state(&self) -> AttributionCoverageState {
         self.state
     }
 
+    #[must_use]
     pub const fn evidence(&self) -> AttributionCoverageEvidence {
         self.evidence
     }
 
+    #[must_use]
     pub const fn currency(&self) -> Currency {
         self.currency
     }
 
+    #[must_use]
     pub const fn observed(&self) -> Money {
         self.observed
     }
 
+    #[must_use]
     pub const fn matched(&self) -> Money {
         self.matched
     }
 
+    #[must_use]
     pub const fn unresolved(&self) -> Money {
         self.unresolved
     }

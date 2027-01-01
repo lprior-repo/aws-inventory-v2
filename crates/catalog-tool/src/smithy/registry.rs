@@ -40,22 +40,26 @@ impl Registry {
         if text.is_empty() {
             return Ok(Self::default());
         }
-        let text = text.strip_suffix('\n').ok_or(Error::MissingFinalNewline)?;
-        text.split('\n')
+        let resolved_text = text.strip_suffix('\n').ok_or(Error::MissingFinalNewline)?;
+        resolved_text
+            .split('\n')
             .try_fold(Self::default(), |mut registry, name| {
                 registry.push_name(name.to_owned())?;
                 Ok(registry)
             })
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.names.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
 
+    #[must_use]
     pub fn id(&self, name: &str) -> Option<FieldId> {
         self.ids.get(name).copied()
     }
@@ -113,6 +117,7 @@ impl Registry {
             })
     }
 
+    #[must_use]
     pub fn render(&self) -> String {
         self.names.iter().fold(String::new(), |mut text, name| {
             text.push_str(name);

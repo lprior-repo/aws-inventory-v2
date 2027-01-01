@@ -162,11 +162,11 @@ fn list_source(model: &Model<'_>, resource: &Value, deny: &DenyList<'_>) -> Resu
     let Some(id) = resource.get("list").and_then(target) else {
         return Ok(false);
     };
-    let Some((id, _)) = model.shapes.get_key_value(id) else {
+    let Some((present_id, _)) = model.shapes.get_key_value(id) else {
         return Err(model.invalid(id, "resource list"));
     };
     Ok(matches!(
-        classify(&model.facts(id)?, deny),
+        classify(&model.facts(present_id)?, deny),
         Class::Enumerate | Class::Expand
     ))
 }

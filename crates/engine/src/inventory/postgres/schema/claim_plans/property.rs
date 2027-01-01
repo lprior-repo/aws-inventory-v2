@@ -48,9 +48,9 @@ fn exercise(runtime: &tokio::runtime::Runtime, url: &str) -> TestResult {
         let mut pair = connections
             .try_borrow_mut()
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let (worker, blocker) = &mut *pair;
+        let (worker_ref, blocker_ref) = &mut *pair;
         let (expected, actual) = runtime
-            .block_on(compare(worker, blocker, &rows, limit, no_expiry))
+            .block_on(compare(worker_ref, blocker_ref, &rows, limit, no_expiry))
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
         prop_assert_eq!(actual, expected);
         Ok(())
@@ -94,12 +94,12 @@ async fn compare(
         deadlines.push(if expired { 1_i64 } else { i64::MAX });
     }
     expected.sort_unstable();
-    let mut expected: Vec<_> = expected
+    let mut inner_expected: Vec<_> = expected
         .into_iter()
         .take(usize::from(limit))
         .map(|(_, _, _, rank)| rank)
         .collect();
-    expected.sort_unstable();
+    inner_expected.sort_unstable();
     sqlx::query("DELETE FROM work_queue")
         .execute(&mut *worker)
         .await?;
@@ -128,5 +128,5 @@ async fn compare(
         ));
     }
     actual.sort_unstable();
-    Ok((expected, actual))
+    Ok((inner_expected, actual))
 }

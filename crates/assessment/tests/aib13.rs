@@ -425,6 +425,13 @@ fn assert_generated_matches_oracle(
         };
         prop_assert_eq!(total.line_count(), *expected_count);
     }
+    assert_generated_scopes(totals, oracle)
+}
+
+fn assert_generated_scopes(
+    totals: &AccountCategoryTotals<'_, '_>,
+    oracle: &AllocationOracle,
+) -> Result<(), TestCaseError> {
     prop_assert_eq!(totals.scopes().len(), oracle.scopes.len());
     for total in totals.scopes() {
         let Some(expected) = oracle
@@ -1293,30 +1300,22 @@ fn attributed_partition_overflow_rejects_a_representable_scope_net()
 }
 
 #[test]
-fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
-    let period = BillingPeriod::parse("2026-01").expect("valid month");
-    let maximum = AccountCharge::new(AccountChargeInput {
-        source_id: "row-overflow",
-        account_id: Some("123456789012"),
-        period,
-        payer_account: "123456789012",
-        service: "AmazonEC2",
-        region: "us-east-1",
-        amount: Money::new(i128::MAX, Currency::USD),
-        category: ChargeCategory::Usage,
-    })
-    .expect("valid max amount");
-    let one = AccountCharge::new(AccountChargeInput {
-        source_id: "row-recovery",
-        account_id: Some("123456789012"),
-        period,
-        payer_account: "123456789012",
-        service: "AmazonEC2",
-        region: "us-east-1",
-        amount: Money::new(1, Currency::USD),
-        category: ChargeCategory::Usage,
-    })
-    .expect("valid amount");
+fn overflow_rejects_without_state_and_a_fresh_call_recovers() -> AllocationTest {
+    let period = BillingPeriod::parse("2026-01")?;
+    let charge = |source_id, amount, category| {
+        AccountCharge::new(AccountChargeInput {
+            source_id,
+            account_id: Some("123456789012"),
+            period,
+            payer_account: "123456789012",
+            service: "AmazonEC2",
+            region: "us-east-1",
+            amount: Money::new(amount, Currency::USD),
+            category,
+        })
+    };
+    let maximum = charge("row-overflow", i128::MAX, ChargeCategory::Usage)?;
+    let one = charge("row-recovery", 1, ChargeCategory::Usage)?;
     assert_eq!(
         allocate_account_charges(&[maximum, one]),
         Err(AccountAllocationError::Overflow),
@@ -1335,45 +1334,14 @@ fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
         Err(AccountAllocationError::InvalidAccountIdentity),
     );
 
-    let recovered = allocate_account_charges(&[one]).expect("new call succeeds after overflow");
+    let recovered = allocate_account_charges(&[one])?;
     assert_eq!(recovered.categories().len(), 1);
     assert_eq!(recovered.categories()[0].amount().scaled_units(), 1);
 
-    let positive = AccountCharge::new(AccountChargeInput {
-        source_id: "row-edge-max",
-        account_id: Some("123456789012"),
-        period,
-        payer_account: "123456789012",
-        service: "AmazonEC2",
-        region: "us-east-1",
-        amount: Money::new(i128::MAX, Currency::USD),
-        category: ChargeCategory::Usage,
-    })
-    .expect("valid maximum amount");
-    let offset = AccountCharge::new(AccountChargeInput {
-        source_id: "row-edge-plus",
-        account_id: Some("123456789012"),
-        period,
-        payer_account: "123456789012",
-        service: "AmazonEC2",
-        region: "us-east-1",
-        amount: Money::new(1, Currency::USD),
-        category: ChargeCategory::Credit,
-    })
-    .expect("valid positive offset");
-    let correction = AccountCharge::new(AccountChargeInput {
-        source_id: "row-edge-negative",
-        account_id: Some("123456789012"),
-        period,
-        payer_account: "123456789012",
-        service: "AmazonEC2",
-        region: "us-east-1",
-        amount: Money::new(-1, Currency::USD),
-        category: ChargeCategory::Refund,
-    })
-    .expect("valid negative correction");
-    let reconciled = allocate_account_charges(&[positive, offset, correction])
-        .expect("intermediate category sums must not overflow a representable total");
+    let positive = charge("row-edge-max", i128::MAX, ChargeCategory::Usage)?;
+    let offset = charge("row-edge-plus", 1, ChargeCategory::Credit)?;
+    let correction = charge("row-edge-negative", -1, ChargeCategory::Refund)?;
+    let reconciled = allocate_account_charges(&[positive, offset, correction])?;
     assert_eq!(reconciled.accounts()[0].amount().scaled_units(), i128::MAX);
     assert_eq!(
         reconciled.scopes()[0].source_total().scaled_units(),
@@ -1384,6 +1352,7 @@ fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
         i128::MAX
     );
     assert_eq!(reconciled.scopes()[0].unallocated_total().scaled_units(), 0);
+    Ok(())
 }
 
 #[test]
@@ -1611,14 +1580,6 @@ fn extreme_signed_allocations_match_bigint_oracle() -> AllocationTest {
         &[i128::MAX, i128::MAX, i128::MIN, i128::MIN, 1],
         &[0, 1i128 << 64, -(1i128 << 64)],
     ];
-    let ids = ["signed-a", "signed-b", "signed-c", "signed-d", "signed-e"];
-    let categories = [
-        ChargeCategory::Usage,
-        ChargeCategory::Credit,
-        ChargeCategory::Refund,
-        ChargeCategory::Tax,
-        ChargeCategory::Fee,
-    ];
     for &amounts in cases {
         let oracle = amounts
             .iter()
@@ -1626,38 +1587,11 @@ fn extreme_signed_allocations_match_bigint_oracle() -> AllocationTest {
             .fold(BigInt::from(0), |sum, amount| sum + BigInt::from(amount));
         let expected = i128::try_from(oracle).ok();
         for one_category in [true, false] {
-            let mut charges: Vec<_> = amounts
-                .iter()
-                .copied()
-                .zip(ids)
-                .zip(categories)
-                .map(|((amount, id), category)| {
-                    extreme_allocation_charge(
-                        id,
-                        amount,
-                        if one_category {
-                            ChargeCategory::Usage
-                        } else {
-                            category
-                        },
-                    )
-                })
-                .collect::<AllocationTest<_>>()?;
+            let mut charges = signed_charges(amounts, one_category)?;
             for _ in 0..2 {
                 match expected {
-                    Some(expected) => {
-                        let totals = allocate_account_charges(&charges)?;
-                        assert_extreme_allocation_totals(&totals, expected, amounts.len());
-                        if one_category {
-                            assert_eq!(totals.categories().len(), 1);
-                            assert_eq!(totals.categories()[0].amount().scaled_units(), expected);
-                        } else {
-                            assert_eq!(totals.categories().len(), amounts.len());
-                            for (category, amount) in totals.categories().iter().zip(amounts) {
-                                assert_eq!(category.amount().scaled_units(), *amount);
-                                assert_eq!(category.line_count(), 1);
-                            }
-                        }
+                    Some(present_expected) => {
+                        assert_signed_charges(&charges, amounts, one_category, present_expected)?
                     }
                     None => assert_eq!(
                         allocate_account_charges(&charges),
@@ -1666,6 +1600,61 @@ fn extreme_signed_allocations_match_bigint_oracle() -> AllocationTest {
                 }
                 charges.reverse();
             }
+        }
+    }
+    Ok(())
+}
+
+fn signed_charges(
+    amounts: &[i128],
+    one_category: bool,
+) -> AllocationTest<Vec<AccountCharge<'static, 'static>>> {
+    let ids = ["signed-a", "signed-b", "signed-c", "signed-d", "signed-e"];
+    let categories = [
+        ChargeCategory::Usage,
+        ChargeCategory::Credit,
+        ChargeCategory::Refund,
+        ChargeCategory::Tax,
+        ChargeCategory::Fee,
+    ];
+    amounts
+        .iter()
+        .copied()
+        .zip(ids)
+        .zip(categories)
+        .map(|((amount, id), category)| {
+            extreme_allocation_charge(
+                id,
+                amount,
+                if one_category {
+                    ChargeCategory::Usage
+                } else {
+                    category
+                },
+            )
+        })
+        .collect()
+}
+
+fn assert_signed_charges(
+    charges: &[AccountCharge<'_, '_>],
+    amounts: &[i128],
+    one_category: bool,
+    present_expected: i128,
+) -> AllocationTest {
+    let totals = allocate_account_charges(charges)?;
+    assert_extreme_allocation_totals(&totals, present_expected, amounts.len());
+    if one_category {
+        assert_eq!(totals.categories().len(), 1);
+        assert_eq!(
+            totals.categories()[0].amount().scaled_units(),
+            present_expected
+        );
+    } else {
+        assert_eq!(totals.categories().len(), amounts.len());
+        for (category, amount) in totals.categories().iter().zip(amounts) {
+            assert_eq!(category.amount().scaled_units(), *amount);
+            assert_eq!(category.line_count(), 1);
         }
     }
     Ok(())
@@ -1801,31 +1790,14 @@ fn independent_scope_dimensions_do_not_combine_unrepresentable_totals() -> Alloc
         (base.0, base.1, base.2, "us-west-2", base.4),
         (base.0, base.1, base.2, base.3, Currency::EUR),
     ];
-    let charge = |source_id,
-                  amount,
-                  scope: (
-        BillingPeriod<'static>,
-        &'static str,
-        &'static str,
-        &'static str,
-        Currency,
-    )| {
-        AccountCharge::new(AccountChargeInput {
-            source_id,
-            account_id: Some("111111111111"),
-            period: scope.0,
-            payer_account: scope.1,
-            service: scope.2,
-            region: scope.3,
-            amount: Money::new(amount, scope.4),
-            category: ChargeCategory::Usage,
-        })
-    };
     for variant in variants {
-        for (extreme, step) in [(i128::MAX, 1), (i128::MIN, -1)] {
-            let a = charge("scope-a", step, base)?;
-            let b = charge("scope-b", 2 * step, variant)?;
-            let c = charge("scope-c", extreme - step, base)?;
+        for (extreme, step, variant_amount, remainder) in [
+            (i128::MAX, 1, 2, i128::MAX.saturating_sub(1)),
+            (i128::MIN, -1, -2, i128::MIN.saturating_add(1)),
+        ] {
+            let a = scope_charge("scope-a", step, &base)?;
+            let b = scope_charge("scope-b", variant_amount, &variant)?;
+            let c = scope_charge("scope-c", remainder, &base)?;
             for rows in [[a, b, c], [c, b, a]] {
                 let totals = allocate_account_charges(&rows)?;
                 assert_eq!(totals.categories().len(), 2);
@@ -1842,67 +1814,102 @@ fn independent_scope_dimensions_do_not_combine_unrepresentable_totals() -> Alloc
                     ),
                     (
                         variant,
-                        2 * step,
+                        variant_amount,
                         &[AccountSourceIdentity::External("scope-b")][..],
                     ),
                 ] {
-                    let category = totals
-                        .categories()
-                        .iter()
-                        .find(|t| {
-                            (
-                                t.period(),
-                                t.payer_account(),
-                                t.service(),
-                                t.region(),
-                                t.currency(),
-                            ) == key
-                        })
-                        .ok_or("missing category in its own scope")?;
-                    assert_eq!(category.account().account_id(), Some("111111111111"));
-                    assert_eq!(category.category(), ChargeCategory::Usage);
-                    assert_eq!(category.amount().scaled_units(), amount);
-                    assert_eq!(category.line_count(), sources.len());
-                    assert_eq!(category.source_ids(), sources);
-                    let account = totals
-                        .accounts()
-                        .iter()
-                        .find(|t| {
-                            (
-                                t.period(),
-                                t.payer_account(),
-                                t.service(),
-                                t.region(),
-                                t.currency(),
-                            ) == key
-                        })
-                        .ok_or("missing account in its own scope")?;
-                    assert_eq!(account.account().account_id(), Some("111111111111"));
-                    assert_eq!(account.amount().scaled_units(), amount);
-                    assert_eq!(account.line_count(), sources.len());
-                    let scope = totals
-                        .scopes()
-                        .iter()
-                        .find(|t| {
-                            (
-                                t.period(),
-                                t.payer_account(),
-                                t.service(),
-                                t.region(),
-                                t.currency(),
-                            ) == key
-                        })
-                        .ok_or("missing independent scope")?;
-                    assert_eq!(scope.source_total().scaled_units(), amount);
-                    assert_eq!(scope.attributed_total().scaled_units(), amount);
-                    assert_eq!(scope.unallocated_total().scaled_units(), 0);
-                    assert_eq!(scope.source_line_count(), sources.len());
-                    assert_eq!(scope.attributed_line_count(), sources.len());
-                    assert_eq!(scope.unallocated_line_count(), 0);
+                    assert_independent_scope(&totals, &key, amount, sources)?;
                 }
             }
         }
     }
+    Ok(())
+}
+
+type IndependentScope = (
+    BillingPeriod<'static>,
+    &'static str,
+    &'static str,
+    &'static str,
+    Currency,
+);
+
+fn scope_charge(
+    source_id: &'static str,
+    amount: i128,
+    scope: &IndependentScope,
+) -> AllocationTest<AccountCharge<'static, 'static>> {
+    Ok(AccountCharge::new(AccountChargeInput {
+        source_id,
+        account_id: Some("111111111111"),
+        period: scope.0,
+        payer_account: scope.1,
+        service: scope.2,
+        region: scope.3,
+        amount: Money::new(amount, scope.4),
+        category: ChargeCategory::Usage,
+    })?)
+}
+
+fn assert_independent_scope(
+    totals: &AccountCategoryTotals<'_, '_>,
+    key: &IndependentScope,
+    amount: i128,
+    sources: &[AccountSourceIdentity<'_>],
+) -> AllocationTest {
+    let category = totals
+        .categories()
+        .iter()
+        .find(|t| {
+            (
+                t.period(),
+                t.payer_account(),
+                t.service(),
+                t.region(),
+                t.currency(),
+            ) == *key
+        })
+        .ok_or("missing category in its own scope")?;
+    assert_eq!(category.account().account_id(), Some("111111111111"));
+    assert_eq!(category.category(), ChargeCategory::Usage);
+    assert_eq!(category.amount().scaled_units(), amount);
+    assert_eq!(category.line_count(), sources.len());
+    assert_eq!(category.source_ids(), sources);
+    let account = totals
+        .accounts()
+        .iter()
+        .find(|t| {
+            (
+                t.period(),
+                t.payer_account(),
+                t.service(),
+                t.region(),
+                t.currency(),
+            ) == *key
+        })
+        .ok_or("missing account in its own scope")?;
+    assert_eq!(account.account().account_id(), Some("111111111111"));
+    assert_eq!(account.amount().scaled_units(), amount);
+    assert_eq!(account.line_count(), sources.len());
+    let scope = totals
+        .scopes()
+        .iter()
+        .find(|t| {
+            (
+                t.period(),
+                t.payer_account(),
+                t.service(),
+                t.region(),
+                t.currency(),
+            ) == *key
+        })
+        .ok_or("missing independent scope")?;
+    assert_eq!(scope.source_total().scaled_units(), amount);
+    assert_eq!(scope.attributed_total().scaled_units(), amount);
+    assert_eq!(scope.unallocated_total().scaled_units(), 0);
+    assert_eq!(scope.source_line_count(), sources.len());
+    assert_eq!(scope.attributed_line_count(), sources.len());
+    assert_eq!(scope.unallocated_line_count(), 0);
     Ok(())
 }
 
@@ -1944,6 +1951,16 @@ fn zero_net_scope_preserves_observed_rows_and_repeated_receipts() -> AllocationT
     assert_eq!(totals.categories().len(), 4);
     assert_eq!(totals.accounts().len(), 3);
     assert_eq!(totals.scopes().len(), 1);
+    assert_zero_net_totals(&totals, a, b, usage, refund)
+}
+
+fn assert_zero_net_totals(
+    totals: &AccountCategoryTotals<'_, '_>,
+    a: Option<&str>,
+    b: Option<&str>,
+    usage: ChargeCategory,
+    refund: ChargeCategory,
+) -> AllocationTest {
     for (identity, category, amount, count) in [
         (a, usage, 0, 2),
         (a, refund, 5, 1),

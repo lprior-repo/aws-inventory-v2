@@ -141,11 +141,13 @@ pub struct Request {
     pub rate: Option<ProvenRate>,
 }
 impl Request {
+    #[must_use]
     pub const fn new(observation: super::Observation, rate: Option<ProvenRate>) -> Self {
         Self { observation, rate }
     }
 
     #[cfg(not(any(inventory_verus, flux)))]
+    #[must_use]
     pub fn from_resolved_price(
         observation: super::Observation,
         resolved: ResolvedRate<'_>,
@@ -649,6 +651,7 @@ fn publish(evaluation: Evaluation, price: PriceInput) -> Publication {
         && price_admissible(request, super::rule_for_spec(request.observation.policy))
         ==> result.savings matches Savings::Priced(_),
 ))]
+#[must_use]
 pub fn assess(request: Request) -> Publication {
     let rule = rule_for(request.observation.policy);
     let evaluation = evaluate(request.observation, rule);
@@ -701,6 +704,7 @@ pub struct Consumer {
 }
 #[cfg(not(any(inventory_verus, flux)))]
 impl Consumer {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

@@ -119,3 +119,6 @@ mod tests {
         assert!(text(Some(&Value::BulkString(vec![255]))).is_err());
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -124,10 +124,12 @@ impl Config {
             scope_capacity: MAX_SCOPES,
         }
     }
+    #[must_use]
     pub fn with_shared_rate_limit(mut self, requests_per_second: u32) -> Self {
         self.shared_rate_limit = Some(requests_per_second);
         self
     }
+    #[must_use]
     pub fn with_shared_admission(mut self, admission: SharedAdmission) -> Self {
         self.shared_admission = Some(admission);
         self

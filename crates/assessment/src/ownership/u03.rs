@@ -54,6 +54,7 @@ record! {
 }
 
 impl InheritanceEdge {
+    #[must_use]
     pub fn endpoints(&self) -> (&ResourceKey, &ResourceKey) {
         (&self.from, &self.to)
     }
@@ -66,10 +67,12 @@ pub struct DirectoryScope {
 }
 
 impl DirectoryScope {
+    #[must_use]
     pub fn new(account: AccountId, region: Region) -> Self {
         Self { account, region }
     }
 
+    #[must_use]
     pub fn for_service(service: &ResourceKey) -> Self {
         Self {
             account: service.account.clone(),
@@ -209,6 +212,7 @@ record! {
 }
 
 impl InheritanceCandidate {
+    #[must_use]
     pub fn direct_candidate(&self) -> Option<&DirectCandidate> {
         self.direct_candidate.as_ref()
     }
@@ -523,7 +527,7 @@ fn collect_direct(
         .binary_search_by(|candidate| candidate.resource.cmp(&state.resource))
         .ok()
         .and_then(|index| direct_index.get(index).copied());
-    let Some(input) = input else {
+    let Some(present_input) = input else {
         return push_direct_unknown(
             result,
             state,
@@ -532,7 +536,7 @@ fn collect_direct(
             None,
         );
     };
-    match resolve_direct_owner(input, query.policy)? {
+    match resolve_direct_owner(present_input, query.policy)? {
         OwnerResolution::Owner {
             selected,
             conflicts,

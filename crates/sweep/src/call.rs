@@ -235,12 +235,7 @@ impl Call<'_, '_> {
         Ok((response, canonical))
     }
 
-    async fn run_prepared(
-        &self,
-        max_body_bytes: usize,
-        mut inputs: AttemptInputs<'_>,
-        schedule: Schedule,
-    ) -> Result<DecodedResponse, SweepError> {
+    fn call_context(&self, max_body_bytes: usize) -> Result<Context, SweepError> {
         let endpoint_url = match self
             .context
             .regional_endpoint(&self.endpoint.signing_region)
@@ -276,8 +271,18 @@ impl Call<'_, '_> {
                 max_body_bytes,
             )?
         };
-        let scoped = scoped.with_timing_scope(self.plan.service_name(), self.scope.as_str());
-        let scoped = &scoped;
+        Ok(scoped)
+    }
+
+    async fn run_prepared(
+        &self,
+        max_body_bytes: usize,
+        mut inputs: AttemptInputs<'_>,
+        schedule: Schedule,
+    ) -> Result<DecodedResponse, SweepError> {
+        let scoped = self.call_context(max_body_bytes)?;
+        let inner_scoped = scoped.with_timing_scope(self.plan.service_name(), self.scope.as_str());
+        let scoped_ref = &inner_scoped;
         let Schedule {
             bucket,
             policy,
@@ -310,17 +315,15 @@ impl Call<'_, '_> {
                     }
                     let attempt = attempts;
                     async move {
-                        match attempt_input {
-                            Ok(input) => self.send_attempt(scoped, input, trace_id, attempt).await,
-                            Err(error) => Err(error),
-                        }
+                        self.send_attempt(scoped_ref, attempt_input?, trace_id, attempt)
+                            .await
                     }
                 },
                 Some(&observer),
             )
             .await;
         let result = match response {
-            Ok(response) => self.decode_and_record(response, started, attempts),
+            Ok(resolved_response) => self.decode_and_record(resolved_response, started, attempts),
             Err(error) => {
                 self.record_call(started, attempts, 0);
                 Err(error.into())
@@ -401,23 +404,12 @@ impl Call<'_, '_> {
         self.metrics.aws_response();
         let raw_ok = response.is_ok();
         let result = match response {
-            Ok(page) => {
-                context.record_successful_api_latency(self.plan.service_name(), started.elapsed());
-                Ok(ValidatedResponse::Page(page))
-            }
-            Err(error) => {
-                match absence::classify(self.plan, error, self.account, self.scope.as_str()) {
-                    Ok(absent) => {
-                        context.record_successful_api_latency(
-                            self.plan.service_name(),
-                            started.elapsed(),
-                        );
-                        Ok(absent)
-                    }
-                    Err(error) => Err(error),
-                }
-            }
+            Ok(page) => Ok(ValidatedResponse::Page(page)),
+            Err(error) => absence::classify(self.plan, error, self.account, self.scope.as_str()),
         };
+        if result.is_ok() {
+            context.record_successful_api_latency(self.plan.service_name(), started.elapsed());
+        }
         let class = match &result {
             Ok(_) if raw_ok => "ok",
             Ok(_) => "absent",
@@ -432,15 +424,17 @@ impl Call<'_, '_> {
 mod tests {
     use super::*;
 
+    async fn pending_attempt(events: &mut Vec<Option<(bool, &'static str)>>) {
+        let trace = AttemptTrace(Some(|result| events.push(result)));
+        std::future::pending::<()>().await;
+        trace.finish(true, "ok");
+    }
+
     #[tokio::test]
     async fn attempt_trace_records_dropped_future_then_retry_exactly_once() {
         let mut events = Vec::new();
         {
-            let pending = async {
-                let trace = AttemptTrace(Some(|result| events.push(result)));
-                std::future::pending::<()>().await;
-                trace.finish(true, "ok");
-            };
+            let pending = pending_attempt(&mut events);
             tokio::pin!(pending);
             assert!(futures_util::poll!(&mut pending).is_pending());
         }

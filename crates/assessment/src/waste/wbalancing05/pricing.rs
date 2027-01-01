@@ -88,7 +88,7 @@ fn offer_matches(offer: &SkuOffer, usage: &str, matches_region: impl Fn(&str) ->
             .any(|(key, value)| key == "regionCode" && matches_region(value))
 }
 
-fn has_ineffective_candidate(index: &PriceIndex, query: RateQuery<'_>) -> bool {
+fn has_ineffective_candidate(index: &PriceIndex, query: &RateQuery<'_>) -> bool {
     let Some(offer) = index.sku(query.sku, query.dimensions) else {
         return false;
     };
@@ -100,11 +100,9 @@ fn has_ineffective_candidate(index: &PriceIndex, query: RateQuery<'_>) -> bool {
     })
 }
 
-pub fn proven_price<S: Copy>(
+fn pricing_interval<S: Copy>(
     observation: &Observation<S>,
-    index: &PriceIndex,
-    query: RateQuery<'_>,
-) -> Result<Price<S>, ProvenPriceError> {
+) -> Result<(Interval, RateDate), ProvenPriceError> {
     let interval = observation
         .interval
         .ok_or(ProvenPriceError::MissingInterval)?;
@@ -119,6 +117,15 @@ pub fn proven_price<S: Copy>(
     if interval.date != observation_date {
         return Err(ProvenPriceError::InvalidInterval);
     }
+    Ok((interval, interval_end_date))
+}
+
+fn validate_query<S: Copy>(
+    observation: &Observation<S>,
+    index: &PriceIndex,
+    query: &RateQuery<'_>,
+    observation_date: RateDate,
+) -> Result<(PriceUnit, &'static str), ProvenPriceError> {
     if !observation.region.matches(index.region().as_str())
         || !observation.region.matches(query.region.as_str())
     {
@@ -129,25 +136,57 @@ pub fn proven_price<S: Copy>(
     if query.currency != Currency::USD {
         return Err(ProvenPriceError::CurrencyMismatch);
     }
-    if !query_product_matches(&query, usage, index.region()) {
+    if !query_product_matches(query, usage, index.region()) {
         return Err(ProvenPriceError::ProductMismatch);
     }
     if date_parts(query.at.date()) != observation_date || query.at.second_of_day() != 0 {
         return Err(ProvenPriceError::StaleRate);
     }
+    Ok((product, usage))
+}
 
-    let resolved = match resolve_rate(index, query) {
-        Ok(resolved) => resolved,
-        Err(RateResolveError::RegionMismatch) => return Err(ProvenPriceError::RegionMismatch),
-        Err(RateResolveError::Ambiguous) => return Err(ProvenPriceError::AmbiguousRate),
-        Err(RateResolveError::Unpriced) => {
-            return Err(if has_ineffective_candidate(index, query) {
-                ProvenPriceError::StaleRate
-            } else {
-                ProvenPriceError::UnverifiedRate
-            });
+fn resolution_error(
+    error: RateResolveError,
+    index: &PriceIndex,
+    query: &RateQuery<'_>,
+) -> ProvenPriceError {
+    match error {
+        RateResolveError::RegionMismatch => ProvenPriceError::RegionMismatch,
+        RateResolveError::Ambiguous => ProvenPriceError::AmbiguousRate,
+        RateResolveError::Unpriced if has_ineffective_candidate(index, query) => {
+            ProvenPriceError::StaleRate
         }
-    };
+        RateResolveError::Unpriced => ProvenPriceError::UnverifiedRate,
+    }
+}
+
+fn billable_quantity<S: Copy>(
+    observation: &Observation<S>,
+    interval: Interval,
+) -> Result<i128, ProvenPriceError> {
+    let quantity_scaled = observation
+        .signal
+        .and_then(|signal| signal.billable_quantity_scaled)
+        .ok_or(ProvenPriceError::InvalidQuantity)?;
+    if !super::core::quantity_within_interval(interval, quantity_scaled) {
+        return Err(ProvenPriceError::InvalidQuantity);
+    }
+    if observation.id == CheckId::DuplicateOverlappingLoadBalancer {
+        return Err(ProvenPriceError::MissingQuantityEvidence);
+    }
+    Ok(quantity_scaled)
+}
+
+pub fn proven_price<S: Copy>(
+    observation: &Observation<S>,
+    index: &PriceIndex,
+    query: RateQuery<'_>,
+) -> Result<Price<S>, ProvenPriceError> {
+    let (interval, interval_end_date) = pricing_interval(observation)?;
+    let observation_date = interval.date;
+    let (product, usage) = validate_query(observation, index, &query, observation_date)?;
+    let resolved =
+        resolve_rate(index, query).map_err(|error| resolution_error(error, index, &query))?;
     let offer = resolved.offer();
     let indexed_rate = resolved.rate();
     if !offer_matches(offer, usage, |value| observation.region.matches(value))
@@ -163,10 +202,7 @@ pub fn proven_price<S: Copy>(
     let effective_start = date_parts(effective.starts_on());
     let effective_end = effective.ends_before().map(date_parts);
     if effective_start > observation_date
-        || match effective_end {
-            Some(end) => end <= interval_end_date,
-            None => false,
-        }
+        || effective_end.is_some_and(|end| end <= interval_end_date)
     {
         return Err(ProvenPriceError::StaleRate);
     }
@@ -179,16 +215,7 @@ pub fn proven_price<S: Copy>(
     if rate.amount().currency() != Currency::USD {
         return Err(ProvenPriceError::CurrencyMismatch);
     }
-    let quantity_scaled = observation
-        .signal
-        .and_then(|signal| signal.billable_quantity_scaled)
-        .ok_or(ProvenPriceError::InvalidQuantity)?;
-    if !super::core::quantity_within_interval(interval, quantity_scaled) {
-        return Err(ProvenPriceError::InvalidQuantity);
-    }
-    if observation.id == CheckId::DuplicateOverlappingLoadBalancer {
-        return Err(ProvenPriceError::MissingQuantityEvidence);
-    }
+    let quantity_scaled = billable_quantity(observation, interval)?;
     let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(quantity_scaled))?;
     let priced = price_quantity(rate, quantity)?;
     if priced.amount().currency() != Currency::USD {
@@ -222,6 +249,43 @@ pub fn proven_price<S: Copy>(
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
+fn unique_offer<'a>(index: &'a PriceIndex, usage: &str) -> Option<&'a SkuOffer> {
+    let mut candidate = None;
+    for offer in index.products() {
+        if offer_matches(offer, usage, |value| {
+            RegionBinding::from_region(index.region()).is_some_and(|region| region.matches(value))
+        }) {
+            if candidate.is_some() {
+                return None;
+            }
+            candidate = Some(offer);
+        }
+    }
+    candidate
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn hourly_code(offer: &SkuOffer, at: PriceInstant) -> Option<&str> {
+    let mut code = None;
+    for rate in offer.rates() {
+        if rate.term_type() != "OnDemand"
+            || rate.amount().currency() != Currency::USD
+            || !rate.effective_interval().contains_instant(at)
+            || rate
+                .as_rate()
+                .is_none_or(|resolved| resolved.unit() != Unit::Hours)
+        {
+            continue;
+        }
+        if code.is_some_and(|current| current != rate.dimension_code()) {
+            return None;
+        }
+        code = Some(rate.dimension_code());
+    }
+    code
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
 pub fn assess_priced_report<S: Copy + Ord>(
     observations: &[Observation<S>],
     index: &PriceIndex,
@@ -249,20 +313,7 @@ pub fn assess_priced_report<S: Copy + Ord>(
         };
         let at = PriceInstant::midnight(date);
         let mut dimensions = Vec::new();
-        let mut candidate = None;
-        for offer in index.products() {
-            if offer_matches(offer, usage, |value| {
-                RegionBinding::from_region(index.region())
-                    .is_some_and(|region| region.matches(value))
-            }) {
-                if candidate.is_some() {
-                    candidate = None;
-                    break;
-                }
-                candidate = Some(offer);
-            }
-        }
-        let Some(offer) = candidate else {
+        let Some(offer) = unique_offer(index, usage) else {
             continue;
         };
         dimensions
@@ -274,25 +325,7 @@ pub fn assess_priced_report<S: Copy + Ord>(
                 .iter()
                 .map(|(key, value)| (key.as_str(), value.as_str())),
         );
-        let mut code = None;
-        let mut ambiguous_code = false;
-        for rate in offer.rates() {
-            if rate.term_type() != "OnDemand"
-                || rate.amount().currency() != Currency::USD
-                || !rate.effective_interval().contains_instant(at)
-                || rate
-                    .as_rate()
-                    .is_none_or(|resolved| resolved.unit() != Unit::Hours)
-            {
-                continue;
-            }
-            if code.is_some_and(|current| current != rate.dimension_code()) {
-                ambiguous_code = true;
-                break;
-            }
-            code = Some(rate.dimension_code());
-        }
-        let Some(code) = code.filter(|_| !ambiguous_code) else {
+        let Some(present_code) = hourly_code(offer, at) else {
             continue;
         };
         let query = RateQuery {
@@ -300,7 +333,7 @@ pub fn assess_priced_report<S: Copy + Ord>(
             sku: offer.sku(),
             dimensions: &dimensions,
             term_type: "OnDemand",
-            dimension_code: code,
+            dimension_code: present_code,
             currency: Currency::USD,
             at,
             tier: 0,

@@ -52,19 +52,19 @@ async fn given_a_prompt_version_page_with_an_invalid_base_prompt_arn_when_native
             result.is_err(),
             "invalid modeled base-prompt ARN accepted: {invalid_arn}"
         );
-        let scenario = scenario.reopen(&catalog).await?;
+        let resolved_scenario = scenario.reopen(&catalog).await?;
         assert_eq!(
-            prompt_atomic_snapshot(&scenario).await?,
+            prompt_atomic_snapshot(&resolved_scenario).await?,
             checkpoint,
             "failed version page changed its claimed checkpoint or references"
         );
-        assert_eq!(scenario.saved().await?, resources);
-        assert_eq!(scenario.edges().await?, edges);
-        let saved = scenario.saved().await?;
+        assert_eq!(resolved_scenario.saved().await?, resources);
+        assert_eq!(resolved_scenario.edges().await?, edges);
+        let saved = resolved_scenario.saved().await?;
         assert_eq!(count(&saved, "AWS::Wisdom::AIPrompt"), 1);
         assert_eq!(count(&saved, "AWS::Wisdom::AIPromptVersion"), 0);
         assert!(
-            !scenario
+            !resolved_scenario
                 .edges()
                 .await?
                 .iter()
@@ -118,15 +118,15 @@ async fn given_a_customer_prompt_page_with_an_invalid_prompt_arn_when_native_pro
             result.is_err(),
             "invalid modeled prompt ARN accepted: {invalid_arn}"
         );
-        let scenario = scenario.reopen(&catalog).await?;
+        let resolved_scenario = scenario.reopen(&catalog).await?;
         assert_eq!(
-            prompt_atomic_snapshot(&scenario).await?,
+            prompt_atomic_snapshot(&resolved_scenario).await?,
             checkpoint,
             "failed prompt page changed checkpoint, descendants or references"
         );
-        assert_eq!(scenario.saved().await?, resources);
-        assert_eq!(scenario.edges().await?, edges);
-        let saved = scenario.saved().await?;
+        assert_eq!(resolved_scenario.saved().await?, resources);
+        assert_eq!(resolved_scenario.edges().await?, edges);
+        let saved = resolved_scenario.saved().await?;
         assert_eq!(count(&saved, "AWS::Wisdom::AIPrompt"), 0);
         assert_eq!(count(&saved, "AWS::Wisdom::AIPromptVersion"), 0);
     }

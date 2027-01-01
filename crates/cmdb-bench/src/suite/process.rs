@@ -33,8 +33,8 @@ pub(super) async fn run(mut options: Options) -> SuiteResult<ExitCode> {
     super::budget::validate(&manifest.cases, &options)?;
     let mut environment = report::environment();
     let admin = database_capability(&manifest.cases)?;
-    if let Some(admin) = &admin {
-        environment.database = cleanup::settings(admin).await?;
+    if let Some(present_admin) = &admin {
+        environment.database = cleanup::settings(present_admin).await?;
     }
     let provenance = report::provenance(&options.catalog)?;
     let work = prepare(&options.out)?;
@@ -123,7 +123,7 @@ async fn execute_all(
         .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)
         .try_fold(
             (Vec::with_capacity(entries.len()), journal),
-            |(mut results, journal), (index, entry)| async move {
+            |(mut results, item_journal), (index, entry)| async move {
                 let mut result = if cancel.is_cancelled() {
                     empty(
                         entry.clone(),
@@ -149,9 +149,9 @@ async fn execute_all(
                 let mut record = serde_json::to_vec(&result)?;
                 record.push(b'\n');
                 let checksum = base16ct::lower::encode_string(&Sha256::digest(&record));
-                journal.write_all(&record)?;
+                item_journal.write_all(&record)?;
                 let sync_started = Instant::now();
-                journal.sync_data()?;
+                item_journal.sync_data()?;
                 let journal_sync_ns = sync_started.elapsed().as_nanos();
                 eprintln!(
                     "[{}/{}] {:?} {} journal_sync_ns={journal_sync_ns} journal_sha256={checksum}",
@@ -161,7 +161,7 @@ async fn execute_all(
                     entry.metadata.id
                 );
                 results.push(result);
-                Ok((results, journal))
+                Ok((results, item_journal))
             },
         );
     tokio::pin!(task);
@@ -271,8 +271,8 @@ fn spawn(
         .stdout(report::create_exclusive(&scratch.join("stdout.log"))?)
         .stderr(report::create_exclusive(&scratch.join("stderr.log"))?)
         .kill_on_drop(true);
-    if let Some(admin) = admin {
-        command.env("INVENTORY_POSTGRES_URL", admin);
+    if let Some(present_admin) = admin {
+        command.env("INVENTORY_POSTGRES_URL", present_admin);
     }
     Ok(command.spawn()?)
 }
@@ -474,14 +474,14 @@ async fn measurements(request: &Request, context: &RunContext) -> SuiteResult<Ve
 async fn observe(workload: &Workload, context: &RunContext) -> SuiteResult<Observation> {
     match workload {
         Workload::Cpu(case) => {
-            let case = case.clone();
-            let context = RunContext {
+            let case_copy = case.clone();
+            let inner_context = RunContext {
                 seed: context.seed,
                 catalog: context.catalog.clone(),
                 postgres_admin: None,
                 scratch: context.scratch.clone(),
             };
-            tokio::task::spawn_blocking(move || super::cpu::run(&case, &context))
+            tokio::task::spawn_blocking(move || super::cpu::run(&case_copy, &inner_context))
                 .await
                 .map_err(|error| {
                     if error.is_panic() {

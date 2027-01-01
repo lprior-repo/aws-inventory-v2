@@ -1,7 +1,7 @@
 use super::adjacency::{Adjacency, push};
 use super::dependency::{dependency, producers};
 use super::stages::Stages;
-use super::{ExecutionIndexError, ExecutionIndexLimits, RuntimeCatalog, StageId};
+use super::{BindingSource, ExecutionIndexError, ExecutionIndexLimits, RuntimeCatalog, StageId};
 
 pub(super) struct Graph {
     pub parents: Adjacency<StageId>,
@@ -23,27 +23,16 @@ impl Graph {
                 .index()
                 .and_then(|index| catalog.plans().get(index))
                 .ok_or(ExecutionIndexError::Inconsistent)?;
+            let mut add = |parent| {
+                push(
+                    &mut edges,
+                    (position, parent),
+                    limits.max_dependency_edges,
+                    "dependency edges",
+                )
+            };
             for binding in plan.effective_bindings(stage.branch) {
-                for producer in producers(dependency(&binding.source)?) {
-                    let plan = stages.resolve(catalog, producer)?;
-                    for parent in stages.for_plan(plan).iter().filter(|parent| {
-                        producer.branch.is_none_or(|branch| {
-                            parent
-                                .branch
-                                .is_some_and(|stage| stage.discriminator == branch)
-                        })
-                    }) {
-                        push(
-                            &mut edges,
-                            (position, parent.id),
-                            limits.max_dependency_edges,
-                            "dependency edges",
-                        )?;
-                    }
-                    if producer.branch.is_some() && stages.find(plan, producer.branch).is_none() {
-                        return Err(ExecutionIndexError::MissingProducer);
-                    }
-                }
+                for_each_parent(catalog, stages, &binding.source, &mut add)?;
             }
         }
         Self::from_edges(stages.items.len(), edges)
@@ -77,23 +66,51 @@ impl Graph {
         let mut stack = vec![start];
         let mut found = 0usize;
         while let Some(current) = stack.pop() {
-            for child in self.children.get(Some(current)) {
-                let Some(index) = child.index().filter(|index| *index < count) else {
-                    continue;
-                };
-                let Some(flag) = visited.get_mut(index) else {
-                    continue;
-                };
-                if *flag {
-                    continue;
-                }
-                *flag = true;
+            for index in self
+                .children
+                .get(Some(current))
+                .iter()
+                .filter_map(|child| visit(child.index()?, &mut visited))
+            {
                 found = found.saturating_add(1);
                 stack.push(index);
             }
         }
         found
     }
+}
+
+fn visit(index: usize, visited: &mut [bool]) -> Option<usize> {
+    let flag = visited.get_mut(index)?;
+    if *flag {
+        return None;
+    }
+    *flag = true;
+    Some(index)
+}
+
+fn for_each_parent(
+    catalog: &RuntimeCatalog<'_>,
+    stages: &Stages<'_>,
+    source: &BindingSource,
+    mut add: impl FnMut(StageId) -> Result<(), ExecutionIndexError>,
+) -> Result<(), ExecutionIndexError> {
+    for producer in producers(dependency(source)?) {
+        let resolved_plan = stages.resolve(catalog, producer)?;
+        for parent in stages.for_plan(resolved_plan).iter().filter(|parent| {
+            producer.branch.is_none_or(|branch| {
+                parent
+                    .branch
+                    .is_some_and(|item_stage| item_stage.discriminator == branch)
+            })
+        }) {
+            add(parent.id)?;
+        }
+        if producer.branch.is_some() && stages.find(resolved_plan, producer.branch).is_none() {
+            return Err(ExecutionIndexError::MissingProducer);
+        }
+    }
+    Ok(())
 }
 
 fn reverse(
@@ -104,11 +121,11 @@ fn reverse(
     edges.try_reserve_exact(parents.len())?;
     for child in 0..count {
         for parent in parents.get(Some(child)) {
-            let parent = parent
+            let inner_parent = parent
                 .index()
-                .filter(|parent| *parent < count)
+                .filter(|item_parent| *item_parent < count)
                 .ok_or(ExecutionIndexError::Inconsistent)?;
-            edges.push((parent, StageId::new(child)?));
+            edges.push((inner_parent, StageId::new(child)?));
         }
     }
     Adjacency::from_rows(count, edges)

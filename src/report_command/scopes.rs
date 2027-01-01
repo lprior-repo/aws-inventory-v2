@@ -49,8 +49,8 @@ pub(crate) fn plans(catalog: &RuntimeCatalog<'_>) -> Result<Plans, Refusal> {
     let index = ExecutionIndex::build(catalog).map_err(|_| broken())?;
     let mut plans = Plans::default();
     for stage in index.roots() {
-        let stage = index.stage(*stage).ok_or_else(broken)?;
-        let plan = index.plan(stage.plan_id()).ok_or_else(broken)?;
+        let resolved_stage = index.stage(*stage).ok_or_else(broken)?;
+        let plan = index.plan(resolved_stage.plan_id()).ok_or_else(broken)?;
         if matches!(plan.purpose(), PlanPurpose::Enumeration) {
             let operation = operation(plan.service_name(), plan.operation_name())?;
             for kind in emitted_kinds(plan) {
@@ -101,7 +101,7 @@ pub(crate) fn snapshot_rows(
     let roots = plans.root_operations();
     entries
         .into_iter()
-        .filter(|row| account.is_none_or(|account| row.account == *account))
+        .filter(|row| account.is_none_or(|item_account| row.account == *item_account))
         .filter(|row| roots.contains(&(row.service.clone(), row.operation.clone())))
         .collect()
 }

@@ -24,7 +24,7 @@ fn resource() -> Result<ResourceKey, InventoryError> {
 
 fn record(value: Option<Value>) -> Result<Record, inventory_core::record::RecordError> {
     let fields = match value {
-        Some(value) => BTreeMap::from([(Key::Field(field()?), value)]),
+        Some(present_value) => BTreeMap::from([(Key::Field(field()?), present_value)]),
         None => BTreeMap::new(),
     };
     Record::encode(&Value::Map(fields))
@@ -154,12 +154,13 @@ fn given_modeled_map_or_list_when_normalized_then_exact_pairs_and_empty_values_s
         (Key::Name("a".into()), Value::Text("".into())),
     ]))))?;
     let list = record(Some(Value::List(vec![pair("z", "value")?, pair("a", "")?])))?;
-    let map = tag_observation(&map, &resource()?, &map_plan()?)?;
-    let list = tag_observation(&list, &resource()?, &list_plan()?)?;
-    assert_eq!(map, list);
-    assert_eq!(map.coverage(), TagCoverage::Complete);
+    let resolved_map = tag_observation(&map, &resource()?, &map_plan()?)?;
+    let resolved_list = tag_observation(&list, &resource()?, &list_plan()?)?;
+    assert_eq!(resolved_map, resolved_list);
+    assert_eq!(resolved_map.coverage(), TagCoverage::Complete);
     assert_eq!(
-        map.tags()
+        resolved_map
+            .tags()
             .iter()
             .map(|tag| (tag.key(), tag.value()))
             .collect::<Vec<_>>(),

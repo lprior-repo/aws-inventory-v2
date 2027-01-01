@@ -12,6 +12,7 @@ pub enum ResourceProjectionPlan {
 }
 
 impl ResourceProjectionPlan {
+    #[must_use]
     pub fn protected_path(&self) -> &[FieldId] {
         match self {
             Self::IamTrustSummary { path }
@@ -48,14 +49,18 @@ fn path_value<'a>(
 ) -> Result<Option<ValueRef<'a>>, RuntimeCatalogError> {
     let (last, parents) = path.split_last().ok_or(RuntimeCatalogError::Capability)?;
     let parent = parents.iter().try_fold(Some(root), |current, field| {
-        current.map_or(Ok(None), |current| match current.get_field(*field)? {
-            Some(ValueRef::Map(map)) => Ok(Some(map)),
-            None | Some(ValueRef::Null) => Ok(None),
-            _ => Err(RuntimeCatalogError::Capability),
+        current.map_or(Ok(None), |item_current| {
+            match item_current.get_field(*field)? {
+                Some(ValueRef::Map(map)) => Ok(Some(map)),
+                None | Some(ValueRef::Null) => Ok(None),
+                _ => Err(RuntimeCatalogError::Capability),
+            }
         })
     })?;
-    parent.map_or(Ok(None), |parent| {
-        parent.get_field(*last).map_err(RuntimeCatalogError::Record)
+    parent.map_or(Ok(None), |item_parent| {
+        item_parent
+            .get_field(*last)
+            .map_err(RuntimeCatalogError::Record)
     })
 }
 
@@ -110,14 +115,14 @@ impl ArnOwnerRule {
         {
             return Err(RuntimeCatalogError::Capability);
         }
-        let region = match (self.region, source) {
+        let inner_region = match (self.region, source) {
             (ArnRegionRule::Global, _) if region.is_empty() => Region::Global,
             (ArnRegionRule::Source, Region::Regional(expected)) if region == expected.as_str() => {
                 Region::Regional(RegionId::parse(region)?)
             }
             _ => return Err(RuntimeCatalogError::Capability),
         };
-        Ok((account, region))
+        Ok((account, inner_region))
     }
 }
 

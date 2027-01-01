@@ -58,7 +58,7 @@ pub(crate) fn terraform(bytes: &[u8]) -> Result<Value> {
                 },
                 "instance_key": resource.instance_key().map(|key| match key {
                     TfInstanceKey::Index(index) => json!(index),
-                    TfInstanceKey::Key(key) => json!(key),
+                    TfInstanceKey::Key(key_key) => json!(key_key),
                 }),
                 "id": resource.id(),
                 "deposed": resource.deposed().map(|key| key.as_str()),

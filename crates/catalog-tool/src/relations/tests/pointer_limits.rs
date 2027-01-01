@@ -96,10 +96,10 @@ fn given_1024_byte_pointer_when_resolved_then_member_lookup_runs_but_1025_bytes_
         error,
         format!("pointer segment {segment} not in item shape")
     );
-    let error = resolve(&bytes, &format!("{at_limit}X"))
+    let next_error = resolve(&bytes, &format!("{at_limit}X"))
         .err()
         .ok_or("expected invalid pointer")?;
-    assert_eq!(error, "invalid pointer");
+    assert_eq!(next_error, "invalid pointer");
     Ok(())
 }
 
@@ -127,8 +127,8 @@ fn given_256_byte_member_path_when_resolved_then_it_is_valid_but_257_bytes_is_in
     assert_eq!(resolved.path, member);
     assert_eq!(resolved.traversal, pointer::Traversal::Scalar);
     let oversized = "A".repeat(257);
-    let bytes = catalog(&[&oversized], false)?;
-    let error = resolve(&bytes, &format!("/{oversized}"))
+    let resolved_bytes = catalog(&[&oversized], false)?;
+    let error = resolve(&resolved_bytes, &format!("/{oversized}"))
         .err()
         .ok_or("expected invalid path")?;
     assert_eq!(error, "invalid pointer");
@@ -142,8 +142,8 @@ fn given_eight_member_segments_when_resolved_then_path_is_valid_but_nine_is_inva
     let resolved = resolve(&bytes, &"/A".repeat(8))?;
     assert_eq!(resolved.path, "A.A.A.A.A.A.A.A");
     assert_eq!(resolved.traversal, pointer::Traversal::Scalar);
-    let bytes = catalog(&["A"; 9], false)?;
-    let error = resolve(&bytes, &"/A".repeat(9))
+    let resolved_bytes = catalog(&["A"; 9], false)?;
+    let error = resolve(&resolved_bytes, &"/A".repeat(9))
         .err()
         .ok_or("expected invalid path")?;
     assert_eq!(error, "invalid pointer");

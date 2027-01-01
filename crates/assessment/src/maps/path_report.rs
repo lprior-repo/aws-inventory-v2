@@ -13,6 +13,7 @@ pub struct SelectedPathEndpoints<'a> {
 }
 
 impl<'a> SelectedPathEndpoints<'a> {
+    #[must_use]
     pub fn new(source: &'a ResourceKey, target: &'a ResourceKey) -> Self {
         Self { source, target }
     }
@@ -45,36 +46,44 @@ impl<'a> PathReportPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&PathReport<'a>> {
         self.report.as_ref()
     }
 
+    #[must_use]
     pub fn rendered(&self) -> Option<&str> {
         self.rendered.as_deref()
     }
 }
 
 impl<'a> PathReport<'a> {
+    #[must_use]
     pub fn paths(&self) -> &[crate::maps::path::Path<'a>] {
         self.result.paths()
     }
 
+    #[must_use]
     pub fn unresolved(&self) -> &[crate::maps::path::UnresolvedStep<'a>] {
         self.result.unresolved()
     }
 
+    #[must_use]
     pub fn has_known_path(&self) -> bool {
         self.result.has_known_path()
     }
 
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         self.result.is_complete()
     }
 
+    #[must_use]
     pub fn coverage(&self) -> crate::maps::graph::SnapshotCoverage {
         self.result.coverage()
     }
 
+    #[must_use]
     pub fn truncation(&self) -> Option<crate::maps::path::PathBound> {
         self.result.truncation()
     }
@@ -89,6 +98,7 @@ impl<'a> PathReport<'a> {
         Ok(Self { result })
     }
 
+    #[must_use]
     pub fn result(&self) -> &PathSearch<'a> {
         &self.result
     }

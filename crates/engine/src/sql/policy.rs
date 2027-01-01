@@ -29,14 +29,17 @@ pub fn validate(sql: &str) -> Result<(), SqlError> {
         skip: 0,
         ended: false,
     };
-    let lexer = sql
-        .bytes()
-        .enumerate()
-        .try_fold(lexer, |mut lexer, (index, byte)| {
-            lexer.step(sql.as_bytes(), index, byte)?;
-            Ok::<_, SqlError>(lexer)
-        })?;
-    if !matches!(lexer.state, SqlLexState::Normal | SqlLexState::LineComment) {
+    let inner_lexer =
+        sql.bytes()
+            .enumerate()
+            .try_fold(lexer, |mut item_lexer, (index, byte)| {
+                item_lexer.step(sql.as_bytes(), index, byte)?;
+                Ok::<_, SqlError>(item_lexer)
+            })?;
+    if !matches!(
+        inner_lexer.state,
+        SqlLexState::Normal | SqlLexState::LineComment
+    ) {
         return Err(SqlError::QueryDenied("unterminated SQL literal or comment"));
     }
     Ok(())
@@ -251,7 +254,7 @@ const SQL_EXECUTORS: &[&str] = &[
 ];
 
 fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(), SqlError> {
-    let identifier = identifier.map(|byte| byte.to_ascii_lowercase());
+    let inner_identifier = identifier.map(|byte| byte.to_ascii_lowercase());
     let names = [
         "pg_advisory_lock",
         "pg_advisory_lock_shared",
@@ -267,14 +270,17 @@ fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(
         "pg_terminate_backend",
         "pg_cancel_backend",
     ];
-    if names.iter().any(|name| identifier.clone().eq(name.bytes())) {
+    if names
+        .iter()
+        .any(|name| inner_identifier.clone().eq(name.bytes()))
+    {
         return Err(SqlError::QueryDenied(
             "advisory locks and backend control functions are forbidden",
         ));
     }
     if SQL_EXECUTORS
         .iter()
-        .any(|name| identifier.clone().eq(name.bytes()))
+        .any(|name| inner_identifier.clone().eq(name.bytes()))
     {
         return Err(SqlError::QueryDenied(
             "SQL-executing functions are forbidden",
@@ -282,13 +288,13 @@ fn reject_control_name(identifier: impl Iterator<Item = u8> + Clone) -> Result<(
     }
     if ["pg_notify", "pg_logical_emit_message"]
         .iter()
-        .any(|name| identifier.clone().eq(name.bytes()))
+        .any(|name| inner_identifier.clone().eq(name.bytes()))
     {
         return Err(SqlError::QueryDenied(
             "notification and logical message functions are forbidden",
         ));
     }
-    if identifier.eq("set_config".bytes()) {
+    if inner_identifier.eq("set_config".bytes()) {
         return Err(SqlError::QueryDenied(
             "session configuration functions are forbidden",
         ));
@@ -351,7 +357,7 @@ fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
     let allowed = ["SELECT", "WITH", "VALUES", "EXPLAIN", "TABLE", "SHOW"];
     if allowed
         .iter()
-        .any(|allowed| keyword.eq_ignore_ascii_case(allowed))
+        .any(|item_allowed| keyword.eq_ignore_ascii_case(item_allowed))
     {
         return Ok(());
     }
@@ -359,3 +365,6 @@ fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
         "only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted",
     ))
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -108,9 +108,13 @@ impl NumberIndex<'_> {
         }
         self.ordinal = self.ordinal.checked_add(1).ok_or(DecodeError::Malformed)?;
         match value {
-            Value::Array(values) => values.iter().try_for_each(|value| self.visit(value)),
-            Value::Object(values) => values.values().try_for_each(|value| self.visit(value)),
-            _ => Ok(()),
+            Value::Array(values) => values
+                .iter()
+                .try_for_each(|matched_value| self.visit(matched_value)),
+            Value::Object(values) => values
+                .values()
+                .try_for_each(|matched_value| self.visit(matched_value)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
         }
     }
 }
@@ -295,7 +299,7 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
 fn child_depth(depth: usize) -> Result<usize, DecodeError> {
     depth
         .checked_add(1)
-        .filter(|depth| *depth < MAX_DECODE_DEPTH)
+        .filter(|item_depth| *item_depth < MAX_DECODE_DEPTH)
         .ok_or(DecodeError::InputLimitExceeded)
 }
 
@@ -325,8 +329,8 @@ mod tests {
         ];
         for (token, expected) in decimals {
             let decoded = decode(token).map_err(|_| "valid JSON number")?;
-            let expected = Number::from_f64(*expected).ok_or("finite fixture")?;
-            assert_eq!(decoded.root(), &Value::Number(expected));
+            let resolved_expected = Number::from_f64(*expected).ok_or("finite fixture")?;
+            assert_eq!(decoded.root(), &Value::Number(resolved_expected));
             assert_eq!(
                 decoded.number_token_bytes(decoded.root()),
                 Some(token.len())
@@ -375,9 +379,12 @@ mod tests {
         assert_eq!(decoded.number_token_bytes(null), None);
         assert!(root.pointer("/a/missing").is_none());
 
-        let decoded = decode(b" \n-12.30E+400 \t").map_err(|_| "valid JSON number")?;
-        assert!(decoded.is_unsupported_number(decoded.root()));
-        assert_eq!(decoded.number_token_bytes(decoded.root()), Some(11));
+        let resolved_decoded = decode(b" \n-12.30E+400 \t").map_err(|_| "valid JSON number")?;
+        assert!(resolved_decoded.is_unsupported_number(resolved_decoded.root()));
+        assert_eq!(
+            resolved_decoded.number_token_bytes(resolved_decoded.root()),
+            Some(11)
+        );
         Ok(())
     }
 

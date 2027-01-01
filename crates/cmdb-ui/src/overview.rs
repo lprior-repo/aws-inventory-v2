@@ -1,4 +1,5 @@
 pub(crate) mod model;
+mod slots;
 mod ui;
 
 use cmdb_ui::naming::{grouped, write_friendly_kind};
@@ -9,9 +10,10 @@ use crate::dag::view::f32_of;
 use crate::data::Row;
 use crate::table::badge_colour;
 use model::{
-    LIST_SLOTS, NO_FIGURE, OTHER, OverviewModel, can_drill, coverage_label, is_folded_entry,
-    overview_model, share,
+    NO_FIGURE, OTHER, OverviewModel, can_drill, coverage_label, is_folded_entry, overview_model,
+    share,
 };
+use slots::{ACCOUNT_SLOTS, CHANGED_SLOTS, FIRST_SEEN_SLOTS, KIND_SLOTS, REGION_SLOTS, TAG_SLOTS};
 pub use ui::script_mod;
 
 const GROW_SECONDS: f64 = 0.5;
@@ -39,257 +41,6 @@ struct ListSlot {
     count: &'static [LiveId],
     bar: &'static [LiveId],
 }
-
-const KIND_SLOTS: [ListSlot; LIST_SLOTS] = [
-    ListSlot {
-        row: ids!(overview_kind_0_row),
-        button: ids!(overview_kind_0),
-        name: ids!(overview_kind_0_name),
-        count: ids!(overview_kind_0_count),
-        bar: ids!(overview_kind_0_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_1_row),
-        button: ids!(overview_kind_1),
-        name: ids!(overview_kind_1_name),
-        count: ids!(overview_kind_1_count),
-        bar: ids!(overview_kind_1_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_2_row),
-        button: ids!(overview_kind_2),
-        name: ids!(overview_kind_2_name),
-        count: ids!(overview_kind_2_count),
-        bar: ids!(overview_kind_2_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_3_row),
-        button: ids!(overview_kind_3),
-        name: ids!(overview_kind_3_name),
-        count: ids!(overview_kind_3_count),
-        bar: ids!(overview_kind_3_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_4_row),
-        button: ids!(overview_kind_4),
-        name: ids!(overview_kind_4_name),
-        count: ids!(overview_kind_4_count),
-        bar: ids!(overview_kind_4_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_5_row),
-        button: ids!(overview_kind_5),
-        name: ids!(overview_kind_5_name),
-        count: ids!(overview_kind_5_count),
-        bar: ids!(overview_kind_5_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_6_row),
-        button: ids!(overview_kind_6),
-        name: ids!(overview_kind_6_name),
-        count: ids!(overview_kind_6_count),
-        bar: ids!(overview_kind_6_bar),
-    },
-    ListSlot {
-        row: ids!(overview_kind_7_row),
-        button: ids!(overview_kind_7),
-        name: ids!(overview_kind_7_name),
-        count: ids!(overview_kind_7_count),
-        bar: ids!(overview_kind_7_bar),
-    },
-];
-
-const ACCOUNT_SLOTS: [ListSlot; LIST_SLOTS] = [
-    ListSlot {
-        row: ids!(overview_account_0_row),
-        button: ids!(overview_account_0),
-        name: ids!(overview_account_0_name),
-        count: ids!(overview_account_0_count),
-        bar: ids!(overview_account_0_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_1_row),
-        button: ids!(overview_account_1),
-        name: ids!(overview_account_1_name),
-        count: ids!(overview_account_1_count),
-        bar: ids!(overview_account_1_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_2_row),
-        button: ids!(overview_account_2),
-        name: ids!(overview_account_2_name),
-        count: ids!(overview_account_2_count),
-        bar: ids!(overview_account_2_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_3_row),
-        button: ids!(overview_account_3),
-        name: ids!(overview_account_3_name),
-        count: ids!(overview_account_3_count),
-        bar: ids!(overview_account_3_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_4_row),
-        button: ids!(overview_account_4),
-        name: ids!(overview_account_4_name),
-        count: ids!(overview_account_4_count),
-        bar: ids!(overview_account_4_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_5_row),
-        button: ids!(overview_account_5),
-        name: ids!(overview_account_5_name),
-        count: ids!(overview_account_5_count),
-        bar: ids!(overview_account_5_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_6_row),
-        button: ids!(overview_account_6),
-        name: ids!(overview_account_6_name),
-        count: ids!(overview_account_6_count),
-        bar: ids!(overview_account_6_bar),
-    },
-    ListSlot {
-        row: ids!(overview_account_7_row),
-        button: ids!(overview_account_7),
-        name: ids!(overview_account_7_name),
-        count: ids!(overview_account_7_count),
-        bar: ids!(overview_account_7_bar),
-    },
-];
-
-const REGION_SLOTS: [ListSlot; LIST_SLOTS] = [
-    ListSlot {
-        row: ids!(overview_region_0_row),
-        button: ids!(overview_region_0),
-        name: ids!(overview_region_0_name),
-        count: ids!(overview_region_0_count),
-        bar: ids!(overview_region_0_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_1_row),
-        button: ids!(overview_region_1),
-        name: ids!(overview_region_1_name),
-        count: ids!(overview_region_1_count),
-        bar: ids!(overview_region_1_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_2_row),
-        button: ids!(overview_region_2),
-        name: ids!(overview_region_2_name),
-        count: ids!(overview_region_2_count),
-        bar: ids!(overview_region_2_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_3_row),
-        button: ids!(overview_region_3),
-        name: ids!(overview_region_3_name),
-        count: ids!(overview_region_3_count),
-        bar: ids!(overview_region_3_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_4_row),
-        button: ids!(overview_region_4),
-        name: ids!(overview_region_4_name),
-        count: ids!(overview_region_4_count),
-        bar: ids!(overview_region_4_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_5_row),
-        button: ids!(overview_region_5),
-        name: ids!(overview_region_5_name),
-        count: ids!(overview_region_5_count),
-        bar: ids!(overview_region_5_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_6_row),
-        button: ids!(overview_region_6),
-        name: ids!(overview_region_6_name),
-        count: ids!(overview_region_6_count),
-        bar: ids!(overview_region_6_bar),
-    },
-    ListSlot {
-        row: ids!(overview_region_7_row),
-        button: ids!(overview_region_7),
-        name: ids!(overview_region_7_name),
-        count: ids!(overview_region_7_count),
-        bar: ids!(overview_region_7_bar),
-    },
-];
-
-const TAG_SLOTS: [ListSlot; LIST_SLOTS] = [
-    ListSlot {
-        row: ids!(overview_tag_0_row),
-        button: ids!(overview_tag_0),
-        name: ids!(overview_tag_0_name),
-        count: ids!(overview_tag_0_count),
-        bar: ids!(overview_tag_0_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_1_row),
-        button: ids!(overview_tag_1),
-        name: ids!(overview_tag_1_name),
-        count: ids!(overview_tag_1_count),
-        bar: ids!(overview_tag_1_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_2_row),
-        button: ids!(overview_tag_2),
-        name: ids!(overview_tag_2_name),
-        count: ids!(overview_tag_2_count),
-        bar: ids!(overview_tag_2_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_3_row),
-        button: ids!(overview_tag_3),
-        name: ids!(overview_tag_3_name),
-        count: ids!(overview_tag_3_count),
-        bar: ids!(overview_tag_3_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_4_row),
-        button: ids!(overview_tag_4),
-        name: ids!(overview_tag_4_name),
-        count: ids!(overview_tag_4_count),
-        bar: ids!(overview_tag_4_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_5_row),
-        button: ids!(overview_tag_5),
-        name: ids!(overview_tag_5_name),
-        count: ids!(overview_tag_5_count),
-        bar: ids!(overview_tag_5_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_6_row),
-        button: ids!(overview_tag_6),
-        name: ids!(overview_tag_6_name),
-        count: ids!(overview_tag_6_count),
-        bar: ids!(overview_tag_6_bar),
-    },
-    ListSlot {
-        row: ids!(overview_tag_7_row),
-        button: ids!(overview_tag_7),
-        name: ids!(overview_tag_7_name),
-        count: ids!(overview_tag_7_count),
-        bar: ids!(overview_tag_7_bar),
-    },
-];
-
-const FIRST_SEEN_SLOTS: [(&[LiveId], &[LiveId]); 5] = [
-    (ids!(overview_first_0), ids!(overview_first_0_count)),
-    (ids!(overview_first_1), ids!(overview_first_1_count)),
-    (ids!(overview_first_2), ids!(overview_first_2_count)),
-    (ids!(overview_first_3), ids!(overview_first_3_count)),
-    (ids!(overview_first_4), ids!(overview_first_4_count)),
-];
-
-const CHANGED_SLOTS: [(&[LiveId], &[LiveId]); 4] = [
-    (ids!(overview_changed_0), ids!(overview_changed_0_count)),
-    (ids!(overview_changed_1), ids!(overview_changed_1_count)),
-    (ids!(overview_changed_2), ids!(overview_changed_2_count)),
-    (ids!(overview_changed_3), ids!(overview_changed_3_count)),
-];
 
 struct BarPlan {
     path: &'static [LiveId],
@@ -845,12 +596,12 @@ impl OverviewPanel {
             } else {
                 value.clone()
             };
-            let name = if name.is_empty() {
+            let inner_name = if name.is_empty() {
                 NO_FIGURE.to_owned()
             } else {
                 name
             };
-            self.view.label(cx, slot.name).set_text(cx, &name);
+            self.view.label(cx, slot.name).set_text(cx, &inner_name);
             self.view
                 .label(cx, slot.count)
                 .set_text(cx, &count_text(*count));
@@ -999,10 +750,10 @@ fn plan_histogram<const N: usize>(
 }
 
 fn grown(target: f32, delay: f64, elapsed: Option<f64>) -> f32 {
-    let Some(elapsed) = elapsed else {
+    let Some(present_elapsed) = elapsed else {
         return target;
     };
-    let progress = ((elapsed - delay) / GROW_SECONDS).clamp(0.0, 1.0);
+    let progress = ((present_elapsed - delay) / GROW_SECONDS).clamp(0.0, 1.0);
     target * f32_of(ease_out_cubic(progress))
 }
 
@@ -1035,96 +786,4 @@ fn friendly_kind(kind: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scope_caption_identifies_nondefault_record_classes() {
-        use crate::data::{Filter, RecordClass};
-
-        assert_eq!(
-            scope_label(&Filter::default(), RecordClass::Deployed),
-            "Select a kind, account, region or tag to open Inventory."
-        );
-        for class in [
-            RecordClass::All,
-            RecordClass::Excluded,
-            RecordClass::Unknown,
-        ] {
-            let mut filter = Filter {
-                class,
-                ..Filter::default()
-            };
-            assert_eq!(
-                scope_label(&filter, RecordClass::Deployed),
-                format!("Filtered inventory  ·  {}", class.label())
-            );
-            filter.account = Some("example".to_owned());
-            assert_eq!(
-                scope_label(&filter, RecordClass::Deployed),
-                format!("Filtered inventory  ·  {}  ·  example", class.label())
-            );
-        }
-        assert_eq!(
-            scope_label(
-                &Filter {
-                    class: RecordClass::WithoutBenchmarks,
-                    ..Filter::default()
-                },
-                RecordClass::Deployed,
-            ),
-            "Filtered inventory  ·  awsi-bench- hidden"
-        );
-    }
-
-    #[test]
-    fn all_records_workspace_only_shows_a_class_when_narrowed() {
-        use crate::data::{Filter, RecordClass};
-
-        let initial = Filter {
-            class: RecordClass::All,
-            ..Filter::default()
-        };
-        let unfiltered = "Select a kind, account, region or tag to open Inventory.";
-        let mut filter = initial.clone();
-        assert_eq!(scope_label(&filter, initial.class), unfiltered);
-        filter.class = RecordClass::Deployed;
-        assert_eq!(
-            scope_label(&filter, initial.class),
-            "Filtered inventory  ·  Resources"
-        );
-        filter = initial;
-        assert_eq!(scope_label(&filter, RecordClass::All), unfiltered);
-    }
-
-    #[test]
-    fn history_coverage_distinguishes_missing_timestamps_from_known_buckets() {
-        assert_eq!(
-            history_coverage_label(&[0, 0, 0, 0, 0], 3),
-            "0 of 3 timestamped · 3 unknown"
-        );
-        assert_eq!(
-            history_coverage_label(&[0, 1, 0, 0], 3),
-            "1 of 3 timestamped · 2 unknown"
-        );
-        assert_eq!(
-            history_coverage_label(&[1, 1, 1, 0], 3),
-            "3 of 3 timestamped · 0 unknown"
-        );
-    }
-
-    #[test]
-    fn given_no_growth_running_then_a_bar_sits_at_its_target() {
-        assert_eq!(grown(0.6, 0.12, None), 0.6);
-    }
-
-    #[test]
-    fn given_a_bar_before_its_delay_then_it_has_not_grown() {
-        assert_eq!(grown(0.6, 0.5, Some(0.2)), 0.0);
-    }
-
-    #[test]
-    fn given_a_bar_past_its_growth_then_it_reaches_its_target() {
-        assert_eq!(grown(0.6, 0.03, Some(0.03 + GROW_SECONDS + 1.0)), 0.6);
-    }
-}
+mod tests;

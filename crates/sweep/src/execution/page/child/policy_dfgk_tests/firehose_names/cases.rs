@@ -73,24 +73,24 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
         assert_eq!(state(&reader).await?, before);
         reader.close().await;
         let resumed = reopen(scenario).await?;
-        let reader = resumed.reader().await?;
-        assert_eq!(state(&reader).await?, before);
+        let resolved_reader = resumed.reader().await?;
+        assert_eq!(state(&resolved_reader).await?, before);
         let expired = sqlx::query(
             "UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND token=$2 AND state=1",
         )
         .bind(resumed.sweep.as_str())
         .bind(&saved_cursor)
-        .execute(&reader)
+        .execute(&resolved_reader)
         .await?
         .rows_affected();
         assert_eq!(expired, 1, "expected to expire the resumed Firehose lease");
-        let lease = claim(&resumed, 12_000).await?;
-        assert_eq!(lease.token(), Some(saved_cursor.as_slice()));
+        let resolved_lease = claim(&resumed, 12_000).await?;
+        assert_eq!(resolved_lease.token(), Some(saved_cursor.as_slice()));
         assert_eq!(
             native_request(
                 &resumed,
                 plan,
-                &lease,
+                &resolved_lease,
                 json!({"ExclusiveStartDeliveryStreamName":"stream.Middle-09_"})
             )
             .await?
@@ -100,7 +100,7 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
         let actual: Vec<ScopedKey> = sqlx::query_as(
             "SELECT account,region,kind,id FROM resources ORDER BY account,region,kind,id",
         )
-        .fetch_all(&reader)
+        .fetch_all(&resolved_reader)
         .await?;
         assert_eq!(
             actual,
@@ -119,7 +119,7 @@ async fn given_a_durable_firehose_marker_when_true_page_has_empty_or_missing_nam
                 )
             ]
         );
-        reader.close().await;
+        resolved_reader.close().await;
     }
     Ok(())
 }
@@ -132,16 +132,16 @@ async fn given_a_reopened_native_firehose_cursor_when_last_marker_repeats_then_n
     let scenario = Scenario::new(&catalog, "native-firehose-repeated-marker").await?;
     scenario.seed(plan).await?;
     first_page(&scenario, &catalog, plan).await?;
-    let scenario = reopen(scenario).await?;
-    let lease = claim(&scenario, 1001).await?;
+    let resolved_scenario = reopen(scenario).await?;
+    let lease = claim(&resolved_scenario, 1001).await?;
     let request = native_request(
-        &scenario,
+        &resolved_scenario,
         plan,
         &lease,
         json!({"ExclusiveStartDeliveryStreamName":"stream.Middle-09_"}),
     )
     .await?;
-    scenario
+    resolved_scenario
         .apply(
             &catalog,
             plan,
@@ -150,5 +150,10 @@ async fn given_a_reopened_native_firehose_cursor_when_last_marker_repeats_then_n
             json!({"DeliveryStreamNames":["b",LAST_NAME],"HasMoreDeliveryStreams":true}),
         )
         .await?;
-    assert_persisted(scenario, &[FIRST_ARN, NEW_ARN, LAST_ARN], "partial").await
+    assert_persisted(
+        resolved_scenario,
+        &[FIRST_ARN, NEW_ARN, LAST_ARN],
+        "partial",
+    )
+    .await
 }

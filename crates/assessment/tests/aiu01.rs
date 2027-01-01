@@ -287,13 +287,13 @@ fn boundary_b_missing_strategy_names_first_absent_in_fixed_order() -> TestResult
         Err(PolicyError::MissingStrategy(OwnershipStrategy::Tags))
     );
     for position in 0..fixed().len() {
-        let mut configured = fixed();
-        configured.remove(position);
+        let mut next_configured = fixed();
+        next_configured.remove(position);
         let expected = OwnershipStrategy::ALL
             .get(position)
             .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "expected strategy absent"))?;
         check_eq!(
-            OwnershipPolicy::parse(&configured, TEAM_KEY),
+            OwnershipPolicy::parse(&next_configured, TEAM_KEY),
             Err(PolicyError::MissingStrategy(*expected))
         );
     }
@@ -936,7 +936,7 @@ fn ordered_evidence_rejects_permuted_or_duplicate_slots_and_tag_fabrication() ->
             Err(PolicyError::InvalidTagClaimProvenance)
         );
     }
-    let invalid_order = OwnershipEvidence::new([
+    let next_invalid_order = OwnershipEvidence::new([
         StrategyEvidence::not_provided(OwnershipStrategy::Directory),
         StrategyEvidence::not_provided(OwnershipStrategy::ExplicitOverride),
         StrategyEvidence::not_provided(OwnershipStrategy::Iac),
@@ -946,8 +946,8 @@ fn ordered_evidence_rejects_permuted_or_duplicate_slots_and_tag_fabrication() ->
         StrategyEvidence::not_provided(OwnershipStrategy::DedicatedAccount),
         StrategyEvidence::not_provided(OwnershipStrategy::OptInNaming),
     ]);
-    check_eq!(invalid_order, Err(PolicyError::InvalidEvidenceOrder));
-    let duplicate_slot = OwnershipEvidence::new([
+    check_eq!(next_invalid_order, Err(PolicyError::InvalidEvidenceOrder));
+    let next_duplicate_slot = OwnershipEvidence::new([
         StrategyEvidence::not_provided(OwnershipStrategy::ExplicitOverride),
         StrategyEvidence::not_provided(OwnershipStrategy::ExplicitOverride),
         StrategyEvidence::not_provided(OwnershipStrategy::Iac),
@@ -957,7 +957,7 @@ fn ordered_evidence_rejects_permuted_or_duplicate_slots_and_tag_fabrication() ->
         StrategyEvidence::not_provided(OwnershipStrategy::DedicatedAccount),
         StrategyEvidence::not_provided(OwnershipStrategy::OptInNaming),
     ]);
-    check_eq!(duplicate_slot, Err(PolicyError::InvalidEvidenceOrder));
+    check_eq!(next_duplicate_slot, Err(PolicyError::InvalidEvidenceOrder));
 
     let fabricated_tag = OwnershipEvidence::new([
         StrategyEvidence::not_provided(OwnershipStrategy::ExplicitOverride),
@@ -1071,10 +1071,10 @@ fn validate_order_reports_duplicate_before_invalid_order_for_replaced_strategy()
         strategy: OwnershipStrategy::Directory,
         priority: priority(2)?,
     };
-    let third = duplicate_priority
+    let next_third = duplicate_priority
         .get_mut(2)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "third slot absent"))?;
-    *third = OrderedStrategy {
+    *next_third = OrderedStrategy {
         strategy: OwnershipStrategy::Iac,
         priority: priority(2)?,
     };
@@ -1088,10 +1088,10 @@ fn validate_order_reports_duplicate_before_invalid_order_for_replaced_strategy()
 
     let mut short_duplicate = fixed_order()?;
     short_duplicate.truncate(7);
-    let third = short_duplicate
+    let truncated_third = short_duplicate
         .get_mut(2)
         .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "third slot absent"))?;
-    third.priority = priority(1)?;
+    truncated_third.priority = priority(1)?;
     check_eq!(
         validate_order(&short_duplicate),
         Err(PolicyError::MissingStrategy(OwnershipStrategy::OptInNaming))

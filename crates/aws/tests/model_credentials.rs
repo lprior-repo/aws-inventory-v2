@@ -19,9 +19,9 @@ use inventory_aws::model_credentials::{CredentialError, ProfileCredentials};
 async fn explicit_region_is_used_without_resolving_credentials() {
     let profile = ProfileCredentials::load(Some("isolated-profile"), Some("us-east-2")).await;
     assert!(profile.is_ok());
-    let profile = profile.map_err(|error| error.to_string());
+    let owned_profile = profile.map_err(|error| error.to_string());
     assert_eq!(
-        profile.as_ref().map(ProfileCredentials::region),
+        owned_profile.as_ref().map(ProfileCredentials::region),
         Ok("us-east-2")
     );
 }

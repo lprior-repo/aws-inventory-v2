@@ -63,10 +63,15 @@ fn identity(parts: &PlanParts<'_>, item: Target) -> Result<(), RuntimeCatalogErr
         IdentityPlan::Key(paths) => paths
             .iter()
             .try_for_each(|path| scalar(service, tags::resolve(service, item, path)?)),
-        IdentityPlan::Template(parts) => parts.iter().try_for_each(|part| match part {
-            IdentityPart::Field(path) => scalar(service, tags::resolve(service, item, path)?),
-            _ => Ok(()),
-        }),
+        IdentityPlan::Template(template_parts) => {
+            template_parts.iter().try_for_each(|part| match part {
+                IdentityPart::Field(path) => scalar(service, tags::resolve(service, item, path)?),
+                IdentityPart::Literal(_)
+                | IdentityPart::Partition
+                | IdentityPart::Account
+                | IdentityPart::Region => Ok(()),
+            })
+        }
         IdentityPlan::Choice(_) | IdentityPlan::CorrelatedKey(_) | IdentityPlan::MapArn { .. } => {
             super::selection::validate_identity(parts)
         }
@@ -178,6 +183,19 @@ fn terminal<'a>(
 }
 
 fn pagination(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
+    pagination_tokens(parts)?;
+    page_size(parts)?;
+    if let Some(path) = &parts.pagination.truncated_path {
+        token_kind(
+            parts.service,
+            tags::resolve(parts.service, parts.operation.output()?, path)?,
+            TokenType::Boolean,
+        )?;
+    }
+    Ok(())
+}
+
+fn pagination_tokens(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     parts.pagination.tokens.iter().try_for_each(|token| {
         let request = terminal(parts.service, parts.operation.input()?, &token.request_path)?;
         let response = terminal(
@@ -214,7 +232,10 @@ fn pagination(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
             parts.protocol,
             true,
         )
-    })?;
+    })
+}
+
+fn page_size(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
     if let Some(size) = &parts.pagination.page_size {
         let member = terminal(parts.service, parts.operation.input()?, &size.path)?;
         let value_type = match size.value_type {
@@ -242,13 +263,6 @@ fn pagination(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
                     BindingValue::Integer(i64::from(size.max))
                 }
             },
-        )?;
-    }
-    if let Some(path) = &parts.pagination.truncated_path {
-        token_kind(
-            parts.service,
-            tags::resolve(parts.service, parts.operation.output()?, path)?,
-            TokenType::Boolean,
         )?;
     }
     Ok(())

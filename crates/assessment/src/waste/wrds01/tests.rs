@@ -14,13 +14,13 @@ fn rds_test_basis(check: CheckId) -> crate::evidence::fact::AmountBasis {
 fn rds_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
-    let kind = Kind::parse(kind)?;
-    let id = ResourceId::parse(id)?;
+    let parsed_kind = Kind::parse(kind)?;
+    let parsed_id = ResourceId::parse(id)?;
     Ok(ResourceKey {
         account,
         region,
-        kind,
-        id,
+        kind: parsed_kind,
+        id: parsed_id,
     })
 }
 
@@ -1109,12 +1109,12 @@ fn short_observation_window_is_unknown_not_a_negative_signal() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    let short = RdsEvidence {
+    let next_short = RdsEvidence {
         lookback_days: 29,
         ..low_cpu_ev(5, 20, 1, 45)
     };
     assert_eq!(
-        classify(CheckId::LowCpuMemoryHeadroom, short, policy, rates.clone()),
+        classify(CheckId::LowCpuMemoryHeadroom, next_short, policy, rates.clone()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
 }

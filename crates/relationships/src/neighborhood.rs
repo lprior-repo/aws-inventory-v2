@@ -13,6 +13,7 @@ pub enum View {
 }
 
 impl View {
+    #[must_use]
     pub fn center<'a>(&self, model: &'a OntologyModel) -> Option<&'a KindNode> {
         let by_kind = |name: &str| model.kinds.iter().find(|node| node.kind == name);
         match self {
@@ -51,6 +52,7 @@ pub struct Neighborhood<'a> {
 }
 
 impl<'a> Neighborhood<'a> {
+    #[must_use]
     pub fn of(model: &'a OntologyModel, center: &'a KindNode) -> Self {
         let mut related = BTreeMap::<&str, usize>::new();
         let mut relations = Vec::new();
@@ -93,6 +95,7 @@ pub struct Page {
     pub next: Option<usize>,
 }
 
+#[must_use]
 pub fn page(total: usize, requested: usize, size: NonZeroUsize) -> Page {
     let width = size.get();
     let index = requested.min(total.saturating_sub(1) / size);
@@ -134,8 +137,8 @@ mod tests {
         assert!(View::All.center(&model).is_none());
         let center = View::Automatic.center(&model);
         assert_eq!(center.map(|node| node.kind.as_str()), Some(IAM_ROLE));
-        if let Some(center) = center {
-            let view = Neighborhood::of(&model, center);
+        if let Some(present_center) = center {
+            let view = Neighborhood::of(&model, present_center);
             assert_eq!(
                 view.neighbors
                     .iter()
@@ -195,3 +198,6 @@ mod tests {
         assert!(visited.into_iter().eq(0..2560));
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

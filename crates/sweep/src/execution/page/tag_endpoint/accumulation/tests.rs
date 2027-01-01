@@ -125,14 +125,17 @@ fn given_conflicts_or_excess_pairs_when_accumulating_then_no_complete_snapshot_i
     let tags = (0..MAX_RESOURCE_TAGS)
         .map(|index| Tag::new(format!("key-{index:03}"), "value"))
         .collect::<Result<Vec<_>, _>>()?;
-    let pending = Accumulation::restore(&owner, None)?.append(TagObservation::new(
+    let resolved_pending = Accumulation::restore(&owner, None)?.append(TagObservation::new(
         owner.clone(),
         TagCoverage::Complete,
         tags,
     )?)?;
-    assert_eq!(pending.observation(true)?.tags().len(), MAX_RESOURCE_TAGS);
+    assert_eq!(
+        resolved_pending.observation(true)?.tags().len(),
+        MAX_RESOURCE_TAGS
+    );
     assert!(
-        pending
+        resolved_pending
             .append(page(
                 &owner,
                 TagCoverage::Complete,

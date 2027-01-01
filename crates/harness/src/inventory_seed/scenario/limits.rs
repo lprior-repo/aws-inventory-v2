@@ -23,8 +23,8 @@ fn input_count(steps: &[SeedStep]) -> Result<usize, SeedError> {
         .iter()
         .enumerate()
         .try_fold(0_usize, |total, (position, step)| {
-            step.inputs.iter().try_fold(total, |total, input| {
-                total
+            step.inputs.iter().try_fold(total, |item_total, input| {
+                item_total
                     .checked_add(values::validate(&input.value, position)?)
                     .ok_or(SeedError::Invalid("seed scenario input count overflow"))
             })

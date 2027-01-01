@@ -46,7 +46,7 @@ fn compiled_inputs_sha256_indexed(
 
 pub(super) fn validate_models(
     bytes: &[u8],
-    catalog: crate::catalog::Catalog<'_>,
+    catalog: &crate::catalog::Catalog<'_>,
     provenance: &CatalogSourceProvenance,
 ) -> Result<(), RuntimeCatalogError> {
     let matches = match &provenance.models {
@@ -117,9 +117,11 @@ pub(super) fn read(fields: MapRef<'_>) -> Result<CatalogSourceProvenance, Runtim
         return Err(RuntimeCatalogError::Capability);
     }
     let models = models(map_field(fields, 2)?)?;
-    let cfn_sha256 = match field(fields, 5)? {
-        ValueRef::Null => None,
-        value => Some(sha256(value)?),
+    let cfn = field(fields, 5)?;
+    let cfn_sha256 = if matches!(cfn, ValueRef::Null) {
+        None
+    } else {
+        Some(sha256(cfn)?)
     };
     if matches!(models, ModelSourceProvenance::Repository { .. }) && cfn_sha256.is_none() {
         return Err(RuntimeCatalogError::Capability);
@@ -155,12 +157,11 @@ fn models(fields: MapRef<'_>) -> Result<ModelSourceProvenance, RuntimeCatalogErr
 }
 
 fn sha256(value: ValueRef<'_>) -> Result<[u8; 32], RuntimeCatalogError> {
-    match value {
-        ValueRef::Bytes(bytes) => bytes
-            .try_into()
-            .map_err(|_| RuntimeCatalogError::Capability),
-        _ => Err(RuntimeCatalogError::Capability),
-    }
+    value
+        .as_bytes()
+        .ok_or(RuntimeCatalogError::Capability)?
+        .try_into()
+        .map_err(|_| RuntimeCatalogError::Capability)
 }
 
 #[cfg(test)]
@@ -332,10 +333,10 @@ mod tests {
             expected.update(1_u64.to_le_bytes());
             expected.update([0x80]);
         }
-        let expected: [u8; 32] = expected.finalize().into();
-        assert_eq!(compiled_inputs_sha256(empty.root())?, expected);
+        let inner_expected: [u8; 32] = expected.finalize().into();
+        assert_eq!(compiled_inputs_sha256(empty.root())?, inner_expected);
         let mut pin = decode(receipt(source(false)?, Value::Null)?)?;
-        pin.reviewed_inputs_sha256 = expected;
+        pin.reviewed_inputs_sha256 = inner_expected;
         validate_inputs(empty.root(), &FieldPositions::read(empty.root())?, &pin)?;
         for number in 2..=6 {
             let Value::Map(mut changed) = fields()? else {
@@ -345,10 +346,14 @@ mod tests {
                 Key::Field(FieldId::new(number)?),
                 Value::List(vec![Value::Int(42)]),
             );
-            let changed = Record::encode(&Value::Map(changed))?;
+            let map_changed = Record::encode(&Value::Map(changed))?;
             assert!(
                 matches!(
-                    validate_inputs(changed.root(), &FieldPositions::read(changed.root())?, &pin),
+                    validate_inputs(
+                        map_changed.root(),
+                        &FieldPositions::read(map_changed.root())?,
+                        &pin
+                    ),
                     Err(RuntimeCatalogError::Capability)
                 ),
                 "field {number}"
@@ -363,7 +368,7 @@ mod tests {
         );
         assert_eq!(
             compiled_inputs_sha256(Record::encode(&Value::Map(with_receipt))?.root())?,
-            expected
+            inner_expected
         );
         Ok(())
     }

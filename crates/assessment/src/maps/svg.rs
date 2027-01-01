@@ -54,6 +54,7 @@ pub struct RenderLimits {
 }
 
 impl RenderLimits {
+    #[must_use]
     pub const fn maximum() -> Self {
         Self {
             max_nodes: MAX_SVG_NODES,
@@ -108,8 +109,8 @@ pub enum RenderError {
 map_failure!(std::fmt::Error => RenderError::SizeOverflow);
 
 pub fn render_svg(graph: &CanonicalGraph<'_>, limits: RenderLimits) -> Result<String, RenderError> {
-    let limits = limits.bounded();
-    let (scene, dimensions) = prepare_svg(graph, limits)?;
+    let inner_limits = limits.bounded();
+    let (scene, dimensions) = prepare_svg(graph, inner_limits)?;
     let mut counter = ByteCounter::default();
     render_document(
         &mut counter,
@@ -118,10 +119,10 @@ pub fn render_svg(graph: &CanonicalGraph<'_>, limits: RenderLimits) -> Result<St
         graph.coverage(),
         dimensions,
     )?;
-    if !decision::within_limit(counter.0, limits.max_output_bytes) {
+    if !decision::within_limit(counter.0, inner_limits.max_output_bytes) {
         return Err(RenderError::OutputLimitExceeded {
             actual: counter.0,
-            limit: limits.max_output_bytes,
+            limit: inner_limits.max_output_bytes,
         });
     }
     let mut output = String::new();
@@ -152,29 +153,29 @@ pub fn preflight_svg_dimensions(
     graph: &CanonicalGraph<'_>,
     limits: RenderLimits,
 ) -> Result<(usize, usize), RenderError> {
-    let limits = limits.bounded();
+    let inner_limits = limits.bounded();
     check_count(
         graph.nodes().len(),
-        limits.max_nodes,
+        inner_limits.max_nodes,
         RenderError::NodeLimitExceeded {
             actual: graph.nodes().len(),
-            limit: limits.max_nodes,
+            limit: inner_limits.max_nodes,
         },
     )?;
     check_count(
         graph.edges().len(),
-        limits.max_edges,
+        inner_limits.max_edges,
         RenderError::EdgeLimitExceeded {
             actual: graph.edges().len(),
-            limit: limits.max_edges,
+            limit: inner_limits.max_edges,
         },
     )?;
     check_count(
         graph.evidence().len(),
-        limits.max_findings,
+        inner_limits.max_findings,
         RenderError::FindingLimitExceeded {
             actual: graph.evidence().len(),
-            limit: limits.max_findings,
+            limit: inner_limits.max_findings,
         },
     )?;
     if graph.coverage() != SnapshotCoverage::Complete {
@@ -533,8 +534,8 @@ fn escaped(output: &mut (impl FmtWrite + ?Sized), value: &str) -> Result<(), Ren
             5 => Some("&apos;"),
             _ => None,
         };
-        if let Some(replacement) = replacement {
-            output.write_str(replacement)?;
+        if let Some(present_replacement) = replacement {
+            output.write_str(present_replacement)?;
         } else {
             output.write_char(character)?;
         }

@@ -78,7 +78,11 @@ async fn maximum_width_2000_edge_replacement_emits_only_bounded_queries() -> Tes
     );
     let bytes = queries.iter().map(String::len).collect::<Vec<_>>();
     println!("2000 maximum-width edges: emitted query bytes={bytes:?}; limit={MAX_QUERY_BYTES}");
-    assert!(bytes.iter().all(|bytes| *bytes <= MAX_QUERY_BYTES));
+    assert!(
+        bytes
+            .iter()
+            .all(|item_bytes| *item_bytes <= MAX_QUERY_BYTES)
+    );
     Ok(())
 }
 

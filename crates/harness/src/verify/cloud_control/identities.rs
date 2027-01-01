@@ -114,11 +114,11 @@ pub fn rules(text: &str) -> Result<Vec<Rule<'_>>, HarnessError> {
         .enumerate()
         .try_fold(
             (Vec::<Rule<'_>>::new(), false),
-            |(mut rules, seen_rule), (line, text)| {
-                if text.trim().is_empty() {
+            |(mut rules, seen_rule), (line, item_text)| {
+                if item_text.trim().is_empty() {
                     return Ok((rules, seen_rule));
                 }
-                if text.starts_with('#') {
+                if item_text.starts_with('#') {
                     if seen_rule {
                         return Err(HarnessError::invalid(format!(
                             "Cloud Control explanation comment after first rule at line {}",
@@ -127,7 +127,7 @@ pub fn rules(text: &str) -> Result<Vec<Rule<'_>>, HarnessError> {
                     }
                     return Ok((rules, false));
                 }
-                let rule = parse_rule(text)?;
+                let rule = parse_rule(item_text)?;
                 let duplicate = rules.iter().any(|existing| {
                     existing.type_name == rule.type_name
                         && existing.direction == rule.direction
@@ -151,17 +151,17 @@ fn parse_rule(line: &str) -> Result<Rule<'_>, HarnessError> {
     let type_name = columns.next().filter(|name| name.starts_with("AWS::"));
     let rule_text = columns.next();
     let reason = columns.next().filter(|reason| !reason.trim().is_empty());
-    let (Some(type_name), Some(rule_text), Some(reason), None) =
+    let (Some(present_type_name), Some(present_rule_text), Some(present_reason), None) =
         (type_name, rule_text, reason, columns.next())
     else {
         return Err(HarnessError::invalid(
             "Cloud Control explanation must have type, rule, reason columns",
         ));
     };
-    let (direction, pattern) = rule_text
+    let (direction, pattern) = present_rule_text
         .split_once(':')
         .ok_or_else(|| HarnessError::invalid("Cloud Control rule requires direction:prefix*"))?;
-    let direction = match direction {
+    let inner_direction = match direction {
         "missing_from_sweep" => Direction::Missing,
         "extra_in_sweep" => Direction::Extra,
         _ => {
@@ -179,10 +179,10 @@ fn parse_rule(line: &str) -> Result<Rule<'_>, HarnessError> {
             )
         })?;
     Ok(Rule {
-        type_name,
-        direction,
+        type_name: present_type_name,
+        direction: inner_direction,
         prefix,
-        reason,
+        reason: present_reason,
     })
 }
 

@@ -124,13 +124,13 @@ fn given_unpaginated_list_models_when_prepared_then_only_token_free_output_is_ac
 
     let token_free = locate(catalog, "s3", "DeleteObjects")?;
     assert!(token_free.operation.paginator()?.is_none());
-    let list = super::super::SeedIdentity::ResponseList {
+    let next_list = super::super::SeedIdentity::ResponseList {
         list: FieldPath::new(&["Deleted"])?,
         member: FieldPath::new(&["Key"])?,
         count: 1,
     };
     assert!(matches!(
-        identity::prepare(token_free, &list)?,
+        identity::prepare(token_free, &next_list)?,
         PreparedIdentity::ResponseList {
             token: None,
             count: 1,

@@ -112,7 +112,11 @@ impl Index {
             .filter_map(move |position| relations.get(*position))
     }
 
-    fn relation_range(&self, relations: &[RelationshipPlan], kind: &Kind) -> std::ops::Range<usize> {
+    fn relation_range(
+        &self,
+        relations: &[RelationshipPlan],
+        kind: &Kind,
+    ) -> std::ops::Range<usize> {
         let len = self.relation_buckets.len();
         if len == 0 {
             return 0..0;
@@ -313,11 +317,11 @@ fn hash_str(text: &str) -> usize {
 #[inline]
 fn hash_pair(left: &str, right: &str) -> usize {
     let h = hash_bytes(FNV_OFFSET, left.as_bytes());
-    let h = hash_bytes(h, &[0xff]);
-    finalize(hash_bytes(h, right.as_bytes()))
+    let inner_h = hash_bytes(h, &[0xff]);
+    finalize(hash_bytes(inner_h, right.as_bytes()))
 }
 
-fn source_kind(relation: &RelationshipPlan) -> &Kind {
+const fn source_kind(relation: &RelationshipPlan) -> &Kind {
     &relation.source_kind
 }
 
@@ -397,7 +401,11 @@ mod tests {
             let found = index.name_path(&entries, &kind);
             assert!(found.is_some());
             assert_eq!(
-                found.map(|entry| entry.path.iter().map(|f| f.value()).collect::<Vec<_>>()),
+                found.map(|entry| entry
+                    .path
+                    .iter()
+                    .map(crate::record::FieldId::value)
+                    .collect::<Vec<_>>()),
                 Some(vec![i + 1])
             );
         }
@@ -406,3 +414,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

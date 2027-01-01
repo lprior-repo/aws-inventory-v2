@@ -40,18 +40,19 @@ mod tests {
         }
     }
 
+    fn malformed_character(index: usize, position: usize, character: char) -> char {
+        if index != position {
+            return character;
+        }
+        if character == '-' { '0' } else { 'g' }
+    }
+
     #[test]
     fn given_any_uuid_position_with_wrong_character_when_checked_then_each_operand_is_rejected() {
         for position in 0..PROMPT.len() {
             let malformed: String = PROMPT
                 .char_indices()
-                .map(|(index, character)| {
-                    if index == position {
-                        if character == '-' { '0' } else { 'g' }
-                    } else {
-                        character
-                    }
-                })
+                .map(|(index, character)| malformed_character(index, position, character))
                 .collect();
             assert!(
                 !valid(&format!("ai-prompt/{malformed}/{PROMPT}")),

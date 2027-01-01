@@ -101,7 +101,7 @@ impl Evidence {
             ItemPlan::Path(path) | ItemPlan::Select { path, .. } => matches!(
                 record::path_value(response.root(), path), Ok(Some(ValueRef::List(list))) if list.count().ok() == Some(0)
             ),
-            _ => false,
+            ItemPlan::Root | ItemPlan::Nested { .. } => false,
         };
         if !empty && let Some(signal) = self.signal(lease.scope()) {
             signal.send_replace(Some(false));

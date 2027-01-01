@@ -60,6 +60,7 @@ impl CapacityUnit {
         matches!(self, Self::Instances)
     }
 
+    #[must_use]
     pub const fn semantics(self) -> &'static str {
         match self {
             Self::Instances => {
@@ -198,6 +199,7 @@ record! {
 }
 
 impl CapacityResource {
+    #[must_use]
     pub const fn measure(&self, measure: CapacityMeasure) -> Option<u64> {
         match (self.unit, measure) {
             (CapacityUnit::Instances, CapacityMeasure::TotalInstances)
@@ -213,6 +215,7 @@ impl CapacityResource {
         }
     }
 
+    #[must_use]
     pub const fn unknown_reason(&self, measure: CapacityMeasure) -> Option<CapacityUnknownReason> {
         match (self.unit, measure) {
             (CapacityUnit::Instances, CapacityMeasure::TotalInstances)
@@ -245,18 +248,22 @@ record! {
 }
 
 impl CapacityInventory {
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         self.complete
     }
 
+    #[must_use]
     pub const fn is_capacity_complete(&self) -> bool {
         self.capacity_complete
     }
 
+    #[must_use]
     pub const fn are_relationships_complete(&self) -> bool {
         self.relationships_complete
     }
 
+    #[must_use]
     pub fn has_unsupported_scope(&self) -> bool {
         self.coverage
             .iter()
@@ -267,6 +274,7 @@ impl CapacityInventory {
         report::render_capacity_inventory_report(self)
     }
 
+    #[must_use]
     pub fn total(
         &self,
         account: &AccountId,
@@ -393,8 +401,8 @@ fn derive_capacity_inventory_bound<'observation>(
     }
     let fields = measure_fields()?;
     let mut coverage = build_coverage(snapshot)?;
-    let census_unresolved = if let Some(census) = census {
-        let authority = NativeAuthorityEvidence::new(census)?;
+    let census_unresolved = if let Some(present_census) = census {
+        let authority = NativeAuthorityEvidence::new(present_census)?;
         census::bind_capacity_census(&authority, observations.clone(), snapshot, &mut coverage)?
     } else {
         mark_capacity_census_unavailable(snapshot, &mut coverage);

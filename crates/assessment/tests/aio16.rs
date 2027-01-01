@@ -290,18 +290,18 @@ proptest! {
         let expected_usage = usage.as_deref().map(oracle).transpose();
         let parsed = parse_quota_value(&accepted(&limit, usage.as_deref()));
         match (expected_limit, expected_usage) {
-            (Ok(limit), Ok(usage)) => {
+            (Ok(resolved_limit), Ok(resolved_usage)) => {
                 let value = parsed.map_err(|error| TestCaseError::fail(error.to_string()))?;
                 prop_assert_eq!(value.code.as_str(), "L-1");
                 prop_assert_eq!(value.account.as_str(), "123456789012");
                 prop_assert_eq!(value.region.as_str(), "us-west-2");
                 prop_assert_eq!(value.unit.as_str(), "requests/second");
-                prop_assert_eq!((value.limit.coefficient(), value.limit.scale()), limit);
+                prop_assert_eq!((value.limit.coefficient(), value.limit.scale()), resolved_limit);
                 let actual_usage = match value.usage {
                     QuotaUsage::Known(quantity) => Some((quantity.coefficient(), quantity.scale())),
                     QuotaUsage::Unknown => None,
                 };
-                prop_assert_eq!(actual_usage, usage);
+                prop_assert_eq!(actual_usage, resolved_usage);
             }
             _ => prop_assert_eq!(parsed, Err(QuotaInputError::InvalidQuantity)),
         }

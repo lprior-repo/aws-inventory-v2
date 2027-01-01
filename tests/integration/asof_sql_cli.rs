@@ -197,7 +197,7 @@ async fn negative_offset_cli_uses_utc_epoch_retention() -> Result<(), Box<dyn Er
         String::from_utf8_lossy(&negative.stderr)
     );
     let utc_output = String::from_utf8(utc.stdout)?;
-    check_eq!(String::from_utf8(negative.stdout)?, utc_output.clone());
+    check_eq!(String::from_utf8(negative.stdout)?, utc_output);
     check!(
         utc_output.contains("local_file_id=1 snapshot_time_ms=1000000"),
         "UTC-epoch retention excluded the prior snapshot"
@@ -232,14 +232,8 @@ async fn equivalent_offset_cli_requests_cross_local_date_boundary() -> Result<()
         String::from_utf8_lossy(&next_local_time.stderr)
     );
     let utc_output = String::from_utf8(utc.stdout)?;
-    check_eq!(
-        String::from_utf8(previous_local_date.stdout)?,
-        utc_output.clone()
-    );
-    check_eq!(
-        String::from_utf8(next_local_time.stdout)?,
-        utc_output.clone()
-    );
+    check_eq!(String::from_utf8(previous_local_date.stdout)?, utc_output);
+    check_eq!(String::from_utf8(next_local_time.stdout)?, utc_output);
     check!(
         utc_output.contains("snapshot_time_ms=1704067200000"),
         "date-crossing request selected the wrong revision"

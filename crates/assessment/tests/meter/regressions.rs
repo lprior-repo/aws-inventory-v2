@@ -358,19 +358,22 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
         let [initial] = initial_rows else {
             return Err(MeterError::Malformed.into());
         };
-        let initial = initial.clone();
-        assert_eq!(initial.series_index, 0);
-        assert_eq!(initial.timestamp_unit, TimestampUnit::Millis);
-        assert_eq!(initial.evidence, expected_single);
+        let initial_copy = initial.clone();
+        assert_eq!(initial_copy.series_index, 0);
+        assert_eq!(initial_copy.timestamp_unit, TimestampUnit::Millis);
+        assert_eq!(initial_copy.evidence, expected_single);
         assert_eq!(
-            initial.provenance.as_ref(),
+            initial_copy.provenance.as_ref(),
             &single_bucket.series[0].provenance
         );
         let period = publication.committed_period().ok_or("period missing")?;
         assert_eq!(period.window, single_bucket.window);
         assert_eq!(period.watermark_ms, 1_000);
         assert_eq!(period.lag_bound_ms, 0);
-        assert_eq!(publication.current_rows(), std::slice::from_ref(&initial));
+        assert_eq!(
+            publication.current_rows(),
+            std::slice::from_ref(&initial_copy)
+        );
 
         let replayed_rows = if encoded {
             publication.replace_bytes(&single_wire)?
@@ -380,8 +383,11 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
         let [replayed] = replayed_rows else {
             return Err(MeterError::Malformed.into());
         };
-        assert_eq!(replayed, &initial);
-        assert_eq!(publication.current_rows(), std::slice::from_ref(&initial));
+        assert_eq!(replayed, &initial_copy);
+        assert_eq!(
+            publication.current_rows(),
+            std::slice::from_ref(&initial_copy)
+        );
 
         let delayed = MeterFrame {
             watermark_ms: 1_001,
@@ -411,10 +417,10 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
         assert!(rows.is_empty());
         assert!(publication.current_rows().is_empty());
         assert!(publication.committed_rows().is_empty());
-        let period = publication.committed_period().ok_or("period missing")?;
-        assert_eq!(period.window, delayed.window);
-        assert_eq!(period.watermark_ms, 1_001);
-        assert_eq!(period.lag_bound_ms, 0);
+        let resolved_period = publication.committed_period().ok_or("period missing")?;
+        assert_eq!(resolved_period.window, delayed.window);
+        assert_eq!(resolved_period.watermark_ms, 1_001);
+        assert_eq!(resolved_period.lag_bound_ms, 0);
 
         let mut multi_bucket = MeterFrame {
             window: Window::from_half_open(0, 2_000, 1_000)?,
@@ -454,9 +460,9 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
         let [multi] = multi_rows else {
             return Err(MeterError::Malformed.into());
         };
-        let multi = multi.clone();
-        assert_eq!(multi.series_index, 0);
-        assert_eq!(multi.timestamp_unit, TimestampUnit::Millis);
+        let multi_copy = multi.clone();
+        assert_eq!(multi_copy.series_index, 0);
+        assert_eq!(multi_copy.timestamp_unit, TimestampUnit::Millis);
         assert_eq!(
             (
                 multi_bucket.window.start_ms(),
@@ -466,9 +472,9 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
             ),
             (0, 1_999, 1_000, 2)
         );
-        assert_eq!(multi.evidence, expected_multi);
+        assert_eq!(multi_copy.evidence, expected_multi);
         assert_eq!(
-            multi.provenance.as_ref(),
+            multi_copy.provenance.as_ref(),
             &multi_bucket.series[0].provenance
         );
         assert_eq!(
@@ -483,7 +489,7 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
         } else {
             multi_publication.replace(&multi_bucket)?
         };
-        assert_eq!(multi_replay, std::slice::from_ref(&multi));
+        assert_eq!(multi_replay, std::slice::from_ref(&multi_copy));
 
         let partial = MeterFrame {
             watermark_ms: 2_000,
@@ -515,20 +521,20 @@ fn closed_zero_windows_obey_lag_and_publish_only_complete_idle() -> Result<(), B
         );
         let partial_wire = encode_meter(&partial)?;
         let mut partial_publication = IdlePublication::default();
-        let rows = if encoded {
+        let next_rows = if encoded {
             partial_publication.replace_bytes(&partial_wire)?
         } else {
             partial_publication.replace(&partial)?
         };
-        assert!(rows.is_empty());
+        assert!(next_rows.is_empty());
         assert!(partial_publication.current_rows().is_empty());
         assert!(partial_publication.committed_rows().is_empty());
-        let period = partial_publication
+        let next_period = partial_publication
             .committed_period()
             .ok_or("period missing")?;
-        assert_eq!(period.window, partial.window);
-        assert_eq!(period.watermark_ms, 2_000);
-        assert_eq!(period.lag_bound_ms, 2_000);
+        assert_eq!(next_period.window, partial.window);
+        assert_eq!(next_period.watermark_ms, 2_000);
+        assert_eq!(next_period.lag_bound_ms, 2_000);
     }
     Ok(())
 }
@@ -1160,10 +1166,10 @@ fn series_and_point_count_limits_are_enforced() -> Result<(), Box<dyn Error>> {
         Err(MeterError::SeriesCount(65))
     ));
 
-    let many_points = (0..513usize)
+    let many_points = (0..513u32)
         .map(|index| Sample {
-            timestamp_ms: FIX_START_MS + (index as i64 % 4) * FIX_BUCKET_MS,
-            value: index as f64,
+            timestamp_ms: FIX_START_MS + (i64::from(index) % 4) * FIX_BUCKET_MS,
+            value: f64::from(index),
         })
         .collect::<Vec<_>>();
     assert!(matches!(
@@ -1239,8 +1245,8 @@ fn status_matrix_keeps_missing_and_delayed_distinct() -> Result<(), Box<dyn Erro
         provenance: complete_provenance(),
         samples: zero_samples(),
     }])?;
-    let status = |frame: &MeterFrame| -> Result<SeriesStatus, MeterError> {
-        let rows = classify_frame(frame)?;
+    let status = |next_frame: &MeterFrame| -> Result<SeriesStatus, MeterError> {
+        let rows = classify_frame(next_frame)?;
         let [row] = rows.as_slice() else {
             return Err(MeterError::Malformed);
         };
@@ -1545,14 +1551,17 @@ fn watermark_future_sample_is_rejected_then_recovers_after_window_closure()
     let [prior] = publication.replace(&accepted)? else {
         return Err(MeterError::Malformed.into());
     };
-    let prior = prior.clone();
+    let prior_copy = prior.clone();
     assert!(matches!(
         publication.replace(&future),
         Err(PublicationError::Meter(MeterError::SampleAfterWatermark(timestamp)))
             if timestamp == future_sample_ms
     ));
     assert!(publication.current_rows().is_empty());
-    assert_eq!(publication.committed_rows(), std::slice::from_ref(&prior));
+    assert_eq!(
+        publication.committed_rows(),
+        std::slice::from_ref(&prior_copy)
+    );
 
     let recovered = MeterFrame {
         watermark_ms: future_window.end_ms() + 1,

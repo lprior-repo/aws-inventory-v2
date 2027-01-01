@@ -61,7 +61,7 @@ impl Cached {
         })
     }
 
-    fn fresh(&self, now: Now) -> bool {
+    fn fresh(&self, now: &Now) -> bool {
         now.monotonic < self.refresh_at && self.wall_refresh_at.is_none_or(|at| now.wall < at)
     }
 }
@@ -107,11 +107,11 @@ impl Cache {
             .read()
             .map_err(|_| CredentialError::CacheUnavailable)?;
         match &*state {
-            State::Ready(value) if value.fresh(now) => Ok(Some(select(value))),
+            State::Ready(value) if value.fresh(&now) => Ok(Some(select(value))),
             State::Failed { failure, retry_at } if now.monotonic < *retry_at => {
                 Err(failure.error())
             }
-            _ => Ok(None),
+            State::Empty | State::Ready(_) | State::Failed { .. } => Ok(None),
         }
     }
 
@@ -125,23 +125,23 @@ impl Cache {
             .state
             .write()
             .map_err(|_| CredentialError::CacheUnavailable)?;
-        match result {
-            Ok(value) => {
+        let error = match result {
+            Ok(value) if value.fresh(&now) => {
                 let raw = value.raw.clone();
                 *state = State::Ready(value);
-                Ok(raw)
+                return Ok(raw);
             }
-            Err(error) => {
-                let retry_at = now
-                    .monotonic
-                    .checked_add(backoff)
-                    .ok_or(CredentialError::CacheUnavailable)?;
-                *state = State::Failed {
-                    failure: Failure::capture(&error),
-                    retry_at,
-                };
-                Err(error)
-            }
-        }
+            Ok(_) => CredentialError::Expired,
+            Err(error) => error,
+        };
+        let retry_at = now
+            .monotonic
+            .checked_add(backoff)
+            .ok_or(CredentialError::CacheUnavailable)?;
+        *state = State::Failed {
+            failure: Failure::capture(&error),
+            retry_at,
+        };
+        Err(error)
     }
 }

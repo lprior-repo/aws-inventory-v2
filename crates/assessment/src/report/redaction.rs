@@ -157,6 +157,7 @@ pub struct RedactionPolicy<'a> {
 }
 
 impl<'a> RedactionPolicy<'a> {
+    #[must_use]
     pub const fn new(
         accounts: &'a [AccountId],
         resources: &'a [ResourceId],
@@ -172,21 +173,25 @@ impl<'a> RedactionPolicy<'a> {
         }
     }
 
+    #[must_use]
     pub const fn without_coverage(mut self) -> Self {
         self.remove_coverage = true;
         self
     }
 
+    #[must_use]
     pub const fn without_finding_severity(mut self) -> Self {
         self.remove_finding_severity = true;
         self
     }
 
+    #[must_use]
     pub const fn with_cost_consent(mut self) -> Self {
         self.cost_consent = true;
         self
     }
 
+    #[must_use]
     pub const fn cost_consent(&self) -> bool {
         self.cost_consent
     }
@@ -258,26 +263,32 @@ impl<'a> ShareSafeReport<'a> {
         unique_finding_bindings: Vec<bool>,
     ));
 
+    #[must_use]
     pub fn json(&self) -> &str {
         &self.json
     }
 
+    #[must_use]
     pub fn applied_redactions(&self) -> AppliedRedactions {
         self.applied
     }
 
+    #[must_use]
     pub fn resources(&self) -> SafeResourceIter<'_, '_> {
         SafeResourceIter::new(&self.safe_view, None, &self.owner_bindings)
     }
 
+    #[must_use]
     pub fn inventory_resources(&self) -> SafeResourceIter<'_, '_> {
         self.resources_for_section("inventory")
     }
 
+    #[must_use]
     pub fn findings(&self) -> SafeFindingIter<'_> {
         SafeFindingIter::new(&self.safe_view)
     }
 
+    #[must_use]
     pub fn resources_for_section<'report, 'filter>(
         &'report self,
         section_id: &'filter str,
@@ -285,10 +296,12 @@ impl<'a> ShareSafeReport<'a> {
         SafeResourceIter::new(&self.safe_view, Some(section_id), &self.owner_bindings)
     }
 
+    #[must_use]
     pub fn sections(&self) -> SafeSectionIter<'_> {
         SafeSectionIter::new(&self.safe_view)
     }
 
+    #[must_use]
     pub fn finding_matches(
         &self,
         report_local_id: u32,
@@ -312,10 +325,12 @@ impl<'a> ShareSafeReport<'a> {
         self.safe_view.get("coverage_state").and_then(safe_string)
     }
 
+    #[must_use]
     pub fn into_parts(self) -> (String, AppliedRedactions) {
         (self.json, self.applied)
     }
 
+    #[must_use]
     pub fn into_safe_parts(self) -> (Value, AppliedRedactions) {
         (self.safe_view, self.applied)
     }
@@ -372,9 +387,10 @@ fn assign_report_local_ids(
                     .and_then(Value::as_array_mut)
                     .ok_or(RedactionError::ReportEncoding)?;
                 for item in provenance {
-                    let object = item.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
-                    object.insert("report_local_id".to_owned(), Value::from(local_id));
-                    object.remove("evidence_reference");
+                    let resolved_object =
+                        item.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
+                    resolved_object.insert("report_local_id".to_owned(), Value::from(local_id));
+                    resolved_object.remove("evidence_reference");
                 }
                 ordinal = ordinal
                     .checked_add(1)
@@ -465,7 +481,7 @@ fn collect_owner_bindings(
     }
     if bindings
         .iter()
-        .any(|(_, owner)| owner.is_some_and(|owner| owner.len() > MAX_OWNER_TEXT_BYTES))
+        .any(|(_, owner)| owner.is_some_and(|item_owner| item_owner.len() > MAX_OWNER_TEXT_BYTES))
     {
         return Err(RedactionError::OwnerTextTooLarge);
     }
@@ -617,7 +633,7 @@ fn share_view_inner<'a>(
         serde_json::from_str(&encoded).map_err(|_| RedactionError::ReportEncoding)?;
     let mut tracker = RedactionTracker::new(policy)?;
     let owner_bindings = match bindings {
-        Some(bindings) => collect_owner_bindings(view, bindings, &mut tracker)?,
+        Some(present_bindings) => collect_owner_bindings(view, present_bindings, &mut tracker)?,
         None => Vec::new(),
     };
     let finding_bindings = collect_finding_bindings(view)?;
@@ -675,30 +691,37 @@ struct OwnerBinding {
 }
 
 impl<'a> SafeResourceRow<'a> {
+    #[must_use]
     pub fn section_id(&self) -> Option<&str> {
         safe_string(self.section.get("id")?)
     }
 
+    #[must_use]
     pub fn account(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "account")
     }
 
+    #[must_use]
     pub fn region(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "region")
     }
 
+    #[must_use]
     pub fn resource_type(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "kind")
     }
 
+    #[must_use]
     pub fn resource_id(&self) -> Option<&'a str> {
         resource_safe_string(self.row, "id")
     }
 
+    #[must_use]
     pub fn eligibility(&self) -> Option<&str> {
         self.row.get("eligibility")?.as_str()
     }
 
+    #[must_use]
     pub fn observed(&self) -> Option<bool> {
         self.row.get("observed")?.as_bool()
     }
@@ -711,14 +734,17 @@ impl<'a> SafeResourceRow<'a> {
             || source.as_array().is_some_and(|bytes| !bytes.is_empty())
     }
 
+    #[must_use]
     pub fn risk_score(&self) -> Option<u64> {
         None
     }
 
+    #[must_use]
     pub fn section_status(&self) -> Option<&str> {
         safe_string(self.section.get("status")?)
     }
 
+    #[must_use]
     pub fn coverage_status(&self) -> Option<&str> {
         self.section
             .get("coverage_complete")?
@@ -776,7 +802,7 @@ impl<'a, 'filter> Iterator for SafeResourceIter<'a, 'filter> {
                 .get("coverage")
                 .and_then(|coverage| coverage.get("resources"))
                 .and_then(Value::as_array);
-            if let Some(row) = rows.and_then(|rows| rows.get(self.row_index)) {
+            if let Some(row) = rows.and_then(|present_rows| present_rows.get(self.row_index)) {
                 self.row_index = self.row_index.checked_add(1)?;
                 let binding_index = self.binding_index;
                 self.binding_index = self.binding_index.checked_add(1)?;
@@ -804,14 +830,17 @@ pub struct SafeSectionStatus<'a> {
 }
 
 impl SafeSectionStatus<'_> {
+    #[must_use]
     pub fn id(&self) -> Option<&str> {
         safe_string(self.section.get("id")?)
     }
 
+    #[must_use]
     pub fn status(&self) -> Option<&str> {
         safe_string(self.section.get("status")?)
     }
 
+    #[must_use]
     pub fn coverage_complete(&self) -> Option<bool> {
         self.section.get("coverage_complete")?.as_bool()
     }
@@ -857,6 +886,7 @@ impl<'a> SafeFindingRow<'a> {
             .and_then(|id| u32::try_from(id).ok())
     }
 
+    #[must_use]
     pub fn rank(&self) -> Option<u32> {
         self.finding
             .get("rank")?
@@ -864,30 +894,37 @@ impl<'a> SafeFindingRow<'a> {
             .and_then(|rank| u32::try_from(rank).ok())
     }
 
+    #[must_use]
     pub fn account(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "account")
     }
 
+    #[must_use]
     pub fn region(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "region")
     }
 
+    #[must_use]
     pub fn resource_type(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "kind")
     }
 
+    #[must_use]
     pub fn resource_id(&self) -> Option<&'a str> {
         resource_safe_string(self.finding, "id")
     }
 
+    #[must_use]
     pub fn period(&self) -> Option<u64> {
         self.finding.get("period")?.as_u64()
     }
 
+    #[must_use]
     pub fn rule_id(&self) -> Option<&Value> {
         self.finding.get("rule_id")
     }
 
+    #[must_use]
     pub fn resource_matches(&self, expected: &ResourceKey) -> bool {
         self.account() == Some(expected.account.as_str())
             && self.region() == Some(expected.region.as_str())
@@ -895,6 +932,7 @@ impl<'a> SafeFindingRow<'a> {
             && self.resource_id() == Some(expected.id.as_str())
     }
 
+    #[must_use]
     pub fn amount_basis(&self) -> Option<&'a str> {
         self.finding
             .get("envelope")?
@@ -903,6 +941,7 @@ impl<'a> SafeFindingRow<'a> {
             .as_str()
     }
 
+    #[must_use]
     pub fn amount_micros(&self) -> Option<u64> {
         self.finding
             .get("envelope")?
@@ -911,6 +950,7 @@ impl<'a> SafeFindingRow<'a> {
             .as_u64()
     }
 
+    #[must_use]
     pub fn evidence_available(&self) -> bool {
         self.finding.get("evidence_source").is_some_and(|source| {
             source.get("state").and_then(Value::as_str) == Some("available")
@@ -1029,12 +1069,12 @@ impl IdentifierMatcher {
             .automaton
             .try_find_overlapping_iter(bytes)
             .map_err(|_| RedactionError::ReportEncoding)?;
-        Ok(found.filter_map(|found| {
+        Ok(found.filter_map(|item_found| {
             self.categories
-                .get(found.pattern().as_usize())
+                .get(item_found.pattern().as_usize())
                 .map(|categories| SensitiveSpan {
-                    start: found.start(),
-                    end: found.end(),
+                    start: item_found.start(),
+                    end: item_found.end(),
                     categories: *categories,
                 })
         }))
@@ -1143,8 +1183,9 @@ fn value_sensitive_categories(
     while let Some((value, field)) = pending.pop() {
         match value {
             Value::String(text)
-                if !field
-                    .is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) =>
+                if !field.is_some_and(|matched_field| {
+                    fixed_code_field(matched_field) && fixed_code_value(text)
+                }) =>
             {
                 categories |= matcher.matching_categories(text.as_bytes())?;
             }
@@ -1161,7 +1202,7 @@ fn value_sensitive_categories(
                 pending.extend(
                     fields
                         .iter()
-                        .map(|(field, child)| (child, Some(field.as_str()))),
+                        .map(|(present_field, child)| (child, Some(present_field.as_str()))),
                 );
             }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
@@ -1201,8 +1242,9 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
         match value {
             Value::String(text) if text == REDACTED => {}
             Value::String(text)
-                if field.is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) => {
-            }
+                if field.is_some_and(|matched_field| {
+                    fixed_code_field(matched_field) && fixed_code_value(text)
+                }) => {}
             Value::String(text) => {
                 redact_text(text, tracker)?;
             }
@@ -1214,9 +1256,9 @@ fn redact_tree(root: &mut Value, tracker: &mut RedactionTracker) -> Result<(), R
                 pending.extend(items.iter_mut().map(|item| (item, None)));
             }
             Value::Object(fields) => {
-                fields.retain(|key, value| {
+                fields.retain(|key, item_value| {
                     ALLOWED_FIELDS.contains(&key.as_str())
-                        && (!matches!(value, Value::String(_)) || known_string_field(key))
+                        && (!matches!(item_value, Value::String(_)) || known_string_field(key))
                 });
                 if !tracker.cost_consent {
                     fields.remove("amount_basis");
@@ -1295,11 +1337,11 @@ fn verify_ownership_label(label: &str, matcher: &IdentifierMatcher) -> Result<()
         return Err(RedactionError::ReportEncoding);
     }
     let escaped = format!("{label:?}");
-    let escaped = escaped
+    let inner_escaped = escaped
         .strip_prefix('"')
         .and_then(|text| text.strip_suffix('"'))
         .ok_or(RedactionError::ReportEncoding)?;
-    if matcher.matching_categories(escaped.as_bytes())? != 0 {
+    if matcher.matching_categories(inner_escaped.as_bytes())? != 0 {
         return Err(RedactionError::ReportEncoding);
     }
     Ok(())

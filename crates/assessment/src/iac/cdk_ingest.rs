@@ -23,10 +23,10 @@ pub enum CdkIngestError<'a> {
 pub fn ingest_cdk_assembly<'a>(
     evidence: Option<CdkAssemblyEvidence<'a>>,
 ) -> Result<Option<AssemblyDeclarations<'a>>, CdkIngestError<'a>> {
-    let Some(evidence) = evidence else {
+    let Some(present_evidence) = evidence else {
         return Ok(None);
     };
-    let declarations = extract_declarations(evidence.manifest, evidence.files)?;
+    let declarations = extract_declarations(present_evidence.manifest, present_evidence.files)?;
     if decision::can_publish(declarations.coverage()) {
         Ok(Some(declarations))
     } else {

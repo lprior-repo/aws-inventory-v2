@@ -34,19 +34,24 @@ pub(crate) async fn observe(
     at: i64,
 ) -> TestResult {
     let (scope, bindings) = fixture_work(resource, Some(resource.clone()))?;
-    let sweep = SweepId::new(sweep.into())?;
-    let work = WorkSpec::new(sweep.clone(), scope, None, bindings.as_bytes().to_vec())?;
+    let resolved_sweep = SweepId::new(sweep.into())?;
+    let work = WorkSpec::new(
+        resolved_sweep.clone(),
+        scope,
+        None,
+        bindings.as_bytes().to_vec(),
+    )?;
     store.seed_works(std::slice::from_ref(&work)).await?;
     let lease = store
-        .claim(&sweep, at, 10_000)
+        .claim(&resolved_sweep, at, 10_000)
         .await?
         .ok_or("tag-only work was not claimable")?;
-    let tags = tags
+    let inner_tags = tags
         .into_iter()
         .map(|(key, value)| Tag::new(key, value))
         .collect::<Result<Vec<_>, _>>()?;
     let observations = coverage
-        .map(|coverage| TagObservation::new(resource.clone(), coverage, tags))
+        .map(|item_coverage| TagObservation::new(resource.clone(), item_coverage, inner_tags))
         .transpose()?
         .into_iter()
         .collect();

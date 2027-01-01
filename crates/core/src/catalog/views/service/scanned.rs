@@ -13,7 +13,7 @@ impl<'a> Service<'a> {
         let map = MapRef::from_bytes_bounded(bytes)?;
         let shapes = list(map, CatalogKey::Shapes)?;
         let offsets = match map.get_field(CatalogKey::ShapeOffsets.field()?)? {
-            Some(ValueRef::Bytes(bytes)) => bytes,
+            Some(ValueRef::Bytes(bytes_bytes)) => bytes_bytes,
             _ => return Err(CatalogError::Field(CatalogKey::ShapeOffsets)),
         };
         let (shape_count, shapes_bytes) = validate_shapes(
@@ -22,8 +22,8 @@ impl<'a> Service<'a> {
             offsets,
             field_names,
             field_offsets,
-            |map, count, names, offsets| {
-                Shape::validate_scanned(Shape::new(map, count, names, offsets)?)
+            |item_map, count, names, item_offsets| {
+                Shape::validate_scanned(Shape::new(item_map, count, names, item_offsets)?)
             },
         )?;
         let service = Self {

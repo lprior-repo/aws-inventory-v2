@@ -14,13 +14,15 @@ pub(super) fn scalar(
         FixedValue::Integer(number) if integer(kind, *number) => {
             integer_value(service, target, *number)
         }
-        FixedValue::Boolean(value) if kind == "boolean" => Ok(Value::Bool(*value)),
+        FixedValue::Boolean(boolean_value) if kind == "boolean" => Ok(Value::Bool(*boolean_value)),
         FixedValue::Float(number) if floating(kind, number.to_f64()) => Ok(Value::Float(*number)),
-        FixedValue::Bytes(value) if kind == "blob" => {
-            text_bound(value.len(), bytes)?;
-            Ok(Value::Bytes(value.clone()))
+        FixedValue::Bytes(bytes_value) if kind == "blob" => {
+            text_bound(bytes_value.len(), bytes)?;
+            Ok(Value::Bytes(bytes_value.clone()))
         }
-        FixedValue::Timestamp(value) if kind == "timestamp" => Ok(Value::Time(*value)),
+        FixedValue::Timestamp(timestamp_value) if kind == "timestamp" => {
+            Ok(Value::Time(*timestamp_value))
+        }
         _ => Err(unsupported()),
     }
 }

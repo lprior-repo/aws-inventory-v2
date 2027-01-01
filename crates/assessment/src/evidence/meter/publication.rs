@@ -94,11 +94,11 @@ impl<'frame> IdlePublication<'frame> {
                 .zip(by_series)
                 .enumerate()
                 .filter_map(|(series_index, (series, evidence))| {
-                    evidence.map(|evidence| PublishedIdleRow {
+                    evidence.map(|item_evidence| PublishedIdleRow {
                         series_index,
                         timestamp_unit: series.unit,
                         provenance: Cow::Owned(series.provenance),
-                        evidence,
+                        evidence: item_evidence,
                     })
                 }),
         );
@@ -157,6 +157,7 @@ impl<'frame> IdlePublication<'frame> {
         &self.committed_rows
     }
 
+    #[must_use]
     pub fn current_rows(&self) -> &[PublishedIdleRow<'frame>] {
         if self.current_valid {
             &self.committed_rows
@@ -165,10 +166,12 @@ impl<'frame> IdlePublication<'frame> {
         }
     }
 
+    #[must_use]
     pub fn committed_period(&self) -> Option<&PublicationPeriod> {
         self.period.as_ref()
     }
 
+    #[must_use]
     pub fn committed_rows(&self) -> &[PublishedIdleRow<'frame>] {
         &self.committed_rows
     }

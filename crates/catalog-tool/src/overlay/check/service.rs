@@ -31,8 +31,8 @@ fn validate_reference(
     violations: &mut Vec<Violation>,
 ) {
     let rule = reference_rule(target, names, callable);
-    if let Some(rule) = rule {
-        violations.push(violation(service, operation, key, target, rule));
+    if let Some(present_rule) = rule {
+        violations.push(violation(service, operation, key, target, present_rule));
     }
 }
 

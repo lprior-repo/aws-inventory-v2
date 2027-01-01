@@ -1,4 +1,7 @@
-use std::sync::OnceLock;
+use std::{
+    collections::HashMap,
+    sync::{Arc, OnceLock},
+};
 
 use inventory_core::catalog::runtime::{
     CallablePlan, PlanPurpose, RuntimeCatalog, RuntimeProtocol, TagPlan,
@@ -12,7 +15,7 @@ use crate::ir::{Binding, MemberIr, OperationIr, ServiceIr};
 
 #[derive(Clone, Debug)]
 pub struct Gate {
-    signing_name: Box<str>,
+    signing_name: Arc<str>,
     signing_mode: inventory_core::catalog::runtime::SigningMode,
     payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy,
     path_mode: inventory_core::catalog::runtime::EndpointPathMode,
@@ -60,30 +63,28 @@ struct Slot<'catalog> {
 
 pub struct Services<'catalog> {
     slots: Box<[Slot<'catalog>]>,
+    by_name: HashMap<&'catalog str, usize>,
     require_gate: bool,
 }
 
 impl Gate {
-    fn of(plan: &CallablePlan<'_>) -> Self {
+    fn of(plan: &CallablePlan<'_>, signing_name: Arc<str>) -> Self {
         let endpoint = match plan.purpose() {
             PlanPurpose::TagEndpoint(endpoint) => root(&endpoint.tags),
             _ => None,
         };
-        let mut snapshots = plan
+        let roots = plan
             .resource_emissions()
             .iter()
             .filter_map(|emission| emission.tags().and_then(root))
-            .chain(endpoint)
-            .collect::<Vec<_>>();
-        snapshots.sort_unstable();
-        snapshots.dedup();
+            .chain(endpoint);
         Self {
-            signing_name: plan.endpoint_signing_name().into(),
+            signing_name,
             signing_mode: plan.signing_mode(),
             payload_header_policy: plan.payload_header_policy(),
             path_mode: plan.endpoint_path_mode(),
             exclusions: plan.excluded_members(),
-            snapshots: snapshots.into_boxed_slice(),
+            snapshots: snapshot_fields(roots),
             completion: plan
                 .pagination()
                 .truncated_path
@@ -142,6 +143,20 @@ impl Gate {
     }
 }
 
+fn snapshot_fields(mut roots: impl Iterator<Item = FieldId>) -> Box<[FieldId]> {
+    let Some(first) = roots.next() else {
+        return Box::default();
+    };
+    let Some(second) = roots.find(|field| *field != first) else {
+        return Box::new([first]);
+    };
+    let mut fields = vec![first, second];
+    fields.extend(roots);
+    fields.sort_unstable();
+    fields.dedup();
+    fields.into_boxed_slice()
+}
+
 fn root(tags: &TagPlan) -> Option<FieldId> {
     match tags {
         TagPlan::List { path, .. } | TagPlan::Map { path } => path.first().copied(),
@@ -150,13 +165,24 @@ fn root(tags: &TagPlan) -> Option<FieldId> {
 }
 
 impl<'catalog> Slot<'catalog> {
-    fn new(name: &'catalog str, service: Service<'catalog>) -> Self {
+    const fn new(name: &'catalog str, service: Service<'catalog>) -> Self {
         Self {
             name,
             service,
             gates: Vec::new(),
             compiled: OnceLock::new(),
         }
+    }
+
+    fn shared_signing_name(&self, name: &str) -> Arc<str> {
+        self.gates
+            .last()
+            .into_iter()
+            .chain(self.gates.first())
+            .map(|(_, gate)| &gate.signing_name)
+            .find(|existing| existing.as_ref() == name)
+            .cloned()
+            .unwrap_or_else(|| Arc::from(name))
     }
 
     fn compile(&self) -> Result<Compiled, WireError> {
@@ -196,15 +222,34 @@ impl<'catalog> Services<'catalog> {
         let mut slots = catalog
             .services()?
             .map(|service| {
-                let service = service?;
-                Ok(Slot::new(service.name()?, service))
+                let service_entry = service?;
+                Ok(Slot::new(service_entry.name()?, service_entry))
             })
             .collect::<Result<Vec<_>, WireError>>()?;
         slots.sort_unstable_by_key(|slot| slot.name);
-        Ok(Self {
-            slots: slots.into_boxed_slice(),
-            require_gate: false,
-        })
+        Ok(Self::indexed(slots.into_boxed_slice(), false))
+    }
+
+    fn indexed(slots: Box<[Slot<'catalog>]>, require_gate: bool) -> Self {
+        let by_name = slots
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| (slot.name, index))
+            .collect();
+        Self {
+            slots,
+            by_name,
+            require_gate,
+        }
+    }
+
+    fn service_index(&self, service: &str) -> Result<usize, WireError> {
+        self.by_name
+            .get(service)
+            .copied()
+            .ok_or_else(|| WireError::UnknownService {
+                service: service.into(),
+            })
     }
 
     pub fn from_runtime(runtime: &RuntimeCatalog<'catalog>) -> Result<Self, WireError> {
@@ -219,52 +264,55 @@ impl<'catalog> Services<'catalog> {
         runtime: &RuntimeCatalog<'catalog>,
         require_gate: bool,
     ) -> Result<Self, WireError> {
-        let mut slots: Box<[_]> = runtime
+        let slots = runtime
             .service_views()
             .iter()
             .map(|&(name, service)| Slot::new(name, service))
             .collect();
-        let mut previous = None;
-        for plan in runtime.plans() {
-            let name = plan.service_name();
-            let index = match previous {
-                Some((prior, index)) if prior == name => index,
-                _ => slots
-                    .binary_search_by(|slot| slot.name.cmp(name))
-                    .map_err(|_| WireError::UnknownService {
-                        service: name.into(),
-                    })?,
-            };
-            previous = Some((name, index));
-            let slot = slots.get_mut(index).ok_or(WireError::Capacity)?;
-            slot.gates.push((plan.operation().name()?, Gate::of(plan)));
+        let mut services = Self::indexed(slots, require_gate);
+        for group in runtime
+            .plans()
+            .chunk_by(|left, right| left.service_name() == right.service_name())
+        {
+            let first = group.first().ok_or(WireError::Capacity)?;
+            let index = services.service_index(first.service_name())?;
+            let slot = services.slots.get_mut(index).ok_or(WireError::Capacity)?;
+            slot.gates
+                .try_reserve_exact(group.len())
+                .map_err(|_| WireError::Capacity)?;
+            for plan in group {
+                let operation = plan.operation().name()?;
+                let signing_name = slot.shared_signing_name(plan.endpoint_signing_name());
+                slot.gates.push((operation, Gate::of(plan, signing_name)));
+            }
         }
-        for slot in &mut slots {
+        for slot in &mut services.slots {
             slot.gates.sort_unstable_by_key(|(name, _)| *name);
         }
-        Ok(Self {
-            slots,
-            require_gate,
-        })
+        Ok(services)
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.slots.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.slots.is_empty()
     }
 
+    #[must_use]
     pub fn contains(&self, service: &str) -> bool {
-        self.slot(service).is_some()
+        self.by_name.contains_key(service)
     }
 
     pub fn get(&self, service: &str) -> Result<&ServiceIr, WireError> {
         Ok(&self.found(service)?.compiled()?.service)
     }
 
-    pub fn requires_gate(&self) -> bool {
+    #[must_use]
+    pub const fn requires_gate(&self) -> bool {
         self.require_gate
     }
 
@@ -273,48 +321,47 @@ impl<'catalog> Services<'catalog> {
         service: &str,
         operation: &str,
     ) -> Result<(), WireError> {
-        let index = self
-            .slots
-            .binary_search_by(|slot| slot.name.cmp(service))
-            .map_err(|_| WireError::UnknownService {
-                service: service.into(),
-            })?;
+        let index = self.service_index(service)?;
         let slot = self.slots.get_mut(index).ok_or(WireError::Capacity)?;
-        if slot
+        let Err(position) = slot
             .gates
             .binary_search_by(|(name, _)| (*name).cmp(operation))
-            .is_ok()
-        {
+        else {
             return Ok(());
-        }
+        };
         let mut catalog_operation = None;
         for item in slot.service.operations()? {
             let item = item?;
-            if item.name()? == operation {
-                catalog_operation = Some(item.name()?);
+            let name = item.name()?;
+            if name == operation {
+                catalog_operation = Some(name);
                 break;
             }
         }
-        let Some(catalog_operation) = catalog_operation else {
+        let Some(selected_operation) = catalog_operation else {
             return Err(WireError::UnknownOperation {
                 service: service.into(),
                 operation: operation.into(),
             });
         };
-        let signing_name = slot.service.signing_name()?.unwrap_or(slot.name).into();
-        slot.gates.push((
-            catalog_operation,
-            Gate {
-                signing_name,
-                signing_mode: inventory_core::catalog::runtime::SigningMode::SigV4,
-                payload_header_policy: inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
-                path_mode: inventory_core::catalog::runtime::EndpointPathMode::Standard,
-                exclusions: inventory_core::record::MemberExclusions::default(),
-                snapshots: Box::default(),
-                completion: None,
-            },
-        ));
-        slot.gates.sort_unstable_by_key(|(name, _)| *name);
+        let signing_name =
+            slot.shared_signing_name(slot.service.signing_name()?.unwrap_or(slot.name));
+        slot.gates.insert(
+            position,
+            (
+                selected_operation,
+                Gate {
+                    signing_name,
+                    signing_mode: inventory_core::catalog::runtime::SigningMode::SigV4,
+                    payload_header_policy:
+                        inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
+                    path_mode: inventory_core::catalog::runtime::EndpointPathMode::Standard,
+                    exclusions: inventory_core::record::MemberExclusions::default(),
+                    snapshots: Box::default(),
+                    completion: None,
+                },
+            ),
+        );
         slot.compiled.take();
         Ok(())
     }
@@ -327,51 +374,48 @@ impl<'catalog> Services<'catalog> {
             .operations
             .binary_search_by(|candidate| candidate.name.as_ref().cmp(operation))
             .ok();
-        let found = index.and_then(|index| compiled.service.operations.get(index));
-        let Some(found) = found else {
+        let found = index.and_then(|found_pos| compiled.service.operations.get(found_pos));
+        let Some(service_hit) = found else {
             return Err(WireError::UnknownOperation {
                 service: service.into(),
                 operation: operation.into(),
             });
         };
         let metadata = index
-            .and_then(|index| compiled.gates.get(index))
+            .and_then(|gate_index| compiled.gates.get(gate_index))
             .and_then(Option::as_ref);
         let gate = metadata
             .and_then(|entry| slot.gates.get(entry.index))
             .map(|(_, gate)| gate);
         Ok(Call {
             service: &compiled.service,
-            operation: found,
+            operation: service_hit,
             signing_name: gate
-                .map(|gate| gate.signing_name.as_ref())
+                .map(|signing_gate| signing_gate.signing_name.as_ref())
                 .or(compiled.service.signing_name.as_deref()),
-            signing_mode: gate
-                .map(|gate| gate.signing_mode)
-                .unwrap_or(inventory_core::catalog::runtime::SigningMode::SigV4),
-            payload_header_policy: gate
-                .map(|gate| gate.payload_header_policy)
-                .unwrap_or(inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit),
-            path_mode: gate
-                .map(|gate| gate.path_mode)
-                .unwrap_or(inventory_core::catalog::runtime::EndpointPathMode::Standard),
-            exclusions: gate.map(|gate| gate.exclusions).unwrap_or_default(),
+            signing_mode: gate.map_or(
+                inventory_core::catalog::runtime::SigningMode::SigV4,
+                |payload_gate| payload_gate.signing_mode,
+            ),
+            payload_header_policy: gate.map_or(
+                inventory_core::catalog::runtime::PayloadHeaderPolicy::Omit,
+                |header_gate| header_gate.payload_header_policy,
+            ),
+            path_mode: gate.map_or(
+                inventory_core::catalog::runtime::EndpointPathMode::Standard,
+                |path_gate| path_gate.path_mode,
+            ),
+            exclusions: gate
+                .map_or_else(Default::default, |presence_gate| presence_gate.exclusions),
             presence: metadata.and_then(|entry| entry.presence.as_ref()),
             gated: gate.is_some(),
         })
     }
 
     fn found(&self, service: &str) -> Result<&Slot<'catalog>, WireError> {
-        self.slot(service).ok_or_else(|| WireError::UnknownService {
-            service: service.into(),
-        })
-    }
-
-    fn slot(&self, service: &str) -> Option<&Slot<'catalog>> {
         self.slots
-            .binary_search_by(|slot| slot.name.cmp(service))
-            .ok()
-            .and_then(|index| self.slots.get(index))
+            .get(self.service_index(service)?)
+            .ok_or(WireError::Capacity)
     }
 }
 
@@ -520,13 +564,87 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_fields_are_sorted_unique_and_may_be_empty() -> TestResult {
+        let low = FieldId::new(1)?;
+        let high = FieldId::new(2)?;
+        assert!(super::snapshot_fields(std::iter::empty()).is_empty());
+        assert_eq!(&*super::snapshot_fields([high, high].into_iter()), &[high]);
+        assert_eq!(
+            &*super::snapshot_fields([high, high, low, high, low].into_iter()),
+            &[low, high]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn signing_names_are_shared_without_borrowing_runtime() -> TestResult {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )?;
+        let services = {
+            let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+            crate::Services::from_runtime(&runtime)?
+        };
+        let slot = services.found("ec2")?;
+        let (_, first) = slot.gates.first().ok_or("missing EC2 gate")?;
+        let (_, other) = slot
+            .gates
+            .iter()
+            .skip(1)
+            .find(|(_, gate)| gate.signing_name == first.signing_name)
+            .ok_or("missing shared EC2 name")?;
+        assert!(std::sync::Arc::ptr_eq(
+            &first.signing_name,
+            &other.signing_name
+        ));
+        assert_eq!(slot.shared_signing_name("different").as_ref(), "different");
+        Ok(())
+    }
+
+    #[test]
+    fn indexed_gates_match_every_runtime_plan() -> TestResult {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
+        )?;
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+        let services = crate::Services::from_runtime(&runtime)?;
+        let mut expected = Vec::with_capacity(runtime.plans().len());
+        for plan in runtime.plans() {
+            expected.push((plan.service_name(), plan.operation().name()?));
+        }
+        expected.sort_unstable();
+        let mut actual = Vec::with_capacity(expected.len());
+        for slot in &services.slots {
+            assert!(slot.gates.is_sorted_by_key(|(name, _)| *name));
+            actual.extend(slot.gates.iter().map(|(name, _)| (slot.name, *name)));
+        }
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        Ok(())
+    }
+
+    #[test]
     fn call_refuses_operations_with_no_read_gate() -> TestResult {
         let bytes = std::fs::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
         )?;
-        let bytes = Box::leak(bytes.into_boxed_slice());
-        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
         let services = crate::Services::from_runtime(&runtime)?;
+        let direct = crate::Services::new(inventory_core::catalog::Catalog::borrow(&bytes)?)?;
+        for indexed in [&services, &direct] {
+            assert_eq!(indexed.len(), runtime.service_views().len());
+            for &(name, _) in runtime.service_views() {
+                assert!(indexed.contains(name));
+                assert_eq!(indexed.found(name)?.service.name()?, name);
+            }
+            for missing in ["", "EC2", "not-a-service"] {
+                assert!(!indexed.contains(missing));
+                assert!(matches!(
+                    indexed.get(missing),
+                    Err(crate::WireError::UnknownService { .. })
+                ));
+            }
+        }
         let readable = services.call("ec2", "DescribeInstances")?;
         if !readable.gated {
             return Err("DescribeInstances lost its read gate".into());
@@ -543,14 +661,22 @@ mod tests {
         let bytes = std::fs::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog"),
         )?;
-        let bytes = Box::leak(bytes.into_boxed_slice());
-        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(bytes)?;
+        let runtime = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
         let mut services = crate::Services::from_runtime(&runtime)?;
         let before = services.call("cloudformation", "GetTemplate")?;
         if before.gated {
             return Err("GetTemplate unexpectedly carried a collection read gate".into());
         }
         services.admit_read_operation("cloudformation", "GetTemplate")?;
+        let count = services.found("cloudformation")?.gates.len();
+        services.admit_read_operation("cloudformation", "GetTemplate")?;
+        assert!(matches!(
+            services.admit_read_operation("cloudformation", "MissingOperation"),
+            Err(crate::WireError::UnknownOperation { .. })
+        ));
+        let gates = &services.found("cloudformation")?.gates;
+        assert_eq!(gates.len(), count);
+        assert!(gates.is_sorted_by_key(|(name, _)| *name));
         let admitted = services.call("cloudformation", "GetTemplate")?;
         if !admitted.gated {
             return Err("admitted GetTemplate is missing its read gate".into());

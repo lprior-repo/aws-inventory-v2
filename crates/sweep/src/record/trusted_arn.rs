@@ -56,8 +56,8 @@ pub(crate) fn validate_arn(
     trusted: Option<&IdentityContext<'_>>,
 ) -> Result<(), SweepError> {
     let arn = parse(value)?;
-    if let Some(trusted) = trusted {
-        validate_scope(&arn, trusted, false)?;
+    if let Some(present_trusted) = trusted {
+        validate_scope(&arn, present_trusted, false)?;
     }
     Ok(())
 }
@@ -199,15 +199,15 @@ pub(crate) fn validate_owned_arn(
     owner: &str,
     trusted: Option<&IdentityContext<'_>>,
 ) -> Result<(), SweepError> {
-    let Some(trusted) = trusted else {
+    let Some(present_trusted) = trusted else {
         return validate_arn(value, None);
     };
-    if owner != trusted.account.as_str() {
+    if owner != present_trusted.account.as_str() {
         return Err(SweepError::Operation(
             "modeled resource owner does not match trusted request scope",
         ));
     }
-    validate_resource_arn(value, kind, trusted, None)
+    validate_resource_arn(value, kind, present_trusted, None)
 }
 
 pub(crate) fn names_account(value: &str, account: &str) -> bool {
@@ -299,9 +299,9 @@ fn regional_queue_host(host: &str, region: &str) -> bool {
     for service in ["sqs", "sqs-fips"] {
         if let Some(suffix) = host
             .strip_prefix(service)
-            .and_then(|host| host.strip_prefix('.'))
-            .and_then(|host| host.strip_prefix(region))
-            .and_then(|host| host.strip_prefix('.'))
+            .and_then(|item_host| item_host.strip_prefix('.'))
+            .and_then(|item_host| item_host.strip_prefix(region))
+            .and_then(|item_host| item_host.strip_prefix('.'))
             && (suffix == dns || suffix == dual)
         {
             return true;

@@ -144,8 +144,11 @@ pub(super) fn lambda_function_identity<'a>(
         }
         (name, qualifier)
     };
-    let (name, qualifier) = name;
-    valid_lambda_name(name).then_some(super::LambdaFunctionIdentity { name, qualifier })
+    let (inner_name, qualifier) = name;
+    valid_lambda_name(inner_name).then_some(super::LambdaFunctionIdentity {
+        name: inner_name,
+        qualifier,
+    })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

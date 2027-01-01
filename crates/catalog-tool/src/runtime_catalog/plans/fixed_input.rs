@@ -39,7 +39,7 @@ pub(super) fn compile(
         RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
             RuntimeCatalogCompileError::path(path)
         }
-        error => error,
+        matched_error => matched_error,
     })
 }
 
@@ -125,7 +125,7 @@ fn read<'a>(
     depth: usize,
     state: &mut State<'a, '_>,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let value = match (value, super::super::model_path::kind(service, target)?) {
+    let resolved_value = match (value, super::super::model_path::kind(service, target)?) {
         (FixedValue::Strings(values), "list") => strings(service, target, values, depth, state)?,
         (FixedValue::List(values), "list") => {
             return list(service, target, values, depth, state);
@@ -136,9 +136,15 @@ fn read<'a>(
         (FixedValue::Map(values), "map") => {
             return map(service, target, values, depth, state);
         }
-        (value, kind) => scalar(service, target, kind, value, &mut state.budget.bytes)?,
+        (matched_value, kind) => scalar(
+            service,
+            target,
+            kind,
+            matched_value,
+            &mut state.budget.bytes,
+        )?,
     };
-    state.output.push(value);
+    state.output.push(resolved_value);
     Ok(())
 }
 

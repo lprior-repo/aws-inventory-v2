@@ -110,12 +110,12 @@ pub(super) fn product_attributes(
     let mut fields = ScopeFields::default();
     let mut bytes = 0;
     for (key, value) in values {
-        let value = match key.as_str() {
+        let inner_value = match key.as_str() {
             "regionCode" | "fromRegionCode" | "toRegionCode" if value.as_str() == Some("") => "",
             _ => attribute(key, value)?,
         };
-        bytes = checked_sum([bytes, key.len(), value.len()])?;
-        fields.record(key, value);
+        bytes = checked_sum([bytes, key.len(), inner_value.len()])?;
+        fields.record(key, inner_value);
     }
     let regional = fields.from.is_some()
         || matches!(fields.region, Some(code) if !matches!(code, "" | "global"));
@@ -123,7 +123,7 @@ pub(super) fn product_attributes(
     budget.partition_bound |= regional;
     charge(&mut budget.dimensions, values.len(), MAX_INDEXED_DIMENSIONS)?;
     charge(&mut budget.text_bytes, bytes, MAX_INDEXED_TEXT_BYTES)?;
-    let Some(scope) = scope else {
+    let Some(present_scope) = scope else {
         return Ok(None);
     };
     let mut dimensions = copy_items(
@@ -132,5 +132,8 @@ pub(super) fn product_attributes(
             .map(|(key, value)| Ok((copy_text(key)?, copy_text(string(value)?)?))),
     )?;
     dimensions.sort_unstable();
-    Ok(Some(ScopedProduct { scope, dimensions }))
+    Ok(Some(ScopedProduct {
+        scope: present_scope,
+        dimensions,
+    }))
 }

@@ -587,9 +587,10 @@ impl WorkflowPanel {
         if let Some(&index) = view_click.and_then(|p| self.view_matches.get(p)) {
             self.view_index = index;
         }
-        let mut pressed = self.bookmark_pressed;
-        let bookmark_click = self.clicked_position(cx, actions, ids!(bookmark_rows), &mut pressed);
-        self.bookmark_pressed = pressed;
+        let mut next_pressed = self.bookmark_pressed;
+        let bookmark_click =
+            self.clicked_position(cx, actions, ids!(bookmark_rows), &mut next_pressed);
+        self.bookmark_pressed = next_pressed;
         if let Some(&index) = bookmark_click.and_then(|p| self.bookmark_matches.get(p)) {
             self.bookmark_index = index;
         }
@@ -601,7 +602,8 @@ impl WorkflowPanel {
     }
     fn take_action_inner(&mut self, cx: &mut Cx, actions: &Actions) -> Option<WorkflowAction> {
         self.select_clicked_rows(cx, actions);
-        let clicked = |cx: &mut Cx, path: &[LiveId]| self.view.button(cx, path).clicked(actions);
+        let clicked =
+            |next_cx: &mut Cx, path: &[LiveId]| self.view.button(next_cx, path).clicked(actions);
         if clicked(cx, ids!(save_view)) {
             self.save_current_filter(cx);
         } else if clicked(cx, ids!(bookmark_current)) {
@@ -678,11 +680,11 @@ impl WorkflowPanel {
         };
         self.bookmark_index = index;
         let title = self.workspace.bookmarks.get(index).map(bookmark_title);
-        let title = title.as_deref().unwrap_or(row.id.as_str());
+        let title_ref = title.as_deref().unwrap_or(row.id.as_str());
         self.status_text = if added {
-            format!("Bookmarked {title}.")
+            format!("Bookmarked {title_ref}.")
         } else {
-            format!("{title} is already bookmarked.")
+            format!("{title_ref} is already bookmarked.")
         };
     }
     fn delete_selected_view(&mut self) {

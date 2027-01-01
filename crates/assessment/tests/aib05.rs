@@ -519,16 +519,16 @@ fn missing_usage_account_stays_unresolved_and_recovery_attributes_next_call()
         check_eq!(recovered.line_count(), 1);
         check_eq!(recovered.matched_count(), 1);
         check_eq!(recovered.unresolved_count(), 0);
-        let Some(contribution) = recovered.contributions().first() else {
+        let Some(present_contribution) = recovered.contributions().first() else {
             return Err("missing recovered contribution".into());
         };
         let Some(expected_resource) = nodes.first() else {
             return Err("missing graph resource".into());
         };
-        check_eq!(contribution.source_row_number(), 52);
-        check_eq!(contribution.amount().scaled_units(), 10_000_000_000);
+        check_eq!(present_contribution.source_row_number(), 52);
+        check_eq!(present_contribution.amount().scaled_units(), 10_000_000_000);
         check!(matches!(
-            contribution.attribution(),
+            present_contribution.attribution(),
             Attribution::Matched(resource) if *resource == expected_resource
         ));
         Ok(())

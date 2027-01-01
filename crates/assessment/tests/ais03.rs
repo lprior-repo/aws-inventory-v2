@@ -415,20 +415,20 @@ proptest! {
             &id,
         );
         prop_assert!(identity.is_ok());
-        if let Ok(identity) = identity {
-            let record = ObservationHistory::new(identity, &hash, first, last, "source");
+        if let Ok(resolved_identity) = identity {
+            let record = ObservationHistory::new(resolved_identity, &hash, first, last, "source");
             prop_assert!(record.is_ok());
-            if let Ok(record) = record {
+            if let Ok(resolved_record) = record {
                 let mut encoded = Vec::new();
-                prop_assert!(record.encode(&mut encoded).is_ok());
+                prop_assert!(resolved_record.encode(&mut encoded).is_ok());
                 let decoded = ObservationHistory::decode(&encoded);
                 prop_assert!(decoded.is_ok());
-                if let Ok(decoded) = decoded {
-                    prop_assert_eq!(decoded.identity().account(), account);
-                    prop_assert_eq!(decoded.identity().region(), region);
-                    prop_assert_eq!(decoded.identity().id(), id);
-                    prop_assert_eq!(decoded.content_hash(), &hash);
-                    prop_assert_eq!((decoded.first_seen(), decoded.last_changed()), (first, last));
+                if let Ok(resolved_decoded) = decoded {
+                    prop_assert_eq!(resolved_decoded.identity().account(), account);
+                    prop_assert_eq!(resolved_decoded.identity().region(), region);
+                    prop_assert_eq!(resolved_decoded.identity().id(), id);
+                    prop_assert_eq!(resolved_decoded.content_hash(), &hash);
+                    prop_assert_eq!((resolved_decoded.first_seen(), resolved_decoded.last_changed()), (first, last));
                 }
             }
         }
@@ -448,17 +448,17 @@ proptest! {
         let changed_hash = [4; 32];
         let record = history("123456789012", &id, &first_hash, first, previous, "source");
         prop_assert!(record.is_ok());
-        if let Ok(record) = record {
+        if let Ok(resolved_record) = record {
             let mut encoded = Vec::new();
-            prop_assert!(record.encode(&mut encoded).is_ok());
+            prop_assert!(resolved_record.encode(&mut encoded).is_ok());
             for end in 0..encoded.len() {
                 if let Some(prefix) = encoded.get(..end) {
                     prop_assert!(ObservationHistory::decode(prefix).is_err());
                 }
             }
-            let same = record.observe(&first_hash, observed, "source");
+            let same = resolved_record.observe(&first_hash, observed, "source");
             prop_assert!(same.as_ref().is_ok_and(|value| (value.first_seen(), value.last_changed()) == (first, previous)));
-            let changed = record.observe(&changed_hash, observed, "source");
+            let changed = resolved_record.observe(&changed_hash, observed, "source");
             if stale_observation {
                 prop_assert_eq!(changed, Err(CodecError::InvalidHistory));
             } else {

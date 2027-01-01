@@ -49,19 +49,19 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
         .seed(&catalog, "cloudwatch-logs", &["DescribeLogGroups"])
         .await?;
     scenario.seed_firehose(&catalog).await?;
-    let (scenario, seen) = scenario.drain(&catalog, "vpc-lattice", |plan, request, wire, resumed| {
+    let (inner_scenario, seen) = scenario.drain(&catalog, "vpc-lattice", |plan, next_request, next_wire, resumed| {
         match plan.operation_name() {
             "ListDeliveryStreams" => {}
             "ListTargets" => {
-                let token = wire.uri().query().unwrap_or_default().split('&').find_map(|pair| pair.strip_prefix("nextToken="));
+                let token = next_wire.uri().query().unwrap_or_default().split('&').find_map(|pair| pair.strip_prefix("nextToken="));
                 assert_eq!(token, resumed.then_some("page-two"));
             }
-            _ => assert_token(wire, "nextToken", resumed)?,
+            _ => assert_token(next_wire, "nextToken", resumed)?,
         }
         let p = if resumed { "2" } else { "1" };
         let row = match plan.operation_name() {
             "ListDeliveryStreams" => {
-                let native: Json = serde_json::from_slice(wire.body())?;
+                let native: Json = serde_json::from_slice(next_wire.body())?;
                 assert_eq!(native.get("ExclusiveStartDeliveryStreamName").map(Json::as_str),
                     if resumed { Some(Some("aws-waf-logs-inventory")) } else { None });
                 return Ok(if resumed { json!({"DeliveryStreamNames":["z-final"],"HasMoreDeliveryStreams":false}) }
@@ -72,16 +72,16 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
             "ListServiceNetworks" => return Ok(json!({"items":[{"id":"sn-one","arn":"arn:aws:vpc-lattice:us-east-1:123456789012:servicenetwork/sn-one","name":"one"},{"id":"sn-two","arn":"arn:aws:vpc-lattice:us-east-1:123456789012:servicenetwork/sn-two","name":"two"}]})),
             "ListTargetGroups" => return Ok(json!({"items":[{"id":"tg-ip","arn":"arn:aws:vpc-lattice:us-east-1:123456789012:targetgroup/tg-ip","name":"ip","type":"IP"},{"id":"tg-lambda","arn":"arn:aws:vpc-lattice:us-east-1:123456789012:targetgroup/tg-lambda","name":"lambda","type":"LAMBDA"}]})),
             "ListListeners" => {
-                let service = text(request,"serviceIdentifier")?;
+                let service = text(next_request,"serviceIdentifier")?;
                 assert!(matches!(service,"svc-one"|"svc-two"));
-                assert_eq!(wire.uri().path(),format!("/services/{service}/listeners"));
+                assert_eq!(next_wire.uri().path(),format!("/services/{service}/listeners"));
                 return Ok(json!({"items":[{"id":"listener-shared","arn":format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared"),"name":"listener","protocol":"HTTPS","port":443}]}));
             }
             "ListAccessLogSubscriptions" => {
-                let resource = text(request,"resourceIdentifier")?;
+                let resource = text(next_request,"resourceIdentifier")?;
                 assert!(["service/svc-one","service/svc-two","servicenetwork/sn-one","servicenetwork/sn-two"].iter().any(|suffix| resource.ends_with(suffix)));
-                assert_eq!(wire.uri().path(),"/accesslogsubscriptions");
-                assert!(wire.uri().query().unwrap_or_default().contains("resourceIdentifier=arn%3Aaws%3Avpc-lattice"));
+                assert_eq!(next_wire.uri().path(),"/accesslogsubscriptions");
+                assert!(next_wire.uri().query().unwrap_or_default().contains("resourceIdentifier=arn%3Aaws%3Avpc-lattice"));
                 let id = resource.rsplit('/').next().ok_or("resource ID absent")?;
                 let destination = match id {
                     "svc-two" => "arn:aws:firehose:us-east-1:123456789012:deliverystream/aws-waf-logs-inventory",
@@ -91,21 +91,21 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
                 json!({"id":format!("als-{id}-{p}"),"arn":format!("arn:aws:vpc-lattice:us-east-1:123456789012:accesslogsubscription/als-{id}-{p}"),"resourceArn":resource,"resourceId":id,"destinationArn":destination})
             }
             "ListRules" => {
-                let service = text(request,"serviceIdentifier")?;
-                let listener = text(request,"listenerIdentifier")?;
+                let service = text(next_request,"serviceIdentifier")?;
+                let listener = text(next_request,"listenerIdentifier")?;
                 assert!(matches!(service,"svc-one"|"svc-two"));
                 assert_eq!(listener,"listener-shared");
-                assert_eq!(wire.uri().path(),format!("/services/{service}/listeners/listener-shared/rules"));
+                assert_eq!(next_wire.uri().path(),format!("/services/{service}/listeners/listener-shared/rules"));
                 json!({"id":format!("rule-{p}"),"arn":format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared/rule/rule-{p}"),"name":"rule","priority":if resumed {2} else {1},"isDefault":false})
             }
             "ListTargets" => {
-                let group = text(request,"targetGroupIdentifier")?;
+                let group = text(next_request,"targetGroupIdentifier")?;
                 assert!(group.ends_with("/tg-ip") || group.ends_with("/tg-lambda"));
-                assert_eq!(wire.method(),http::Method::POST);
-                let native: Json = serde_json::from_slice(wire.body())?;
+                assert_eq!(next_wire.method(),http::Method::POST);
+                let native: Json = serde_json::from_slice(next_wire.body())?;
                 assert_eq!(native.get("targets"), None, "target filter must not truncate registrations");
-                assert!(wire.uri().path().starts_with("/targetgroups/arn"));
-                assert!(wire.uri().path().ends_with("/listtargets"));
+                assert!(next_wire.uri().path().starts_with("/targetgroups/arn"));
+                assert!(next_wire.uri().path().ends_with("/listtargets"));
                 if group.ends_with("/tg-ip") {
                     json!({"id":"192.0.2.1","port":if resumed {8443} else {443},"status":"HEALTHY"})
                 } else {
@@ -129,11 +129,13 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
             })
         })
         .collect();
-    scenario
+    inner_scenario
         .assert_ids("AWS::VpcLattice::AccessLogSubscription", logs)
         .await?;
     let rules = ["svc-one","svc-two"].into_iter().flat_map(|service| ["1","2"].map(move |p| format!("arn:aws:vpc-lattice:us-east-1:123456789012:service/{service}/listener/listener-shared/rule/rule-{p}"))).collect();
-    scenario.assert_ids("AWS::VpcLattice::Rule", rules).await?;
+    inner_scenario
+        .assert_ids("AWS::VpcLattice::Rule", rules)
+        .await?;
     let targets = vec![
         correlated(&[
             "arn:aws:vpc-lattice:us-east-1:123456789012:targetgroup/tg-ip",
@@ -176,7 +178,7 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
                     kind.to_owned(),
                     format!("arn:aws:vpc-lattice:us-east-1:123456789012:{resource_type}/{id}"),
                 ));
-                let (region, kind, to) = match id.as_str() {
+                let (region, next_kind, to) = match id.as_str() {
                     "svc-two" => (
                         "us-east-1",
                         "AWS::KinesisFirehose::DeliveryStream",
@@ -193,18 +195,18 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
                         "arn:aws:logs:us-east-1:123456789012:log-group:inventory",
                     ),
                 };
-                destinations.push((from, region.to_owned(), kind.to_owned(), to.to_owned()));
+                destinations.push((from, region.to_owned(), next_kind.to_owned(), to.to_owned()));
             }
         }
     }
-    scenario
+    inner_scenario
         .assert_edges(
             "AWS::VpcLattice::AccessLogSubscription",
             "FOR_RESOURCE",
             resources,
         )
         .await?;
-    scenario
+    inner_scenario
         .assert_edge_regions(
             "AWS::VpcLattice::AccessLogSubscription",
             "LOGS_TO",
@@ -227,10 +229,10 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
             ));
         }
     }
-    scenario
+    inner_scenario
         .assert_edges("AWS::VpcLattice::Rule", "IN_LISTENER", listeners)
         .await?;
-    scenario
+    inner_scenario
         .assert_edges("AWS::VpcLattice::Rule", "IN_SERVICE", services)
         .await?;
     let group_edges = targets
@@ -247,14 +249,14 @@ async fn given_services_networks_listeners_and_ip_or_lambda_groups_when_summary_
             )
         })
         .collect();
-    scenario
+    inner_scenario
         .assert_edges(
             "AWS::ApiOnly::VpcLatticeTargetRegistration",
             "IN_TARGET_GROUP",
             group_edges,
         )
         .await?;
-    scenario
+    inner_scenario
         .assert_ids("AWS::ApiOnly::VpcLatticeTargetRegistration", targets)
         .await?;
     Ok(())

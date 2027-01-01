@@ -56,9 +56,9 @@ async fn a_full_lane_cannot_reserve_bytes_needed_by_an_idle_lane() -> TestResult
             ..WriterOptions::default()
         },
     )?;
-    let first = owner.producer.enqueue(first).await?;
+    let resolved_first = owner.producer.enqueue(first).await?;
     backend.started(1).await?;
-    let second = owner.producer.enqueue(second).await?;
+    let resolved_second = owner.producer.enqueue(second).await?;
     {
         let waiting = owner.producer.enqueue(third);
         tokio::pin!(waiting);
@@ -76,7 +76,10 @@ async fn a_full_lane_cannot_reserve_bytes_needed_by_an_idle_lane() -> TestResult
         );
     }
     backend.release(1);
-    check_eq!(acknowledged(vec![first, second]).await?, vec![1, 2]);
+    check_eq!(
+        acknowledged(vec![resolved_first, resolved_second]).await?,
+        vec![1, 2]
+    );
     let stats = owner.drain(GRACE).await?;
     check_eq!(stats.accepted_pages, 3);
     check_eq!(stats.committed_pages, 3);

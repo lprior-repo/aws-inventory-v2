@@ -86,27 +86,27 @@ impl Directory {
                 Column::Value => a.value.cmp(&b.value),
                 Column::Resources => b.count.cmp(&a.count),
             };
-            let order = if self.reverse { order.reverse() } else { order };
-            order
+            let inner_order = if self.reverse { order.reverse() } else { order };
+            inner_order
                 .then_with(|| a.name.cmp(&b.name))
                 .then_with(|| a.value.cmp(&b.value))
         });
     }
 
     fn search(&mut self, name: &str, value: &str, blank: bool) {
-        let name = search_key(name.trim());
-        let value = search_key(value.trim());
+        let trimmed_name = search_key(name.trim());
+        let trimmed_value = search_key(value.trim());
         self.matches.clear();
         self.matches.extend(
             self.rows
                 .iter()
                 .enumerate()
                 .filter(|(_, row)| {
-                    contains_search(&row.name, &name)
+                    contains_search(&row.name, &trimmed_name)
                         && if blank {
                             row.value.is_empty()
                         } else {
-                            contains_search(&row.value, &value)
+                            contains_search(&row.value, &trimmed_value)
                         }
                 })
                 .map(|(index, _)| index),

@@ -44,14 +44,14 @@ impl RuntimeCatalog<'_> {
                 })
                 .map(|(_, plan)| plan.clone()),
         );
-        let plans = plans.into_boxed_slice();
-        let index = self.index.clone().with_plans(&plans)?;
+        let inner_plans = plans.into_boxed_slice();
+        let index = self.index.clone().with_plans(&inner_plans)?;
         Ok(Self {
             bytes: self.bytes,
             source_digest: self.source_digest.clone(),
             catalog: self.catalog,
             services: std::sync::Arc::clone(&self.services),
-            plans,
+            plans: inner_plans,
             schemas: self.schemas.clone(),
             name_paths: self.name_paths.clone(),
             relations: self.relations.clone(),
@@ -105,8 +105,8 @@ fn roots(names: &[Name<'_>], selectors: &[String]) -> Result<Vec<bool>, RuntimeC
                 (service, Some(operation))
             });
         let mut found = false;
-        if let Some(operation) = operation {
-            if let Some(index) = by_operation.get(&(service, operation)) {
+        if let Some(present_operation) = operation {
+            if let Some(index) = by_operation.get(&(service, present_operation)) {
                 *selected
                     .get_mut(*index)
                     .ok_or(RuntimeCatalogError::Capability)? = true;
@@ -196,10 +196,7 @@ fn parents<'a>(plan: &'a CallablePlan<'_>) -> impl Iterator<Item = Name<'a>> {
 }
 
 fn tag_parents<'a>(plan: &'a CallablePlan<'_>) -> impl Iterator<Item = Name<'a>> {
-    let parents = match plan.purpose() {
-        PlanPurpose::TagEndpoint(endpoint) => endpoint.parents.as_ref(),
-        _ => &[],
-    };
+    let parents = plan.purpose().tag_parents();
     parents
         .iter()
         .map(|parent| (plan.service_name(), parent.operation.as_ref()))
@@ -208,20 +205,25 @@ fn tag_parents<'a>(plan: &'a CallablePlan<'_>) -> impl Iterator<Item = Name<'a>>
 fn closure(links: &PlanLinks, mut selected: Vec<bool>) -> Result<Vec<bool>, RuntimeCatalogError> {
     let mut queue = VecDeque::new();
     queue
-        .try_reserve(selected.iter().filter(|selected| **selected).count())
+        .try_reserve(
+            selected
+                .iter()
+                .filter(|item_selected| **item_selected)
+                .count(),
+        )
         .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for (index, selected) in selected.iter().enumerate() {
-        if *selected {
+    for (index, current_selected) in selected.iter().enumerate() {
+        if *current_selected {
             queue.push_back(index);
         }
     }
     while let Some(index) = queue.pop_front() {
         for next in links.row(index).ok_or(RuntimeCatalogError::Capability)? {
-            let selected = selected
+            let inner_selected = selected
                 .get_mut(*next)
                 .ok_or(RuntimeCatalogError::Capability)?;
-            if !*selected {
-                *selected = true;
+            if !*inner_selected {
+                *inner_selected = true;
                 queue.push_back(*next);
             }
         }

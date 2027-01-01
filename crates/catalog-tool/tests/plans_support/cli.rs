@@ -58,8 +58,8 @@ fn check_rejects_single_byte_difference_without_rewriting_it() -> TestResult {
     let error = run_with_policy(dir.path(), dir.path(), ReportMode::Check, &policy()?)
         .err()
         .ok_or("changed report accepted")?;
-    let error = error.to_string();
-    assert!(error.contains("operations 17") && error.contains("operations 18"));
+    let owned_error = error.to_string();
+    assert!(owned_error.contains("operations 17") && owned_error.contains("operations 18"));
     assert_eq!(std::fs::read_to_string(dir.path().join(REPORT))?, stale);
     Ok(())
 }

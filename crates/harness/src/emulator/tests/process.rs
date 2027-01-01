@@ -43,7 +43,7 @@ fn process_stat(pid: u32) -> Result<Option<ProcessStat>, TestError> {
         .split_whitespace()
         .next()
         .ok_or("process state missing")?;
-    let state = state
+    let inner_state = state
         .as_bytes()
         .first()
         .copied()
@@ -53,7 +53,10 @@ fn process_stat(pid: u32) -> Result<Option<ProcessStat>, TestError> {
         .nth(19)
         .ok_or("process start time missing")?
         .parse()?;
-    Ok(Some(ProcessStat { state, start_time }))
+    Ok(Some(ProcessStat {
+        state: inner_state,
+        start_time,
+    }))
 }
 
 pub(super) fn capture(owner: &ChildOwner) -> Result<Identity, TestError> {

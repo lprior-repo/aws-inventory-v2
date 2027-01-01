@@ -1,4 +1,4 @@
-use super::*;
+use super::{OfferListError, PriceDate, PriceInstant};
 use std::ops::Range;
 
 pub(super) fn parse_publication_date(value: &str) -> Result<PriceDate, OfferListError> {
@@ -8,14 +8,17 @@ pub(super) fn parse_publication_date(value: &str) -> Result<PriceDate, OfferList
 }
 
 impl PriceInstant {
+    #[must_use]
     pub const fn midnight(date: PriceDate) -> Self {
         Self { date, second: 0 }
     }
 
+    #[must_use]
     pub const fn date(self) -> PriceDate {
         self.date
     }
 
+    #[must_use]
     pub const fn second_of_day(self) -> u32 {
         self.second
     }
@@ -28,11 +31,14 @@ impl PriceInstant {
         }
         let (date, hour, minute, second) =
             parse_utc_timestamp(value).map_err(|_| OfferListError::InvalidEffectiveDate)?;
-        let second = u32::from(hour)
+        let converted_second = u32::from(hour)
             .saturating_mul(3_600)
             .saturating_add(u32::from(minute).saturating_mul(60))
             .saturating_add(u32::from(second));
-        Ok(Self { date, second })
+        Ok(Self {
+            date,
+            second: converted_second,
+        })
     }
 }
 

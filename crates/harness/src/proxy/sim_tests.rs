@@ -93,14 +93,14 @@ fn ensure(condition: bool, message: impl FnOnce() -> String) -> SimResult {
 fn upstream(sim: &mut turmoil::Sim<'_>) -> mpsc::UnboundedReceiver<Seen> {
     let (seen, events) = mpsc::unbounded_channel();
     sim.host(UPSTREAM, move || {
-        let seen = seen.clone();
+        let seen_copy = seen.clone();
         async move {
             let listener =
                 turmoil::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, UPSTREAM_PORT)).await?;
             loop {
                 let (socket, _peer) = listener.accept().await?;
-                seen.send(Seen::Connection)?;
-                drop(tokio::task::spawn_local(answer(socket, seen.clone())));
+                seen_copy.send(Seen::Connection)?;
+                drop(tokio::task::spawn_local(answer(socket, seen_copy.clone())));
             }
         }
     });
@@ -425,9 +425,9 @@ fn silent_upstream_trips_the_idle_deadline_and_the_proxy_recovers() -> SimResult
             turmoil::repair(PROXY, UPSTREAM);
 
             turmoil::hold(PROXY, UPSTREAM);
-            let began = Instant::now();
+            let next_began = Instant::now();
             let held = exchange(UNSIGNED).await;
-            silent_after_deadline(seed, "held connect", &held, began)?;
+            silent_after_deadline(seed, "held connect", &held, next_began)?;
             turmoil::release(PROXY, UPSTREAM);
 
             let recovered = exchange(UNSIGNED).await?;

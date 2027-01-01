@@ -86,8 +86,9 @@ fn read_time_values<'a>(d: &mut Decoder<'a>) -> Result<ValueRef<'a>, RecordError
     let seconds = read_integer(d, found)?;
     let offset = d.position();
     let nanos = read_nanos(d)?;
-    let nanos = u32::try_from(nanos).map_err(|_| RecordError::NanosOutOfRange { nanos, offset })?;
-    Ok(ValueRef::Time(Time::new(seconds, nanos)?))
+    let converted_nanos =
+        u32::try_from(nanos).map_err(|_| RecordError::NanosOutOfRange { nanos, offset })?;
+    Ok(ValueRef::Time(Time::new(seconds, converted_nanos)?))
 }
 
 fn read_integer(d: &mut Decoder<'_>, found: Type) -> Result<i64, RecordError> {

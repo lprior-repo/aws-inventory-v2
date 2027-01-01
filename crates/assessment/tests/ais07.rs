@@ -76,12 +76,12 @@ fn snapshot(
                 .checked_add(u64::try_from(bytes.len())?)
                 .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "fixture length overflow"))?;
         }
-        let frames = sections
+        let next_frames = sections
             .iter()
             .zip(&next)
             .map(|((kind, bytes), offset)| frame(*kind, *offset, bytes))
             .collect::<Result<Vec<_>, _>>()?;
-        let directory = SectionDirectory::build(required, frames, cursor)?;
+        let directory = SectionDirectory::build(required, next_frames, cursor)?;
         let mut file = directory.encode()?;
         let actual_length = u64::try_from(file.len())?;
         if next == offsets && actual_length == encoded_length {
@@ -317,8 +317,8 @@ fn optional_extension_is_skipped_by_bounded_length_without_weakening_required_se
     )?;
 
     let identity = frame(SectionKind::Identity, 0, b"a")?;
-    let extension = frame(SectionKind::Reserved, 1, b"")?;
-    let frames = [identity, extension];
+    let resolved_extension = frame(SectionKind::Reserved, 1, b"")?;
+    let frames = [identity, resolved_extension];
     let stream = b"a";
     require(
         validate_frames(1, &frames, 1, stream).is_ok(),
@@ -344,25 +344,26 @@ fn optional_extension_is_skipped_by_bounded_length_without_weakening_required_se
         "duplicate optional extension was accepted",
     )?;
 
-    let identity = frame(SectionKind::Identity, 0, b"a")?;
+    let resolved_identity = frame(SectionKind::Identity, 0, b"a")?;
     require(
-        validate_frames(3, &[identity], 1, b"a") == Err(FrameValidationError::MissingRequired),
+        validate_frames(3, &[resolved_identity], 1, b"a")
+            == Err(FrameValidationError::MissingRequired),
         "missing required section was accepted",
     )?;
 
     let mut wrong_digest = frame(SectionKind::Identity, 0, b"a")?;
-    if let Some(first) = wrong_digest.digest.first_mut() {
-        *first ^= 0xff;
+    if let Some(present_first) = wrong_digest.digest.first_mut() {
+        *present_first ^= 0xff;
     }
     require(
         validate_frames(1, &[wrong_digest], 1, b"a") == Err(FrameValidationError::DigestMismatch),
         "digest mismatch was accepted",
     )?;
 
-    let identity = frame(SectionKind::Identity, 0, b"a")?;
-    let extension = frame(SectionKind::Reserved, 1, b"")?;
+    let frame_identity = frame(SectionKind::Identity, 0, b"a")?;
+    let frame_extension = frame(SectionKind::Reserved, 1, b"")?;
     require(
-        validate_frames(1, &[identity, extension], 1, stream).is_ok(),
+        validate_frames(1, &[frame_identity, frame_extension], 1, stream).is_ok(),
         "invalid validation poisoned a later valid snapshot",
     )
 }
@@ -474,23 +475,24 @@ fn invalid_version_count_and_offset_fail_before_digest() -> TestResult {
         validate_frames(0, &[frame], 0, &[]) == Err(FrameValidationError::Version(2)),
         "unsupported frame version was accepted",
     )?;
-    let frame = SectionFrame {
+    let inner_frame = SectionFrame {
         version: 1,
         count: 1_000_001,
         ..frame
     };
     require(
-        validate_frames(0, &[frame], 0, &[]) == Err(FrameValidationError::InvalidCount),
+        validate_frames(0, &[inner_frame], 0, &[]) == Err(FrameValidationError::InvalidCount),
         "invalid record count was accepted",
     )?;
-    let frame = SectionFrame {
+    let inner_frame_2 = SectionFrame {
         count: 0,
         offset: u64::MAX,
         length: 1,
-        ..frame
+        ..inner_frame
     };
     require(
-        validate_frames(0, &[frame], 0, &[]) == Err(FrameValidationError::ArithmeticOverflow),
+        validate_frames(0, &[inner_frame_2], 0, &[])
+            == Err(FrameValidationError::ArithmeticOverflow),
         "frame arithmetic overflow was accepted",
     )
 }

@@ -297,6 +297,7 @@ pub struct ClassRates {
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
 impl ClassRates {
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             gp2_per_gib_month: Some(10),
@@ -320,6 +321,7 @@ pub struct Gp3Baseline {
 
 #[cfg(not(inventory_verus))]
 impl Gp3Baseline {
+    #[must_use]
     pub const fn aws_default() -> Self {
         Self {
             included_iops: 3000,
@@ -329,6 +331,7 @@ impl Gp3Baseline {
         }
     }
 
+    #[must_use]
     pub const fn with_excess_rates(self, iops_rate: i128, throughput_rate: i128) -> Self {
         Self {
             excess_iops_rate_per_unit: Some(iops_rate),
@@ -464,6 +467,7 @@ pub fn io1_to_io2_delta(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     vol: VolumeEvidence,
@@ -556,6 +560,7 @@ fn validate_baseline(baseline: Gp3Baseline) -> Result<(), NotAssessedReason> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     if super::micros::meets_threshold(delta, threshold) {
         Classification::Priced {
@@ -948,7 +953,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let r = ClassRates {
+        let next_r = ClassRates {
             io2_per_gib_month: Some(-9),
             ..rates()
         };
@@ -956,13 +961,13 @@ mod tests {
             classify(
                 CheckId::Io1ToIo2Delta,
                 io1_vol(100, None),
-                r,
+                next_r,
                 baseline(),
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
-        let r = ClassRates {
+        let pending_rate = ClassRates {
             io2_iops_rate_per_unit: Some(-1),
             ..rates()
         };
@@ -970,7 +975,7 @@ mod tests {
             classify(
                 CheckId::Io1ToIo2Delta,
                 io1_vol(100, Some(1000)),
-                r,
+                pending_rate,
                 baseline(),
                 THRESHOLD
             ),
@@ -988,9 +993,15 @@ mod tests {
             classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), rates(), b, THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let b = Gp3Baseline::aws_default().with_excess_rates(-1, 1);
+        let next_b = Gp3Baseline::aws_default().with_excess_rates(-1, 1);
         assert_eq!(
-            classify(CheckId::Gp2ToGp3Delta, gp2_vol(100), rates(), b, THRESHOLD),
+            classify(
+                CheckId::Gp2ToGp3Delta,
+                gp2_vol(100),
+                rates(),
+                next_b,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::InvalidRate)
         );
     }

@@ -103,11 +103,11 @@ async fn single(
     positive: bool,
     at: i64,
 ) -> TestResult {
-    let sweep = SweepId::new(sweep.to_owned())?;
-    crate::test_store::seed_under_root(store, vec![contextual_work(&sweep, ordinal, None)?])
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
+    crate::test_store::seed_under_root(store, vec![contextual_work(&owned_sweep, ordinal, None)?])
         .await?;
     let lease = store
-        .claim(&sweep, at, 10_000)
+        .claim(&owned_sweep, at, 10_000)
         .await?
         .ok_or("authority lease absent")?;
     let observations = if positive {
@@ -124,13 +124,13 @@ async fn pair(
     ordinal: u32,
     at: i64,
 ) -> TestResult<(WorkLease, WorkLease)> {
-    let sweep = SweepId::new(sweep.to_owned())?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
     crate::test_store::seed_under_root(
         store,
         vec![
-            contextual_work(&sweep, ordinal, None)?,
+            contextual_work(&owned_sweep, ordinal, None)?,
             contextual_work(
-                &sweep,
+                &owned_sweep,
                 ordinal.checked_add(1).ok_or("ordinal overflow")?,
                 None,
             )?,
@@ -138,11 +138,11 @@ async fn pair(
     )
     .await?;
     let first = store
-        .claim(&sweep, at, 10_000)
+        .claim(&owned_sweep, at, 10_000)
         .await?
         .ok_or("first duplicate context absent")?;
     let second = store
-        .claim(&sweep, at, 10_000)
+        .claim(&owned_sweep, at, 10_000)
         .await?
         .ok_or("second duplicate context absent")?;
     assert_ne!(first.scope().context(), second.scope().context());

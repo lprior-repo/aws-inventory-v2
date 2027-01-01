@@ -419,23 +419,23 @@ fn check_next_token_boundary(unit: char, bytes: usize) -> Result<(), String> {
     let mut response = captured_page(Vec::new(), Some(Value::String(token)));
     let page =
         parse_stack_list_response(&response, scope.clone()).map_err(|error| error.to_string())?;
-    let Some(Value::String(token)) = response.get_mut("NextToken") else {
+    let Some(Value::String(string_token)) = response.get_mut("NextToken") else {
         return Err("expected a string in the NextToken fixture".to_owned());
     };
-    check_equal(token.len(), bytes)?;
+    check_equal(string_token.len(), bytes)?;
     check_equal(page.records().len(), 0)?;
-    check_equal(page.next_token(), Some(token.as_str()))?;
+    check_equal(page.next_token(), Some(string_token.as_str()))?;
 
-    token.push('t');
-    check_equal(token.len(), bytes + 1)?;
+    string_token.push('t');
+    check_equal(string_token.len(), bytes + 1)?;
     check_equal(
         parse_stack_list_response(&response, scope.clone()),
         Err(StackParseError::InvalidNextToken),
     )?;
-    let Some(Value::String(token)) = response.get_mut("NextToken") else {
+    let Some(Value::String(token_value)) = response.get_mut("NextToken") else {
         return Err("missing rejected token".to_owned());
     };
-    check_equal(token.pop(), Some('t'))?;
+    check_equal(token_value.pop(), Some('t'))?;
     check_equal(parse_stack_list_response(&response, scope), Ok(page))
 }
 
@@ -710,7 +710,7 @@ proptest! {
 
         let (invalid_row, error) = fault.fixture();
         let row = captured_summaries_mut(&mut response)
-            .and_then(|summaries| summaries.get_mut(bad_position))
+            .and_then(|item_summaries| item_summaries.get_mut(bad_position))
             .ok_or_else(|| TestCaseError::fail("missing mixed-page fixture row"))?;
         *row = invalid_row;
         let rejected_token = response
@@ -727,7 +727,7 @@ proptest! {
             null_token.then_some(Value::Null),
         );
         let recovered = parse_stack_list_response(&recovery, region)
-            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            .map_err(|item_error| TestCaseError::fail(item_error.to_string()))?;
         let [record] = recovered.records() else {
             return Err(TestCaseError::fail("expected one recovered stack"));
         };

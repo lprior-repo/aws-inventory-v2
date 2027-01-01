@@ -26,7 +26,7 @@ fn key(
     parent: bool,
     branch: Option<&str>,
 ) -> TestResult<ScopeKey> {
-    let parent = parent
+    let inner_parent = parent
         .then(|| -> TestResult<ResourceKey> {
             Ok(ResourceKey {
                 account: AccountId::parse(account)?,
@@ -41,10 +41,10 @@ fn key(
         Region::parse(region)?,
         ServiceId::parse(service)?,
         OperationId::parse(operation)?,
-        parent,
+        inner_parent,
     )?;
     Ok(match branch {
-        Some(branch) => scope.with_branch(branch.to_owned())?,
+        Some(present_branch) => scope.with_branch(present_branch.to_owned())?,
         None => scope,
     })
 }
@@ -228,13 +228,13 @@ fn filter_binds_bounds_limit_operations_and_cursor_and_encodes_like_the_engine()
         None,
         10,
     )?;
-    let account_bytes = account_bytes.ok_or("account")?;
-    let region_bytes = region_bytes.ok_or("region")?;
+    let resolved_account_bytes = account_bytes.ok_or("account")?;
+    let resolved_region_bytes = region_bytes.ok_or("region")?;
     let operation = operations
-        .and_then(|operations| operations.into_iter().next())
+        .and_then(|item_operations| item_operations.into_iter().next())
         .ok_or("operation")?;
-    let mut expected = account_bytes;
-    expected.extend(region_bytes);
+    let mut expected = resolved_account_bytes;
+    expected.extend(resolved_region_bytes);
     expected.extend(operation);
     expected.push(0);
     assert_eq!(expected, scope);
@@ -262,8 +262,8 @@ proptest! {
     ) {
         let scope = key(&account, &region, &service, &operation, parent, branch.as_deref());
         prop_assume!(scope.is_ok());
-        let scope = scope.map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let bytes = encoded_key(&scope).map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let owned_scope = scope.map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let bytes = encoded_key(&owned_scope).map_err(|error| TestCaseError::fail(error.to_string()))?;
         let head = decode_scope_head(&bytes).map_err(|error| TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(head.account.as_str(), account.as_str());
         prop_assert_eq!(head.region.as_str(), region.as_str());
@@ -295,12 +295,19 @@ fn corpus() -> TestResult<Vec<ScopeKey>> {
             ] {
                 for variant in 0..70 {
                     let branch = format!("b{variant}");
-                    let (parent, branch) = match variant % 3 {
+                    let (parent, inner_branch) = match variant % 3 {
                         0 => (false, Some(branch.as_str())),
                         1 => (true, Some(branch.as_str())),
                         _ => (variant % 2 == 0, Some(branch.as_str())),
                     };
-                    keys.push(key(account, region, service, operation, parent, branch)?);
+                    keys.push(key(
+                        account,
+                        region,
+                        service,
+                        operation,
+                        parent,
+                        inner_branch,
+                    )?);
                 }
             }
         }
@@ -459,7 +466,7 @@ async fn postgres_pages_more_than_a_thousand_keys_once_each_with_latest_observat
     ];
     for filter in &filters {
         let selected = every_page(&mut snapshot, filter, 100).await?;
-        let expected = all
+        let next_expected = all
             .iter()
             .filter(|row| {
                 head_matches(
@@ -475,9 +482,9 @@ async fn postgres_pages_more_than_a_thousand_keys_once_each_with_latest_observat
             })
             .cloned()
             .collect::<Vec<_>>();
-        assert!(!expected.is_empty());
-        assert!(expected.len() < all.len() || !filter.roots_only);
-        assert_eq!(selected, expected, "{filter:?}");
+        assert!(!next_expected.is_empty());
+        assert!(next_expected.len() < all.len() || !filter.roots_only);
+        assert_eq!(selected, next_expected, "{filter:?}");
     }
 
     assert!(

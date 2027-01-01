@@ -44,30 +44,35 @@ pub(crate) const fn coverage_status(has_next_page: bool, points_empty: bool) -> 
 }
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= MAX_CE_PERIODS),))]
 #[cfg_attr(flux, flux::sig(fn(count: usize) -> bool[count <= 12]))]
+#[must_use]
 pub const fn period_count_within_limit(count: usize) -> bool {
     count <= MAX_CE_PERIODS
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= MAX_CE_GROUPS_PER_PERIOD),))]
 #[cfg_attr(flux, flux::sig(fn(count: usize) -> bool[count <= 4096]))]
+#[must_use]
 pub const fn group_count_within_limit(count: usize) -> bool {
     count <= MAX_CE_GROUPS_PER_PERIOD
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= MAX_CE_DIMENSIONS),))]
 #[cfg_attr(flux, flux::sig(fn(count: usize) -> bool[count <= 5]))]
+#[must_use]
 pub const fn dimension_count_within_limit(count: usize) -> bool {
     count <= MAX_CE_DIMENSIONS
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (count <= MAX_CE_METRICS_PER_GROUP),))]
 #[cfg_attr(flux, flux::sig(fn(count: usize) -> bool[count <= 16]))]
+#[must_use]
 pub const fn metric_count_within_limit(count: usize) -> bool {
     count <= MAX_CE_METRICS_PER_GROUP
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (bytes <= MAX_CE_AMOUNT_BYTES),))]
 #[cfg_attr(flux, flux::sig(fn(bytes: usize) -> bool[bytes <= 128]))]
+#[must_use]
 pub const fn amount_bytes_within_limit(bytes: usize) -> bool {
     bytes <= MAX_CE_AMOUNT_BYTES
 }

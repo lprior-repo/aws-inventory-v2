@@ -78,10 +78,10 @@ impl<G: GraphBackend> GraphConnection<G> {
         node: &GraphNode,
         limits: GraphLimits,
     ) -> Result<GraphNeighborhood, ViewError> {
-        let limits = backend_limits(limits)?;
+        let resolved_limits = backend_limits(limits)?;
         let result = self
             .backend
-            .neighbors(&node.resource_key()?, limits)
+            .neighbors(&node.resource_key()?, resolved_limits)
             .await
             .map_err(graph_error)?;
         Ok(neighborhood(result))
@@ -92,10 +92,10 @@ impl<G: GraphBackend> GraphConnection<G> {
         node: &GraphNode,
         limits: GraphLimits,
     ) -> Result<GraphNeighborhood, ViewError> {
-        let limits = backend_limits(limits)?;
+        let resolved_limits = backend_limits(limits)?;
         let result = self
             .backend
-            .blast_radius(&node.resource_key()?, limits)
+            .blast_radius(&node.resource_key()?, resolved_limits)
             .await
             .map_err(graph_error)?;
         Ok(neighborhood(result))
@@ -107,10 +107,10 @@ impl<G: GraphBackend> GraphConnection<G> {
         to: &GraphNode,
         limits: GraphLimits,
     ) -> Result<PathResult, ViewError> {
-        let limits = backend_limits(limits)?;
+        let resolved_limits = backend_limits(limits)?;
         let result = self
             .backend
-            .path(&from.resource_key()?, &to.resource_key()?, limits)
+            .path(&from.resource_key()?, &to.resource_key()?, resolved_limits)
             .await;
         path::convert(result)
     }
@@ -133,7 +133,7 @@ fn graph_error(error: GraphError) -> ViewError {
         GraphError::GraphName => ViewError::GraphName,
         GraphError::Limits => ViewError::GraphLimits,
         GraphError::Response | GraphError::InvalidRow => ViewError::GraphResponse,
-        error => ViewError::Backend(error),
+        matched_error => ViewError::Backend(matched_error),
     }
 }
 

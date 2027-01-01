@@ -36,6 +36,7 @@ pub struct UtilizationEvidence(Option<DecimalScaled>);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl UtilizationEvidence {
+    #[must_use]
     pub const fn value(self) -> Option<DecimalScaled> {
         self.0
     }

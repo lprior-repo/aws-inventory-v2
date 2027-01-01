@@ -1,5 +1,6 @@
 use makepad_widgets::{DVec2, Rect, dvec2};
 
+#[must_use]
 pub fn f32_of(value: f64) -> f32 {
     DVec2 { x: value, y: 0.0 }.into_vec2().x
 }
@@ -48,6 +49,7 @@ impl Default for ViewTransform {
 }
 
 impl ViewTransform {
+    #[must_use]
     pub fn to_screen(self, rect: Rect, x: f32, y: f32) -> DVec2 {
         let scale = f64::from(self.scale);
         dvec2(
@@ -56,6 +58,7 @@ impl ViewTransform {
         )
     }
 
+    #[must_use]
     pub fn to_world(self, rect: Rect, abs: DVec2) -> (f32, f32) {
         let scale = f64::from(self.scale);
         if scale <= f64::EPSILON {
@@ -66,10 +69,12 @@ impl ViewTransform {
         (f32_of(local_x / scale), f32_of(local_y / scale))
     }
 
+    #[must_use]
     pub fn fit(rect: Rect, width: f32, height: f32) -> Self {
         Self::fit_within(rect, width, height, MIN_SCALE)
     }
 
+    #[must_use]
     pub fn fit_scale(rect: Rect, width: f32, height: f32) -> Option<f32> {
         if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
             return None;
@@ -86,6 +91,7 @@ impl ViewTransform {
         Self::fit_scale(rect, width, height).map_or(MIN_SCALE, |fit| fit.min(MIN_SCALE))
     }
 
+    #[must_use]
     pub fn fit_within(rect: Rect, width: f32, height: f32, min_scale: f32) -> Self {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
@@ -102,6 +108,7 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn fit_capped(rect: Rect, width: f32, height: f32, max_scale: f32) -> Self {
         let Some(fit) = Self::fit_scale(rect, width, height) else {
             return Self::default();
@@ -118,10 +125,12 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn label_fit(rect: Rect, width: f32, height: f32, focus: Option<(f32, f32)>) -> Self {
         Self::label_fit_at(rect, width, height, focus, LABEL_FIT_SCALE)
     }
 
+    #[must_use]
     pub fn label_fit_at(
         rect: Rect,
         width: f32,
@@ -169,17 +178,18 @@ impl ViewTransform {
         view
     }
 
+    #[must_use]
     pub fn frame_floored(rect: Rect, bounds: [f32; 4], max_scale: f32, floor: f32) -> Self {
         let framed = Self::frame(rect, bounds, max_scale);
-        let floor = bounded_min_scale(floor);
-        if framed.scale >= floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
+        let inner_floor = bounded_min_scale(floor);
+        if framed.scale >= inner_floor || bounds[2] <= 0.0 || bounds[3] <= 0.0 {
             return framed;
         }
-        let scale = f64::from(floor);
+        let scale = f64::from(inner_floor);
         let centre_x = f64::from(bounds[0]) + f64::from(bounds[2]) * 0.5;
         let centre_y = f64::from(bounds[1]) + f64::from(bounds[3]) * 0.5;
         Self {
-            scale: floor,
+            scale: inner_floor,
             offset: dvec2(
                 rect.size.x * 0.5 - centre_x * scale,
                 rect.size.y * 0.5 - centre_y * scale,
@@ -187,6 +197,7 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn frame(rect: Rect, bounds: [f32; 4], max_scale: f32) -> Self {
         let [x, y, width, height] = bounds;
         if width <= 0.0 || height <= 0.0 || rect.size.x <= 1.0 || rect.size.y <= 1.0 {
@@ -212,10 +223,12 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn zoomed(self, factor: f32, anchor: DVec2, rect: Rect) -> Self {
         self.zoomed_within(factor, anchor, rect, MIN_SCALE)
     }
 
+    #[must_use]
     pub fn zoomed_within(self, factor: f32, anchor: DVec2, rect: Rect, min_scale: f32) -> Self {
         let scale = (self.scale * factor).clamp(bounded_min_scale(min_scale), MAX_SCALE);
         self.zoom_to(scale, anchor, rect)
@@ -236,6 +249,7 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn panned(self, delta: DVec2) -> Self {
         Self {
             scale: self.scale,
@@ -243,6 +257,7 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn kept_in_view(self, rect: Rect, width: f32, height: f32, keep: f64) -> Self {
         let scale = f64::from(self.scale);
         let content_x = f64::from(width) * scale;
@@ -264,6 +279,7 @@ impl ViewTransform {
         }
     }
 
+    #[must_use]
     pub fn resized(self, old_rect: Rect, new_rect: Rect) -> Self {
         let old_centre = dvec2(
             old_rect.pos.x + old_rect.size.x * 0.5,
@@ -281,6 +297,7 @@ impl ViewTransform {
     }
 }
 
+#[must_use]
 pub fn overflow_pan(canvas: f64, low: f64, high: f64, focus: f64, inset: f64) -> f64 {
     let near = inset - low;
     let far = canvas - high - inset;

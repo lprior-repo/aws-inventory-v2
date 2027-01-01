@@ -211,9 +211,10 @@ impl Shared {
         Ok(())
     }
     pub(crate) fn stalled_bytes(&self, count: usize) -> Result<(), ProxyError> {
-        let count = u64::try_from(count).map_err(|_| ProxyError::Limit("stalled byte count"))?;
+        let limit_count =
+            u64::try_from(count).map_err(|_| ProxyError::Limit("stalled byte count"))?;
         let mut state = self.lock()?;
-        state.counters.stalled_bytes = state.counters.stalled_bytes.saturating_add(count);
+        state.counters.stalled_bytes = state.counters.stalled_bytes.saturating_add(limit_count);
         Ok(())
     }
 }
@@ -237,21 +238,21 @@ impl State {
         };
         let mut decision = super::plan::decide(config, scope, ordinal);
         let throttled = if let Some(admission) = config.shared_admission() {
-            let rate = shared_rate.ok_or(ProxyError::Configuration(
+            let next_rate = shared_rate.ok_or(ProxyError::Configuration(
                 "shared admission requires a configured rate",
             ))?;
-            !admission.admit(rate, now)?
-        } else if let Some(rate) = shared_rate {
+            !admission.admit(next_rate, now)?
+        } else if let Some(present_rate) = shared_rate {
             let shared = self
                 .shared_bucket
                 .as_ref()
                 .ok_or(ProxyError::Limit("shared rate state"))?;
-            shared.configure(rate, now)?;
-            !shared.admit(rate, now)?
-        } else if let RatePolicy::Limited(rate) = rate {
+            shared.configure(present_rate, now)?;
+            !shared.admit(present_rate, now)?
+        } else if let RatePolicy::Limited(limited_rate) = rate {
             !self
-                .bucket(config, scope, now, RatePolicy::Limited(rate))?
-                .admit(rate, now)?
+                .bucket(config, scope, now, RatePolicy::Limited(limited_rate))?
+                .admit(limited_rate, now)?
         } else {
             false
         };
@@ -300,10 +301,10 @@ impl Bucket {
             tokens: 0,
             updated: now,
         };
-        let RatePolicy::Limited(rate) = rate else {
+        let RatePolicy::Limited(limited_rate) = rate else {
             return Ok(bucket);
         };
-        bucket.tokens = u128::from(rate.get())
+        bucket.tokens = u128::from(limited_rate.get())
             .checked_mul(TOKEN_UNITS)
             .ok_or(ProxyError::Limit("token capacity"))?;
         Ok(bucket)
@@ -316,11 +317,11 @@ impl Bucket {
         Ok(ordinal)
     }
     fn refill(&mut self, rate: NonZeroU32, now: Instant) -> Result<(), ProxyError> {
-        let now = now.max(self.updated);
+        let inner_now = now.max(self.updated);
         let capacity = u128::from(rate.get())
             .checked_mul(TOKEN_UNITS)
             .ok_or(ProxyError::Limit("token capacity"))?;
-        let elapsed = now
+        let elapsed = inner_now
             .saturating_duration_since(self.updated)
             .as_nanos()
             .min(TOKEN_UNITS);
@@ -332,7 +333,7 @@ impl Bucket {
             .checked_add(refill)
             .ok_or(ProxyError::Limit("token balance"))?
             .min(capacity);
-        self.updated = now;
+        self.updated = inner_now;
         Ok(())
     }
     fn admit(&mut self, rate: NonZeroU32, now: Instant) -> Result<bool, ProxyError> {

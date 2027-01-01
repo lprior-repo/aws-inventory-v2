@@ -139,19 +139,25 @@ fn account_membership_uses_named_member_and_deployment_links_preserve_direction(
 fn missing_ambiguous_or_conflicting_membership_is_not_a_link() -> TestResult {
     let catalog = catalog()?;
     let role = Record::encode(&map([("Arn", text(ROLE_ARN))]))?;
-    let role = row(ROLE, ROLE_ARN, &role);
+    let inner_role = row(ROLE, ROLE_ARN, &role);
     let org = Record::encode(&map([("Id", text(OWNER)), ("Arn", text(ORG_ARN))]))?;
     let first = row(ACCOUNT, ORG_ARN, &org);
     let second_arn = ORG_ARN.replace("abcdef", "fedcba");
     let other = Record::encode(&map([("Id", text(OWNER)), ("Arn", text(&second_arn))]))?;
     let conflicting = Record::encode(&map([("Id", text(ORG_OWNER)), ("Arn", text(ORG_ARN))]))?;
-    assert!(iam_edges([role, first, row(ACCOUNT, &second_arn, &other)], catalog).is_empty());
-    assert!(iam_edges([role, row(ACCOUNT, ORG_ARN, &conflicting)], catalog).is_empty());
-    assert!(iam_edges([role, role, first], catalog).is_empty());
+    assert!(
+        iam_edges(
+            [inner_role, first, row(ACCOUNT, &second_arn, &other)],
+            catalog
+        )
+        .is_empty()
+    );
+    assert!(iam_edges([inner_role, row(ACCOUNT, ORG_ARN, &conflicting)], catalog).is_empty());
+    assert!(iam_edges([inner_role, inner_role, first], catalog).is_empty());
     assert!(
         iam_edges(
             [
-                role,
+                inner_role,
                 Stored {
                     record: &[255],
                     ..first
@@ -161,7 +167,7 @@ fn missing_ambiguous_or_conflicting_membership_is_not_a_link() -> TestResult {
         )
         .is_empty()
     );
-    assert!(iam_edges([role], catalog).is_empty());
+    assert!(iam_edges([inner_role], catalog).is_empty());
     Ok(())
 }
 
@@ -172,7 +178,7 @@ fn no_join_on_shared_names_wrong_scope_or_invalid_fields() -> TestResult {
         ("Arn", text(ROLE_ARN)),
         ("RoleName", text("engine")),
     ]))?;
-    let role = row(ROLE, ROLE_ARN, &role);
+    let inner_role = row(ROLE, ROLE_ARN, &role);
     let function = Record::encode(&map([
         ("FunctionArn", text(FUNCTION_ARN)),
         ("Role", text(ROLE_ARN)),
@@ -192,7 +198,7 @@ fn no_join_on_shared_names_wrong_scope_or_invalid_fields() -> TestResult {
             ..source
         },
     ] {
-        assert!(iam_edges([invalid, role], catalog).is_empty());
+        assert!(iam_edges([invalid, inner_role], catalog).is_empty());
     }
     assert!(
         iam_edges(
@@ -200,7 +206,7 @@ fn no_join_on_shared_names_wrong_scope_or_invalid_fields() -> TestResult {
                 source,
                 Stored {
                     region: REGION,
-                    ..role
+                    ..inner_role
                 }
             ],
             catalog
@@ -212,7 +218,7 @@ fn no_join_on_shared_names_wrong_scope_or_invalid_fields() -> TestResult {
             ("FunctionArn", text(FUNCTION_ARN)),
             ("Role", text(target)),
         ]))?;
-        assert!(iam_edges([row(FUNCTION, FUNCTION_ARN, &other), role], catalog).is_empty());
+        assert!(iam_edges([row(FUNCTION, FUNCTION_ARN, &other), inner_role], catalog).is_empty());
     }
     let duplicate = Record::encode(&Value::Map(
         [
@@ -226,7 +232,13 @@ fn no_join_on_shared_names_wrong_scope_or_invalid_fields() -> TestResult {
         .into_iter()
         .collect(),
     ))?;
-    assert!(iam_edges([row(FUNCTION, FUNCTION_ARN, &duplicate), role], catalog).is_empty());
+    assert!(
+        iam_edges(
+            [row(FUNCTION, FUNCTION_ARN, &duplicate), inner_role],
+            catalog
+        )
+        .is_empty()
+    );
     Ok(())
 }
 
@@ -315,7 +327,7 @@ fn assignment_requires_consistent_request_context_and_links_the_member_not_the_c
     let id = [instance, permission, OWNER, principal, "GROUP"]
         .map(|v| format!("{}:{v}", v.len()))
         .join("|");
-    let id = id.as_str();
+    let inner_id = id.as_str();
     let assigned = Record::encode(&map([
         ("PermissionSetArn", text(permission)),
         ("AccountId", text(OWNER)),
@@ -327,7 +339,7 @@ fn assignment_requires_consistent_request_context_and_links_the_member_not_the_c
     let source = Stored {
         account: ORG_OWNER,
         region: REGION,
-        ..row(ASSIGNMENT, id, &assigned)
+        ..row(ASSIGNMENT, inner_id, &assigned)
     };
     let target = Stored {
         account: ORG_OWNER,
@@ -353,13 +365,13 @@ fn assignment_requires_consistent_request_context_and_links_the_member_not_the_c
         ..source
     };
     assert!(iam_edges([wrong_collector, target, member], catalog).is_empty());
-    let wrong_instance = id.replacen("ssoins-1", "ssoins-2", 1);
-    let wrong_member = id.replace(OWNER, ORG_OWNER);
+    let wrong_instance = inner_id.replacen("ssoins-1", "ssoins-2", 1);
+    let wrong_member = inner_id.replace(OWNER, ORG_OWNER);
     for invalid in [
         wrong_member,
         wrong_instance,
-        id.replace("GROUP", "USER"),
-        format!("{id}|3:foo"),
+        inner_id.replace("GROUP", "USER"),
+        format!("{inner_id}|3:foo"),
     ] {
         assert!(
             iam_edges(
@@ -405,12 +417,12 @@ fn alias_names_only_the_parent_and_a_published_version_has_its_own_observed_role
         region: REGION,
         ..r
     };
-    let alias = scoped(row(ALIAS, &alias_arn, &alias));
-    let function = row(FUNCTION, FUNCTION_ARN, &function);
+    let inner_alias = scoped(row(ALIAS, &alias_arn, &alias));
+    let inner_function = row(FUNCTION, FUNCTION_ARN, &function);
     let edges = iam_edges(
         [
-            alias,
-            function,
+            inner_alias,
+            inner_function,
             row(ROLE, ROLE_ARN, &role),
             scoped(row(VERSION, &published_id, &published)),
             scoped(row(VERSION, &latest_id, &latest)),
@@ -427,10 +439,10 @@ fn alias_names_only_the_parent_and_a_published_version_has_its_own_observed_role
     assert!(
         iam_edges(
             [
-                alias,
+                inner_alias,
                 Stored {
                     region: "us-east-1",
-                    ..function
+                    ..inner_function
                 }
             ],
             catalog
@@ -440,17 +452,17 @@ fn alias_names_only_the_parent_and_a_published_version_has_its_own_observed_role
     assert!(
         iam_edges(
             [
-                alias,
+                inner_alias,
                 Stored {
                     account: ORG_OWNER,
-                    ..function
+                    ..inner_function
                 }
             ],
             catalog
         )
         .is_empty()
     );
-    assert!(iam_edges([alias], catalog).is_empty());
+    assert!(iam_edges([inner_alias], catalog).is_empty());
     Ok(())
 }
 
@@ -531,8 +543,8 @@ fn account_trust_requires_an_explicit_projected_account_principal_and_observed_m
         )],
         vec![allowed; 129],
     ] {
-        let record = role(rejected)?;
-        assert!(iam_edges([row(ROLE, ROLE_ARN, &record), member], catalog).is_empty());
+        let resolved_record = role(rejected)?;
+        assert!(iam_edges([row(ROLE, ROLE_ARN, &resolved_record), member], catalog).is_empty());
     }
     Ok(())
 }

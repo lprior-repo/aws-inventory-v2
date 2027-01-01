@@ -1,6 +1,11 @@
+#[must_use]
 pub fn short_name<'a>(name: &'a str, id: &'a str) -> &'a str {
-    let name = name.trim();
-    let source = if name.is_empty() { id } else { name };
+    let trimmed_name = name.trim();
+    let source = if trimmed_name.is_empty() {
+        id
+    } else {
+        trimmed_name
+    };
     arn_tail(source).unwrap_or(source)
 }
 
@@ -14,9 +19,9 @@ fn arn_tail(value: &str) -> Option<&str> {
     {
         return Some(alarm_name);
     }
-    let resource = resource.strip_suffix(":*").unwrap_or(resource);
-    let resource = resource.trim_end_matches('/');
-    let resource = match resource.rsplit_once(':') {
+    let inner_resource = resource.strip_suffix(":*").unwrap_or(resource);
+    let inner_resource_2 = inner_resource.trim_end_matches('/');
+    let inner_resource = match inner_resource_2.rsplit_once(':') {
         Some((head, tail))
             if (head.contains(':') || head.contains('/'))
                 && !tail.is_empty()
@@ -24,26 +29,32 @@ fn arn_tail(value: &str) -> Option<&str> {
         {
             head
         }
-        _ => resource,
+        _ => inner_resource_2,
     };
-    let mut segments = resource.rsplit('/').filter(|segment| !segment.is_empty());
-    let last = segments.next().unwrap_or(resource);
-    let last = match segments.next() {
+    let mut segments = inner_resource
+        .rsplit('/')
+        .filter(|segment| !segment.is_empty());
+    let last = segments.next().unwrap_or(inner_resource);
+    let inner_last = match segments.next() {
         Some(previous)
             if service == "elasticloadbalancing"
-                && (load_balancer_id(resource)
-                    || target_group_id(resource)
-                    || (!resource.starts_with("loadbalancer/") && generated_hex(last))) =>
+                && (load_balancer_id(inner_resource)
+                    || target_group_id(inner_resource)
+                    || (!inner_resource.starts_with("loadbalancer/") && generated_hex(last))) =>
         {
             previous
         }
         _ => last,
     };
-    let tail = last
+    let tail = inner_last
         .rsplit(':')
         .find(|part| !part.is_empty())
-        .unwrap_or(last);
-    Some(if tail.is_empty() { resource } else { tail })
+        .unwrap_or(inner_last);
+    Some(if tail.is_empty() {
+        inner_resource
+    } else {
+        tail
+    })
 }
 
 fn target_group_id(resource: &str) -> bool {
@@ -107,10 +118,10 @@ fn humanise(camel: &str, out: &mut String) {
             .is_some_and(u8::is_ascii_lowercase);
         let upper = byte.is_ascii_uppercase();
         let starts_word = upper
-            && previous.is_some_and(|previous| {
-                previous.is_ascii_lowercase()
-                    || previous.is_ascii_digit()
-                    || (previous.is_ascii_uppercase() && next_lower)
+            && previous.is_some_and(|item_previous| {
+                item_previous.is_ascii_lowercase()
+                    || item_previous.is_ascii_digit()
+                    || (item_previous.is_ascii_uppercase() && next_lower)
             });
         if (starts_word || pending_space) && !out.is_empty() {
             out.push(' ');
@@ -125,6 +136,7 @@ fn humanise(camel: &str, out: &mut String) {
     }
 }
 
+#[must_use]
 pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len().saturating_add(digits.len() / 3));
@@ -137,10 +149,12 @@ pub fn grouped(count: u64) -> String {
     out
 }
 
+#[must_use]
 pub fn items(count: usize, one: &str, many: &str) -> String {
     counted(u64::try_from(count).unwrap_or(u64::MAX), one, many)
 }
 
+#[must_use]
 pub fn counted(count: u64, one: &str, many: &str) -> String {
     let mut text = grouped(count);
     text.push(' ');
@@ -381,3 +395,6 @@ mod cloudwatch_alarm_name_regression {
         );
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

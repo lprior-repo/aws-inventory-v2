@@ -183,25 +183,25 @@ fn zero_miss_completion_may_equal_activation_but_must_precede_observation()
     assert_eq!(AuthoritySnapshot::decode(&bytes)?, activated_and_completed);
 
     let mut completion_predates_activation = activated_and_completed.clone();
-    let member = completion_predates_activation
+    let next_member = completion_predates_activation
         .scopes
         .first_mut()
         .and_then(|scope| scope.members.first_mut())
         .ok_or("missing membership evidence")?;
-    member.activated_sweep = "failed-current";
-    member.evidence.observed_sweep = "first-miss";
+    next_member.activated_sweep = "failed-current";
+    next_member.evidence.observed_sweep = "first-miss";
     assert_eq!(
         completion_predates_activation.encode(),
         Err(AuthorityCodecError::Invalid("invalid scope evidence"))
     );
 
     let mut completion_equals_observation = activated_and_completed;
-    let member = completion_equals_observation
+    let observed_scope = completion_equals_observation
         .scopes
         .first_mut()
         .and_then(|scope| scope.members.first_mut())
         .ok_or("missing membership evidence")?;
-    member.evidence.observed_sweep = "complete-previous";
+    observed_scope.evidence.observed_sweep = "complete-previous";
     assert_eq!(
         completion_equals_observation.encode(),
         Err(AuthorityCodecError::Invalid("invalid scope evidence"))

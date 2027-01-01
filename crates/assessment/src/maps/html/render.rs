@@ -33,8 +33,8 @@ pub(super) fn render_document(
         render_route(output, route)?;
     }
     output.write_str(DOCUMENT_END)?;
-    if let Some(selection) = selection {
-        render_panel_counted(output, selection, panel_bytes)?;
+    if let Some(present_selection) = selection {
+        render_panel_counted(output, present_selection, panel_bytes)?;
     }
     output.write_str(DOCUMENT_TAIL)?;
     Ok(())
@@ -470,8 +470,8 @@ fn escaped(output: &mut impl FmtWrite, value: &str) -> Result<(), RenderError> {
             '\'' => Some("&#39;"),
             _ => None,
         };
-        if let Some(replacement) = replacement {
-            output.write_str(replacement)?;
+        if let Some(present_replacement) = replacement {
+            output.write_str(present_replacement)?;
         } else {
             output.write_char(character)?;
         }

@@ -108,7 +108,19 @@ const fn aws_default(path: &'static [&'static str], test: Test) -> Rule {
 }
 
 pub(crate) fn rule(kind: &str) -> Option<Rule> {
-    use Deployment::{Deployed, Excluded, Unclassified};
+    instance_and_vpc_rule(kind)
+        .or_else(|| gateway_and_storage_rule(kind))
+        .or_else(|| always_excluded_rule(kind))
+        .or_else(|| identity_and_management_rule(kind))
+        .or_else(|| database_and_service_rule(kind))
+        .or_else(|| service_lifecycle_rule(kind))
+        .or_else(|| service_default_rule(kind))
+        .or_else(|| data_and_monitoring_rule(kind))
+        .or_else(|| always_deployed_rule(kind))
+}
+
+fn instance_and_vpc_rule(kind: &str) -> Option<Rule> {
+    use Deployment::{Deployed, Excluded};
     Some(match kind {
         "AWS::EC2::Instance" => Rule::Lifecycle {
             path: &["State", "Name"],
@@ -166,6 +178,13 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["deleted", "rejected", "failed", "expired"],
             owner_path: None,
         },
+        _ => return None,
+    })
+}
+
+fn gateway_and_storage_rule(kind: &str) -> Option<Rule> {
+    use Deployment::{Deployed, Excluded};
+    Some(match kind {
         "AWS::EC2::NatGateway" => Rule::Lifecycle {
             path: &["State"],
             present: &["pending", "available", "deleting"],
@@ -205,6 +224,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &[],
             owner_path: None,
         },
+        _ => return None,
+    })
+}
+
+fn always_excluded_rule(kind: &str) -> Option<Rule> {
+    Some(match kind {
         "AWS::ApiOnly::AccountAccountInformation"
         | "AWS::ApiOnly::AccountRegion"
         | "AWS::ApiOnly::BedrockGetProjectResponse"
@@ -269,7 +294,14 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::EventBridgeEventRule"
         | "AWS::ApiOnly::EventBridgeEventBus"
         | "AWS::DocDB::DBSubnetGroup"
-        | "AWS::Neptune::DBSubnetGroup" => Rule::Always(Excluded),
+        | "AWS::Neptune::DBSubnetGroup" => Rule::Always(Deployment::Excluded),
+        _ => return None,
+    })
+}
+
+fn identity_and_management_rule(kind: &str) -> Option<Rule> {
+    use Deployment::{Deployed, Excluded, Unclassified};
+    Some(match kind {
         "AWS::EC2::NetworkInterface" => Rule::NetworkInterface,
         "AWS::IAM::Role" => Rule::Role,
         "AWS::IAM::InstanceProfile" => {
@@ -312,6 +344,13 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             absent: Deployed,
         },
         "AWS::Organizations::Account" => Rule::OrganizationAccount,
+        _ => return None,
+    })
+}
+
+fn database_and_service_rule(kind: &str) -> Option<Rule> {
+    use Deployment::{Deployed, Excluded};
+    Some(match kind {
         "AWS::RDS::DBParameterGroup" => Rule::EngineGroup {
             engine: Engine::Rds,
             name: "DBParameterGroupName",
@@ -356,6 +395,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             aws_default(&["Type"], Test::In(&["LISTED"]))
         }
         "AWS::S3::StorageLens" => aws_default(&["Id"], Test::In(&["default-account-dashboard"])),
+        _ => return None,
+    })
+}
+
+fn service_lifecycle_rule(kind: &str) -> Option<Rule> {
+    Some(match kind {
         "AWS::AccessAnalyzer::Analyzer" => Rule::Lifecycle {
             path: &["status"],
             present: &["ACTIVE", "CREATING"],
@@ -396,6 +441,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             terminal: &["DELETE_COMPLETE", "REVIEW_IN_PROGRESS"],
             owner_path: None,
         },
+        _ => return None,
+    })
+}
+
+fn service_default_rule(kind: &str) -> Option<Rule> {
+    Some(match kind {
         "AWS::ElastiCache::ParameterGroup" => {
             aws_default(&["CacheParameterGroupName"], Test::Prefix(&["default."]))
         }
@@ -451,6 +502,13 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         "AWS::Route53Resolver::ResolverRuleAssociation" => {
             aws_default(&["Name"], Test::In(&["System Rule Association"]))
         }
+        _ => return None,
+    })
+}
+
+fn data_and_monitoring_rule(kind: &str) -> Option<Rule> {
+    use Deployment::{Deployed, Excluded, Unclassified};
+    Some(match kind {
         "AWS::Cassandra::Keyspace" | "AWS::Cassandra::Table" => aws_default(
             &["keyspaceName"],
             Test::In(&[
@@ -481,6 +539,12 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
             &["ResourceCatalogName"],
             Test::In(&["DefaultFeatureGroupCatalog"]),
         ),
+        _ => return None,
+    })
+}
+
+fn always_deployed_rule(kind: &str) -> Option<Rule> {
+    Some(match kind {
         "AWS::ApiGatewayV2::Api"
         | "AWS::ApiGateway::ApiKey"
         | "AWS::ApiGatewayV2::Route"
@@ -537,7 +601,7 @@ pub(crate) fn rule(kind: &str) -> Option<Rule> {
         | "AWS::SQS::Queue"
         | "AWS::StepFunctions::StateMachine"
         | "AWS::StepFunctions::Activity"
-        | "AWS::WAFv2::WebACL" => Rule::Always(Deployed),
+        | "AWS::WAFv2::WebACL" => Rule::Always(Deployment::Deployed),
         _ => return None,
     })
 }

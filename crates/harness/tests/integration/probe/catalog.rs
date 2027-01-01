@@ -113,7 +113,7 @@ fn selected_model(
             || name
                 .rsplit('#')
                 .next()
-                .is_some_and(|name| operations.contains(&name))
+                .is_some_and(|item_name| operations.contains(&item_name))
     });
     let targets = shapes
         .iter()
@@ -123,8 +123,8 @@ fn selected_model(
     shapes
         .values_mut()
         .filter(|shape| shape.get("type").and_then(Value::as_str) == Some("service"))
-        .try_for_each(|service| -> TestResult {
-            let object = service
+        .try_for_each(|item_service| -> TestResult {
+            let object = item_service
                 .as_object_mut()
                 .ok_or("pinned service shape is not an object")?;
             object.insert("operations".to_owned(), Value::Array(targets.clone()));

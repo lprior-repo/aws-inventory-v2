@@ -32,7 +32,7 @@ fn validate(
     kind: &ArnResourceKind,
     (account, region): (Option<&AccountId>, &Region),
 ) -> Result<(), SweepError> {
-    let Region::Regional(region) = region else {
+    let Region::Regional(regional_region) = region else {
         return Err(SweepError::Operation(
             "reviewed parent ARN has no trusted request region",
         ));
@@ -41,7 +41,7 @@ fn validate(
         account: account.ok_or(SweepError::Operation(
             "reviewed parent ARN requires caller identity",
         ))?,
-        region,
+        region: regional_region,
     };
     if expected_service != record::trusted_arn::resource_service(kind)
         || record::trusted_arn::validate_resource_arn(text, kind, &trusted, None).is_err()

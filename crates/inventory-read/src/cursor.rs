@@ -25,6 +25,7 @@ impl Cursor {
         decode(token)?;
         Ok(Self(token.to_owned()))
     }
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }

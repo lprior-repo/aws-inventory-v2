@@ -197,17 +197,17 @@ pub(super) fn reading_is_at_threshold(
     threshold: MetricReading,
 ) -> Result<bool, NotAssessedReason> {
     match (reading, threshold, unit) {
-        (MetricReading::Count(value), MetricReading::Count(threshold), MetricUnit::Count)
-            if value <= MAX_COUNT && threshold <= MAX_COUNT =>
+        (MetricReading::Count(value), MetricReading::Count(count_threshold), MetricUnit::Count)
+            if value <= MAX_COUNT && count_threshold <= MAX_COUNT =>
         {
-            Ok(count_at_threshold(value, threshold))
+            Ok(count_at_threshold(value, count_threshold))
         }
         (
             MetricReading::PercentMilli(value),
-            MetricReading::PercentMilli(threshold),
+            MetricReading::PercentMilli(percent_milli_threshold),
             MetricUnit::Percent,
-        ) if value <= MAX_PERCENT_MILLI && threshold <= MAX_PERCENT_MILLI => {
-            Ok(percent_at_threshold(value, threshold))
+        ) if value <= MAX_PERCENT_MILLI && percent_milli_threshold <= MAX_PERCENT_MILLI => {
+            Ok(percent_at_threshold(value, percent_milli_threshold))
         }
         (MetricReading::Count(_), MetricReading::Count(_), MetricUnit::Count)
         | (MetricReading::PercentMilli(_), MetricReading::PercentMilli(_), MetricUnit::Percent) => {

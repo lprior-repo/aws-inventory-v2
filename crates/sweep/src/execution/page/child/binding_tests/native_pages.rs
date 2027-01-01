@@ -144,9 +144,9 @@ pub(super) async fn run(catalog: &RuntimeCatalog<'_>) -> TestResult {
         "canonical tables must contain every expected native resource"
     );
     let second = SweepId::new("native-reordered".to_owned())?;
-    let store = crate::test_store::open(&database).await?;
-    seed(&store, catalog, &second, true).await?;
-    drop(store);
+    let resolved_store = crate::test_store::open(&database).await?;
+    seed(&resolved_store, catalog, &second, true).await?;
+    drop(resolved_store);
     assert_eq!(
         pages(&database, catalog, &second, true).await?,
         seen,

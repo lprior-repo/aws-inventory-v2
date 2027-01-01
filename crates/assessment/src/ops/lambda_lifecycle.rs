@@ -19,6 +19,7 @@ impl RuntimeId {
             .ok_or(LifecycleInputError::UnsupportedRuntime)
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         self.0
     }
@@ -35,10 +36,12 @@ record! {
 }
 
 impl LambdaMilestone {
+    #[must_use]
     pub fn runtime(&self) -> &RuntimeId {
         &self.runtime
     }
 
+    #[must_use]
     pub fn kind(&self) -> MilestoneKind {
         match self.kind {
             LambdaKind::Deprecation => MilestoneKind::Deprecation,
@@ -46,10 +49,12 @@ impl LambdaMilestone {
         }
     }
 
+    #[must_use]
     pub fn deprecation(&self) -> Option<CalendarDate> {
         self.date_for(LambdaKind::Deprecation)
     }
 
+    #[must_use]
     pub fn block(&self) -> Option<CalendarDate> {
         self.date_for(LambdaKind::Block)
     }
@@ -79,7 +84,7 @@ pub fn parse_lambda_milestone(
         MilestoneKind::Block => Some(LambdaKind::Block),
         MilestoneKind::StandardSupportEnd | MilestoneKind::ExtendedSupportEnd => None,
     };
-    let (runtime, kind, date) = admit_milestone(
+    let (runtime, inner_kind, date) = admit_milestone(
         row.runtime,
         kind,
         parse_date(row.date),
@@ -101,12 +106,13 @@ pub fn parse_lambda_milestone(
 
     Ok(LambdaMilestone {
         runtime: RuntimeId(runtime),
-        kind,
+        kind: inner_kind,
         date,
         source_id,
     })
 }
 
+#[must_use]
 pub fn runtime_is_configured(text: &str) -> bool {
     configured_runtime(text).is_some()
 }

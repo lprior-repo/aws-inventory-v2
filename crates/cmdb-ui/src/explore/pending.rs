@@ -59,6 +59,7 @@ impl<T> Outbox<T> {
         }
     }
 
+    #[must_use]
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_none() && self.waiting.is_empty()
     }
@@ -94,6 +95,7 @@ impl Pendings {
         });
     }
 
+    #[must_use]
     pub fn contains(&self, root: &str, purpose: &Purpose) -> bool {
         self.waiting
             .iter()
@@ -109,6 +111,7 @@ impl Pendings {
         (pending.generation == self.generation).then_some(pending)
     }
 
+    #[must_use]
     pub fn waiting_seed(&self) -> Option<Row> {
         self.waiting
             .iter()
@@ -118,10 +121,12 @@ impl Pendings {
             .map(|pending| pending.row.clone())
     }
 
+    #[must_use]
     pub fn expand_is_new(&self, root: &str) -> bool {
         !self.contains(root, &Purpose::Expand)
     }
 
+    #[must_use]
     pub fn retry_target(purpose: &Purpose, row: &Row) -> Option<Row> {
         (purpose == &Purpose::Seed).then(|| row.clone())
     }

@@ -225,13 +225,16 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
             .iter()
             .find(|row| row.policy_id == id)
             .copied();
-        assert_eq!(row.map(|row| row.state), Some(ReportState::NotAssessed));
         assert_eq!(
-            row.and_then(|row| row.not_assessed_reason),
+            row.map(|item_row| item_row.state),
+            Some(ReportState::NotAssessed)
+        );
+        assert_eq!(
+            row.and_then(|item_row| item_row.not_assessed_reason),
             Some(NotAssessedReason::InvalidQuantity)
         );
-        assert_eq!(row.and_then(|row| row.signal), None);
-        assert_eq!(row.and_then(|row| row.excess_units), None);
+        assert_eq!(row.and_then(|item_row| item_row.signal), None);
+        assert_eq!(row.and_then(|item_row| item_row.excess_units), None);
 
         let invalid_quantity = match id {
             PolicyId::UnusedCapacityReservation => [
@@ -274,18 +277,21 @@ fn public_consumer_rejects_negative_lookback_and_incomplete_daily_coverage() {
                 assess(id, invalid).outcome,
                 Outcome::NotAssessed(NotAssessedReason::InvalidQuantity)
             );
-            let row = consume_report(&[invalid])
+            let next_row = consume_report(&[invalid])
                 .rows()
                 .iter()
-                .find(|row| row.policy_id == id)
+                .find(|item_row| item_row.policy_id == id)
                 .copied();
-            assert_eq!(row.map(|row| row.state), Some(ReportState::NotAssessed));
             assert_eq!(
-                row.and_then(|row| row.not_assessed_reason),
+                next_row.map(|item_row| item_row.state),
+                Some(ReportState::NotAssessed)
+            );
+            assert_eq!(
+                next_row.and_then(|item_row| item_row.not_assessed_reason),
                 Some(NotAssessedReason::InvalidQuantity)
             );
-            assert_eq!(row.and_then(|row| row.signal), None);
-            assert_eq!(row.and_then(|row| row.excess_units), None);
+            assert_eq!(next_row.and_then(|item_row| item_row.signal), None);
+            assert_eq!(next_row.and_then(|item_row| item_row.excess_units), None);
         }
 
         let partial = match id {
@@ -1345,10 +1351,10 @@ fn public_batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_c
         }),
         ..reservation()
     };
-    for rows in [[reservation(), conflict], [conflict, reservation()]] {
-        let results = consume_subjects(&rows);
+    for current_rows in [[reservation(), conflict], [conflict, reservation()]] {
+        let next_results = consume_subjects(&current_rows);
         assert_eq!(
-            results.as_slice(),
+            next_results.as_slice(),
             &[
                 Assessment {
                     subject_id: SubjectId(101),
@@ -1374,10 +1380,10 @@ fn public_batch_consumer_emits_one_result_per_subject_and_policy_and_withholds_c
         }),
         ..asg()
     };
-    for rows in [[asg(), asg_conflict], [asg_conflict, asg()]] {
-        let results = consume_subjects(&rows);
+    for current_rows in [[asg(), asg_conflict], [asg_conflict, asg()]] {
+        let next_results = consume_subjects(&current_rows);
         assert_eq!(
-            results.as_slice(),
+            next_results.as_slice(),
             &[
                 Assessment {
                     subject_id: SubjectId(202),

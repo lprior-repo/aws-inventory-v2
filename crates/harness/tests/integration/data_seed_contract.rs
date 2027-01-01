@@ -181,15 +181,15 @@ async fn read_request(
         .map(|(_, value)| value.trim().parse::<usize>())
         .transpose()
         .map_err(io::Error::other)?;
-    let length = match length {
-        Some(length) => length,
+    let inner_length = match length {
+        Some(present_length) => present_length,
         None if text.starts_with("GET ") => 0,
         None => return Err(io::Error::other("missing content-length")),
     };
-    if length > 65_536 {
+    if inner_length > 65_536 {
         return Err(io::Error::other("request body exceeds bound"));
     }
-    let mut body = vec![0; length];
+    let mut body = vec![0; inner_length];
     socket.read_exact(&mut body).await?;
     head.extend(body);
     Ok(head)
@@ -203,8 +203,8 @@ async fn serve(
 ) -> io::Result<()> {
     for body in replies {
         let (socket, _) = listener.accept().await?;
-        let mut socket = acceptor.accept(socket).await?;
-        requests.push(read_request(&mut socket).await?);
+        let mut resolved_socket = acceptor.accept(socket).await?;
+        requests.push(read_request(&mut resolved_socket).await?);
         let content_type = if body.starts_with('{') {
             "application/x-amz-json-1.1"
         } else {
@@ -214,8 +214,8 @@ async fn serve(
             "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
-        socket.write_all(response.as_bytes()).await?;
-        socket.shutdown().await?;
+        resolved_socket.write_all(response.as_bytes()).await?;
+        resolved_socket.shutdown().await?;
     }
     Ok(())
 }
@@ -261,12 +261,12 @@ fn parts(request: &[u8]) -> Result<(&str, &str), Box<dyn Error>> {
 }
 
 fn hmac(key: &[u8], message: &[u8]) -> Vec<u8> {
-    let key = if key.len() > 64 {
+    let inner_key = if key.len() > 64 {
         Sha256::digest(key).to_vec()
     } else {
         key.to_vec()
     };
-    let padded: Vec<_> = key
+    let padded: Vec<_> = inner_key
         .into_iter()
         .chain(std::iter::repeat(0))
         .take(64)
@@ -328,10 +328,10 @@ fn signed(request: &[u8], service: &str) -> TestResult {
         inventory_harness::provenance::sha256_hex(canonical.as_bytes())
     );
     let key = hmac(b"AWS4contract-secret", day.as_bytes());
-    let key = hmac(&key, REGION.as_bytes());
-    let key = hmac(&key, service.as_bytes());
-    let key = hmac(&key, b"aws4_request");
-    let expected = hmac(&key, to_sign.as_bytes())
+    let inner_key = hmac(&key, REGION.as_bytes());
+    let inner_key_2 = hmac(&inner_key, service.as_bytes());
+    let inner_key = hmac(&inner_key_2, b"aws4_request");
+    let expected = hmac(&inner_key, to_sign.as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
@@ -352,7 +352,7 @@ fn decode_form(value: &str) -> Result<String, Box<dyn Error>> {
                 ];
                 u8::from_str_radix(std::str::from_utf8(&pair)?, 16)?
             }
-            byte => byte,
+            matched_byte => matched_byte,
         });
     }
     Ok(String::from_utf8(decoded)?)

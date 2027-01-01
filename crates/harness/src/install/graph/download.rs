@@ -100,12 +100,12 @@ fn pinned_with_limit(
     let directory = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty());
-    let directory = directory.map_or_else(|| Path::new("."), |parent| parent);
+    let inner_directory = directory.map_or_else(|| Path::new("."), |parent| parent);
     let name = path
         .file_name()
         .ok_or_else(|| HarnessError::invalid("download has no name"))?;
     let parent = File::from(
-        rustix::fs::open(directory, super::DIRECTORY_FLAGS, Mode::empty())
+        rustix::fs::open(inner_directory, super::DIRECTORY_FLAGS, Mode::empty())
             .map_err(std::io::Error::from)?,
     );
     let anchored = super::descriptor_path(&parent).join(name);
@@ -192,9 +192,10 @@ fn require_existing(path: &Path, digest: &str) -> Result<(), HarnessError> {
 }
 
 fn curl(url: &str, output: UnixStream) -> Command {
+    #[cfg(not(test))]
     let program = "curl";
     #[cfg(test)]
-    let program = super::archive::download_program(program);
+    let program = super::archive::download_program("curl");
     let allowed = "=https";
     #[cfg(test)]
     let allowed = if url.starts_with("file://") {
@@ -228,9 +229,10 @@ fn curl(url: &str, output: UnixStream) -> Command {
 
 fn fetch(url: &str, file: &mut File, digest: &str, max_bytes: u64) -> Result<(), HarnessError> {
     let (mut input, output) = UnixStream::pair()?;
+    #[cfg(not(test))]
     let lifetime = LIFETIME;
     #[cfg(test)]
-    let lifetime = super::archive::download_timeout(lifetime);
+    let lifetime = super::archive::download_timeout(LIFETIME);
     let budget = DownloadBudget {
         started: Instant::now(),
         max_bytes,
@@ -357,10 +359,10 @@ fn combine<T>(
     cleanup: Result<(), HarnessError>,
 ) -> Result<T, HarnessError> {
     match (result, cleanup) {
-        (result, Ok(())) => result,
+        (matched_result, Ok(())) => matched_result,
         (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(HarnessError::invalid(format!(
-            "{error}; cleanup failed: {cleanup}"
+        (Err(error), Err(failed_cleanup)) => Err(HarnessError::invalid(format!(
+            "{error}; cleanup failed: {failed_cleanup}"
         ))),
     }
 }

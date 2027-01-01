@@ -62,7 +62,7 @@ pub(super) fn owner_filter(model: &Model<'_>, id: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let blocked = include_str!("../../../../../catalog/overlay/defer-inputs.txt")
         .lines()
-        .find(|name| members.is_some_and(|members| members.contains_key(*name)));
+        .find(|name| members.is_some_and(|item_members| item_members.contains_key(*name)));
     match blocked {
         Some(name) => Err(format!("input {name} needs a reviewed fixed value")),
         None => Ok(()),

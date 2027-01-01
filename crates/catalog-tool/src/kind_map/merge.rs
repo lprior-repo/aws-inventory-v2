@@ -93,15 +93,15 @@ fn unique<T: Copy + PartialEq, K: Ord + std::fmt::Debug>(
 ) -> Result<Vec<T>, KindMapError> {
     let mut entries = BTreeMap::new();
     rows.into_iter().try_for_each(|row| {
-        let key = key(&row);
-        if let Some(previous) = entries.get(&key) {
+        let inner_key = key(&row);
+        if let Some(previous) = entries.get(&inner_key) {
             return if *previous == row {
                 Ok(())
             } else {
-                Err(KindMapError::Duplicate(format!("{key:?}")))
+                Err(KindMapError::Duplicate(format!("{inner_key:?}")))
             };
         }
-        entries.insert(key, row);
+        entries.insert(inner_key, row);
         Ok(())
     })?;
     Ok(entries.into_values().collect())

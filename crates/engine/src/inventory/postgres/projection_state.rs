@@ -49,7 +49,7 @@ pub(super) async fn state(store: &PgStore) -> Result<ProjectionState, StoreError
         .await?;
     let pending: Option<i64> = row.try_get("pending")?;
     match pending {
-        Some(pending) => decode_state(pending, row.try_get("rebuilding")?),
+        Some(present_pending) => decode_state(present_pending, row.try_get("rebuilding")?),
         None => reconcile_state(store).await,
     }
 }
@@ -88,8 +88,8 @@ fn decode_identity(
     match value {
         None => Ok(None),
         Some(None) => Err(StoreError::Invalid("projection identity exceeds bounds")),
-        Some(Some(value)) if value.is_empty() => Ok(None),
-        Some(Some(value)) => ProjectionIdentity::decode(&value).map(Some),
+        Some(Some(present_value)) if present_value.is_empty() => Ok(None),
+        Some(Some(present_value)) => ProjectionIdentity::decode(&present_value).map(Some),
     }
 }
 

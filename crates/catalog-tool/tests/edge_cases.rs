@@ -65,7 +65,7 @@ fn invalid_json_retains_filename_and_parser_error() -> Result<(), Box<dyn std::e
             let broken = std::path::Path::new("models").join("broken.json");
             assert!(source.to_string().contains(&broken.display().to_string()));
             let parser_error = std::error::Error::source(&source)
-                .and_then(|source| source.downcast_ref::<serde_json::Error>())
+                .and_then(|item_source| item_source.downcast_ref::<serde_json::Error>())
                 .ok_or("missing parser source")?;
             assert_eq!(parser_error.classify(), serde_json::error::Category::Eof);
             assert_eq!((parser_error.line(), parser_error.column()), (1, 1));
@@ -129,7 +129,7 @@ fn missing_models_and_empty_models_are_distinct() -> Result<(), Box<dyn std::err
         Error::ModelSource(source) => {
             assert!(source.to_string().contains("models"));
             let io_error = std::error::Error::source(&source)
-                .and_then(|source| source.downcast_ref::<std::io::Error>())
+                .and_then(|item_source| item_source.downcast_ref::<std::io::Error>())
                 .ok_or("missing filesystem source")?;
             assert_eq!(io_error.kind(), std::io::ErrorKind::NotFound);
         }
@@ -137,11 +137,11 @@ fn missing_models_and_empty_models_are_distinct() -> Result<(), Box<dyn std::err
     }
 
     std::fs::create_dir(dir.path().join("models"))?;
-    let error = build_report(dir.path())
+    let next_error = build_report(dir.path())
         .err()
         .ok_or("missing NoModels error")?;
     assert!(matches!(
-        error,
+        next_error,
         Error::ModelSource(source) if source.to_string() == "no models found"
     ));
     Ok(())
@@ -161,7 +161,7 @@ fn exactly_sixty_four_mib_reaches_the_json_reader() -> Result<(), Box<dyn std::e
         Error::ModelSource(source) => {
             assert!(source.to_string().contains(&path.display().to_string()));
             let parser_error = std::error::Error::source(&source)
-                .and_then(|source| source.downcast_ref::<serde_json::Error>())
+                .and_then(|item_source| item_source.downcast_ref::<serde_json::Error>())
                 .ok_or("missing parser source")?;
             assert_eq!(parser_error.classify(), serde_json::error::Category::Syntax);
             assert_eq!((parser_error.line(), parser_error.column()), (1, 1));

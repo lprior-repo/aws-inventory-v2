@@ -146,10 +146,14 @@ fn given_advanced_revision_when_real_startup_fails_then_both_terminal_events_are
         let graph = receiver.recv_timeout(Duration::from_secs(2))?;
         let page = receiver.recv_timeout(Duration::from_secs(2))?;
         assert_eq!((graph.revision, page.revision), (None, None));
-        let WorkerEvent::Graph { graph, error } = graph.event else {
+        let WorkerEvent::Graph {
+            graph: inner_graph,
+            error,
+        } = graph.event
+        else {
             return Err("expected startup graph failure".into());
         };
-        assert_eq!(graph, Graph::default());
+        assert_eq!(inner_graph, Graph::default());
         assert_eq!(
             error.as_deref(),
             Some("database unavailable · missing --database URL")

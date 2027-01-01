@@ -30,10 +30,10 @@ async fn concurrent_attempts_keep_independent_phases_and_one_deadline() {
         enter(Phase::Tls);
         pending::<()>().await
     });
-    let (dns, tcp, tls) = tokio::join!(dns, tcp, tls);
-    assert_eq!(dns, Err(Phase::Dns));
-    assert_eq!(tcp, Err(Phase::Tcp));
-    assert_eq!(tls, Err(Phase::Tls));
+    let (inner_dns, inner_tcp, inner_tls) = tokio::join!(dns, tcp, tls);
+    assert_eq!(inner_dns, Err(Phase::Dns));
+    assert_eq!(inner_tcp, Err(Phase::Tcp));
+    assert_eq!(inner_tls, Err(Phase::Tls));
     assert_eq!(start.elapsed(), budget);
 }
 

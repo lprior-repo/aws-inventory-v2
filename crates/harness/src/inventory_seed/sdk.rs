@@ -44,7 +44,7 @@ fn insert_path(
         .entry(key)
         .or_insert_with(|| Value::Map(BTreeMap::new()));
     match nested {
-        Value::Map(nested) => insert_path(nested, rest, value),
+        Value::Map(map_nested) => insert_path(map_nested, rest, value),
         _ => Err(SeedError::Invalid("seed input field paths conflict")),
     }
 }

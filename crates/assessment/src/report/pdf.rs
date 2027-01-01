@@ -205,6 +205,7 @@ impl ReportAppendix {
         self.sections.push((heading.into(), lines));
     }
 
+    #[must_use]
     pub fn sections(&self) -> &[(String, Vec<String>)] {
         &self.sections
     }
@@ -271,7 +272,7 @@ fn append_appendix(lines: &mut Vec<String>, appendix: &ReportAppendix) -> Result
             if line.trim_matches(' ').is_empty() {
                 push_line(lines, "")?;
             } else {
-                push_wrapped(lines, line)?;
+                content::push_appendix_line(lines, line)?;
             }
         }
     }
@@ -486,8 +487,8 @@ fn push_optional_field(
     value: Option<&str>,
     field: &'static str,
 ) -> Result<(), PdfError> {
-    if let Some(value) = value {
-        push_field(lines, label, value, field)?;
+    if let Some(present_value) = value {
+        push_field(lines, label, present_value, field)?;
     }
     Ok(())
 }
@@ -498,8 +499,8 @@ fn push_field(
     value: &str,
     field: &'static str,
 ) -> Result<(), PdfError> {
-    let value = pdf_text(value, field)?;
-    push_wrapped_normalized(lines, &value, label)
+    let resolved_value = pdf_text(value, field)?;
+    push_wrapped_normalized(lines, &resolved_value, label)
 }
 
 fn append_coverage(
@@ -741,9 +742,12 @@ fn append_scope_explanation(
         .ok_or(PdfError::MalformedField {
             field: "scope_explanation.explanation",
         })?;
-    let outcome = pdf_text(outcome, "scope_explanation.outcome")?;
+    let resolved_outcome = pdf_text(outcome, "scope_explanation.outcome")?;
     let text = safe_byte_text(explanation, "scope_explanation.explanation")?;
-    push_composed(lines, &format!("  Scope explanation ({outcome}): {text}"))
+    push_composed(
+        lines,
+        &format!("  Scope explanation ({resolved_outcome}): {text}"),
+    )
 }
 
 fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<String, PdfError> {
@@ -756,7 +760,7 @@ fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<S
     for value in values {
         let byte = value
             .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
+            .and_then(|item_value| u8::try_from(item_value).ok())
             .ok_or(PdfError::MalformedField { field })?;
         if (byte.is_ascii_graphic() && byte != b'\\') || byte == b' ' {
             output.push(char::from(byte));
@@ -922,7 +926,7 @@ fn finding_line<'a>(
     for byte in rule_id {
         if byte
             .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
+            .and_then(|item_value| u8::try_from(item_value).ok())
             .is_none()
         {
             return Err(PdfError::MalformedField { field: "rule_id" });
@@ -1046,10 +1050,10 @@ fn report_local_id(
         .filter(|bytes| bytes.len() == crate::evidence::fact::STABLE_ID_BYTES)
         .ok_or(PdfError::MalformedField { field: "stable_id" })?;
     let mut bytes = [0u8; crate::evidence::fact::STABLE_ID_BYTES];
-    for (index, value) in stable.iter().enumerate() {
-        let byte = value
+    for (index, current_value) in stable.iter().enumerate() {
+        let byte = current_value
             .as_u64()
-            .and_then(|value| u8::try_from(value).ok())
+            .and_then(|item_value| u8::try_from(item_value).ok())
             .ok_or(PdfError::MalformedField { field: "stable_id" })?;
         *bytes
             .get_mut(index)
@@ -1072,7 +1076,7 @@ fn json_u32(value: &serde_json::Value, field: &'static str) -> Result<u32, PdfEr
     value
         .get(field)
         .and_then(serde_json::Value::as_u64)
-        .and_then(|value| u32::try_from(value).ok())
+        .and_then(|item_value| u32::try_from(item_value).ok())
         .ok_or(PdfError::MalformedField { field })
 }
 

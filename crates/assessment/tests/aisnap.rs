@@ -600,11 +600,14 @@ fn reseal_corrupt_section(file: &[u8], kind: SectionKind) -> TestResult<Vec<u8>>
     let frames = directory
         .frames()
         .iter()
-        .map(|frame| {
-            if frame.kind == kind {
-                SectionFrame { digest, ..*frame }
+        .map(|item_frame| {
+            if item_frame.kind == kind {
+                SectionFrame {
+                    digest,
+                    ..*item_frame
+                }
             } else {
-                *frame
+                *item_frame
             }
         })
         .collect();
@@ -671,8 +674,8 @@ fn opens_offline_snapshot_and_exposes_every_borrowed_section() -> TestResult {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("inventory.snapshot");
     expected.publish(&path, &file, directory_length(&file)?)?;
-    let file = std::fs::read(path)?;
-    let snapshot = open(&expected, &file)?;
+    let resolved_file = std::fs::read(path)?;
+    let snapshot = open(&expected, &resolved_file)?;
     let manifest = snapshot.manifest();
     assert_eq!(manifest.major, 1);
     assert_eq!(manifest.identity.partition, Partition::Aws);
@@ -689,7 +692,7 @@ fn opens_offline_snapshot_and_exposes_every_borrowed_section() -> TestResult {
         let end = start
             .checked_add(payload.len())
             .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "section range overflow"))?;
-        let source = file
+        let source = resolved_file
             .get(start..end)
             .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "section outside source file"))?;
         assert_eq!(section.bytes.as_ptr(), source.as_ptr());
@@ -732,8 +735,10 @@ fn opens_offline_snapshot_and_exposes_every_borrowed_section() -> TestResult {
     let authority = AuthoritySnapshot::decode(bytes(SectionKind::Authority)?)?;
     assert_eq!(authority.resource_count, 2);
     let directory = SectionDirectory::decode(
-        file.get(..directory_length(&file)?).ok_or("header")?,
-        u64::try_from(file.len())?,
+        resolved_file
+            .get(..directory_length(&resolved_file)?)
+            .ok_or("header")?,
+        u64::try_from(resolved_file.len())?,
     )?;
     let source = self::observation("i-source")?;
     let target = self::observation("i-target")?;
@@ -741,7 +746,7 @@ fn opens_offline_snapshot_and_exposes_every_borrowed_section() -> TestResult {
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
-    let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
+    let evidence = EndpointEvidenceSet::new(&entries, &directory, &resolved_file)?;
     let verified = ReferenceSection::decode_with_evidence(bytes(SectionKind::Edges)?, &evidence)?;
     assert_eq!(
         verified
@@ -769,7 +774,7 @@ fn optional_extensions_survive_publication_but_cannot_be_required() -> TestResul
         payloads.truncate(count);
         kinds.push(SectionKind::Reserved);
         payloads.push(b"opaque extension".to_vec());
-        let (file, payloads) = seal_profile(payloads, &kinds, required, 2)?;
+        let (file, resolved_payloads) = seal_profile(payloads, &kinds, required, 2)?;
         expected.publish(&path, &file, directory_length(&file)?)?;
         let published = std::fs::read(&path)?;
         let snapshot = open(&expected, &published)?;
@@ -782,7 +787,7 @@ fn optional_extensions_survive_publication_but_cannot_be_required() -> TestResul
                 .bytes,
             b"opaque extension"
         );
-        let (unsupported, _) = seal_profile(payloads, &kinds, required | 0x80, 2)?;
+        let (unsupported, _) = seal_profile(resolved_payloads, &kinds, required | 0x80, 2)?;
         assert!(matches!(
             open(&expected, &unsupported),
             Err(SnapshotError::Incomplete)

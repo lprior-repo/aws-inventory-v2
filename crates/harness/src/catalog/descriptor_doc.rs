@@ -19,13 +19,13 @@ pub(super) fn identity_fields(
     list_requires_model: bool,
     list_validation: &str,
 ) -> impl Iterator<Item = (String, Json)> + use<> {
-    let service = snake(service);
-    let view = format!("aws_cc_{service}_{}", snake(resource));
+    let inner_service = snake(service);
+    let view = format!("aws_cc_{inner_service}_{}", snake(resource));
     entries([
         ("type_name", Json::string(name)),
         ("kind", Json::string(kind)),
         ("view_name", Json::string(view)),
-        ("service", Json::string(service)),
+        ("service", Json::string(inner_service)),
         ("scope", Json::string("regional")),
         ("home_region", Json::Null),
         ("read_supported", Json::Bool(true)),

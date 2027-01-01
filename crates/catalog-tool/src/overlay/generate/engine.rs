@@ -27,14 +27,17 @@ pub struct Generated {
 }
 
 impl Generated {
+    #[must_use]
     pub fn files(&self) -> &BTreeMap<String, String> {
         &self.files
     }
 
+    #[must_use]
     pub fn report(&self) -> &str {
         &self.report
     }
 
+    #[must_use]
     pub fn policies(&self) -> &[ServiceOverlay] {
         &self.policies
     }
@@ -83,17 +86,18 @@ impl Generator {
         })
     }
 
+    #[must_use]
     pub fn values(&self) -> &BTreeMap<String, Value> {
         &self.values
     }
 
     pub fn generate(&self, deny: &DenyList<'_>) -> Result<Generated, Failure> {
-        let deny = deny.with_builtin();
+        let inner_deny = deny.with_builtin();
         let mut generated = Generated::default();
         let mut report = Report::default();
         let mut bytes = 0_usize;
         for name in &self.selected {
-            let entry = self.service(name, &deny)?;
+            let entry = self.service(name, &inner_deny)?;
             report.service(name, &entry)?;
             add(&mut generated, name, entry.policy, &mut bytes)?;
         }
@@ -102,10 +106,10 @@ impl Generator {
     }
 
     pub fn compile(&self, deny: &DenyList<'_>) -> Result<Vec<ServiceOverlay>, Failure> {
-        let deny = deny.with_builtin();
+        let inner_deny = deny.with_builtin();
         self.selected
             .iter()
-            .map(|name| Ok(self.service(name, &deny)?.policy))
+            .map(|name| Ok(self.service(name, &inner_deny)?.policy))
             .collect()
     }
 

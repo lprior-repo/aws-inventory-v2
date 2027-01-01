@@ -130,9 +130,12 @@ fn priced_cur2_rds_arns_are_service_scoped_and_unsupported_aws_arns_replay_clean
         assert_eq!(unsupported.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(unsupported.usage_amount(), accepted.usage_amount());
         assert_eq!(unsupported.amount(), accepted.amount());
-        let replay = adapt_cur2_row(&accepted_row).expect("RDS replay after ARN rejection");
-        assert_eq!(replay, accepted);
-        assert_eq!(normalize_cur_line(replay.normalized()), accepted_identity);
+        let next_replay = adapt_cur2_row(&accepted_row).expect("RDS replay after ARN rejection");
+        assert_eq!(next_replay, accepted);
+        assert_eq!(
+            normalize_cur_line(next_replay.normalized()),
+            accepted_identity
+        );
     }
 }
 
@@ -791,18 +794,21 @@ fn priced_cur2_s3_access_points_require_an_account_and_replay() {
             resource_id: Some(missing_scope_arn),
             ..accepted_row
         };
-        let rejected = adapt_cur2_row(&missing_scope)
+        let next_rejected = adapt_cur2_row(&missing_scope)
             .expect("unscoped S3 access point remains a priced CUR2 row");
         assert_eq!(
-            normalize_cur_line(rejected.normalized()),
+            normalize_cur_line(next_rejected.normalized()),
             CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
             "unscoped S3 access point: {missing_scope_arn}"
         );
-        assert_eq!(rejected.normalized().payer_account(), "123456789012");
-        assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
-        assert_eq!(rejected.normalized().usage(), "Requests-Tier1");
-        assert_eq!(rejected.usage_amount(), accepted.usage_amount());
-        assert_eq!(rejected.amount(), accepted.amount());
+        assert_eq!(next_rejected.normalized().payer_account(), "123456789012");
+        assert_eq!(
+            next_rejected.normalized().usage_account(),
+            Some("210987654321")
+        );
+        assert_eq!(next_rejected.normalized().usage(), "Requests-Tier1");
+        assert_eq!(next_rejected.usage_amount(), accepted.usage_amount());
+        assert_eq!(next_rejected.amount(), accepted.amount());
     }
 
     for mrap_arn in [

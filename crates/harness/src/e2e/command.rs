@@ -92,7 +92,7 @@ pub async fn run(arguments: &[String]) -> ExitCode {
     let configured =
         RunArgs::parse(arguments).and_then(|args| args.admin_url().map(|admin| (args, admin)));
     let (args, admin) = match configured {
-        Ok(configured) => configured,
+        Ok(resolved_configured) => resolved_configured,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(2);

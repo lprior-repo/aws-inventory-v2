@@ -85,7 +85,7 @@ pub fn classify<Date, Origin, Cause>(
     cause: Cause,
 ) -> CalendarClassification<Date, Origin, Cause> {
     match date {
-        Some(date) => CalendarClassification::Dated(date, origin),
+        Some(present_date) => CalendarClassification::Dated(present_date, origin),
         None => CalendarClassification::Undated(origin, cause),
     }
 }
@@ -602,29 +602,29 @@ fn classify_and_append<Date, Instant, EndInstant, Kind, SourceId, Target, Cause>
     undated: &mut Vec<UndatedSignal<Instant, EndInstant, Kind, SourceId, Cause, Target>>,
 ) {
     match classify(date, origin, cause) {
-        CalendarClassification::Dated(date, origin) => {
+        CalendarClassification::Dated(dated_date, dated_origin) => {
             project_and_append(
                 CalendarProjection::Dated(CalendarEntry {
-                    date,
-                    instant: origin.instant,
-                    end_instant: origin.end_instant,
-                    kind: origin.kind,
-                    source_id: origin.source_id,
-                    target: origin.target,
+                    date: dated_date,
+                    instant: dated_origin.instant,
+                    end_instant: dated_origin.end_instant,
+                    kind: dated_origin.kind,
+                    source_id: dated_origin.source_id,
+                    target: dated_origin.target,
                 }),
                 dated,
                 undated,
             );
         }
-        CalendarClassification::Undated(origin, cause) => {
+        CalendarClassification::Undated(undated_origin, undated_cause) => {
             project_and_append(
                 CalendarProjection::Undated(UndatedSignal {
-                    instant: origin.instant,
-                    end_instant: origin.end_instant,
-                    kind: origin.kind,
-                    source_id: origin.source_id,
-                    cause,
-                    target: origin.target,
+                    instant: undated_origin.instant,
+                    end_instant: undated_origin.end_instant,
+                    kind: undated_origin.kind,
+                    source_id: undated_origin.source_id,
+                    cause: undated_cause,
+                    target: undated_origin.target,
                 }),
                 dated,
                 undated,

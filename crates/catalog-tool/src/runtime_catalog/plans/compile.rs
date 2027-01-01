@@ -82,7 +82,7 @@ fn contextual_plan(
         let path = match error {
             RuntimeCatalogCompileError::Capability => context_path(callable.plan()),
             RuntimeCatalogCompileError::Path { path } => path,
-            error => return error,
+            matched_error => return matched_error,
         };
         RuntimeCatalogCompileError::CapabilityContext {
             service: callable.service().to_owned(),

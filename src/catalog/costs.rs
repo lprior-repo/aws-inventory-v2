@@ -50,20 +50,22 @@ pub fn report(trace: Option<&Path>) -> Result<Value> {
             operation(
                 &index,
                 plan,
-                measured.as_ref().and_then(|trace| trace.operations.get(i)),
+                measured
+                    .as_ref()
+                    .and_then(|item_trace| item_trace.operations.get(i)),
             )
         })
         .collect::<Result<Vec<_>>>()?;
-    let services = measured.as_ref().map_or(Value::Null, |trace| {
+    let services = measured.as_ref().map_or(Value::Null, |trace_ref| {
         Value::Array(
-            trace
+            trace_ref
                 .services
                 .iter()
-                .map(|(service, measured)| {
-                    let metrics = &measured.metrics;
+                .map(|(service, item_measured)| {
+                    let metrics = &item_measured.metrics;
                     json!({
                         "service": service,
-                        "callable_operations": measured.callable_operations,
+                        "callable_operations": item_measured.callable_operations,
                         "attempts": metrics.attempts,
                         "throttles": metrics.throttles,
                         "committed_rows": metrics.committed_rows,
@@ -109,12 +111,12 @@ fn operation(
         _ if skipped => "listed_identity",
         _ => "direct",
     };
-    let measured = measured.map(|metric| {
-        let mut metric = metric.clone();
-        if metric.attempts == 0 {
-            metric.last_response_us = Some(0);
+    let inner_measured = measured.map(|metric| {
+        let mut metric_copy = metric.clone();
+        if metric_copy.attempts == 0 {
+            metric_copy.last_response_us = Some(0);
         }
-        metric
+        metric_copy
     });
     let page = plan.pagination();
     let requested = page.page_size.as_ref().map(|size| size.max);
@@ -140,7 +142,7 @@ fn operation(
         "quota_group":inventory_sweep::cold_quota_group(plan),"page_size":limit,"paginated":!page.tokens.is_empty(),
         "paced_interval_ns":inventory_sweep::throttle_spacing(plan).map(|d| d.as_nanos()),
         "emissions":plan.resource_emissions().iter().map(|e| e.kind().as_str()).collect::<Vec<_>>(),
-        "stages":branches,"measured":measured}),
+        "stages":branches,"measured":inner_measured}),
     )
 }
 
@@ -230,7 +232,7 @@ fn merge_metrics(target: &mut Measured, source: &Measured) {
 
 fn minimum(left: Option<u64>, right: Option<u64>) -> Option<u64> {
     match (left, right) {
-        (Some(left), Some(right)) => Some(left.min(right)),
+        (Some(present_left), Some(present_right)) => Some(present_left.min(present_right)),
         (Some(value), None) | (None, Some(value)) => Some(value),
         (None, None) => None,
     }
@@ -238,7 +240,7 @@ fn minimum(left: Option<u64>, right: Option<u64>) -> Option<u64> {
 
 fn maximum(left: Option<u64>, right: Option<u64>) -> Option<u64> {
     match (left, right) {
-        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(present_left), Some(present_right)) => Some(present_left.max(present_right)),
         (Some(value), None) | (None, Some(value)) => Some(value),
         (None, None) => None,
     }
@@ -256,34 +258,47 @@ struct TraceFields<'a> {
     ok: Option<&'a str>,
 }
 
+fn parse_trace_fields(fields: &str) -> TraceFields<'_> {
+    fields
+        .split_ascii_whitespace()
+        .filter_map(|part| part.split_once('='))
+        .fold(TraceFields::default(), |mut item_fields, (name, value)| {
+            let inner_value = value.trim_matches('"');
+            match name {
+                "kind" if item_fields.kind.is_none() => item_fields.kind = Some(inner_value),
+                "service" if item_fields.service.is_none() => {
+                    item_fields.service = Some(inner_value)
+                }
+                "operation" if item_fields.operation.is_none() => {
+                    item_fields.operation = Some(inner_value)
+                }
+                "class" if item_fields.class.is_none() => item_fields.class = Some(inner_value),
+                "start_us" if item_fields.start_us.is_none() => {
+                    item_fields.start_us = Some(inner_value)
+                }
+                "elapsed_us" if item_fields.elapsed_us.is_none() => {
+                    item_fields.elapsed_us = Some(inner_value)
+                }
+                "rows" if item_fields.rows.is_none() => item_fields.rows = Some(inner_value),
+                "ok" if item_fields.ok.is_none() => item_fields.ok = Some(inner_value),
+                _ => {}
+            }
+            item_fields
+        })
+}
+
 fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -> Result<()> {
     let Some((_, fields)) = line.split_once("inventory_timing: ") else {
         return Ok(());
     };
-    let fields = fields
-        .split_ascii_whitespace()
-        .filter_map(|part| part.split_once('='))
-        .fold(TraceFields::default(), |mut fields, (name, value)| {
-            let value = value.trim_matches('"');
-            match name {
-                "kind" if fields.kind.is_none() => fields.kind = Some(value),
-                "service" if fields.service.is_none() => fields.service = Some(value),
-                "operation" if fields.operation.is_none() => fields.operation = Some(value),
-                "class" if fields.class.is_none() => fields.class = Some(value),
-                "start_us" if fields.start_us.is_none() => fields.start_us = Some(value),
-                "elapsed_us" if fields.elapsed_us.is_none() => fields.elapsed_us = Some(value),
-                "rows" if fields.rows.is_none() => fields.rows = Some(value),
-                "ok" if fields.ok.is_none() => fields.ok = Some(value),
-                _ => {}
-            }
-            fields
-        });
-    let Some(kind @ ("attempt" | "derived_empty" | "listed_batch" | "page_commit")) = fields.kind
+    let inner_fields = parse_trace_fields(fields);
+    let Some(kind @ ("attempt" | "derived_empty" | "listed_batch" | "page_commit")) =
+        inner_fields.kind
     else {
         return Ok(());
     };
-    let service = fields.service.context("missing trace service")?;
-    let operation = fields.operation.context("missing trace operation")?;
+    let service = inner_fields.service.context("missing trace service")?;
+    let operation = inner_fields.operation.context("missing trace operation")?;
     let Some(i) = catalog.plan_index(service, operation) else {
         return Ok(());
     };
@@ -296,22 +311,22 @@ fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -
             sample.attempts = sample.attempts.saturating_add(1);
             sample.throttles = sample
                 .throttles
-                .saturating_add(u64::from(fields.class == Some("throttled")));
-            let elapsed = number(fields.elapsed_us)?;
+                .saturating_add(u64::from(inner_fields.class == Some("throttled")));
+            let elapsed = number(inner_fields.elapsed_us)?;
             sample.attempt_us_sum = sample.attempt_us_sum.saturating_add(elapsed);
-            let start = number(fields.start_us)?;
+            let start = number(inner_fields.start_us)?;
             let end = start
                 .checked_add(elapsed)
                 .context("invalid attempt timing")?;
             sample.first_attempt_us = minimum(sample.first_attempt_us, Some(start));
             sample.last_response_us = maximum(sample.last_response_us, Some(end));
         }
-        "page_commit" if fields.ok == Some("true") => {
-            let elapsed = number(fields.elapsed_us)?;
-            let end = number(fields.start_us)?
+        "page_commit" if inner_fields.ok == Some("true") => {
+            let elapsed = number(inner_fields.elapsed_us)?;
+            let end = number(inner_fields.start_us)?
                 .checked_add(elapsed)
                 .context("invalid page commit timing")?;
-            let rows = number(fields.rows)?;
+            let rows = number(inner_fields.rows)?;
             sample.commit_us_sum = sample.commit_us_sum.saturating_add(elapsed);
             sample.committed_rows = sample.committed_rows.saturating_add(rows);
             sample.last_page_commit_us = maximum(sample.last_page_commit_us, Some(end));

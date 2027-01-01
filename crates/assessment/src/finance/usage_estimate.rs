@@ -97,10 +97,12 @@ pub struct Cur2StorageEstimate<'line, 'data, 'index> {
 }
 
 impl<'line, 'data, 'index> Cur2StorageEstimate<'line, 'data, 'index> {
+    #[must_use]
     pub const fn observed_actual(&self) -> &'line Cur2Line<'data> {
         self.observed
     }
 
+    #[must_use]
     pub const fn estimate(&self) -> &StoragePrice<'index> {
         &self.estimate
     }
@@ -122,6 +124,7 @@ pub struct UsageRateMapping<'a> {
 }
 
 impl<'a> UsageRateMapping<'a> {
+    #[must_use]
     pub const fn from_billing_catalog(
         billing: BillingUsageIdentity<'a>,
         definition: UsageRateDefinition<'a>,
@@ -150,10 +153,12 @@ pub struct Cur2UsageEstimate<'line, 'data, 'index, 'query> {
 }
 
 impl<'line, 'data, 'index, 'query> Cur2UsageEstimate<'line, 'data, 'index, 'query> {
+    #[must_use]
     pub const fn observed_actual(self) -> &'line Cur2Line<'data> {
         self.observed
     }
 
+    #[must_use]
     pub const fn offer_estimate(self) -> PricedItemRate<'index, 'query> {
         self.offer_estimate
     }
@@ -166,10 +171,12 @@ pub struct Cur2TieredUsageEstimate<'line, 'data, 'index, 'query> {
 }
 
 impl<'line, 'data, 'index, 'query> Cur2TieredUsageEstimate<'line, 'data, 'index, 'query> {
+    #[must_use]
     pub const fn observed_actual(&self) -> &'line Cur2Line<'data> {
         self.observed
     }
 
+    #[must_use]
     pub const fn offer_estimate(&self) -> &PricedItemTiers<'index, 'query> {
         &self.offer_estimate
     }
@@ -206,9 +213,9 @@ fn usage_timestamp(
         .ok_or(error)?
         .copy_from_slice(prefix);
     *whole_second.get_mut(19).ok_or(error)? = b'Z';
-    let whole_second = std::str::from_utf8(&whole_second).map_err(|_| error)?;
+    let resolved_whole_second = std::str::from_utf8(&whole_second).map_err(|_| error)?;
     Ok(UsageTimestamp {
-        instant: PriceInstant::parse(whole_second).map_err(|_| error)?,
+        instant: PriceInstant::parse(resolved_whole_second).map_err(|_| error)?,
         has_fractional_second: fraction.iter().any(|digit| *digit != b'0'),
     })
 }

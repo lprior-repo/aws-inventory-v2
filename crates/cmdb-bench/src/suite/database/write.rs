@@ -379,9 +379,9 @@ async fn measured(
     drop(handle);
     let drain_started = Instant::now();
     let drained = match writer {
-        Some(writer) => {
-            writer.close();
-            Some(writer.drain(Duration::from_secs(30)).await)
+        Some(present_writer) => {
+            present_writer.close();
+            Some(present_writer.drain(Duration::from_secs(30)).await)
         }
         None => None,
     };
@@ -401,8 +401,8 @@ fn settle(
 ) -> SuiteResult<(Totals, Option<WriterStats>)> {
     match (result, drained.transpose()) {
         (Ok(totals), Ok(stats)) => {
-            if let Some(stats) = stats {
-                validate_writer(&totals, stats)?;
+            if let Some(present_stats) = stats {
+                validate_writer(&totals, present_stats)?;
             }
             Ok((totals, stats))
         }
@@ -472,11 +472,11 @@ async fn prepare_pages(
             .claim_ns
             .checked_add(elapsed(started)?)
             .ok_or("claim duration overflow")?;
-        let started = Instant::now();
+        let next_started = Instant::now();
         prepared.pages.push(build_page(case, plan, lease, page)?);
         prepared.decode_ns = prepared
             .decode_ns
-            .checked_add(elapsed(started)?)
+            .checked_add(elapsed(next_started)?)
             .ok_or("decode duration overflow")?;
     }
     Ok(prepared)
@@ -550,7 +550,7 @@ async fn commit_round(
             arrival_us: Some(us),
             ..
         } => {
-            let handle = handle.ok_or("scheduled case needs a writer")?;
+            let resolved_handle = handle.ok_or("scheduled case needs a writer")?;
             let start = Instant::now();
             let results = stream::iter(pages.into_iter().enumerate())
                 .map(|(index, page)| async move {
@@ -564,7 +564,7 @@ async fn commit_round(
                     if due > Instant::now() {
                         tokio::time::sleep_until(due.into()).await;
                     }
-                    let ticket = handle.enqueue(page).await?;
+                    let ticket = resolved_handle.enqueue(page).await?;
                     let accepted = Instant::now();
                     let result = ticket.wait().await?.0;
                     Ok(Call {
@@ -600,7 +600,7 @@ async fn singleton(
     let bytes = u64::try_from(page.payload_bytes()?)?;
     let started = Instant::now();
     let result = match handle {
-        Some(handle) => handle.commit_page(page.page).await?,
+        Some(present_handle) => present_handle.commit_page(page.page).await?,
         None => store.commit_page(page.page).await?,
     };
     Ok(Call {
@@ -617,9 +617,9 @@ async fn batches(
     batch_pages: usize,
 ) -> SuiteResult<Vec<Call>> {
     let count = pages.len().div_ceil(batch_pages);
-    let mut pages = pages.into_iter();
+    let mut pages_iter = pages.into_iter();
     let groups: Vec<Vec<BatchCommit>> = (0..count)
-        .map(|_| pages.by_ref().take(batch_pages).collect())
+        .map(|_| pages_iter.by_ref().take(batch_pages).collect())
         .collect();
     stream::iter(groups)
         .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)

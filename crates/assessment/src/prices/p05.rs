@@ -115,10 +115,12 @@ impl<'a> StorageInclusionEvidence<'a> {
         })
     }
 
+    #[must_use]
     pub const fn provenance(self) -> &'static str {
         PRICE_LIST_PROVENANCE
     }
 
+    #[must_use]
     pub const fn volume_api_name(self) -> &'a str {
         self.volume_api_name
     }
@@ -150,6 +152,7 @@ record! {
 }
 
 impl StoragePrice<'_> {
+    #[must_use]
     pub fn matches_meter(&self, usage: &str, service_code: &str) -> bool {
         attribute(self.capacity_offer, "servicecode") == Some(service_code)
             && attribute(self.capacity_offer, VOLUME_API_NAME_ATTRIBUTE)

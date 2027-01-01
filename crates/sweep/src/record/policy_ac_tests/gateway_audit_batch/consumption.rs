@@ -132,11 +132,11 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         .await?;
     let mut seen = expected_roots;
     for at in 1..=32 {
-        let Some(lease) = store.claim(&sweep, at, 10_000).await? else {
+        let Some(present_lease) = store.claim(&sweep, at, 10_000).await? else {
             break;
         };
         let plan = catalog
-            .lookup(family.service, lease.scope().operation().as_str())
+            .lookup(family.service, present_lease.scope().operation().as_str())
             .ok_or("child plan absent")?;
         let case = family
             .children
@@ -144,11 +144,11 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
             .find(|case| case.operation == plan.operation_name())
             .ok_or("unexpected child scheduled")?;
         assert_eq!(plan.kind().as_str(), case.kind);
-        let base = Record::from_bytes(lease.bindings().to_vec())?;
+        let base = Record::from_bytes(present_lease.bindings().to_vec())?;
         let parent_value = text(&base, &compiled.fields, family.input_key)?;
         assert!([parent_id(family, "a"), parent_id(family, "b")].contains(&parent_value));
         assert_eq!(
-            lease
+            present_lease
                 .scope()
                 .parent()
                 .ok_or("child lost durable parent")?
@@ -156,10 +156,10 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
                 .as_str(),
             parent_value
         );
-        let cursor = Cursor::decode(lease.token())?;
+        let cursor = Cursor::decode(present_lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let resumed = lease.token().is_some();
+        let resumed = present_lease.token().is_some();
         let native = child_body(family, case, &parent_value, resumed)?;
         let wire = super::super::sdk_request(&catalog, plan, &actual, &native).await?;
         assert_wire(family, case, &wire, &parent_value, resumed)?;
@@ -180,27 +180,27 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
             );
         }
         let expected_page = page_keys(case, &parent_value, &native, &account, &region)?;
-        let ancestry = DiscoveryContext::decode(lease.context())?;
-        let response = &wire.record;
-        let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
-        let (observations, children) = child::policy_dfgk_tests::project_children(
+        let ancestry = DiscoveryContext::decode(present_lease.context())?;
+        let response_ref = &wire.record;
+        let next_context = child::Context::new(plan, &sweep, &account, &home, &consumers);
+        let (next_observations, next_children) = child::policy_dfgk_tests::project_children(
             &catalog,
-            &context,
-            lease.scope(),
+            &next_context,
+            present_lease.scope(),
             &actual,
-            &response,
+            &response_ref,
             &ancestry,
         )?;
-        assert!(children.is_empty());
-        assert_eq!(observations.len(), expected_page.len());
+        assert!(next_children.is_empty());
+        assert_eq!(next_observations.len(), expected_page.len());
         assert_eq!(
-            observations
+            next_observations
                 .iter()
                 .map(|row| row.key().clone())
                 .collect::<BTreeSet<_>>(),
             expected_page
         );
-        for observation in &observations {
+        for observation in &next_observations {
             assert!(
                 seen.insert(observation.key().clone()),
                 "duplicate projected native key"
@@ -208,29 +208,37 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         }
         let unresolved = child::policy_dfgk_tests::projected_references(
             &catalog,
-            &context,
-            lease.scope(),
+            &next_context,
+            present_lease.scope(),
             &actual,
-            &response,
-            &observations,
+            &response_ref,
+            &next_observations,
         )?;
-        assert_eq!(unresolved.len(), observations.len());
+        assert_eq!(unresolved.len(), next_observations.len());
         assert!(
             unresolved
                 .iter()
                 .all(|reference| reference.target.value().as_str() == parent_value)
         );
-        let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
+        let next = cursor.next(
+            plan.pagination(),
+            &response_ref,
+            &http::HeaderMap::new(),
+            10,
+        )?;
         assert_eq!(next.is_some(), !resumed);
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {
-                lease,
-                observations,
-                children,
+                lease: present_lease,
+                observations: next_observations,
+                children: next_children,
                 unresolved,
                 edges: Vec::new(),
                 tags: Vec::new(),

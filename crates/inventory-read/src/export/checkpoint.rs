@@ -87,8 +87,8 @@ impl Checkpoint {
             return Err(ReadError::Checkpoint);
         }
         let cursor = self.next.as_deref().map(Cursor::parse).transpose()?;
-        if let Some(cursor) = &cursor {
-            cursor.after(query, contract, None)?;
+        if let Some(present_cursor) = &cursor {
+            present_cursor.after(query, contract, None)?;
         }
         Ok(cursor)
     }
@@ -119,11 +119,11 @@ async fn finish_checkpoint_write(
     let Err(cause) = result else {
         return Ok(());
     };
-    let cause = ReadError::from(cause);
+    let converted_cause = ReadError::from(cause);
     match remove_if_present(temporary).await {
-        Ok(()) => Err(cause),
+        Ok(()) => Err(converted_cause),
         Err(cleanup) => Err(ReadError::Cleanup {
-            cause: Box::new(cause),
+            cause: Box::new(converted_cause),
             cleanup,
         }),
     }
@@ -216,3 +216,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -18,13 +18,13 @@ pub(super) enum Dependency<'a> {
 }
 
 pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexError> {
-    let leaf = std::iter::successors(Some(source), |source| match source {
-        BindingSource::Transformed { source, .. } => Some(source.as_ref()),
-        _ => None,
-    })
-    .take(MAX_SOURCE_DEPTH)
-    .find(|source| !matches!(source, BindingSource::Transformed { .. }))
-    .ok_or(ExecutionIndexError::SourceDepth)?;
+    let mut leaf = source;
+    for _ in 1..MAX_SOURCE_DEPTH {
+        let BindingSource::Transformed { source: inner, .. } = leaf else {
+            break;
+        };
+        leaf = inner;
+    }
     match leaf {
         BindingSource::ContextFromBranch {
             service,
@@ -36,12 +36,6 @@ pub(super) fn dependency(source: &BindingSource) -> Result<Dependency<'_>, Execu
             operation,
             branch: Some(branch),
         })),
-        _ => ordinary(leaf),
-    }
-}
-
-fn ordinary(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexError> {
-    match source {
         BindingSource::Operation {
             service, operation, ..
         }
@@ -70,9 +64,7 @@ fn ordinary(source: &BindingSource) -> Result<Dependency<'_>, ExecutionIndexErro
         | BindingSource::Region
         | BindingSource::RegionList
         | BindingSource::Fixed(_) => Ok(Dependency::Independent),
-        BindingSource::Transformed { .. } | BindingSource::ContextFromBranch { .. } => {
-            Err(ExecutionIndexError::Inconsistent)
-        }
+        BindingSource::Transformed { .. } => Err(ExecutionIndexError::SourceDepth),
     }
 }
 
@@ -83,11 +75,11 @@ pub(super) fn is_dependent(source: &BindingSource) -> Result<bool, ExecutionInde
 pub(super) fn producers(value: Dependency<'_>) -> impl Iterator<Item = Producer<'_>> {
     let single = match &value {
         Dependency::Producer(producer) => Some(*producer),
-        _ => None,
+        Dependency::Alternatives(_) | Dependency::AnyProducer | Dependency::Independent => None,
     };
     let alternatives = match value {
         Dependency::Alternatives(alternatives) => alternatives,
-        _ => &[],
+        Dependency::Producer(_) | Dependency::AnyProducer | Dependency::Independent => &[],
     };
     single
         .into_iter()

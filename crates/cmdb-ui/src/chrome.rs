@@ -218,26 +218,26 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
         }
         for (index, &(button, mark, row)) in controls.chips.iter().enumerate() {
             let option = shown.get(index);
-            let row = ui.widget(cx, row);
-            row.set_visible(cx, option.is_some());
-            let button = ui.widget(cx, button);
-            button.set_visible(cx, option.is_some());
+            let inner_row = ui.widget(cx, row);
+            inner_row.set_visible(cx, option.is_some());
+            let inner_button = ui.widget(cx, button);
+            inner_button.set_visible(cx, option.is_some());
             if let Some((value, count)) = option {
-                let count_button = row.button(cx, ids!(facet_count));
+                let count_button = inner_row.button(cx, ids!(facet_count));
                 count_button.set_visible(cx, count.is_some());
-                if let Some(count) = count {
-                    count_button.set_text(cx, &cmdb_ui::naming::grouped(*count));
+                if let Some(present_count) = count {
+                    count_button.set_text(cx, &cmdb_ui::naming::grouped(*present_count));
                 }
                 if controls.facet == Facet::Kind {
                     let mut name = String::new();
                     cmdb_ui::naming::write_friendly_kind(value, &mut name);
-                    button.set_text(cx, &name);
+                    inner_button.set_text(cx, &name);
                 } else {
-                    button.set_text(cx, value);
+                    inner_button.set_text(cx, value);
                 }
             }
             let selected = option.is_some_and(|(value, _)| active == Some(value.as_str()));
-            set_chip_selection(button, ui.widget(cx, mark), cx, selected);
+            set_chip_selection(inner_button, ui.widget(cx, mark), cx, selected);
         }
     }
     for &(button, mark, window) in &CHANGED_CHIPS {
@@ -253,10 +253,10 @@ pub(crate) fn sync_chrome(ui: &WidgetRef, cx: &mut Cx, expanded_tags: Option<&st
 }
 
 fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str>) -> Vec<String> {
-    let promoted = active.and_then(|active| {
+    let promoted = active.and_then(|inner_active| {
         options
             .iter()
-            .position(|option| option == active)
+            .position(|option| option == inner_active)
             .filter(|&index| index >= slots)
     });
     match (promoted, slots.checked_sub(1)) {
@@ -318,8 +318,8 @@ fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     for (button, mark, overview, class) in RECORD_CLASSES {
         let (active, label) = record_class_selection(class, state.filter.class);
         set_chip_selection(ui.widget(cx, button), ui.widget(cx, mark), cx, active);
-        if let Some(overview) = overview {
-            let control = ui.widget(cx, overview);
+        if let Some(present_overview) = overview {
+            let control = ui.widget(cx, present_overview);
             // Overview owns Unclassified visibility from the snapshot totals.
             if class != crate::data::RecordClass::Unknown {
                 control.set_visible(cx, !restricted || class.is_deployment_scope());
@@ -388,7 +388,7 @@ pub(crate) fn write_details(
     selected: Option<Row>,
     expanded_tags: Option<&str>,
 ) {
-    let selected = if ui.view(cx, ids!(estate_pane)).visible() {
+    let inner_selected = if ui.view(cx, ids!(estate_pane)).visible() {
         let canvas = ui.widget(cx, ids!(estate_canvas));
         let map = canvas.borrow::<crate::dag::estate::EstateMap>();
         selected
@@ -397,8 +397,8 @@ pub(crate) fn write_details(
         selected
     };
     ui.widget(cx, ids!(inspect_configuration))
-        .set_visible(cx, selected.is_some());
-    match selected {
+        .set_visible(cx, inner_selected.is_some());
+    match inner_selected {
         Some(row) => {
             let expanded = expanded_tags == Some(row.key.as_str());
             show_details(ui, cx, row, expanded);

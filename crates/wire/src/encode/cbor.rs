@@ -141,3 +141,6 @@ fn element(
         write(encoder, service, target, value, depth)
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -110,8 +110,8 @@ fn resolved(
     let plan = catalog
         .lookup("fixed", "ListClusters")
         .ok_or("missing plan")?;
-    let region = RegionId::parse(region)?;
-    let endpoint = plan.endpoint(&region, &Region::Regional(region.clone()))?;
+    let parsed_region = RegionId::parse(region)?;
+    let endpoint = plan.endpoint(&parsed_region, &Region::Regional(parsed_region.clone()))?;
     Ok((endpoint.url, endpoint.signing_region))
 }
 

@@ -6,9 +6,9 @@ fn member_requires_valid_id_and_matching_organization_account_arn() -> Result<()
     let arn = "arn:aws:organizations::000000000000:account/o-abc123def4/111111111111";
     let wrong = arn.replace(member, "222222222222");
     let bad_org = arn.replace("abc123def4", "abc123");
-    let row = |id: &str, arn: &str| {
+    let row = |id: &str, next_arn: &str| {
         map(vec![
-            ("Arn", text_value(arn)),
+            ("Arn", text_value(next_arn)),
             ("Id", text_value(id)),
             ("State", text_value("ACTIVE")),
         ])
@@ -57,12 +57,12 @@ fn scoped_role_ownership_requires_consistent_account_path_and_name() -> Result<(
             role(&arn.replace("team", "another"), path, "worker"),
         ),
     ] {
-        let (counts, selected) = run_in(&[
+        let (next_counts, next_selected) = run_in(&[
             (owner, "global", role_kind, arn, record),
             (owner, "global", policy_kind, inline, policy.clone()),
         ])?;
-        assert!(selected.is_empty());
-        assert_eq!(counts.unclassified, 2);
+        assert!(next_selected.is_empty());
+        assert_eq!(next_counts.unclassified, 2);
     }
     Ok(())
 }

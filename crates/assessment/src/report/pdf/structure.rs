@@ -26,10 +26,10 @@ pub(super) fn is_rendered_pdf(bytes: &[u8]) -> bool {
     let Some(offset_text) = offset_line.strip_suffix(b"\n") else {
         return false;
     };
-    let Ok(offset_text) = std::str::from_utf8(offset_text) else {
+    let Ok(resolved_offset_text) = std::str::from_utf8(offset_text) else {
         return false;
     };
-    let Ok(offset) = offset_text.parse::<usize>() else {
+    let Ok(offset) = resolved_offset_text.parse::<usize>() else {
         return false;
     };
     if offset >= marker_start {
@@ -74,19 +74,19 @@ fn valid_xref_table(bytes: &[u8], table: &[u8], size: usize) -> bool {
     {
         return false;
     }
-    let Ok(table) = std::str::from_utf8(table) else {
+    let Ok(resolved_table) = std::str::from_utf8(table) else {
         return false;
     };
-    let Some(entries) = table.strip_prefix("xref\n0 ") else {
+    let Some(entries) = resolved_table.strip_prefix("xref\n0 ") else {
         return false;
     };
-    let Some((count, entries)) = entries.split_once('\n') else {
+    let Some((count, present_entries)) = entries.split_once('\n') else {
         return false;
     };
-    let Ok(count) = count.parse::<usize>() else {
+    let Ok(resolved_count) = count.parse::<usize>() else {
         return false;
     };
-    if count != size || !entries.ends_with('\n') {
+    if resolved_count != size || !present_entries.ends_with('\n') {
         return false;
     }
     let mut offsets = Vec::new();
@@ -94,7 +94,7 @@ fn valid_xref_table(bytes: &[u8], table: &[u8], size: usize) -> bool {
         return false;
     }
     let mut seen = 0usize;
-    for (object_id, line) in entries.lines().enumerate() {
+    for (object_id, line) in present_entries.lines().enumerate() {
         if object_id >= size {
             return false;
         }
@@ -261,20 +261,20 @@ fn valid_content_body(body: &[u8]) -> bool {
     let Some(length_text) = length_prefix.strip_suffix(b" >>") else {
         return false;
     };
-    let Ok(length_text) = std::str::from_utf8(length_text) else {
+    let Ok(resolved_length_text) = std::str::from_utf8(length_text) else {
         return false;
     };
-    let Ok(length) = length_text.parse::<usize>() else {
+    let Ok(length) = resolved_length_text.parse::<usize>() else {
         return false;
     };
     length == stream.len() && valid_text_stream(stream)
 }
 
 fn valid_text_stream(stream: &[u8]) -> bool {
-    let Some(stream) = stream.strip_prefix(b"BT\n/F1 10 Tf\n50 738 Td\n12 TL\n") else {
+    let Some(present_stream) = stream.strip_prefix(b"BT\n/F1 10 Tf\n50 738 Td\n12 TL\n") else {
         return false;
     };
-    let Some(mut records) = stream.strip_suffix(b"ET\n") else {
+    let Some(mut records) = present_stream.strip_suffix(b"ET\n") else {
         return false;
     };
     let mut line_count = 0usize;

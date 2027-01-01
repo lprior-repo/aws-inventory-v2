@@ -120,14 +120,15 @@ fn report_view<'a>(
             }
             bindings.push(FindingResourceBinding::new(finding, resource));
         }
+        let resource_count = u32::try_from(coverage.len())?;
         builder.add_section_with_finding_resources(
             SectionInput {
                 id: section_id,
                 status: SectionStatus::Partial,
                 findings: &findings,
                 eligible_resources: ResourceDenominator::Known {
-                    eligible: coverage.len() as u32,
-                    observed: coverage.len() as u32,
+                    eligible: resource_count,
+                    observed: resource_count,
                 },
                 default_resources: ResourceDenominator::Known {
                     eligible: 0,

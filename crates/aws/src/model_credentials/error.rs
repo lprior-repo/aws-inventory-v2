@@ -19,6 +19,7 @@ pub enum CredentialError {
 }
 
 impl CredentialError {
+    #[must_use]
     pub fn is_retryable(&self) -> bool {
         if self.sts_refused() {
             return false;
@@ -29,10 +30,19 @@ impl CredentialError {
                 | CredentialsError::CredentialsNotLoaded(_),
             ) => false,
             Self::Provider(_) | Self::Timeout | Self::Busy | Self::Expired => true,
-            _ => false,
+            Self::InvalidProfile
+            | Self::InvalidRegion
+            | Self::InvalidCacheOptions
+            | Self::InvalidRoleOptions
+            | Self::UnresolvedRegion
+            | Self::MissingProvider
+            | Self::MissingTimeSource
+            | Self::CacheUnavailable
+            | Self::InvalidCredentials => false,
         }
     }
 
+    #[must_use]
     pub fn into_provider(self) -> CredentialsError {
         if self.sts_throttled() {
             return CredentialsError::provider_error(std::io::Error::other(
@@ -130,6 +140,7 @@ pub(super) enum Failure {
     Provider { retryable: bool },
     Throttled,
     Timeout,
+    Busy,
     Expired,
     InvalidCredentials,
     Cache,
@@ -145,9 +156,17 @@ impl Failure {
                 retryable: error.is_retryable(),
             },
             CredentialError::Timeout => Self::Timeout,
+            CredentialError::Busy => Self::Busy,
             CredentialError::Expired => Self::Expired,
             CredentialError::InvalidCredentials => Self::InvalidCredentials,
-            _ => Self::Cache,
+            CredentialError::InvalidProfile
+            | CredentialError::InvalidRegion
+            | CredentialError::InvalidCacheOptions
+            | CredentialError::InvalidRoleOptions
+            | CredentialError::UnresolvedRegion
+            | CredentialError::MissingProvider
+            | CredentialError::MissingTimeSource
+            | CredentialError::CacheUnavailable => Self::Cache,
         }
     }
 
@@ -165,6 +184,7 @@ impl Failure {
                 ))
             }
             Self::Timeout => CredentialError::Timeout,
+            Self::Busy => CredentialError::Busy,
             Self::Expired => CredentialError::Expired,
             Self::InvalidCredentials => CredentialError::InvalidCredentials,
             Self::Cache => CredentialError::CacheUnavailable,
@@ -227,6 +247,28 @@ mod throttle_tests {
     use aws_credential_types::provider::error::CredentialsError;
     use std::error::Error;
     use std::fmt;
+
+    #[test]
+    fn redacted_cache_failures_preserve_the_retry_decision() {
+        for (name, error, retryable) in [
+            ("busy", CredentialError::Busy, true),
+            ("timeout", CredentialError::Timeout, true),
+            ("expired", CredentialError::Expired, true),
+            ("identity", CredentialError::InvalidCredentials, false),
+            ("region", CredentialError::InvalidRegion, false),
+            ("cache", CredentialError::CacheUnavailable, false),
+            ("profile", CredentialError::InvalidProfile, false),
+            ("options", CredentialError::InvalidCacheOptions, false),
+            ("role", CredentialError::InvalidRoleOptions, false),
+            ("unresolved", CredentialError::UnresolvedRegion, false),
+            ("provider", CredentialError::MissingProvider, false),
+            ("clock", CredentialError::MissingTimeSource, false),
+        ] {
+            assert_eq!(error.is_retryable(), retryable, "initial {name}");
+            let replayed = Failure::capture(&error).error();
+            assert_eq!(replayed.is_retryable(), retryable, "replayed {name}");
+        }
+    }
 
     #[derive(Debug)]
     struct UnhandledSts {

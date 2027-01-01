@@ -18,6 +18,7 @@ pub enum Json {
 }
 
 impl Json {
+    #[must_use]
     pub fn object(entries: Vec<(&str, Json)>) -> Self {
         let mut normalized: Vec<(String, Json)> = Vec::with_capacity(entries.len());
         for (key, value) in entries {
@@ -29,6 +30,7 @@ impl Json {
         Self::Object(normalized)
     }
 
+    #[must_use]
     pub fn array(items: Vec<Json>) -> Self {
         Self::Array(items)
     }
@@ -46,10 +48,12 @@ impl Json {
         )
     }
 
+    #[must_use]
     pub fn count(value: usize) -> Self {
         Self::Number(value.to_string())
     }
 
+    #[must_use]
     pub fn get(&self, key: &str) -> Option<&Json> {
         match self {
             Self::Object(entries) => entries
@@ -86,6 +90,7 @@ impl Json {
         }
     }
 
+    #[must_use]
     pub fn as_object(&self) -> Option<&[(String, Json)]> {
         match self {
             Self::Object(entries) => Some(entries),
@@ -93,6 +98,7 @@ impl Json {
         }
     }
 
+    #[must_use]
     pub fn as_array(&self) -> Option<&[Json]> {
         match self {
             Self::Array(items) => Some(items),
@@ -107,6 +113,7 @@ impl Json {
         }
     }
 
+    #[must_use]
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(value) => Some(value),
@@ -114,6 +121,7 @@ impl Json {
         }
     }
 
+    #[must_use]
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Self::Bool(value) => Some(*value),
@@ -121,6 +129,7 @@ impl Json {
         }
     }
 
+    #[must_use]
     pub fn at(&self, path: &[&str]) -> Option<&Json> {
         let mut current = self;
         for key in path {
@@ -129,6 +138,7 @@ impl Json {
         Some(current)
     }
 
+    #[must_use]
     pub fn pretty(&self) -> String {
         let mut out = String::new();
         write_value(&mut out, self, 0);
@@ -164,16 +174,16 @@ impl Json {
     pub fn from_serde(value: &serde_json::Value) -> Self {
         match value {
             serde_json::Value::Null => Self::Null,
-            serde_json::Value::Bool(value) => Self::Bool(*value),
+            serde_json::Value::Bool(bool_value) => Self::Bool(*bool_value),
             serde_json::Value::Number(raw) => Self::Number(raw.to_string()),
-            serde_json::Value::String(value) => Self::String(value.clone()),
+            serde_json::Value::String(string_value) => Self::String(string_value.clone()),
             serde_json::Value::Array(items) => {
                 Self::Array(items.iter().map(Self::from_serde).collect())
             }
             serde_json::Value::Object(entries) => Self::Object(
                 entries
                     .iter()
-                    .map(|(key, value)| (key.clone(), Self::from_serde(value)))
+                    .map(|(key, item_value)| (key.clone(), Self::from_serde(item_value)))
                     .collect(),
             ),
         }

@@ -47,7 +47,7 @@ fn nested_item_requires_v6_while_legacy_paths_still_decode()
     for version in [4, 5, 6, 7] {
         assert!(
             matches!(selection::item(version, MapRef::from_bytes_bounded(&old)?)?,
-            ItemPlan::Path(path) if path.as_ref() == [FieldId::new(11)?])
+            ItemPlan::Path(path_path) if path_path.as_ref() == [FieldId::new(11)?])
         );
         let result = selection::item(version, MapRef::from_bytes_bounded(&nested)?);
         if version < 6 {

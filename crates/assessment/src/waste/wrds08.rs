@@ -268,6 +268,7 @@ pub enum CheckId {
 
 impl CheckId {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ExpiredTemporaryClone => "rds.expired_temporary_clone",
@@ -580,6 +581,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == price_admission_admitted_spec(facts),
 ))]
+#[must_use]
 pub fn price_admission_admitted(facts: PriceAdmissionFacts) -> bool {
     facts.resource_present
         && facts.region_present
@@ -727,31 +729,35 @@ impl PriceEvidence {
         let storage_type = evidence.storage_type;
         let database_engine = evidence.database_engine;
         let deployment = evidence.deployment;
-        let storage_offer = storage_type
-            .zip(database_engine)
-            .zip(deployment)
-            .and_then(|((storage, engine), deployment)| storage_offer(storage, engine, deployment));
+        let storage_offer = storage_type.zip(database_engine).zip(deployment).and_then(
+            |((storage, engine), item_deployment)| storage_offer(storage, engine, item_deployment),
+        );
         let scope = evidence.dependency_scope;
         let interval = evidence.observation;
-        let interval_valid = interval.is_some_and(|interval| {
+        let interval_valid = interval.is_some_and(|inner_interval| {
             flux_core::observation_interval_valid(
-                interval.started_at,
-                interval.ended_at,
-                interval.complete,
-            ) && scope.is_some_and(|scope| {
-                scope.observed_through >= interval.ended_at && !digest_is_zero(scope.scope_digest)
+                inner_interval.started_at,
+                inner_interval.ended_at,
+                inner_interval.complete,
+            ) && scope.is_some_and(|item_scope| {
+                item_scope.observed_through >= inner_interval.ended_at
+                    && !digest_is_zero(item_scope.scope_digest)
             })
         });
-        let resource_matches = resource_digest.zip(scope).is_some_and(|(resource, scope)| {
-            scope.complete && scope.resource_digest == resource && scope.dependent_count == 0
-        });
+        let resource_matches = resource_digest
+            .zip(scope)
+            .is_some_and(|(resource, inner_scope)| {
+                inner_scope.complete
+                    && inner_scope.resource_digest == resource
+                    && inner_scope.dependent_count == 0
+            });
         let scope_valid = interval_valid && resource_matches;
         let index = resolved.source();
         let offer = resolved.offer();
         let publication_at = PriceInstant::parse(index.publication_timestamp()).ok();
         let publication_timestamp = publication_at.and_then(price_instant_unix_timestamp);
         let publication_resolved = publication_timestamp.is_some();
-        let interval_end = interval.map(|interval| interval.ended_at);
+        let interval_end = interval.map(|inner_interval| inner_interval.ended_at);
         let publication_not_after_interval = publication_timestamp
             .zip(interval_end)
             .is_some_and(|(publication, ended_at)| publication <= ended_at);
@@ -783,14 +789,15 @@ impl PriceEvidence {
             offer.product_family() == Some("Database Storage"),
             storage_offer
                 .is_some_and(|expected| expected.matches(offer.dimensions(), region.as_str())),
-            rate.is_some_and(|rate| {
+            rate.is_some_and(|item_rate| {
                 resolved_rate.term_type() == "OnDemand"
-                    && resolved_rate.effective_interval().starts_at().date() == rate.rate_date()
+                    && resolved_rate.effective_interval().starts_at().date()
+                        == item_rate.rate_date()
                     && effective_date_not_after_source(
                         (
-                            rate.rate_date().year(),
-                            rate.rate_date().month(),
-                            rate.rate_date().day(),
+                            item_rate.rate_date().year(),
+                            item_rate.rate_date().month(),
+                            item_rate.rate_date().day(),
                         ),
                         (
                             index.source_date().year(),
@@ -799,15 +806,17 @@ impl PriceEvidence {
                         ),
                     )
             }),
-            rate.is_some_and(|rate| rate.unit() == Unit::GBMonth),
-            rate.is_some_and(|rate| rate.amount().currency() == Currency::USD),
+            rate.is_some_and(|item_rate| item_rate.unit() == Unit::GBMonth),
+            rate.is_some_and(|item_rate| item_rate.amount().currency() == Currency::USD),
         );
         let source_date_within_interval = interval_end
             .is_some_and(|ended_at| date_is_at_or_before_interval(index.source_date(), ended_at));
-        let rate_date_within_interval = rate.zip(interval_end).is_some_and(|(rate, ended_at)| {
-            date_is_at_or_before_interval(rate.rate_date(), ended_at)
-        });
-        let scaled_usd = rate.map(|rate| rate.amount().scaled_units());
+        let rate_date_within_interval =
+            rate.zip(interval_end)
+                .is_some_and(|(inner_rate, ended_at)| {
+                    date_is_at_or_before_interval(inner_rate.rate_date(), ended_at)
+                });
+        let scaled_usd = rate.map(|inner_rate| inner_rate.amount().scaled_units());
         let scaled_usd_exact = scaled_usd.is_some_and(flux_core::scaled_usd_is_exact);
         let admission = PriceAdmissionFacts {
             resource_present: resource_digest.is_some(),
@@ -831,21 +840,21 @@ impl PriceEvidence {
             rate_date_within_interval,
             scaled_usd_exact,
         };
-        let resource_digest = resource_digest?;
-        let storage_type = storage_type?;
-        let database_engine = database_engine?;
-        let deployment = deployment?;
-        let scope = scope?;
+        let resolved_resource_digest = resource_digest?;
+        let resolved_storage_type = storage_type?;
+        let resolved_database_engine = database_engine?;
+        let resolved_deployment = deployment?;
+        let resolved_scope = scope?;
         if !price_admission_admitted(admission) {
             return None;
         }
-        let rate = rate?;
-        let effective_at = effective_at?;
-        let scaled_usd = scaled_usd?;
-        let usd_micros_per_unit = scaled_usd / 10_000;
+        let resolved_rate_2 = rate?;
+        let resolved_effective_at = effective_at?;
+        let resolved_scaled_usd = scaled_usd?;
+        let usd_micros_per_unit = resolved_scaled_usd / 10_000;
         price_evidence_if_admitted(
             admission,
-            resource_digest,
+            resolved_resource_digest,
             expected_region,
             *index.source_sha256(),
             (
@@ -854,16 +863,16 @@ impl PriceEvidence {
                 index.source_date().day(),
             ),
             (
-                rate.rate_date().year(),
-                rate.rate_date().month(),
-                rate.rate_date().day(),
+                resolved_rate_2.rate_date().year(),
+                resolved_rate_2.rate_date().month(),
+                resolved_rate_2.rate_date().day(),
             ),
-            effective_at,
+            resolved_effective_at,
             effective_until,
-            storage_type,
-            database_engine,
-            deployment,
-            scope.scope_digest,
+            resolved_storage_type,
+            resolved_database_engine,
+            resolved_deployment,
+            resolved_scope.scope_digest,
             usd_micros_per_unit,
         )
     }
@@ -873,8 +882,10 @@ impl PriceEvidence {
 fn price_instant_unix_timestamp(instant: PriceInstant) -> Option<i64> {
     let date = instant.date();
     let month = time::Month::try_from(date.month()).ok()?;
-    let date = time::Date::from_calendar_date(i32::from(date.year()), month, date.day()).ok()?;
-    date.midnight()
+    let converted_date =
+        time::Date::from_calendar_date(i32::from(date.year()), month, date.day()).ok()?;
+    converted_date
+        .midnight()
         .assume_utc()
         .unix_timestamp()
         .checked_add(i64::from(instant.second_of_day()))
@@ -966,6 +977,7 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn source_digest(self) -> [u8; 32] {
         self.source_digest
     }
@@ -984,10 +996,12 @@ impl PriceEvidence {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn resource_digest(self) -> [u8; 32] {
         self.resource_digest
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn region_digest(self) -> [u8; 32] {
         self.region_digest
     }
@@ -995,6 +1009,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == self.scope_digest_spec(),
     ))]
+    #[must_use]
     pub fn scope_digest(self) -> [u8; 32] {
         let result = self.scope_digest;
         #[cfg(inventory_verus)]
@@ -1044,19 +1059,23 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn source_date(self) -> (u16, u8, u8) {
         self.source_date
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn effective_date(self) -> (u16, u8, u8) {
         self.effective_date
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn effective_at(self) -> i64 {
         self.effective_at
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn effective_until(self) -> Option<i64> {
         self.effective_until
     }
@@ -1074,18 +1093,22 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn currency(self) -> [u8; 3] {
         self.currency
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn storage_type(self) -> StorageType {
         self.storage_type
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn database_engine(self) -> DatabaseEngine {
         self.database_engine
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn deployment(self) -> Deployment {
         self.deployment
     }
@@ -1103,10 +1126,12 @@ impl PriceEvidence {
         result
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn unit(self) -> PriceUnit {
         self.unit
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn usd_micros_per_unit(self) -> Option<i128> {
         self.usd_micros_per_unit
     }
@@ -1115,6 +1140,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == resource_bound_spec(self, evidence),
     ))]
+    #[must_use]
     pub fn resource_bound_to(self, evidence: RdsEvidence) -> bool {
         let result = match evidence.resource_digest {
             Some(digest) => array_equals(digest, self.resource_digest),
@@ -1134,6 +1160,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == region_bound_spec(self, evidence),
     ))]
+    #[must_use]
     pub fn region_bound_to(self, evidence: RdsEvidence) -> bool {
         let result = match evidence.region_digest {
             Some(digest) => array_equals(digest, self.region_digest),
@@ -1179,6 +1206,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == scope_bound_spec(self, evidence),
     ))]
+    #[must_use]
     pub fn exact_scope_bound_to(self, evidence: RdsEvidence) -> bool {
         match evidence.dependency_scope {
             Some(scope) => {
@@ -1205,6 +1233,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == self.effective_at_observation_spec(observed_at),
     ))]
+    #[must_use]
     pub fn effective_at_observation(self, observed_at: i64) -> bool {
         self.effective_at <= observed_at
             && match self.effective_until {
@@ -1216,6 +1245,7 @@ impl PriceEvidence {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == quote_metadata_valid_spec(self),
     ))]
+    #[must_use]
     pub fn quote_metadata_valid(self) -> bool {
         let identity_valid = self.identity_verified_for_verus();
         let currency = self.currency_for_verus();
@@ -1604,7 +1634,7 @@ verus! {
 ))]
 pub(crate) fn effective_interval_covers_observation(end: Option<i64>, observation: i64) -> bool {
     match end {
-        Some(end) => observation < end,
+        Some(present_end) => observation < present_end,
         None => true,
     }
 }
@@ -1701,6 +1731,7 @@ pub enum Classification {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == classify_trusted_price_evidence_spec(evidence, price),
 ))]
+#[must_use]
 pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classification {
     match evidence.kind {
         ResourceKind::TemporaryRdsClone => {}
@@ -2260,7 +2291,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::MissingRetentionObservation);
     };
-    let Some(price) = price else {
+    let Some(present_price) = price else {
         #[cfg(inventory_verus)]
         proof! {
             assert(evidence.kind == ResourceKind::TemporaryRdsClone);
@@ -2296,17 +2327,18 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::MissingPrice);
     };
-    let quote_valid = price.quote_metadata_valid();
-    let resource_bound = price.resource_bound_to(evidence);
-    let region_bound = price.region_bound_to(evidence);
-    let exact_scope_bound_result = price.exact_scope_bound_to(evidence);
+    let quote_valid = present_price.quote_metadata_valid();
+    let resource_bound = present_price.resource_bound_to(evidence);
+    let region_bound = present_price.region_bound_to(evidence);
+    let exact_scope_bound_result = present_price.exact_scope_bound_to(evidence);
     let exact_scope_bound = exact_scope_bound_result;
-    let price_storage_type_matches = storage_type_eq(price.storage_type, storage_type);
-    let price_effective_at_observation = price.effective_at_observation(interval.ended_at);
+    let price_storage_type_matches = storage_type_eq(present_price.storage_type, storage_type);
+    let price_effective_at_observation = present_price.effective_at_observation(interval.ended_at);
     let price_scope_matches = exact_scope_bound;
     let price_engine_matches =
-        database_engine_matches(evidence.database_engine, price.database_engine);
-    let price_deployment_matches = deployment_matches(evidence.deployment, price.deployment);
+        database_engine_matches(evidence.database_engine, present_price.database_engine);
+    let price_deployment_matches =
+        deployment_matches(evidence.deployment, present_price.deployment);
     #[cfg(inventory_verus)]
     proof! {
         assert(quote_valid == quote_metadata_valid_spec(price));
@@ -2413,7 +2445,7 @@ pub fn classify(evidence: RdsEvidence, price: Option<PriceEvidence>) -> Classifi
         }
         return Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch);
     }
-    let Some(rate) = price.usd_micros_per_unit else {
+    let Some(rate) = present_price.usd_micros_per_unit else {
         #[cfg(inventory_verus)]
         proof! {
             let result = Classification::NotAssessed(NotAssessedReason::MissingPrice);
@@ -2486,6 +2518,7 @@ pub struct AssessmentInput {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_batch(inputs: &[AssessmentInput]) -> Vec<AssessmentItem> {
     super::live_consumer::collect_bindings(
         inputs,
@@ -2536,6 +2569,7 @@ impl ConsumerAssessment {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
     let items = assess_batch(inputs);
     let mut publication = Vec::new();
@@ -2549,6 +2583,7 @@ pub fn project_consumer(inputs: &[AssessmentInput]) -> ConsumerAssessment {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_resolved_observation(
     evidence: RdsEvidence,
     region: &Region,

@@ -25,12 +25,12 @@ pub(super) fn request_headers<'a>(lines: impl Iterator<Item = &'a str>) -> Resul
         let Some((name, value)) = line.split_once(':') else {
             anyhow::bail!("proxy request header is malformed");
         };
-        let name = HeaderName::from_bytes(name.trim().as_bytes())?;
-        if hop_by_hop(&name) {
+        let trimmed_name = HeaderName::from_bytes(name.trim().as_bytes())?;
+        if hop_by_hop(&trimmed_name) {
             continue;
         }
-        let value = HeaderValue::from_bytes(value.trim().as_bytes())?;
-        headers.append(name, value);
+        let trimmed_value = HeaderValue::from_bytes(value.trim().as_bytes())?;
+        headers.append(trimmed_name, trimmed_value);
     }
     Ok(headers)
 }

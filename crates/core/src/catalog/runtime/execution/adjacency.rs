@@ -20,11 +20,11 @@ impl<T: Copy + Ord> Adjacency<T> {
         ranges.try_reserve_exact(count)?;
         let mut entries = Vec::new();
         entries.try_reserve_exact(rows.len())?;
-        let mut rows = rows.into_iter().peekable();
+        let mut rows_iter = rows.into_iter().peekable();
         for key in 0..count {
             let start = entries.len();
-            while rows.peek().is_some_and(|row| row.0 == key) {
-                if let Some((_, entry)) = rows.next() {
+            while rows_iter.peek().is_some_and(|row| row.0 == key) {
+                if let Some((_, entry)) = rows_iter.next() {
                     entries.push(entry);
                 }
             }
@@ -34,7 +34,7 @@ impl<T: Copy + Ord> Adjacency<T> {
     }
 
     pub(super) fn get(&self, key: Option<usize>) -> &[T] {
-        key.and_then(|key| self.ranges.get(key))
+        key.and_then(|item_key| self.ranges.get(item_key))
             .and_then(|range| self.entries.get(range.clone()))
             .unwrap_or(&[])
     }

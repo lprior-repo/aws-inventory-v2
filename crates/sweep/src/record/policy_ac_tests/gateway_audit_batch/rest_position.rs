@@ -68,14 +68,14 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
                 Some(ValueRef::Text(value)) => Some(value),
                 _ => return Err("position must be a string".into()),
             };
-            if let Some(position) = position {
-                if position == format!("middle-{api}") {
+            if let Some(present_position) = position {
+                if present_position == format!("middle-{api}") {
                     phase = 2;
                     middle_pages = middle_pages.checked_add(1).ok_or("middle count overflow")?;
                     json!({"item":[{"id":"shared","path":"/"}],"position":format!("terminal-{api}")})
                 } else {
                     assert_eq!(
-                        position,
+                        present_position,
                         format!("terminal-{api}"),
                         "cursor crossed API owners"
                     );
@@ -112,8 +112,8 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
                 .ok_or("position field absent")?],
         )?;
         match position {
-            Some(ValueRef::Text(position)) => {
-                let expected_query = format!("position={position}");
+            Some(ValueRef::Text(text_position)) => {
+                let expected_query = format!("position={text_position}");
                 assert_eq!(wire.uri.query(), Some(expected_query.as_str()));
             }
             None => assert!(wire.uri.query().is_none()),
@@ -150,8 +150,11 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
             "empty terminal page must finish, empty first page must continue"
         );
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {

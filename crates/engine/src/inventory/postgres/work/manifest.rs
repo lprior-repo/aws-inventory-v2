@@ -83,7 +83,7 @@ impl PgStore {
             return Err(StoreError::Invalid("sweep partition mismatch"));
         }
         let expected_fingerprint = plan.authority_fingerprint();
-        if let Some(fingerprint) = fingerprint {
+        if let Some(present_fingerprint) = fingerprint {
             completion::validate_plan_start(&mut tx, sweep, account, plan).await?;
             if plan.planned_count() == 0 {
                 sqlx::query(
@@ -98,7 +98,7 @@ impl PgStore {
             }
             let expected_count = i64::try_from(plan.planned_count())
                 .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
-            if fingerprint.as_slice() != expected_fingerprint
+            if present_fingerprint.as_slice() != expected_fingerprint
                 || complete != Some(true)
                 || planned_count != Some(expected_count)
                 || mode.as_deref() != Some(plan.selection().mode().as_str())
@@ -143,18 +143,18 @@ impl PgStore {
         account: &str,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<(), StoreError> {
-        let account = AccountId::parse(account)?;
+        let parsed_account = AccountId::parse(account)?;
         let mut tx = self.pool.begin().await?;
         lease::lock(&mut tx).await?;
-        fleet::validate(&mut tx, guard, &account).await?;
-        let awaiting = accounts::awaiting_manifest(&mut tx, sweep, &account).await?;
+        fleet::validate(&mut tx, guard, &parsed_account).await?;
+        let awaiting = accounts::awaiting_manifest(&mut tx, sweep, &parsed_account).await?;
         let inserted = sqlx::query("INSERT INTO sweeps(sweep_id,account,started_at) VALUES($1,$2,$3) ON CONFLICT(sweep_id) DO NOTHING")
-            .bind(sweep.as_str()).bind(account.as_str()).bind(now()?)
+            .bind(sweep.as_str()).bind(parsed_account.as_str()).bind(now()?)
             .execute(&mut *tx).await?;
         if inserted.rows_affected() == 1 {
-            completion::record_legacy_plan_start(&mut tx, sweep, &account).await?;
+            completion::record_legacy_plan_start(&mut tx, sweep, &parsed_account).await?;
         } else {
-            completion::validate_legacy_plan_start(&mut tx, sweep, &account).await?;
+            completion::validate_legacy_plan_start(&mut tx, sweep, &parsed_account).await?;
         }
         if awaiting && inserted.rows_affected() == 1 {
             sqlx::query("SELECT pg_notify($1, '')")
@@ -314,7 +314,8 @@ pub(in crate::inventory::postgres) async fn record_memory_plan(
     if plan.selection().selected_accounts().first() != Some(account)
         || plan.catalog_digest() != registry.digest()
         || plan.encoded_scopes().iter().any(|scope| {
-            crate::inventory::decode_scope_key(scope).map_or(true, |scope| !registry.allows(&scope))
+            crate::inventory::decode_scope_key(scope)
+                .map_or(true, |item_scope| !registry.allows(&item_scope))
         })
     {
         return Err(StoreError::Invalid(
@@ -537,7 +538,7 @@ impl PgStore {
             .await?;
         let ids: Vec<_> = deferred.iter().map(|(sweep, _)| sweep.as_str()).collect();
         let owners: Vec<_> = deferred.iter().map(|(_, owner)| owner.as_str()).collect();
-        let ready = async |listener: &mut sqlx::postgres::PgListener| {
+        let ready = async |next_listener: &mut sqlx::postgres::PgListener| {
             sqlx::query_scalar::<_, i64>(
                 "SELECT p.ordinality - 1 FROM UNNEST($1::text[], $2::text[]) \
                  WITH ORDINALITY AS p(sweep_id, account, ordinality) \
@@ -545,7 +546,7 @@ impl PgStore {
             )
             .bind(&ids)
             .bind(&owners)
-            .fetch_optional(listener)
+            .fetch_optional(next_listener)
             .await
         };
         let mut index = ready(&mut listener).await?;
@@ -556,8 +557,8 @@ impl PgStore {
             index = ready(&mut listener).await?;
         }
         index
-            .map(|index| {
-                usize::try_from(index)
+            .map(|item_index| {
+                usize::try_from(item_index)
                     .map_err(|_| StoreError::Invalid("invalid deferred profile index"))
             })
             .transpose()

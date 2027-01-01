@@ -71,7 +71,7 @@ pub(super) fn render_list(
                 .find(|question| question.id_value(subject) == query.id().get());
             entries.push(query_summary(
                 &query,
-                question.map(|question| (subject, question)),
+                question.map(|item_question| (subject, item_question)),
             )?);
         }
     }
@@ -104,8 +104,8 @@ fn library_discovery(subject: Subject, question: Question, notes: Value) -> Valu
         "catalog_kind": subject.catalog_kind(),
         "question": question.documentation_for(subject).stable_name,
     });
-    if let (Some(object), Value::Object(notes)) = (discovery.as_object_mut(), notes) {
-        object.extend(notes);
+    if let (Some(object), Value::Object(object_notes)) = (discovery.as_object_mut(), notes) {
+        object.extend(object_notes);
     }
     discovery
 }

@@ -74,32 +74,41 @@ pub(super) fn walk(root: &Path, limits: Limits) -> io::Result<Vec<PathBuf>> {
     Ok(scanner.paths)
 }
 
-fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+fn checkout_root(root: &Path) -> io::Result<Option<PathBuf>> {
     let top = Command::new("git")
         .arg("-C")
         .arg(root)
         .args(["rev-parse", "--show-toplevel"])
         .output();
-    let top = match top {
-        Ok(top) => top,
+    let inner_top = match top {
+        Ok(resolved_top) => resolved_top,
         Err(error) if error.kind() == io::ErrorKind::NotFound && has_git_metadata(root) => {
             return Err(io::Error::other("Git is required to package this checkout"));
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
-    if !top.status.success() {
+    if !inner_top.status.success() {
         if has_git_metadata(root) {
             return Err(io::Error::other(format!(
                 "could not resolve Git checkout for package root: {}",
-                String::from_utf8_lossy(&top.stderr).trim()
+                String::from_utf8_lossy(&inner_top.stderr).trim()
             )));
         }
         return Ok(None);
     }
-    let stdout = top.stdout.strip_suffix(b"\n").unwrap_or(&top.stdout);
-    let top = git_path(stdout)?;
-    let top = fs::canonicalize(top)?;
+    let stdout = inner_top
+        .stdout
+        .strip_suffix(b"\n")
+        .unwrap_or(&inner_top.stdout);
+    let resolved_top = git_path(stdout)?;
+    fs::canonicalize(resolved_top).map(Some)
+}
+
+fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+    let Some(top) = checkout_root(root)? else {
+        return Ok(None);
+    };
     let root_prefix = root
         .strip_prefix(&top)
         .map_err(|_| io::Error::other("package root is outside its Git checkout"))?;
@@ -121,8 +130,8 @@ fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf
         .split(|byte| *byte == 0)
         .filter(|part| !part.is_empty())
     {
-        let source = git_path(source)?;
-        let Ok(relative) = source.strip_prefix(root_prefix) else {
+        let resolved_source = git_path(source)?;
+        let Ok(relative) = resolved_source.strip_prefix(root_prefix) else {
             continue;
         };
         add_checkout_file(
@@ -182,17 +191,17 @@ fn has_git_metadata(root: &Path) -> bool {
         let Some(git_dir) = pointer.trim().strip_prefix("gitdir:").map(str::trim) else {
             return false;
         };
-        let git_dir = Path::new(git_dir);
-        let git_dir = if git_dir.is_absolute() {
-            git_dir.to_path_buf()
+        let inner_git_dir = Path::new(git_dir);
+        let inner_git_dir_2 = if inner_git_dir.is_absolute() {
+            inner_git_dir.to_path_buf()
         } else {
-            ancestor.join(git_dir)
+            ancestor.join(inner_git_dir)
         };
-        git_dir.join("HEAD").is_file()
+        inner_git_dir_2.join("HEAD").is_file()
     })
 }
 
-fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+fn read_manifest(root: &Path, limits: &Limits) -> io::Result<Option<String>> {
     let manifest_path = root.join(MANIFEST_NAME);
     let manifest = match File::open(&manifest_path) {
         Ok(file) => {
@@ -229,6 +238,13 @@ fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBu
     if manifest.lines().any(|line| line.starts_with('#')) {
         return Ok(None);
     }
+    Ok(Some(manifest))
+}
+
+fn manifest_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+    let Some(manifest) = read_manifest(root, &limits)? else {
+        return Ok(None);
+    };
     let canonical_root = fs::canonicalize(root)?;
     let mut paths = Vec::new();
     let mut entries = 0usize;

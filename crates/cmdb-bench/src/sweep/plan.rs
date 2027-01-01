@@ -81,13 +81,13 @@ fn selected_paths(seeds: &Path, services: &[String]) -> Result<Vec<PathBuf>, Str
     let paths = std::fs::read_dir(seeds)
         .map_err(text)?
         .take(513)
-        .map(|entry| entry.map(|entry| entry.path()))
+        .map(|entry| entry.map(|item_entry| item_entry.path()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(text)?;
     if paths.len() > 512 {
         return Err("seed directory exceeds 512 entries".into());
     }
-    let mut paths = paths
+    let mut inner_paths = paths
         .into_iter()
         .filter(|path| {
             path.is_file()
@@ -101,8 +101,8 @@ fn selected_paths(seeds: &Path, services: &[String]) -> Result<Vec<PathBuf>, Str
                     }))
         })
         .collect::<Vec<_>>();
-    paths.sort();
-    Ok(paths)
+    inner_paths.sort();
+    Ok(inner_paths)
 }
 pub(crate) async fn seed(
     plan: &Plan,
@@ -126,9 +126,12 @@ pub(crate) async fn seed(
     execute_with(&seed, stack.credentials())
         .await
         .map_err(text)?;
-    let oracle = super::bounded::read(&oracle, super::bounded::REPORT_LIMIT).await?;
-    let matrix = super::bounded::read(&matrix, super::bounded::REPORT_LIMIT).await?;
-    Ok((oracle.lines().count(), matrix.lines().count()))
+    let resolved_oracle = super::bounded::read(&oracle, super::bounded::REPORT_LIMIT).await?;
+    let resolved_matrix = super::bounded::read(&matrix, super::bounded::REPORT_LIMIT).await?;
+    Ok((
+        resolved_oracle.lines().count(),
+        resolved_matrix.lines().count(),
+    ))
 }
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()

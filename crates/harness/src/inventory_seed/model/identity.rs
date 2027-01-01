@@ -56,9 +56,9 @@ pub(super) fn prepare(
             count,
         } => {
             let target = operation.operation.output()?;
-            let (list, element) = output::list_path(operation.service, target, list)?;
+            let (resolved_list, element) = output::list_path(operation.service, target, list)?;
             Ok(PreparedIdentity::ResponseList {
-                list,
+                list: resolved_list,
                 member: output::text_path(operation.service, element, member)?,
                 count: *count,
                 token: continuation(operation, target)?,

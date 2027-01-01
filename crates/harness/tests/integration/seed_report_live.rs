@@ -124,13 +124,13 @@ fn credentials(path: &Path) -> Result<Vec<(String, String)>> {
 }
 
 fn credential((key, value): (&str, &str)) -> Option<(String, String)> {
-    let key = match key.trim() {
+    let trimmed_key = match key.trim() {
         "aws_access_key_id" => "AWS_ACCESS_KEY_ID",
         "aws_secret_access_key" => "AWS_SECRET_ACCESS_KEY",
         "aws_session_token" => "AWS_SESSION_TOKEN",
         _ => return None,
     };
-    Some((key.into(), value.trim().into()))
+    Some((trimmed_key.into(), value.trim().into()))
 }
 
 fn counts(oracle: &str) -> BTreeMap<&str, usize> {

@@ -190,8 +190,13 @@ pub(crate) fn schema_graph(model: &OntologyModel, details: &InventoryDetails) ->
     for (index, relation) in model.relations.iter().enumerate() {
         let from = graph.index_of(&relation.from_kind);
         let to = graph.index_of(&relation.to_kind);
-        if let (Some(from), Some(to)) = (from, to)
-            && graph.add_relationship_edge(from, to, relation_label(relation), String::new())
+        if let (Some(present_from), Some(present_to)) = (from, to)
+            && graph.add_relationship_edge(
+                present_from,
+                present_to,
+                relation_label(relation),
+                String::new(),
+            )
         {
             relation_of_edge.push(index);
         }
@@ -301,10 +306,9 @@ pub(crate) fn link_caption(relation: &str) -> String {
         _ => {
             let words = relation.replace('_', " ").to_ascii_lowercase();
             let mut chars = words.chars();
-            chars
-                .next()
-                .map(|c| format!("{}{}", c.to_uppercase(), chars.as_str()))
-                .unwrap_or_default()
+            chars.next().map_or_else(String::new, |c| {
+                format!("{}{}", c.to_uppercase(), chars.as_str())
+            })
         }
     }
 }
@@ -470,11 +474,11 @@ pub(crate) fn sample_pairs(
     inventory_read::model::GraphNode,
     inventory_read::model::GraphNode,
 )> {
-    let Some(sample) = sample else {
+    let Some(present_sample) = sample else {
         return Vec::new();
     };
     let mut seen = std::collections::BTreeSet::new();
-    sample
+    present_sample
         .pairs
         .iter()
         .filter(|(from, to)| {
@@ -591,7 +595,7 @@ mod tests {
     }
 
     fn model(edges: &[(&str, &str, &str, &str)], counts: &[(&str, usize)]) -> OntologyModel {
-        let edges = edges.iter().map(|(from, relation, to, source)| {
+        let edges_iter = edges.iter().map(|(from, relation, to, source)| {
             (
                 from.to_string(),
                 relation.to_string(),
@@ -599,11 +603,11 @@ mod tests {
                 source.to_string(),
             )
         });
-        let counts: Vec<(String, usize)> = counts
+        let inner_counts: Vec<(String, usize)> = counts
             .iter()
             .map(|(kind, resources)| (kind.to_string(), *resources))
             .collect();
-        fold_ontology(edges, &counts, MAX_EDGES_SCANNED)
+        fold_ontology(edges_iter, &inner_counts, MAX_EDGES_SCANNED)
     }
 
     #[test]
@@ -761,21 +765,18 @@ mod tests {
         assert_eq!(label.as_deref(), Some("EC2 · Subnet\n1,234 resources"));
     }
 
-    #[test]
-    fn account_counts_use_classified_records_not_relationships_or_sample_sizes()
-    -> Result<(), &'static str> {
-        use crate::data::RecordClass;
-        use crate::ontology::model::inventory_by_kind;
-        use inventory_assessment::evidence::estate::{
-            EstateDisposition::*, EstateReason, EstateRecord,
-        };
+    use inventory_assessment::evidence::estate::EstateRecord;
 
-        let lambda = "AWS::Lambda::Function";
-        let version = "AWS::Lambda::Version";
-        let iam = "AWS::ApiOnly::IAMPolicyVersion";
-        let kms = "AWS::ApiOnly::KMSKeyPolicy";
-        let key = "AWS::KMS::Key";
-        let records: Vec<_> = [
+    fn account_records(
+        lambda: &str,
+        version: &str,
+        iam: &str,
+        kms: &str,
+        key: &str,
+    ) -> Vec<EstateRecord> {
+        use inventory_assessment::evidence::estate::{EstateDisposition::*, EstateReason};
+
+        [
             (lambda, Deployed, 1),
             (version, Excluded, 2_560),
             (iam, Excluded, 22),
@@ -798,7 +799,28 @@ mod tests {
                 evidence: Default::default(),
             })
         })
-        .collect();
+        .collect()
+    }
+
+    fn account_caption<'a>(graph: &'a DagGraph, kind: &str) -> Option<&'a str> {
+        graph
+            .index_of(kind)
+            .and_then(|i| graph.node(i))
+            .and_then(|node| node.label().split_once('\n'))
+            .map(|(_, count)| count)
+    }
+
+    #[test]
+    fn account_counts_use_classified_records_not_relationships_or_sample_sizes()
+    -> Result<(), &'static str> {
+        use crate::data::RecordClass;
+        use crate::ontology::model::inventory_by_kind;
+        let lambda = "AWS::Lambda::Function";
+        let version = "AWS::Lambda::Version";
+        let iam = "AWS::ApiOnly::IAMPolicyVersion";
+        let kms = "AWS::ApiOnly::KMSKeyPolicy";
+        let key = "AWS::KMS::Key";
+        let records = account_records(lambda, version, iam, kms, key);
         let (counts, details) = inventory_by_kind(&records, RecordClass::All);
         let edges = [
             version,
@@ -814,14 +836,7 @@ mod tests {
         .map(|kind| (kind.into(), "USES".into(), lambda.into(), "catalog".into()));
         let model = fold_ontology(edges, &counts, MAX_EDGES_SCANNED);
         let schema = schema_graph(&model, &details);
-        let caption = |kind: &str| {
-            schema
-                .graph
-                .index_of(kind)
-                .and_then(|i| schema.graph.node(i))
-                .and_then(|node| node.label().split_once('\n'))
-                .map(|(_, count)| count)
-        };
+        let caption = |kind: &str| account_caption(&schema.graph, kind);
         assert_eq!(caption(lambda), Some("1 resource"));
         assert_eq!(caption(version), Some("Metadata · 2,560"));
         assert_eq!(caption(iam), Some("Metadata · 22"));
@@ -855,16 +870,22 @@ mod tests {
             "Unknown",
             "Unreadable",
         ] {
-            let centered_caption = centered
-                .graph
-                .index_of(kind)
-                .and_then(|i| centered.graph.node(i))
-                .and_then(|node| node.label().split_once('\n'))
-                .map(|(_, count)| count);
+            let centered_caption = account_caption(&centered.graph, kind);
             assert_eq!(centered_caption, caption(kind), "{kind}");
         }
 
-        let (visible, details) = inventory_by_kind(&records, RecordClass::WithoutBenchmarks);
+        assert_filtered_account(&records, version, lambda)
+    }
+
+    fn assert_filtered_account(
+        records: &[EstateRecord],
+        version: &str,
+        lambda: &str,
+    ) -> Result<(), &'static str> {
+        use crate::data::RecordClass;
+        use crate::ontology::model::inventory_by_kind;
+
+        let (visible, next_details) = inventory_by_kind(records, RecordClass::WithoutBenchmarks);
         assert!(visible.is_empty());
         let filtered = fold_ontology(
             [(
@@ -877,30 +898,30 @@ mod tests {
             &visible,
             MAX_EDGES_SCANNED,
         );
-        let graph = schema_graph(&filtered, &details).graph;
+        let graph = schema_graph(&filtered, &next_details).graph;
         assert!(
             graph
                 .index_of(lambda)
                 .and_then(|i| graph.node(i))
                 .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
         );
-        let center = filtered
+        let next_center = filtered
             .kinds
             .iter()
             .find(|node| node.kind == lambda)
             .ok_or("missing center in filtered fixture")?;
-        let centered = centered_schema(
+        let next_centered = centered_schema(
             &filtered,
-            center,
+            next_center,
             &std::collections::BTreeSet::new(),
             None,
-            &details,
+            &next_details,
         );
         assert!(
-            centered
+            next_centered
                 .graph
                 .index_of(lambda)
-                .and_then(|i| centered.graph.node(i))
+                .and_then(|i| next_centered.graph.node(i))
                 .is_some_and(|node| node.label().ends_with("\nHidden by name filter"))
         );
         Ok(())
@@ -1006,18 +1027,16 @@ mod tests {
 
     fn relation_model(relations: &[(&str, &str, &str, usize)]) -> OntologyModel {
         let mut kinds: Vec<KindNode> = Vec::new();
-        for (from, _, to, _) in relations {
-            for kind in [from, to] {
-                if !kinds.iter().any(|node| node.kind == *kind) {
-                    kinds.push(KindNode {
-                        kind: kind.to_string(),
-                        service: service_name(kind),
-                        resources: 1,
-                    });
-                }
+        for kind in relations.iter().flat_map(|(from, _, to, _)| [from, to]) {
+            if !kinds.iter().any(|node| node.kind == *kind) {
+                kinds.push(KindNode {
+                    kind: kind.to_string(),
+                    service: service_name(kind),
+                    resources: 1,
+                });
             }
         }
-        let relations = relations
+        let inner_relations = relations
             .iter()
             .map(|(from, relation, to, count)| KindRelation {
                 from_kind: from.to_string(),
@@ -1029,7 +1048,7 @@ mod tests {
             .collect();
         OntologyModel {
             kinds,
-            relations,
+            relations: inner_relations,
             edges_scanned: 1,
             truncated: false,
             stopped_after_secs: None,

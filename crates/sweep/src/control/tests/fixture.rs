@@ -62,16 +62,16 @@ fn catalog_with(root: &Path, unused: bool) -> TestResult<Vec<u8>> {
     let embedded = overlay::embedded()?;
     let mut policies = Vec::new();
     for &(service, date, operations) in SERVICES {
-        let operations = if service == "sqs" && unused {
+        let inner_operations = if service == "sqs" && unused {
             &["ListQueues", "GetQueueAttributes", "GetQueueUrl"][..]
         } else if service == "sqs" {
             &["ListQueues", "GetQueueAttributes"][..]
         } else {
             operations
         };
-        crate::pinned_model::install(&source.join("models"), service, date, operations)
+        crate::pinned_model::install(&source.join("models"), service, date, inner_operations)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        policies.push(selected_policy(&embedded, service, operations)?);
+        policies.push(selected_policy(&embedded, service, inner_operations)?);
     }
     let checked = overlay::check_policies(
         &source,

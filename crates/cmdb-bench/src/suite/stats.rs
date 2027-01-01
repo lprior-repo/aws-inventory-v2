@@ -153,10 +153,8 @@ mod tests {
 
     #[test]
     fn distribution_matches_reference_at_quantile_cutoffs() {
-        for len in [1, 2, 19, 20, 21, 99, 100, 101, 257] {
-            let values: Vec<_> = (0..len)
-                .map(|index| ((index * 37 + len * 11) % 53) as u64)
-                .collect();
+        for len in [1_u64, 2, 19, 20, 21, 99, 100, 101, 257] {
+            let values: Vec<_> = (0..len).map(|index| (index * 37 + len * 11) % 53).collect();
             assert_eq!(
                 distribution(&values).unwrap(),
                 reference_distribution(&values).unwrap()

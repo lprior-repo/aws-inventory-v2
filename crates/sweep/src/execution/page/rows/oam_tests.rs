@@ -67,8 +67,8 @@ async fn oam_page_in_sweep(
         serde_json::json!({"Items":[{"Arn":sink,"Id":"00000000-0000-0000-0000-000000000001"}]})
     };
     let rows = oam_fixture::invoke_rows(catalog, plan, serde_json::json!({}), body).await?;
-    let home = RegionId::parse(home)?;
-    let account = AccountId::parse(account)?;
+    let parsed_home = RegionId::parse(home)?;
+    let parsed_account = AccountId::parse(account)?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     let observations = rows
         .iter()
@@ -76,21 +76,29 @@ async fn oam_page_in_sweep(
             observation(
                 catalog,
                 record::IdentityContext {
-                    account: &account,
-                    region: &home,
+                    account: &parsed_account,
+                    region: &parsed_home,
                 },
                 plan,
-                &Region::Regional(home.clone()),
+                &Region::Regional(parsed_home.clone()),
                 row.clone(),
                 &request,
                 &DiscoveryContext::default(),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let unresolved = references(catalog, plan, &home, &rows, &observations, &request, None)?;
+    let unresolved = references(
+        catalog,
+        plan,
+        &parsed_home,
+        &rows,
+        &observations,
+        &request,
+        None,
+    )?;
     let scope = ScopeKey::new(
-        account,
-        Region::Regional(home),
+        parsed_account,
+        Region::Regional(parsed_home),
         ServiceId::parse("oam")?,
         OperationId::parse(operation)?,
         None,

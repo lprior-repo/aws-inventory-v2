@@ -149,11 +149,12 @@ fn endpoint(value: &str) -> Result<(), ProbeError> {
 
 fn loopback(uri: &http::Uri) -> bool {
     uri.host().is_some_and(|host| {
-        let host = host
+        let inner_host = host
             .strip_prefix('[')
-            .and_then(|host| host.strip_suffix(']'))
+            .and_then(|item_host| item_host.strip_suffix(']'))
             .unwrap_or(host);
-        host.parse::<IpAddr>()
+        inner_host
+            .parse::<IpAddr>()
             .is_ok_and(|address| address.is_loopback())
     })
 }

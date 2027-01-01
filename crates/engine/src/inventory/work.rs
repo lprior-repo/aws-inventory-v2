@@ -28,6 +28,7 @@ impl SweepId {
         Ok(Self(Arc::from(value)))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -62,7 +63,7 @@ impl WorkSpec {
         {
             return Err(StoreError::Invalid("work token or bindings exceed bounds"));
         }
-        let bindings = if bindings.is_empty() {
+        let inner_bindings = if bindings.is_empty() {
             use inventory_core::record::{Record as CoreRecord, Value as CoreValue};
             let empty = CoreRecord::encode(&CoreValue::Map(std::collections::BTreeMap::new()))?;
             empty.into_bytes()
@@ -73,7 +74,7 @@ impl WorkSpec {
             sweep,
             scope,
             token,
-            bindings,
+            bindings: inner_bindings,
             context: bytes::Bytes::new(),
             scope_member: None,
             region_unavailable: false,
@@ -187,27 +188,35 @@ pub struct WorkLease {
 }
 
 impl WorkLease {
+    #[must_use]
     pub fn sweep(&self) -> &SweepId {
         &self.sweep
     }
+    #[must_use]
     pub fn scope(&self) -> &ScopeKey {
         &self.payload.scope
     }
+    #[must_use]
     pub fn generation(&self) -> i64 {
         self.generation
     }
+    #[must_use]
     pub fn token(&self) -> Option<&[u8]> {
         self.token.as_deref()
     }
+    #[must_use]
     pub fn bindings(&self) -> &[u8] {
         &self.payload.bindings
     }
+    #[must_use]
     pub fn context(&self) -> &[u8] {
         &self.payload.context
     }
+    #[must_use]
     pub fn pending_work(&self) -> Option<u64> {
         self.pending_work
     }
+    #[must_use]
     pub fn provisional_continuation(&self, token: Vec<u8>) -> Self {
         Self {
             token: Some(token.into()),

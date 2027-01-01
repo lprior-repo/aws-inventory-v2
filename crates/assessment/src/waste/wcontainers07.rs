@@ -9,6 +9,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::EmptyEcsCapacityProvider => "containers.empty_ecs_capacity_provider",
@@ -84,6 +85,7 @@ impl AccountRegionFindingLogs {
             .map_err(FindingLogError::Fact)
     }
 
+    #[must_use]
     pub fn scope_count(&self) -> usize {
         self.logs.len()
     }
@@ -149,6 +151,7 @@ pub const POLICY_TABLE: [Policy; 2] = [
 ];
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn policy(check: CheckId) -> &'static Policy {
     let [provider, ecr] = &POLICY_TABLE;
     match check {
@@ -462,6 +465,7 @@ mod flux_core;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
+#[must_use]
 pub fn classify(check: CheckId, subject: SubjectEvidence) -> Classification {
     match (check, subject.kind) {
         (CheckId::EmptyEcsCapacityProvider, SubjectKind::EcsCapacityProvider) => {

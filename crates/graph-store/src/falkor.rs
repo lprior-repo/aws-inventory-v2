@@ -51,12 +51,12 @@ impl FalkorDb {
         if graph.is_empty() || graph.len() > 128 || graph.chars().any(char::is_control) {
             return Err(GraphError::GraphName);
         }
-        let (client, endpoint) = endpoint::connect(endpoint)?;
+        let (client, resolved_endpoint) = endpoint::connect(endpoint)?;
         Ok(Self {
             client,
             graph: graph.to_owned(),
             requests: Semaphore::new(16),
-            endpoint,
+            endpoint: resolved_endpoint,
             session: Mutex::new(None),
         })
     }
@@ -87,8 +87,8 @@ impl FalkorDb {
         if query.len() > MAX_QUERY_BYTES {
             return Err(GraphError::QueryTooLarge);
         }
-        let deadline = deadline.min(deadline_after(Duration::from_secs(10))?);
-        timeout_at(deadline, self.execute(query, deadline))
+        let resolved_deadline = deadline.min(deadline_after(Duration::from_secs(10))?);
+        timeout_at(resolved_deadline, self.execute(query, resolved_deadline))
             .await
             .map_err(|_| GraphError::Timeout)?
     }

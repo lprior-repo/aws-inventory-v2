@@ -319,14 +319,21 @@ fn credential_provider_throttle_is_not_a_generic_transient_failure() {
         super::CREDENTIAL_PROVIDER_THROTTLED,
     ));
     let refresh = CredentialsError::provider_error(std::io::Error::other("refresh failed"));
-    let throttled = SdkError::<TestModeledError, HttpResponse>::construction_failure(throttled);
-    let refresh = SdkError::<TestModeledError, HttpResponse>::construction_failure(refresh);
-    let throttled = super::map_sdk_error(&throttled);
-    let refresh = super::map_sdk_error(&refresh);
-    assert_eq!(throttled.kind, SdkErrorKind::Throttled);
-    assert!(matches!(throttled.into_api_error(), ApiError::Throttled(_)));
-    assert_eq!(refresh.kind, SdkErrorKind::Transient);
-    assert!(matches!(refresh.into_api_error(), ApiError::Transient(_)));
+    let inner_throttled =
+        SdkError::<TestModeledError, HttpResponse>::construction_failure(throttled);
+    let inner_refresh = SdkError::<TestModeledError, HttpResponse>::construction_failure(refresh);
+    let inner_throttled_2 = super::map_sdk_error(&inner_throttled);
+    let inner_refresh_2 = super::map_sdk_error(&inner_refresh);
+    assert_eq!(inner_throttled_2.kind, SdkErrorKind::Throttled);
+    assert!(matches!(
+        inner_throttled_2.into_api_error(),
+        ApiError::Throttled(_)
+    ));
+    assert_eq!(inner_refresh_2.kind, SdkErrorKind::Transient);
+    assert!(matches!(
+        inner_refresh_2.into_api_error(),
+        ApiError::Transient(_)
+    ));
 }
 
 #[test]

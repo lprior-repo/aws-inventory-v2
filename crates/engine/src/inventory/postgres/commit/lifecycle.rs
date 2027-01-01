@@ -54,9 +54,9 @@ impl<'a> Transitions<'a> {
             child_scopes: Vec::new(),
             child_unavailable: Vec::new(),
         };
-        for (index, (input, terminal)) in prepared.inputs.iter().zip(terminal).enumerate() {
+        for (index, (input, current_terminal)) in prepared.inputs.iter().zip(terminal).enumerate() {
             let lease = input.item.lease();
-            if terminal {
+            if current_terminal {
                 transitions.terminal_sweeps.push(lease.sweep().as_str());
                 transitions.terminal_scopes.push(input.scope.as_slice());
                 transitions.candidates.insert(

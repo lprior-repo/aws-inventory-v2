@@ -135,11 +135,11 @@ fn append_binds_one_directed_provenance_edge_without_clearing() -> TestResult {
     };
     let query = append_edges(&key, &[edge])?;
     let owner = crate::encoding::digest(&key)?;
-    let target = crate::encoding::digest(&target)?;
+    let resolved_target = crate::encoding::digest(&target)?;
     assert_eq!(
         query,
         format!(
-            "CYPHER key='{owner}' rows=[{{source:'{target}',target:'{owner}',relation:'attached',provenance:'fixture'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`attached` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged RETURN owner.key, expected, merged"
+            "CYPHER key='{owner}' rows=[{{source:'{resolved_target}',target:'{owner}',relation:'attached',provenance:'fixture'}}] MATCH (owner:Resource {{key:$key}}) UNWIND $rows AS row OPTIONAL MATCH (s:Resource {{key:row.source}}) OPTIONAL MATCH (t:Resource {{key:row.target}}) FOREACH (_ IN CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN [1] ELSE [] END | MERGE (s)-[:`attached` {{relation:row.relation,provenance:row.provenance}}]->(t)) WITH owner, count(row) AS expected, sum(CASE WHEN s IS NOT NULL AND t IS NOT NULL THEN 1 ELSE 0 END) AS merged RETURN owner.key, expected, merged"
         )
     );
     Ok(())

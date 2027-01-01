@@ -75,9 +75,9 @@ pub(super) async fn seeded(
     let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
-    let sweep = SweepId::new(sweep.to_owned())?;
-    let owner = seed_sweep(&store, compiled, &catalog, &sweep).await?;
-    Ok((database, store, owner, sweep))
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
+    let owner = seed_sweep(&store, compiled, &catalog, &owned_sweep).await?;
+    Ok((database, store, owner, owned_sweep))
 }
 
 pub(super) async fn seed_sweep(
@@ -160,19 +160,17 @@ pub(super) async fn xml(
     tags: Option<&[(&str, &str)]>,
     marker: Option<&str>,
 ) -> TestResult<call::DecodedResponse> {
-    let pairs = tags
-        .map(|pairs| {
-            format!(
-                "<Tags>{}</Tags>",
-                pairs
-                    .iter()
-                    .map(|(key, value)| format!(
-                        "<member><Key>{key}</Key><Value>{value}</Value></member>"
-                    ))
-                    .collect::<String>()
-            )
-        })
-        .unwrap_or_default();
+    let pairs = tags.map_or_else(String::new, |pairs| {
+        format!(
+            "<Tags>{}</Tags>",
+            pairs
+                .iter()
+                .map(|(key, value)| format!(
+                    "<member><Key>{key}</Key><Value>{value}</Value></member>"
+                ))
+                .collect::<String>()
+        )
+    });
     let token = marker.map_or_else(
         || "<IsTruncated>false</IsTruncated>".to_owned(),
         |token| format!("<IsTruncated>true</IsTruncated><Marker>{token}</Marker>"),

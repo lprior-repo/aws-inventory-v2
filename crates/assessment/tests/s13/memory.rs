@@ -124,32 +124,32 @@ async fn compare_normal_and_replay(
         inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&normal_catalog)?;
     let replay_runtime =
         inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&replay_catalog)?;
-    let normal = PgStore::open(&normal_url, config, &normal_runtime).await?;
-    let replay = PgStore::open(&replay_url, config, &replay_runtime).await?;
+    let resolved_normal = PgStore::open(&normal_url, config, &normal_runtime).await?;
+    let resolved_replay = PgStore::open(&replay_url, config, &replay_runtime).await?;
     let normal_pool = sqlx::PgPool::connect(normal_fixture_url).await?;
     let replay_pool = sqlx::PgPool::connect(replay_fixture_url).await?;
     assert_durable_inventory_parity(&normal_pool, &replay_pool).await?;
     assert_causal_inventory(&normal_pool, account, sweep).await?;
     assert_causal_inventory(&replay_pool, account, sweep).await?;
     let [normal_revisions, replay_revisions] = [
-        assert_projection_changes(&normal, account, false).await?,
-        assert_projection_changes(&replay, account, false).await?,
+        assert_projection_changes(&resolved_normal, account, false).await?,
+        assert_projection_changes(&resolved_replay, account, false).await?,
     ];
     assert_eq!(
-        normal.sweep_summary(sweep).await?,
-        replay.sweep_summary(sweep).await?
+        resolved_normal.sweep_summary(sweep).await?,
+        resolved_replay.sweep_summary(sweep).await?
     );
     retirement::assert_after_reopen(
         [
-            (&normal, &normal_pool, normal_revisions),
-            (&replay, &replay_pool, replay_revisions),
+            (&resolved_normal, &normal_pool, normal_revisions),
+            (&resolved_replay, &replay_pool, replay_revisions),
         ],
         account,
         sweep,
     )
     .await?;
-    normal.close().await;
-    replay.close().await;
+    resolved_normal.close().await;
+    resolved_replay.close().await;
     normal_pool.close().await;
     replay_pool.close().await;
     Ok(())
@@ -236,14 +236,14 @@ async fn write_normal_dataset(store: &PgStore, account: &AccountId, sweep: &Swee
             None,
         ))
         .await?;
-    let root_lease = store
+    let next_root_lease = store
         .claim(sweep, 1_400, 5_000)
         .await?
         .ok_or("normal writer did not claim the second root continuation")?;
-    assert_eq!(root_lease.generation(), 3);
-    assert_eq!(root_lease.token(), Some(b"root-next-again".as_slice()));
+    assert_eq!(next_root_lease.generation(), 3);
+    assert_eq!(next_root_lease.token(), Some(b"root-next-again".as_slice()));
     store
-        .commit_page(inventory_page(account, root_lease)?)
+        .commit_page(inventory_page(account, next_root_lease)?)
         .await?;
     store
         .commit_page(terminal_page(child_lease, 1_600, None))
@@ -316,14 +316,14 @@ async fn inventory_trace(
             None,
         ))
         .await?;
-    let root_lease = memory
+    let next_root_lease = memory
         .claim(sweep, 1_400, 5_000)
         .await?
         .ok_or("memory replay did not claim the second root continuation")?;
-    assert_eq!(root_lease.generation(), 3);
-    assert_eq!(root_lease.token(), Some(b"root-next-again".as_slice()));
+    assert_eq!(next_root_lease.generation(), 3);
+    assert_eq!(next_root_lease.token(), Some(b"root-next-again".as_slice()));
     memory
-        .commit_page(inventory_page(account, root_lease)?)
+        .commit_page(inventory_page(account, next_root_lease)?)
         .await?;
     memory
         .commit_page(terminal_page(child_lease, 1_600, None))

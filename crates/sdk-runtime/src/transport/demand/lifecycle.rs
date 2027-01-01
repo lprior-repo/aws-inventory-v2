@@ -37,9 +37,9 @@ async fn foreground_setup_preserves_success_and_the_original_error() {
         tokio::time::sleep(Duration::from_secs(1)).await;
         Err::<(), _>(io::Error::from(ErrorKind::ConnectionRefused))
     }));
-    let (success, failure) = tokio::join!(success, failure);
-    assert!(matches!(success, Ok(42)));
-    assert!(matches!(failure, Err(e) if e.kind() == ErrorKind::ConnectionRefused));
+    let (inner_success, inner_failure) = tokio::join!(success, failure);
+    assert!(matches!(inner_success, Ok(42)));
+    assert!(matches!(inner_failure, Err(e) if e.kind() == ErrorKind::ConnectionRefused));
 }
 
 #[derive(Default)]
@@ -116,8 +116,8 @@ async fn detached_dial_does_not_repoll_setup_or_cancel_the_foreground_retry() {
     }));
     assert!(futures_util::poll!(&mut owner).is_pending());
     let interrupted = match detached.await {
-        Ok(mut spare) => matches!(
-            futures_util::poll!(&mut spare),
+        Ok(mut resolved_spare) => matches!(
+            futures_util::poll!(&mut resolved_spare),
             Poll::Ready(Err(e)) if e.kind() == ErrorKind::Interrupted
         ),
         Err(_) => false,

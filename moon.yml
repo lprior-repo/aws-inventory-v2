@@ -68,10 +68,27 @@ tasks:
       cache: true
     inputs: ['@group(workspace)']
   clippy:
-    command: [cargo, clippy, --locked, --workspace, --lib, --bins, --examples, --all-features, --no-deps, --, -D, warnings]
+    command: [cargo, clippy, --locked, --workspace, --all-targets, --all-features, --, -D, warnings]
     options:
       cache: true
+      runInCI: true
     inputs: ['@group(workspace)']
+  titania-staged:
+    command: [titania-check, tiger, --staged]
+    options:
+      cache: false
+      runInCI: false
+  tiger-tests:
+    command: [python3, '-B', scripts/lint-max/tiger/test_check.py]
+    inputs: ['scripts/lint-max/tiger/**/*']
+    options:
+      runInCI: true
+  tiger:
+    deps: [fmt, clippy, tiger-tests]
+    command: [python3, scripts/lint-max/tiger/check.py]
+    inputs: ['@group(workspace)', 'scripts/lint-max/tiger/**/*']
+    options:
+      runInCI: true
   test:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
   test-scope-failures:

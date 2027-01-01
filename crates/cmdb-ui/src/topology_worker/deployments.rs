@@ -63,7 +63,7 @@ impl Deployments {
         } else {
             "Trace unavailable · select a resource in the current deployed estate"
         };
-        let root = root.ok_or(missing)?;
+        let resolved_root = root.ok_or(missing)?;
         let goal = if to.is_some() {
             Goal::Directed(target.ok_or(missing)?)
         } else {
@@ -82,11 +82,11 @@ impl Deployments {
             search.insert(source, destination, index, &edge.label);
         }
         tokio::task::yield_now().await;
-        let trace = search.trace(root, limits);
+        let trace = search.trace(resolved_root, limits);
         tokio::task::yield_now().await;
         Ok(DeploymentTrace {
             snapshot: self,
-            root,
+            root: resolved_root,
             incoming: to.is_none(),
             trace,
         })

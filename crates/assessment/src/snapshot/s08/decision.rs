@@ -219,23 +219,29 @@ pub(crate) fn frame_identity<'file, 'directory>(
     if !complete_extent(end, input.bytes.len()) || input.directory_length > end {
         return Err(Extent);
     }
-    let frame = frame.ok_or(Missing)?;
-    if frame.kind != 0
-        || frame.version != 1
-        || frame.codec != 1
-        || frame.declared_digest.len() != 32
+    let resolved_frame = frame.ok_or(Missing)?;
+    if resolved_frame.kind != 0
+        || resolved_frame.version != 1
+        || resolved_frame.codec != 1
+        || resolved_frame.declared_digest.len() != 32
     {
         return Err(Frame);
     }
-    if frame.records != 1 {
+    if resolved_frame.records != 1 {
         return Err(Count);
     }
-    if frame.offset < input.directory_length || frame.length == 0 {
+    if resolved_frame.offset < input.directory_length || resolved_frame.length == 0 {
         return Err(Extent);
     }
-    let identity_end = frame.offset.checked_add(frame.length).ok_or(Extent)?;
-    let payload = input.bytes.get(frame.offset..identity_end).ok_or(Extent)?;
-    if frame.length > 68 {
+    let identity_end = resolved_frame
+        .offset
+        .checked_add(resolved_frame.length)
+        .ok_or(Extent)?;
+    let payload = input
+        .bytes
+        .get(resolved_frame.offset..identity_end)
+        .ok_or(Extent)?;
+    if resolved_frame.length > 68 {
         return Err(Payload);
     }
     #[cfg(inventory_verus)]
@@ -245,7 +251,7 @@ pub(crate) fn frame_identity<'file, 'directory>(
     Ok(FramedIdentity {
         input,
         last_frame_end: end,
-        frame,
+        frame: resolved_frame,
         payload,
     })
 }

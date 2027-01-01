@@ -13,8 +13,11 @@ fn same_function_name_in_distinct_regions_keeps_exact_role_paths_and_accounts() 
             ("Path", text(path)),
         ]))
     };
-    let function = |arn: &str, role: &str| {
-        Record::encode(&map([("FunctionArn", text(arn)), ("Role", text(role))]))
+    let function = |arn: &str, next_role: &str| {
+        Record::encode(&map([
+            ("FunctionArn", text(arn)),
+            ("Role", text(next_role)),
+        ]))
     };
     let west_target = role(ROLE_ARN, "engine", "/team/")?;
     let east_target = role(east_role, "events-worker", "/service-role/")?;
@@ -38,13 +41,13 @@ fn same_function_name_in_distinct_regions_keeps_exact_role_paths_and_accounts() 
     ];
     let edges = iam_edges(targets.into_iter().chain(functions), catalog);
     assert_eq!(edges.len(), 2);
-    for (region, id, role) in [
+    for (region, id, current_role) in [
         (REGION, FUNCTION_ARN, ROLE_ARN),
         ("us-east-1", east.as_str(), east_role),
     ] {
         assert!(edges.iter().any(|e| e.from.region == region
             && e.from.id == id
-            && e.to.id == role
+            && e.to.id == current_role
             && e.to.account == OWNER));
     }
     let wrong = function(FUNCTION_ARN, &other_role)?;

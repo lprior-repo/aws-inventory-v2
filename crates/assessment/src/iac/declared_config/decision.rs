@@ -147,6 +147,7 @@ pub(crate) fn dispatch_value<V, A, O, S>(
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (resource_type_nonempty && property_valid),
 ))]
+#[must_use]
 pub fn declaration_is_valid(resource_type_nonempty: bool, property_valid: bool) -> bool {
     resource_type_nonempty && property_valid
 }
@@ -155,6 +156,7 @@ pub fn declaration_is_valid(resource_type_nonempty: bool, property_valid: bool) 
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (depth >= max_depth),
 ))]
+#[must_use]
 pub fn depth_exceeded(depth: usize, max_depth: usize) -> bool {
     depth >= max_depth
 }
@@ -163,6 +165,7 @@ pub fn depth_exceeded(depth: usize, max_depth: usize) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == if !payload_supported { 0u8 } else if payload_is_null { 2u8 } else { 1u8 },
 ))]
+#[must_use]
 pub fn sensitive_state(payload_supported: bool, payload_is_null: bool) -> u8 {
     if !payload_supported {
         0

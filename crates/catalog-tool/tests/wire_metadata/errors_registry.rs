@@ -56,7 +56,9 @@ fn registry_ids_remain_registry_ordered_and_shared_field_names_resolve() -> Test
     let mut shapes = service.shapes()?;
     let input = shapes
         .find_map(|shape| match shape {
-            Ok(shape) if shape.name().ok() == Some("Input") => Some(Ok(shape)),
+            Ok(resolved_shape) if resolved_shape.name().ok() == Some("Input") => {
+                Some(Ok(resolved_shape))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })

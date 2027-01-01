@@ -57,8 +57,8 @@ impl PgStore {
         page: PageCommit,
         lease_ms: i64,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        let lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
-        self.commit(page, None, Some(lease_ms)).await
+        let resolved_lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
+        self.commit(page, None, Some(resolved_lease_ms)).await
     }
 
     async fn commit(
@@ -166,12 +166,12 @@ impl PgStore {
         pages: Vec<PageCommit>,
         lease_ms: i64,
     ) -> Result<Vec<(CommitResult, Option<WorkLease>)>, StoreError> {
-        let lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
+        let resolved_lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
         let batch: Vec<_> = pages
             .into_iter()
             .map(|page| BatchCommit {
                 page,
-                keep_ms: Some(lease_ms),
+                keep_ms: Some(resolved_lease_ms),
             })
             .collect();
         crate::inventory::batch::validate(&batch)?;
@@ -264,18 +264,19 @@ impl PgStore {
             return Ok(None);
         };
         pending.flush(tx).await?;
-        let outcomes = C::collect(outcomes)?;
+        let resolved_outcomes = C::collect(outcomes)?;
         if let Some(deferred) = held.deferred
             && !deferred.settle(tx).await?
         {
             plan.fallback();
             return Ok(None);
         }
-        Ok(Some(outcomes))
+        Ok(Some(resolved_outcomes))
     }
 }
 
 impl StoreError {
+    #[must_use]
     pub fn is_retryable_transaction_abort(&self) -> bool {
         let Self::Postgres(sqlx::Error::Database(error)) = self else {
             return false;
@@ -567,8 +568,8 @@ fn observe<'a>(
 ) -> Result<(), StoreError> {
     if facets::replace(&mut state.facets, context, observation, authority)? {
         state.facet_changed = true;
-        if let Some(authority) = authority {
-            grants::collect(context, observation, authority, grants)?;
+        if let Some(present_authority) = authority {
+            grants::collect(context, observation, present_authority, grants)?;
         }
     }
     Ok(())

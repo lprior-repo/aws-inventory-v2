@@ -59,33 +59,7 @@ pub(super) fn validate_continuity(
         let (lease, _) = live_input(item)?;
         let prior = kept.remove(lease.scope());
         if let Some(fence) = pending.next_if(|r| r.offset == offset) {
-            if fence.generation != lease.generation() {
-                return Err(StoreError::StaleLease);
-            }
-            match fence.change {
-                LeaseChange::Reclaim { previous, retained } => {
-                    if retained != prior.is_some()
-                        || previous < 0
-                        || fence.generation <= previous.saturating_add(i64::from(!retained))
-                        || prior.is_some_and(|(generation, _, token)| {
-                            generation != previous || token != lease.token()
-                        })
-                    {
-                        return Err(StoreError::StaleLease);
-                    }
-                }
-                LeaseChange::Renew {
-                    previous_until,
-                    until,
-                } => {
-                    if previous_until >= until
-                        || until != lease.lease_until_ms
-                        || prior != Some((fence.generation, previous_until, lease.token()))
-                    {
-                        return Err(StoreError::StaleLease);
-                    }
-                }
-            }
+            validate_fence(lease, fence, &prior)?;
         } else if let Some((generation, deadline, token)) = prior
             && (generation != lease.generation()
                 || deadline != lease.lease_until_ms
@@ -93,16 +67,19 @@ pub(super) fn validate_continuity(
         {
             return Err(StoreError::Invalid("memory shadow retained lease mismatch"));
         }
-        if let WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } = item
-            && !item.page.done
-            && let Some(keep) = item.keep_ms
+        if let WorkCommit::Page(page_item)
+        | WorkCommit::PageWithExpectedChildren {
+            item: page_item, ..
+        } = item
+            && !page_item.page.done
+            && let Some(keep) = page_item.keep_ms
         {
             kept.insert(
                 lease.scope(),
                 (
                     lease.generation(),
-                    kept_until(&item.page, keep)?,
-                    item.page.next_token.as_deref(),
+                    kept_until(&page_item.page, keep)?,
+                    page_item.page.next_token.as_deref(),
                 ),
             );
         }
@@ -114,6 +91,41 @@ pub(super) fn validate_continuity(
         return Err(StoreError::Invalid(
             "memory shadow trace omits retained continuation",
         ));
+    }
+    Ok(())
+}
+
+fn validate_fence(
+    lease: &WorkLease,
+    fence: &LeaseFence,
+    prior: &Option<(i64, i64, Option<&[u8]>)>,
+) -> Result<(), StoreError> {
+    if fence.generation != lease.generation() {
+        return Err(StoreError::StaleLease);
+    }
+    match fence.change {
+        LeaseChange::Reclaim { previous, retained } => {
+            if retained != prior.is_some()
+                || previous < 0
+                || fence.generation <= previous.saturating_add(i64::from(!retained))
+                || prior.is_some_and(|(generation, _, token)| {
+                    generation != previous || token != lease.token()
+                })
+            {
+                return Err(StoreError::StaleLease);
+            }
+        }
+        LeaseChange::Renew {
+            previous_until,
+            until,
+        } => {
+            if previous_until >= until
+                || until != lease.lease_until_ms
+                || *prior != Some((fence.generation, previous_until, lease.token()))
+            {
+                return Err(StoreError::StaleLease);
+            }
+        }
     }
     Ok(())
 }
@@ -218,10 +230,10 @@ pub(super) async fn acquire(
         .zip(work)
         .zip(input.scopes)
         .enumerate()
-        .map(|(index, ((row, work), scope))| {
+        .map(|(index, ((row, item_work), scope))| {
             let ordinal = usize::try_from(row.try_get::<i64, _>("ordinal")?)
                 .map_err(|_| StoreError::StaleLease)?;
-            let expected = work.lease();
+            let expected = item_work.lease();
             if ordinal.checked_sub(1) != Some(index)
                 || row.try_get::<&[u8], _>("scope_key")? != scope.as_slice()
                 || row.try_get::<i64, _>("generation")? != expected.generation()

@@ -40,9 +40,10 @@ pub async fn run_until_cancelled(
         runtime: tokio::runtime::Handle::current(),
         armed: true,
     };
+    #[cfg(not(test))]
     let server_millis = bounds.millis;
     #[cfg(test)]
-    let server_millis = reader.server_millis.unwrap_or(server_millis);
+    let server_millis = reader.server_millis.unwrap_or(bounds.millis);
     let result = tokio::select! {
         biased;
         () = &mut cancelled => Err(SqlError::Cancelled),
@@ -54,9 +55,9 @@ pub async fn run_until_cancelled(
         return result;
     }
     guard.armed = false;
-    let result = result?;
+    let resolved_result = result?;
     super::reader::close(connection).await?;
-    Ok(result)
+    Ok(resolved_result)
 }
 
 struct TerminateOnDrop<'a> {
@@ -122,13 +123,13 @@ async fn fetch(
     sql: &str,
     bounds: Bounds,
 ) -> Result<SqlResult, SqlError> {
-    let sql: Arc<str> = Arc::from(sql);
+    let converted_sql: Arc<str> = Arc::from(sql);
     let statement = connection
-        .prepare(sqlx::AssertSqlSafe(Arc::clone(&sql)).into_sql_str())
+        .prepare(sqlx::AssertSqlSafe(Arc::clone(&converted_sql)).into_sql_str())
         .await
         .map_err(query_error)?;
     let accumulator = Accumulator::new(bounds, statement.columns().iter().map(Column::name))?;
-    sqlx::query(sqlx::AssertSqlSafe(sql))
+    sqlx::query(sqlx::AssertSqlSafe(converted_sql))
         .fetch(connection)
         .map_err(query_error)
         .take(accumulator.fetch_limit())

@@ -35,7 +35,7 @@ fn main() -> Result<(), Failure> {
     let mut expected = None;
     for mode in ["legacy", "prepared_names", "prepared_ids"] {
         let actual = report(&catalog, mode, samples, rounds)?;
-        if expected.is_some_and(|expected| expected != actual) {
+        if expected.is_some_and(|item_expected| item_expected != actual) {
             return Err("benchmark modes performed unequal query or result work".into());
         }
         expected = Some(actual);
@@ -44,11 +44,13 @@ fn main() -> Result<(), Failure> {
 }
 
 fn argument(value: Option<&String>, default: usize, maximum: usize) -> Result<usize, Failure> {
-    let value = value.map_or(Ok(default), |value| value.parse::<usize>())?;
-    if value == 0 || value > maximum {
+    let parsed_value = value.map_or(Ok(default), |parsed_value_2| {
+        parsed_value_2.parse::<usize>()
+    })?;
+    if parsed_value == 0 || parsed_value > maximum {
         return Err("benchmark argument exceeds bound".into());
     }
-    Ok(value)
+    Ok(parsed_value)
 }
 
 fn read(path: &str) -> Result<Vec<u8>, Failure> {
@@ -69,7 +71,7 @@ fn sample(catalog: &RuntimeCatalog<'_>, mode: &str, rounds: usize) -> Result<Sam
     if mode == "legacy" {
         let index = legacy::ConsumerIndex::build(catalog)?;
         let build_ns = started.elapsed().as_nanos();
-        let started = Instant::now();
+        let next_started = Instant::now();
         let (queries, consumers) = names(catalog, rounds, |service, operation, branch| {
             black_box(
                 index
@@ -79,14 +81,14 @@ fn sample(catalog: &RuntimeCatalog<'_>, mode: &str, rounds: usize) -> Result<Sam
         })?;
         return Ok(Sample {
             build_ns,
-            query_ns: started.elapsed().as_nanos(),
+            query_ns: next_started.elapsed().as_nanos(),
             queries,
             consumers,
         });
     }
     let index = ExecutionIndex::build(catalog)?;
     let build_ns = started.elapsed().as_nanos();
-    let started = Instant::now();
+    let next_started = Instant::now();
     let (queries, consumers) = if mode == "prepared_ids" {
         by_id(&index, rounds)?
     } else {
@@ -100,7 +102,7 @@ fn sample(catalog: &RuntimeCatalog<'_>, mode: &str, rounds: usize) -> Result<Sam
     };
     Ok(Sample {
         build_ns,
-        query_ns: started.elapsed().as_nanos(),
+        query_ns: next_started.elapsed().as_nanos(),
         queries,
         consumers,
     })
@@ -123,7 +125,7 @@ fn names(
                 let count = lookup(
                     black_box(plan.service_name()),
                     black_box(plan.operation_name()),
-                    black_box(branch.map(|branch| branch.discriminator.as_str())),
+                    black_box(branch.map(|item_branch| item_branch.discriminator.as_str())),
                 );
                 queries = queries.checked_add(1).ok_or("query counter overflow")?;
                 consumers = consumers
@@ -165,7 +167,7 @@ fn report(
     let mut totals = None;
     for _ in 0..count {
         let sample = sample(catalog, mode, rounds)?;
-        if totals.is_some_and(|totals| totals != (sample.queries, sample.consumers)) {
+        if totals.is_some_and(|item_totals| item_totals != (sample.queries, sample.consumers)) {
             return Err("query work changed between samples".into());
         }
         totals = Some((sample.queries, sample.consumers));

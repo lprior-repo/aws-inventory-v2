@@ -73,7 +73,7 @@ impl Counts {
         let denied = FIELDS
             .iter()
             .filter(|key| key.starts_with("denied "))
-            .try_fold(0_u64, |sum, key| sum.checked_add(self.count(key)))
+            .try_fold(0_u64, |item_sum, key| item_sum.checked_add(self.count(key)))
             .ok_or(Error::CountMismatch)?;
         if denied != self.count("denied") {
             return Err(Error::CountMismatch);

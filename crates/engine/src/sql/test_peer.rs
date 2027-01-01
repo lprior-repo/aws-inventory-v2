@@ -77,12 +77,12 @@ async fn serve(mut stream: TcpStream, stall: Stall, notify: oneshot::Sender<()>)
     } else {
         let mut command = Command::Result;
         loop {
-            let tag = stream.read_u8().await?;
+            let resolved_tag = stream.read_u8().await?;
             let bytes = body(&mut stream).await?;
-            if tag == b'Q' && bytes == b"ROLLBACK\0" {
+            if resolved_tag == b'Q' && bytes == b"ROLLBACK\0" {
                 break;
             }
-            respond(&mut stream, tag, &bytes, &mut command).await?;
+            respond(&mut stream, resolved_tag, &bytes, &mut command).await?;
         }
     }
     notify

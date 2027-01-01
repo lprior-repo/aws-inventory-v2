@@ -12,7 +12,7 @@ async fn parent_detail(
     name: Option<&str>,
     at: i64,
 ) -> TestResult {
-    let sweep = SweepId::new(sweep.to_owned())?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
     let root = ScopeKey::new(
         AccountId::parse("123456789012")?,
         Region::parse("us-east-1")?,
@@ -22,11 +22,11 @@ async fn parent_detail(
     )?;
     crate::test_store::seed_planned(
         store,
-        &[WorkSpec::new(sweep.clone(), root, None, Vec::new())?],
+        &[WorkSpec::new(owned_sweep.clone(), root, None, Vec::new())?],
     )
     .await?;
     let root_lease = store
-        .claim(&sweep, at, 10_000)
+        .claim(&owned_sweep, at, 10_000)
         .await?
         .ok_or("portal root absent")?;
     let roots = vec![
@@ -38,12 +38,16 @@ async fn parent_detail(
         store,
         root_lease,
         roots,
-        vec![contextual_work(&sweep, ordinal, Some(parent.clone()))?],
+        vec![contextual_work(
+            &owned_sweep,
+            ordinal,
+            Some(parent.clone()),
+        )?],
         at.saturating_add(1),
     )
     .await?;
     let lease = store
-        .claim(&sweep, at.saturating_add(2), 10_000)
+        .claim(&owned_sweep, at.saturating_add(2), 10_000)
         .await?
         .ok_or("parent-owned detail absent")?;
     let precedence = match parent.id.as_str() {
@@ -52,8 +56,8 @@ async fn parent_detail(
         _ => return Err("unknown parent fixture".into()),
     };
     let observations = name
-        .map(|name| {
-            portal_observation(catalog, "GetPortal", PORTAL, name)
+        .map(|item_name| {
+            portal_observation(catalog, "GetPortal", PORTAL, item_name)
                 .map(|observation| observation.with_facet_precedence(precedence))
         })
         .transpose()?
@@ -107,7 +111,7 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     store.close().await;
     pool.close().await;
     let reopened = crate::test_store::open(&database).await?;
-    let pool = crate::test_store::reader(&database).await?;
+    let resolved_pool = crate::test_store::reader(&database).await?;
     persist(&reopened, &catalog, "ListPortals", surviving, 7).await?;
     assert!(
         crate::test_store::projection_resource(&reopened, &two)
@@ -117,10 +121,10 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     let child = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("independently owned child deleted")?;
-    assert_eq!(first_seen(&pool).await?, original_seen);
+    assert_eq!(first_seen(&resolved_pool).await?, original_seen);
     assert_eq!(child.name.as_deref(), Some("parent-two"));
     assert_eq!(
-        field(&state(&pool, &catalog).await?.0, 3)?,
+        field(&state(&resolved_pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-two".to_owned()))
     );
     assert_eq!(
@@ -129,22 +133,22 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         )
         .bind(PARENT_TWO)
         .bind(PORTAL)
-        .fetch_one(&pool)
+        .fetch_one(&resolved_pool)
         .await?,
         0
     );
     parent_detail(&reopened, &catalog, &two, "two-miss-once", 2, None, 8).await?;
     assert_eq!(
-        field(&state(&pool, &catalog).await?.0, 3)?,
+        field(&state(&resolved_pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-two".to_owned()))
     );
     parent_detail(&reopened, &catalog, &two, "two-miss-twice", 3, None, 10).await?;
-    let child = crate::test_store::projection_resource(&reopened, &key()?)
+    let resolved_child = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("surviving parent's child deleted")?;
-    assert_eq!(child.name.as_deref(), Some("parent-one"));
+    assert_eq!(resolved_child.name.as_deref(), Some("parent-one"));
     assert_eq!(
-        field(&state(&pool, &catalog).await?.0, 3)?,
+        field(&state(&resolved_pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-one".to_owned()))
     );
     parent_detail(&reopened, &catalog, &one, "one-miss-once", 4, None, 12).await?;
@@ -160,7 +164,7 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM resource_parents WHERE child_id=$1")
             .bind(PORTAL)
-            .fetch_one(&pool)
+            .fetch_one(&resolved_pool)
             .await?,
         0
     );
@@ -169,7 +173,7 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
             "SELECT count(*) FROM resource_scopes WHERE id=$1 AND missing_complete<2"
         )
         .bind(PORTAL)
-        .fetch_one(&pool)
+        .fetch_one(&resolved_pool)
         .await?,
         1
     );
@@ -181,11 +185,11 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
             .await?
             .is_none()
     );
-    let child = crate::test_store::projection_resource(&reopened, &key()?)
+    let resolved_projection = crate::test_store::projection_resource(&reopened, &key()?)
         .await?
         .ok_or("detached root-owned child deleted")?;
-    assert_eq!(first_seen(&pool).await?, original_seen);
-    assert_eq!(child.name.as_deref(), Some("root"));
+    assert_eq!(first_seen(&resolved_pool).await?, original_seen);
+    assert_eq!(resolved_projection.name.as_deref(), Some("root"));
     assert_eq!(
         crate::test_store::projection_resources(&reopened, None, 100)
             .await?
@@ -193,7 +197,7 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
         1
     );
     reopened.close().await;
-    pool.close().await;
+    resolved_pool.close().await;
     database.finish().await?;
     Ok(())
 }

@@ -486,12 +486,12 @@ fn active_counterexamples_are_not_eligible_and_never_have_guidance() {
         versioning: VersioningState::Unversioned,
         ..marker_ev(Some(1), Some(true))
     };
-    let result = assess(CheckId::ExpiredDeleteMarkers, unversioned, rates());
+    let next_result = assess(CheckId::ExpiredDeleteMarkers, unversioned, rates());
     assert_eq!(
-        result.outcome,
+        next_result.outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
-    assert_eq!(result.remediation, None);
+    assert_eq!(next_result.remediation, None);
 }
 
 #[test]

@@ -122,30 +122,30 @@ fn golden_hash(value: &Value, excluded: u16) -> SuiteResult<[u8; 32]> {
 fn golden_value(bytes: &mut Vec<u8>, value: &Value, excluded: u16, root: bool) -> SuiteResult {
     match value {
         Value::Null => bytes.push(0xf6),
-        Value::Bool(value) => bytes.push(if *value { 0xf5 } else { 0xf4 }),
-        Value::Int(value) => golden_int(bytes, *value)?,
-        Value::Float(value) => {
+        Value::Bool(bool_value) => bytes.push(if *bool_value { 0xf5 } else { 0xf4 }),
+        Value::Int(int_value) => golden_int(bytes, *int_value)?,
+        Value::Float(float_value) => {
             bytes.push(0xfb);
-            bytes.extend_from_slice(&value.bits().to_be_bytes());
+            bytes.extend_from_slice(&float_value.bits().to_be_bytes());
         }
-        Value::Text(value) => golden_bytes(bytes, 3, value.as_bytes())?,
-        Value::Bytes(value) => golden_bytes(bytes, 2, value)?,
-        Value::Time(value) => {
+        Value::Text(text_value) => golden_bytes(bytes, 3, text_value.as_bytes())?,
+        Value::Bytes(bytes_value) => golden_bytes(bytes, 2, bytes_value)?,
+        Value::Time(time_value) => {
             bytes.push(0xc1);
             bytes.push(0x82);
-            golden_int(bytes, value.seconds())?;
-            golden_uint(bytes, u64::from(value.nanoseconds()))?;
+            golden_int(bytes, time_value.seconds())?;
+            golden_uint(bytes, u64::from(time_value.nanoseconds()))?;
         }
         Value::List(values) => {
             bytes.push(0x9f);
-            for value in values {
-                golden_value(bytes, value, 0, false)?;
+            for current_value in values {
+                golden_value(bytes, current_value, 0, false)?;
             }
             bytes.push(0xff);
         }
         Value::Map(values) => {
             bytes.push(0xbf);
-            for (key, value) in values {
+            for (key, current_value) in values {
                 if root && matches!(key, Key::Field(id) if id.value() <= u32::from(excluded)) {
                     continue;
                 }
@@ -153,7 +153,7 @@ fn golden_value(bytes: &mut Vec<u8>, value: &Value, excluded: u16, root: bool) -
                     Key::Field(id) => golden_uint(bytes, u64::from(id.value()))?,
                     Key::Name(name) => golden_bytes(bytes, 3, name.as_bytes())?,
                 }
-                golden_value(bytes, value, 0, false)?;
+                golden_value(bytes, current_value, 0, false)?;
             }
             bytes.push(0xff);
         }
@@ -251,7 +251,7 @@ pub(super) fn lookup(
     let Value::Map(expected) = &fixture.value else {
         return Err("lookup fixture is not a map".into());
     };
-    let expected = expected.get(&Key::Field(id));
+    let inner_expected = expected.get(&Key::Field(id));
     let mut observation = measure(
         2048,
         0,
@@ -259,7 +259,7 @@ pub(super) fn lookup(
         |actual| {
             let owned = actual.map(|value| value.to_value()).transpose()?;
             ensure(
-                owned.as_ref() == expected,
+                owned.as_ref() == inner_expected,
                 "record field lookup differs from owned map",
             )?;
             Ok(1)

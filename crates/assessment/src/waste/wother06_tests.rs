@@ -94,10 +94,10 @@ fn view_for<'a>(
                 .iter()
                 .find(|finding| finding.subject_key() == key.id.as_str().as_bytes());
             let eligibility = finding
-                .map(|finding| finding.envelope().context().eligibility())
+                .map(|item_finding| item_finding.envelope().context().eligibility())
                 .unwrap_or(Eligibility::Eligible);
             let source = finding
-                .map(|finding| finding.evidence_source())
+                .map(|item_finding| item_finding.evidence_source())
                 .unwrap_or(SOURCE);
             ResourceCoverageEvidence::new(key, eligibility, true, source)
         })
@@ -938,10 +938,10 @@ fn partial_window_is_missing_interval() {
         classify(MQ, e),
         Classification::NotAssessed(NotAssessedReason::MissingInterval)
     );
-    let mut e = docdb_idle();
-    e.observed_days = 29;
+    let mut next_e = docdb_idle();
+    next_e.observed_days = 29;
     assert_eq!(
-        classify(DOCDB, e),
+        classify(DOCDB, next_e),
         Classification::NotAssessed(NotAssessedReason::MissingInterval)
     );
 }
@@ -965,12 +965,12 @@ fn wrong_metric_identity_is_not_assessed() {
         classify(MQ, wrong_metric),
         Classification::NotAssessed(NotAssessedReason::WrongSignal),
     );
-    let wrong_metric = Evidence {
+    let next_wrong_metric = Evidence {
         metric: MetricId::AmazonMqCurrentConnectionsMaximum,
         ..docdb_idle()
     };
     assert_eq!(
-        classify(DOCDB, wrong_metric),
+        classify(DOCDB, next_wrong_metric),
         Classification::NotAssessed(NotAssessedReason::WrongSignal),
     );
 }

@@ -96,7 +96,7 @@ pub struct RuntimeCatalog<'a> {
 impl<'a> RuntimeCatalog<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, RuntimeCatalogError> {
         let catalog = Catalog::borrow(bytes)?;
-        let decoded = decode::read(bytes, catalog)?;
+        let decoded = decode::read(bytes, &catalog)?;
         if decoded.plans.len() > MAX_PLANS {
             return Err(RuntimeCatalogError::Bounds);
         }

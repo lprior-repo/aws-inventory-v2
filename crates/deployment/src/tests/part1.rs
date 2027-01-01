@@ -145,11 +145,11 @@ fn security_group_rules_follow_their_group_and_owner() -> Result<()> {
     let kind = "AWS::ApiOnly::Ec2SecurityGroupRule";
     let rule = |id, owner: Option<&str>, group: Option<&str>| {
         let mut fields = vec![("SecurityGroupRuleId", text_value(id))];
-        if let Some(owner) = owner {
-            fields.push(("GroupOwnerId", text_value(owner)));
+        if let Some(present_owner) = owner {
+            fields.push(("GroupOwnerId", text_value(present_owner)));
         }
-        if let Some(group) = group {
-            fields.push(("GroupId", text_value(group)));
+        if let Some(present_group) = group {
+            fields.push(("GroupId", text_value(present_group)));
         }
         map(fields)
     };
@@ -282,8 +282,8 @@ fn counts_requester_managed_endpoint_eni_only_in_its_proven_owner_account() -> R
             ("RequesterManaged", Value::Bool(true)),
             ("InterfaceType", text_value(interface_type)),
         ];
-        if let Some(owner) = owner {
-            fields.push(("OwnerId", text_value(owner)));
+        if let Some(present_owner) = owner {
+            fields.push(("OwnerId", text_value(present_owner)));
         }
         map(fields)
     };

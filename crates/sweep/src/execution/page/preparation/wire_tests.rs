@@ -53,16 +53,16 @@ async fn given_scope_region_differs_from_home_when_page_prepared_then_wire_url_a
         )
     })
     .await?;
-    let (response, canonical) = response?;
+    let (resolved_response, canonical) = response?;
     assert_eq!(
         canonical,
         input::merge_input(&prepared.base, &prepared.fields)?
     );
-    let captured = captured?;
-    captured.assert_route(address, "us-west-2", "cognito-idp")?;
-    captured.assert_operation("AWSCognitoIdentityProviderService", "ListUserPools")?;
+    let resolved_captured = captured?;
+    resolved_captured.assert_route(address, "us-west-2", "cognito-idp")?;
+    resolved_captured.assert_operation("AWSCognitoIdentityProviderService", "ListUserPools")?;
     assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
-    assert_regional_observation(&context, &lease, plan, prepared, response).await?;
+    assert_regional_observation(&context, &lease, plan, prepared, resolved_response).await?;
     store.close().await;
     Ok(database.finish().await?)
 }
@@ -104,16 +104,16 @@ async fn given_discovered_scope_differs_from_home_when_prepared_then_discovery_w
         )
     })
     .await?;
-    let prepared = prepared?;
+    let resolved_prepared = prepared?;
     assert_discovery_cache_entries(&catalog, context.bootstrap.resolved_endpoints)?;
     captured?.assert_route(address, "us-west-2", "timestream")?;
-    assert_eq!(prepared.region, RegionId::parse("us-west-2")?);
+    assert_eq!(resolved_prepared.region, RegionId::parse("us-west-2")?);
     assert_eq!(
-        prepared.endpoint.modeled.url,
+        resolved_prepared.endpoint.modeled.url,
         format!("http://{address}/us-west-2")
     );
     assert_eq!(
-        prepared.endpoint.discovered_url(),
+        resolved_prepared.endpoint.discovered_url(),
         Some("https://ingest-cell.timestream.us-west-2.amazonaws.com")
     );
     store.close().await;
@@ -177,7 +177,7 @@ async fn assert_regional_observation(
     use inventory_core::inventory::{
         AccountId, DiscoveryContext, Kind, Region, ResourceId, ResourceKey,
     };
-    let context = super::super::assembly::Context {
+    let inner_context = super::super::assembly::Context {
         catalog: context.bootstrap.catalog,
         account: &context.account,
         home: context.bootstrap.home,
@@ -186,7 +186,7 @@ async fn assert_regional_observation(
         max_pages: 10,
     };
     let parts = super::super::assembly::prepare(
-        &context,
+        &inner_context,
         lease,
         plan,
         cursor::Cursor::default(),

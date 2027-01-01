@@ -133,9 +133,9 @@ fn mismatched_region_tag_cannot_replace_reopened_aws_cn_snapshot() -> TestResult
 
     let (recovery, recovery_header) = typed_fixture(300, [0x84; 32])?;
     publish_snapshot(&destination, &recovery, recovery_header)?;
-    let reopened = fs::read(&destination)?;
-    assert_eq!(reopened, recovery);
-    verify_restart(&reopened, recovery_header, &[0x84; 32], 300)
+    let resolved_reopened = fs::read(&destination)?;
+    assert_eq!(resolved_reopened, recovery);
+    verify_restart(&resolved_reopened, recovery_header, &[0x84; 32], 300)
 }
 
 #[test]
@@ -149,11 +149,11 @@ fn resealed_complete_tags_without_timestamp_cannot_replace_reopened_typed_baseli
     let (replacement, replacement_header) = {
         let reopened = fs::read(&destination)?;
         assert_eq!(reopened, baseline);
-        let header = directory_length(&reopened)?;
-        verify_restart(&reopened, header, &digest, observed_at)?;
+        let resolved_header = directory_length(&reopened)?;
+        verify_restart(&reopened, resolved_header, &digest, observed_at)?;
         reseal_middle_record(
             &reopened,
-            header,
+            resolved_header,
             SectionKind::Tags,
             &complete_without_timestamp(observed_at)?,
         )?

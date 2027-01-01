@@ -57,17 +57,19 @@ fn collect_targets(root: &Value, pending: &mut Vec<String>) {
     let mut values = vec![root];
     while let Some(value) = values.pop() {
         match value {
-            Value::Object(object) => object.iter().for_each(|(name, value)| {
+            Value::Object(object) => object.iter().for_each(|(name, matched_value)| {
                 if name == "target" {
-                    if let Some(target) = value.as_str() {
+                    if let Some(target) = matched_value.as_str() {
                         pending.push(target.to_owned());
                     }
                 } else {
-                    values.push(value);
+                    values.push(matched_value);
                 }
             }),
-            Value::Array(array) => array.iter().for_each(|value| values.push(value)),
-            _ => {}
+            Value::Array(array) => array
+                .iter()
+                .for_each(|matched_value| values.push(matched_value)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
 }

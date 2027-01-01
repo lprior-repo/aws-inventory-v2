@@ -311,7 +311,7 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
 
 fn write_transport_metric(output: &mut impl Write, name: &str, value: Option<u64>) -> Result<()> {
     match value {
-        Some(value) => write!(output, " {name}={value}")?,
+        Some(present_value) => write!(output, " {name}={present_value}")?,
         None => write!(output, " {name}=unavailable")?,
     }
     Ok(())

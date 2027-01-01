@@ -6,12 +6,13 @@ pub struct PageSize(NonZeroU16);
 
 impl PageSize {
     pub fn new(value: u16) -> Result<Self, InventoryError> {
-        let value = NonZeroU16::new(value)
+        let inner_value = NonZeroU16::new(value)
             .filter(|size| size.get() <= 1000)
             .ok_or(InventoryError::PageSize)?;
-        Ok(Self(value))
+        Ok(Self(inner_value))
     }
 
+    #[must_use]
     pub fn value(self) -> u16 {
         self.0.get()
     }
@@ -34,6 +35,7 @@ impl Filter {
         Ok(self)
     }
 
+    #[must_use]
     pub fn search(&self) -> &str {
         &self.search
     }

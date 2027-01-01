@@ -88,10 +88,10 @@ pub(super) fn append(
 }
 
 fn tag_pairs_after(count: usize, tags: &[TagObservation]) -> Result<usize, SweepError> {
-    tags.iter().try_fold(count, |count, tag| {
-        count
+    tags.iter().try_fold(count, |item_count, tag| {
+        item_count
             .checked_add(tag.tags().len())
-            .filter(|count| *count <= MAX_PAGE_TAG_PAIRS)
+            .filter(|tag_count| *tag_count <= MAX_PAGE_TAG_PAIRS)
             .ok_or(SweepError::Operation(
                 "page exceeds the atomic tag pair bound",
             ))

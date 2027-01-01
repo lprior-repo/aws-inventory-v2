@@ -120,11 +120,11 @@ impl WireResponse {
             .headers()
             .iter_bytes()
             .for_each(|(name, value)| {
-                if let (Ok(name), Ok(value)) = (
+                if let (Ok(resolved_name), Ok(resolved_value)) = (
                     HeaderName::from_bytes(name.as_bytes()),
                     HeaderValue::from_bytes(value),
                 ) {
-                    headers.append(name, value);
+                    headers.append(resolved_name, resolved_value);
                 }
             });
         headers
@@ -202,12 +202,14 @@ pub(super) fn connector(config: &SdkConfig) -> Result<SharedHttpConnector, ApiEr
 }
 
 impl SdkServiceError {
+    #[must_use]
     pub fn dispatch_failure(source: BoxError) -> Self {
         map_sdk_error(&WireError::dispatch_failure(ConnectorError::other(
             source, None,
         )))
     }
 
+    #[must_use]
     pub fn construction_failure(source: BoxError) -> Self {
         map_sdk_error(&WireError::construction_failure(source))
     }
@@ -222,8 +224,8 @@ impl Context {
         self.await_sdk(async {
             let mut request = HttpRequest::try_from(signed.await?.map(SdkBody::from))
                 .map_err(|error| SdkServiceError::dispatch_failure(BoxError::from(error)))?;
-            if let Some(scope) = scope {
-                request.add_extension(scope);
+            if let Some(present_scope) = scope {
+                request.add_extension(present_scope);
             }
             let mut response = self
                 .connector
@@ -236,23 +238,28 @@ impl Context {
             let body = std::mem::replace(response.body_mut(), SdkBody::taken());
             match body.collect().await {
                 Ok(collected) => {
-                    let body = collected.to_bytes();
-                    *response.body_mut() = SdkBody::from(body.clone());
-                    Ok(WireResponse { response, body })
+                    let next_body = collected.to_bytes();
+                    *response.body_mut() = SdkBody::from(next_body.clone());
+                    Ok(WireResponse {
+                        response,
+                        body: next_body,
+                    })
                 }
-                Err(error) => {
-                    let interrupted = response.status().is_success()
-                        && error.downcast_ref::<BodyLimitError>().is_none();
-                    let mut mapped = map_sdk_error(&WireError::response_error(error, response));
-                    if interrupted && mapped.kind == SdkErrorKind::Permanent {
-                        mapped.kind = SdkErrorKind::Transient;
-                    }
-                    Err(mapped)
-                }
+                Err(error) => Err(map_body_error(error, response)),
             }
         })
         .await
     }
+}
+
+fn map_body_error(error: BoxError, response: HttpResponse) -> SdkServiceError {
+    let interrupted =
+        response.status().is_success() && error.downcast_ref::<BodyLimitError>().is_none();
+    let mut mapped = map_sdk_error(&WireError::response_error(error, response));
+    if interrupted && mapped.kind == SdkErrorKind::Permanent {
+        mapped.kind = SdkErrorKind::Transient;
+    }
+    mapped
 }
 
 #[cfg(test)]

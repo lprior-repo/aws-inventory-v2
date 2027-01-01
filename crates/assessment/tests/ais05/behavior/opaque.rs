@@ -55,14 +55,17 @@ fn large_nonmatching_context_record() -> Result<Record, Box<dyn std::error::Erro
         .u8(12)?
         .str("other-zone")?
         .u8(13)?;
-    let mut bytes = encoder.into_writer();
-    bytes.push(CBOR_BYTES_U32);
-    bytes.extend_from_slice(&PADDING_BYTES.to_be_bytes());
-    bytes.resize(
-        bytes.len().checked_add(padding).ok_or(CodecError::Bound)?,
+    let mut next_bytes = encoder.into_writer();
+    next_bytes.push(CBOR_BYTES_U32);
+    next_bytes.extend_from_slice(&PADDING_BYTES.to_be_bytes());
+    next_bytes.resize(
+        next_bytes
+            .len()
+            .checked_add(padding)
+            .ok_or(CodecError::Bound)?,
         0,
     );
-    Ok(Record::from_bytes(bytes)?)
+    Ok(Record::from_bytes(next_bytes)?)
 }
 
 fn assert_target_edges(
@@ -94,7 +97,7 @@ fn compound_record(
     let mut encoder = Encoder::new(&mut bytes);
     encoder.map(2)?.u8(11)?.map(1)?.u8(21)?;
     match namespace {
-        Some(namespace) => encoder.str(namespace)?,
+        Some(present_namespace) => encoder.str(present_namespace)?,
         None => encoder.tag(Tag::new(99))?.u8(0)?,
     };
     encoder.u8(12)?.str(zone)?;
@@ -178,10 +181,10 @@ fn assert_compound_excludes_only_the_mismatching_candidate(
         for (order, bytes) in &sections {
             let decoded = ReferenceSection::decode_with_evidence(bytes, &evidence);
             if zone == "other-zone" {
-                let decoded = decoded.map_err(|error| {
+                let inner_decoded = decoded.map_err(|error| {
                     format!("{order} ({opaque_mode:?}, {mismatch_mode:?}): {error}")
                 })?;
-                assert_target_edges(&decoded, 1)?;
+                assert_target_edges(&inner_decoded, 1)?;
             } else {
                 assert_eq!(
                     decoded,
@@ -298,8 +301,8 @@ fn bound_scan_counts(
     let nested_cost = |bytes: usize| {
         bytes
             .checked_mul(NAMESPACE_PATH.len())
-            .and_then(|bytes| bytes.checked_add(selected_bytes))
-            .and_then(|bytes| bytes.checked_add(SCAN_OVERHEAD))
+            .and_then(|item_bytes| item_bytes.checked_add(selected_bytes))
+            .and_then(|item_bytes| item_bytes.checked_add(SCAN_OVERHEAD))
             .ok_or(CodecError::Bound)
     };
     let traversal_bytes = nested_cost(context_bytes)?;
@@ -369,8 +372,8 @@ fn opaque_context_uncertainty_does_not_hide_an_exhausted_scan_budget()
     assert_target_edges(&accepted, over)?;
 
     let within_bytes = ReferenceSection::new(vec![claim.clone(); within])?.encode_to_vec()?;
-    let accepted = ReferenceSection::decode_with_evidence(&within_bytes, &evidence)?;
-    assert_target_edges(&accepted, within)?;
+    let resolved_accepted = ReferenceSection::decode_with_evidence(&within_bytes, &evidence)?;
+    assert_target_edges(&resolved_accepted, within)?;
 
     let over_bytes = ReferenceSection::new(vec![claim; over])?.encode_to_vec()?;
     assert_eq!(

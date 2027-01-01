@@ -260,7 +260,7 @@ fn insert_resource(
     vpc: Option<&str>,
     fields: &[(&str, &str)],
 ) -> TestResult {
-    let fields = fields
+    let inner_fields = fields
         .iter()
         .map(|(name, value)| ((*name).to_owned(), Value::Text((*value).to_owned())))
         .collect();
@@ -271,7 +271,7 @@ fn insert_resource(
         id: ResourceId::parse(id)?,
     };
     let resource = ListedResource {
-        fields,
+        fields: inner_fields,
         vpc: vpc.map(ResourceId::parse).transpose()?,
     };
     if listed.insert(key, resource).is_some() {
@@ -364,15 +364,15 @@ fn required<'a>(value: Option<&'a str>, field: &str) -> TestResult<&'a str> {
 }
 
 fn advance(cursor: &mut Option<String>, next: Option<&str>, operation: &str) -> TestResult<bool> {
-    let next = next.filter(|token| !token.is_empty()).map(str::to_owned);
-    if let Some(token) = next.as_ref() {
+    let inner_next = next.filter(|token| !token.is_empty()).map(str::to_owned);
+    if let Some(token) = inner_next.as_ref() {
         if cursor.as_ref() == Some(token) {
             return Err(format!("{operation} repeated its pagination token").into());
         }
     } else {
         return Ok(false);
     }
-    *cursor = next;
+    *cursor = inner_next;
     Ok(true)
 }
 

@@ -121,7 +121,7 @@ fn request_json(record: &Record, fields: &catalog_tool::smithy::Registry) -> Tes
                 KeyRef::Name(name) => name,
             };
             match value {
-                ValueRef::Text(value) => Ok((name.to_owned(), json!(value))),
+                ValueRef::Text(text_value) => Ok((name.to_owned(), json!(text_value))),
                 _ => Err("unexpected non-text request input".into()),
             }
         })
@@ -154,10 +154,10 @@ fn assert_wire(page: &Page, wire: &crate::sdk_test_support::CapturedRequest) -> 
         );
         assert_eq!(wire.method, http::Method::POST, "{} method", page.operation);
         assert!(wire.uri.query().is_none(), "{} query", page.operation);
-        let expected = page.body.as_ref().ok_or("CBOR page has no request body")?;
+        let expected_ref = page.body.as_ref().ok_or("CBOR page has no request body")?;
         assert_eq!(
             &crate::test_cbor::cbor_to_json(&wire.body)?,
-            expected,
+            expected_ref,
             "{} body",
             page.operation
         );

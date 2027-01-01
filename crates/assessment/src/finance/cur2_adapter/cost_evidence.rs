@@ -90,6 +90,7 @@ record! {
 }
 
 impl Cur2CostEvidence {
+    #[must_use]
     pub fn selected_cost_column(&self) -> Option<Cur2CostColumn> {
         let first = self.shards.first()?.selected_cost_column;
         self.shards
@@ -98,6 +99,7 @@ impl Cur2CostEvidence {
             .then_some(first)
     }
 
+    #[must_use]
     pub fn metric(&self) -> Option<Cur2CostColumn> {
         let Some(first) = self.rows.first() else {
             return self.selected_cost_column();

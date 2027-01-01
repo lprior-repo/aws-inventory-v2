@@ -34,7 +34,7 @@ fn immutable_storage_is_shared_and_released_at_the_last_owner() -> TestResult {
     ] {
         let initial = lease(bindings, context, token)?;
         let payload = Arc::downgrade(&initial.payload);
-        let token = initial.token.as_ref().map(Arc::downgrade);
+        let token_ref = initial.token.as_ref().map(Arc::downgrade);
         let copied = initial.clone();
         assert!(Arc::ptr_eq(&initial.payload, &copied.payload));
         assert!(std::ptr::eq(initial.scope(), copied.scope()));
@@ -52,7 +52,7 @@ fn immutable_storage_is_shared_and_released_at_the_last_owner() -> TestResult {
         assert_eq!(initial.lease_until_ms, 100);
         assert_eq!(kept.lease_until_ms, 200);
         drop(initial);
-        assert!(token.is_none_or(|weak| weak.upgrade().is_none()));
+        assert!(token_ref.is_none_or(|weak| weak.upgrade().is_none()));
         drop(provisional);
         assert!(payload.upgrade().is_some());
         drop(kept);

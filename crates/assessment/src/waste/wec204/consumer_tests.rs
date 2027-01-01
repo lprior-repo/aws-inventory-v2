@@ -651,9 +651,9 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
             std::io::Error::other("active evidence must not publish a result or savings").into(),
         );
     }
-    let accepted = consume_batch(&report, &safe_report, &[valid])?;
+    let resolved_accepted = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(
-        &accepted,
+        &resolved_accepted,
         check,
         subject,
         period,

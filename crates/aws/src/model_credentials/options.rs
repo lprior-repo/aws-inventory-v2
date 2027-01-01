@@ -39,7 +39,7 @@ impl CredentialCacheOptions {
         Ok(())
     }
 
-    pub(super) fn timeouts(self, existing: Option<&TimeoutConfig>) -> TimeoutConfig {
+    pub(super) fn timeouts(&self, existing: Option<&TimeoutConfig>) -> TimeoutConfig {
         let bound = |value: Option<Duration>, limit: Duration| value.unwrap_or(limit).min(limit);
         TimeoutConfig::builder()
             .operation_timeout(bound(

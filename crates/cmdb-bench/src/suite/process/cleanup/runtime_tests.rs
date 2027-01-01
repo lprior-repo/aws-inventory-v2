@@ -45,7 +45,7 @@ async fn gap_child(root: &Path) -> SuiteResult {
     .await?;
     let owned = database.name().to_owned();
     database.keep();
-    let database = TestDatabase::create_registered(
+    let next_database = TestDatabase::create_registered(
         &admin,
         |name| append(root, "pending", name),
         |name| async move {
@@ -66,7 +66,7 @@ async fn gap_child(root: &Path) -> SuiteResult {
         },
     )
     .await?;
-    database.finish().await?;
+    next_database.finish().await?;
     Err("creation-gap child unexpectedly completed confirmation".into())
 }
 
@@ -98,14 +98,15 @@ async fn gap_parent(root: &Path) -> SuiteResult {
     let stopped = crate::suite::process::wait(&mut child, 1, &CancellationToken::new()).await;
     let outcome = stopped?;
     let cleaned = databases(&admin, root, pid, started).await;
-    let receipt = receipt?;
+    let resolved_receipt = receipt?;
     check(
-        owns(&receipt.owned, pid, started) && owns(&receipt.pending, pid, started),
+        owns(&resolved_receipt.owned, pid, started)
+            && owns(&resolved_receipt.pending, pid, started),
         "creation receipt does not belong to this child",
     )?;
     let mut connection = connect(&admin).await?;
-    let verified = verify_gap(&mut connection, &receipt, outcome, cleaned).await;
-    let removed = remove_receipt(&mut connection, &receipt).await;
+    let verified = verify_gap(&mut connection, &resolved_receipt, outcome, cleaned).await;
+    let removed = remove_receipt(&mut connection, &resolved_receipt).await;
     let closed = connection.close().await;
     verified?;
     removed?;

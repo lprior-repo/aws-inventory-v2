@@ -16,7 +16,7 @@ impl ConnectionState {
         Self::in_pool(None)
     }
 
-    pub(super) fn in_pool(pool: Option<Arc<PoolGeneration>>) -> Self {
+    pub(super) const fn in_pool(pool: Option<Arc<PoolGeneration>>) -> Self {
         Self {
             closing: AtomicBool::new(false),
             protocol: AtomicU64::new(0),
@@ -31,8 +31,8 @@ impl ConnectionState {
             Ok(mut waker) => waker.take(),
             Err(poisoned) => poisoned.into_inner().take(),
         };
-        if let Some(waker) = waker {
-            waker.wake();
+        if let Some(present_waker) = waker {
+            present_waker.wake();
         }
     }
 
@@ -263,7 +263,7 @@ impl IdleRegistry {
         let host = connection
             .pool
             .as_ref()
-            .map_or(transport_host.as_ref(), |pool| pool.origin.as_ref());
+            .map_or_else(|| transport_host.as_ref(), |pool| pool.origin.as_ref());
         let shard = self.shard_index(host);
         let marker = ConnectionMarker {
             shard,
@@ -342,8 +342,8 @@ impl IdleRegistry {
                 false
             }
         });
-        if last_request && let Some(origin) = origin {
-            link_idle_origin(&mut state, origin);
+        if last_request && let Some(present_origin) = origin {
+            link_idle_origin(&mut state, present_origin);
         }
         let no_connections = origin.is_none_or(|index| {
             state
@@ -353,18 +353,18 @@ impl IdleRegistry {
         });
         if last_request
             && !no_connections
-            && let Some(origin) = origin
+            && let Some(present_origin) = origin
         {
-            enqueue_prune_candidate(&mut state, origin);
+            enqueue_prune_candidate(&mut state, present_origin);
         }
         let removed = if last_request && no_connections {
             let removed = state.clients.remove(host);
             if let Some(client) = &removed {
                 client.pool.retire();
             }
-            if let Some(origin) = origin {
-                unlink_idle_origin(&mut state, origin);
-                remove_origin(&mut state, origin);
+            if let Some(present_origin) = origin {
+                unlink_idle_origin(&mut state, present_origin);
+                remove_origin(&mut state, present_origin);
             }
             removed
         } else {
@@ -627,16 +627,16 @@ pub(super) fn link_idle_origin(state: &mut IdleRegistryState, origin: usize) {
     }
     let tail = state.idle_tail;
     {
-        let Some(entry) = state.origin_states.get_mut(origin) else {
+        let Some(present_entry) = state.origin_states.get_mut(origin) else {
             return;
         };
-        entry.previous = tail;
-        entry.next = None;
-        entry.linked = true;
+        present_entry.previous = tail;
+        present_entry.next = None;
+        present_entry.linked = true;
     }
-    if let Some(tail) = tail {
-        if let Some(entry) = state.origin_states.get_mut(tail) {
-            entry.next = Some(origin);
+    if let Some(present_tail) = tail {
+        if let Some(present_entry) = state.origin_states.get_mut(present_tail) {
+            present_entry.next = Some(origin);
         }
     } else {
         state.idle_head = Some(origin);
@@ -657,26 +657,26 @@ pub(super) fn unlink_idle_origin(state: &mut IdleRegistryState, origin: usize) {
     };
     let previous = entry.previous;
     let next = entry.next;
-    if let Some(previous) = previous {
-        if let Some(entry) = state.origin_states.get_mut(previous) {
-            entry.next = next;
+    if let Some(present_previous) = previous {
+        if let Some(present_entry) = state.origin_states.get_mut(present_previous) {
+            present_entry.next = next;
         }
     } else {
         state.idle_head = next;
     }
-    if let Some(next) = next {
-        if let Some(entry) = state.origin_states.get_mut(next) {
-            entry.previous = previous;
+    if let Some(present_next) = next {
+        if let Some(present_entry) = state.origin_states.get_mut(present_next) {
+            present_entry.previous = previous;
         }
     } else {
         state.idle_tail = previous;
     }
-    let Some(entry) = state.origin_states.get_mut(origin) else {
+    let Some(present_entry) = state.origin_states.get_mut(origin) else {
         return;
     };
-    entry.previous = None;
-    entry.next = None;
-    entry.linked = false;
+    present_entry.previous = None;
+    present_entry.next = None;
+    present_entry.linked = false;
 }
 
 pub(super) fn enqueue_prune_candidate(state: &mut IdleRegistryState, origin: usize) {
@@ -733,8 +733,8 @@ pub(super) fn prune_one_client(state: &mut IdleRegistryState) -> Option<OriginCl
     if let Some(client) = &removed {
         client.pool.retire();
     }
-    if let Some(entry) = state.origin_states.get_mut(origin) {
-        *entry = OriginRegistryState::default();
+    if let Some(present_entry) = state.origin_states.get_mut(origin) {
+        *present_entry = OriginRegistryState::default();
     }
     state.free_origin_states.push(origin);
     removed
@@ -750,7 +750,7 @@ pub(super) fn remove_origin(state: &mut IdleRegistryState, origin: usize) {
     if let Some(host) = state
         .origin_states
         .get_mut(origin)
-        .and_then(|entry| entry.host.take())
+        .and_then(|item_entry| item_entry.host.take())
     {
         state.origins.remove(host.as_ref());
     }
@@ -758,9 +758,9 @@ pub(super) fn remove_origin(state: &mut IdleRegistryState, origin: usize) {
     let prune_queued = state
         .origin_states
         .get(origin)
-        .is_some_and(|entry| entry.prune_queued);
-    if let Some(entry) = state.origin_states.get_mut(origin) {
-        *entry = OriginRegistryState {
+        .is_some_and(|item_entry| item_entry.prune_queued);
+    if let Some(present_entry) = state.origin_states.get_mut(origin) {
+        *present_entry = OriginRegistryState {
             prune_queued,
             ..OriginRegistryState::default()
         };

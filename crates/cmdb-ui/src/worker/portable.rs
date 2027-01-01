@@ -154,8 +154,9 @@ fn project(
             &right.id,
         ))
     });
-    let tag_visibility = tag_visibility.unwrap_or(TagEvidenceVisibility::Unobserved);
-    let deployed = PortableDeployment::new(rows, counts.cli_counts(), tag_visibility, records)?;
+    let inner_tag_visibility = tag_visibility.unwrap_or(TagEvidenceVisibility::Unobserved);
+    let deployed =
+        PortableDeployment::new(rows, counts.cli_counts(), inner_tag_visibility, records)?;
     let estate = deployed.estate();
     selected_rows.sort_unstable_by(compare_rows);
     Ok(PortableSnapshot {
@@ -221,7 +222,7 @@ fn estate_record(selected: &x05::SelectedRow<'_>) -> EstateRecord {
         }
         None => (EstateDisposition::Unreadable, EstateReason::InvalidRecord),
     };
-    let reason = if selected.evidence.unresolved_field {
+    let inner_reason = if selected.evidence.unresolved_field {
         EstateReason::UnresolvedField
     } else if selected.evidence.ambiguous {
         EstateReason::AmbiguousVpcEvidence
@@ -238,7 +239,7 @@ fn estate_record(selected: &x05::SelectedRow<'_>) -> EstateRecord {
         kind: row.kind.clone(),
         id: row.id.clone(),
         disposition,
-        reason,
+        reason: inner_reason,
         evidence: selected.evidence.clone(),
     }
 }
@@ -268,9 +269,9 @@ mod tests {
         let hash = record
             .content_hash(&Exclusions::none())
             .expect("fixture content hash");
-        let observation = coverage.map(|coverage| {
+        let observation = coverage.map(|inner_coverage| {
             json!({
-                "coverage": coverage,
+                "coverage": inner_coverage,
                 "observed_at_ms": 7,
                 "last_complete_at_ms": null,
             })

@@ -71,7 +71,9 @@ fn leaf(fields: MapRef<'_>) -> Result<IdentityLeafPlan, RuntimeCatalogError> {
             IdentityPlan::Arn(path) => Ok(IdentityLeafPlan::Arn(path)),
             IdentityPlan::Template(parts) => Ok(IdentityLeafPlan::Template(parts)),
             IdentityPlan::Key(paths) => Ok(IdentityLeafPlan::Key(paths)),
-            _ => Err(RuntimeCatalogError::Capability),
+            IdentityPlan::Choice(_)
+            | IdentityPlan::CorrelatedKey(_)
+            | IdentityPlan::MapArn { .. } => Err(RuntimeCatalogError::Capability),
         },
         5 => {
             metadata::only_fields(fields, &[1, 2])?;
@@ -124,11 +126,11 @@ fn predicate(fields: MapRef<'_>) -> Result<IdentityPredicatePlan, RuntimeCatalog
 }
 
 fn fields_list(fields: MapRef<'_>) -> Result<Box<[IdentityFieldPlan]>, RuntimeCatalogError> {
-    let fields = metadata::bounded(metadata::list(fields, 2)?, field, 64)?;
-    if fields.is_empty() {
+    let resolved_fields = metadata::bounded(metadata::list(fields, 2)?, field, 64)?;
+    if resolved_fields.is_empty() {
         return Err(RuntimeCatalogError::Capability);
     }
-    Ok(fields.into_boxed_slice())
+    Ok(resolved_fields.into_boxed_slice())
 }
 
 fn field(value: ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError> {
@@ -179,37 +181,38 @@ fn field(value: ValueRef<'_>) -> Result<IdentityFieldPlan, RuntimeCatalogError> 
                 IdentityFieldPlan::RequestArn(path)
             })
         }
-        5..=7 => {
-            metadata::only_fields(fields, &[1, 2, 3, 4])?;
-            let path = metadata::selected_path(metadata::list(fields, 2)?)?;
-            let lower = metadata::integer(fields, 3)?;
-            let upper = metadata::integer(fields, 4)?;
-            match tag {
-                5 | 6 if lower <= upper => Ok(if tag == 5 {
-                    IdentityFieldPlan::SelectedInteger {
-                        path,
-                        minimum: lower,
-                        maximum: upper,
-                    }
-                } else {
-                    IdentityFieldPlan::RequestInteger {
-                        path,
-                        minimum: lower,
-                        maximum: upper,
-                    }
-                }),
-                7 if (1..=64).contains(&lower) && (1..=4096).contains(&upper) => {
-                    Ok(IdentityFieldPlan::SelectedStringList {
-                        path,
-                        max_items: u32::try_from(lower).map_err(|_| RuntimeCatalogError::Bounds)?,
-                        max_item_bytes: u32::try_from(upper)
-                            .map_err(|_| RuntimeCatalogError::Bounds)?,
-                    })
-                }
-                _ => Err(RuntimeCatalogError::Bounds),
-            }
-        }
+        5..=7 => bounded_field(fields, tag),
         _ => Err(RuntimeCatalogError::Capability),
+    }
+}
+
+fn bounded_field(fields: MapRef<'_>, tag: i64) -> Result<IdentityFieldPlan, RuntimeCatalogError> {
+    metadata::only_fields(fields, &[1, 2, 3, 4])?;
+    let path = metadata::selected_path(metadata::list(fields, 2)?)?;
+    let lower = metadata::integer(fields, 3)?;
+    let upper = metadata::integer(fields, 4)?;
+    match tag {
+        5 | 6 if lower <= upper => Ok(if tag == 5 {
+            IdentityFieldPlan::SelectedInteger {
+                path,
+                minimum: lower,
+                maximum: upper,
+            }
+        } else {
+            IdentityFieldPlan::RequestInteger {
+                path,
+                minimum: lower,
+                maximum: upper,
+            }
+        }),
+        7 if (1..=64).contains(&lower) && (1..=4096).contains(&upper) => {
+            Ok(IdentityFieldPlan::SelectedStringList {
+                path,
+                max_items: u32::try_from(lower).map_err(|_| RuntimeCatalogError::Bounds)?,
+                max_item_bytes: u32::try_from(upper).map_err(|_| RuntimeCatalogError::Bounds)?,
+            })
+        }
+        _ => Err(RuntimeCatalogError::Bounds),
     }
 }
 

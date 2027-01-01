@@ -58,8 +58,8 @@ fn open() -> TestResult<(Cx, App)> {
 fn action(app: &mut App, cx: &mut Cx, path: &[LiveId]) {
     let button = app.ui.button(cx, path);
     assert!(button.visible(), "{path:?}");
-    let actions = cx.capture_actions(|cx| {
-        cx.widget_action(
+    let actions = cx.capture_actions(|inner_cx| {
+        inner_cx.widget_action(
             button.widget_uid(),
             ButtonAction::Clicked(Default::default()),
         )
@@ -102,21 +102,22 @@ fn versions_drill_into_metadata_and_references_keep_their_links_without_a_dead_e
     assert!(title.contains("3 metadata records") && !title.contains("0 resources"));
     assert!(app.ontology.targets.is_empty());
     assert!(app.ui.widget(&mut cx, ids!(ontology_relations)).visible());
-    queued(&mut app, |app| {
-        app.open_ontology_kind(&mut cx, external.into());
-        assert_eq!(app.view_mode, ViewMode::Ontology);
-        let title = label(app, &mut cx, ids!(ontology_kind_title));
-        assert!(title.contains("Relationship only") && !title.contains("0 resources"));
+    queued(&mut app, |item_app| {
+        item_app.open_ontology_kind(&mut cx, external.into());
+        assert_eq!(item_app.view_mode, ViewMode::Ontology);
+        let next_title = label(item_app, &mut cx, ids!(ontology_kind_title));
+        assert!(next_title.contains("Relationship only") && !next_title.contains("0 resources"));
         assert!(
-            !app.ui
+            !item_app
+                .ui
                 .widget(&mut cx, ids!(ontology_show_inventory))
                 .visible()
         );
-        action(app, &mut cx, ids!(ontology_relation_row_0));
-        assert!(app.ontology.selection.relation.is_some());
-        app.open_ontology_kind(&mut cx, version.into());
-        assert_eq!(app.view_mode, ViewMode::Table);
-        let filter = app.filter(&mut cx);
+        action(item_app, &mut cx, ids!(ontology_relation_row_0));
+        assert!(item_app.ontology.selection.relation.is_some());
+        item_app.open_ontology_kind(&mut cx, version.into());
+        assert_eq!(item_app.view_mode, ViewMode::Table);
+        let filter = item_app.filter(&mut cx);
         assert_eq!(filter.class, RecordClass::Excluded);
         assert_eq!(filter.kind.as_deref(), Some(version));
         Ok(())
@@ -151,9 +152,9 @@ fn mixed_kind_drills_into_each_class_without_combining_the_totals() -> TestResul
         let title = label(&app, &mut cx, ids!(ontology_kind_title));
         assert!(title.contains("8 resources") && title.contains("6 metadata records"));
         assert!(title.contains("1 unclassified item"));
-        queued(&mut app, |app| {
-            action(app, &mut cx, button);
-            let filter = app.filter(&mut cx);
+        queued(&mut app, |item_app| {
+            action(item_app, &mut cx, button);
+            let filter = item_app.filter(&mut cx);
             assert_eq!(filter.class, expected);
             assert_eq!(filter.kind.as_deref(), Some(kind));
             Ok(())
@@ -189,13 +190,13 @@ fn last_pair_has_distinct_menu_targets_for_identical_display_names() -> TestResu
             pointer_press(point, MouseButton::SECONDARY, 1.0),
         );
         assert!(app.ui.menu_layer(&mut cx, ids!(menus)).is_open());
-        queued(&mut app, |app| {
-            pick_resource_action(app, &mut cx, live_id!(inspect_resource));
-            let selected = app.filter(&mut cx);
+        queued(&mut app, |item_app| {
+            pick_resource_action(item_app, &mut cx, live_id!(inspect_resource));
+            let selected = item_app.filter(&mut cx);
             assert_eq!(selected.region.as_deref(), Some(region));
             assert_eq!(selected.kind.as_deref(), Some(kind));
             assert_eq!(selected.query, format!("id={expected}"));
-            assert_eq!(app.view_mode, ViewMode::Table);
+            assert_eq!(item_app.view_mode, ViewMode::Table);
             Ok(())
         })?;
     }

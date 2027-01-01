@@ -42,10 +42,10 @@ pub(super) async fn coverage(pool: &PgPool) -> TestResult<(usize, Vec<String>)> 
     let mut matched = 0usize;
     let mut violations = Vec::new();
     for (scope, outcome, detail) in rows {
-        let scope = decode_scope_key(&scope)?;
+        let resolved_scope = decode_scope_key(&scope)?;
         let key = (
-            scope.service().as_str().to_owned(),
-            scope.operation().as_str().to_owned(),
+            resolved_scope.service().as_str().to_owned(),
+            resolved_scope.operation().as_str().to_owned(),
         );
         let Some(probed) = probes.get(&key) else {
             continue;

@@ -18,12 +18,12 @@ pub(crate) fn execution_branch<'a>(
         }
         return Ok(None);
     }
-    let branch = branch.ok_or(SweepError::Operation(
+    let inner_branch = branch.ok_or(SweepError::Operation(
         "persisted work omitted required branch",
     ))?;
     plan.branches()
         .iter()
-        .find(|variant| variant.discriminator == branch)
+        .find(|variant| variant.discriminator == inner_branch)
         .map(Some)
         .ok_or(SweepError::Operation(
             "persisted work branch is not reviewed",

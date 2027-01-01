@@ -18,12 +18,14 @@ pub fn file_sha256(path: &Path) -> Result<String, HarnessError> {
     Ok(sha256_hex(&bytes))
 }
 
+#[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     let digest = sha2::Sha256::digest(bytes);
     format!("{:x}", base16ct::HexDisplay(&digest))
 }
 
+#[must_use]
 pub fn canonical_sha256(value: &Value) -> String {
     sha256_hex(canonical(value, true).as_bytes())
 }
@@ -196,10 +198,10 @@ pub fn source_fingerprint(root: &Path) -> Result<Value, HarnessError> {
             "sha256": file_sha256(path)?,
         }));
     }
-    let rows = Value::Array(rows);
+    let array_rows = Value::Array(rows);
     Ok(json!({
-        "sha256": canonical_sha256(&rows),
-        "files": rows,
+        "sha256": canonical_sha256(&array_rows),
+        "files": array_rows,
     }))
 }
 
@@ -266,9 +268,9 @@ fn collect_extension(
         return Ok(());
     }
     for entry in fs::read_dir(directory)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
+        let resolved_entry = entry?;
+        let path = resolved_entry.path();
+        if resolved_entry.file_type()?.is_dir() {
             collect_extension(&path, extension, files)?;
         } else if path.extension().and_then(|value| value.to_str()) == Some(extension) {
             files.insert(path);

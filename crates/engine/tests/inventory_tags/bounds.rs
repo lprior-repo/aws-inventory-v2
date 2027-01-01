@@ -60,14 +60,14 @@ async fn tags_page_snapshot_count_accepts_50000_and_rejects_50001_valid_empty_ta
     let before_image = state::resource_image(&pool).await?;
     let before_outbox = store.drain_projection(1000).await?;
 
-    let lease =
+    let next_lease =
         state::scoped_work(&store, support::child_work("over-boundary", &target)?, 300).await?;
-    let mut page = support::page(lease.clone(), vec![], true, None, 300);
-    page.tags = (0..50_001)
+    let mut page_copy = support::page(next_lease.clone(), vec![], true, None, 300);
+    page_copy.tags = (0..50_001)
         .map(|index| numbered_snapshot(index, 0))
         .collect::<TestResult<Vec<_>>>()?;
     assert!(matches!(
-        store.commit_page(page).await,
+        store.commit_page(page_copy).await,
         Err(StoreError::Invalid("page exceeds storage bounds"))
     ));
     assert_eq!(state::resource_image(&pool).await?, before_image);
@@ -78,7 +78,7 @@ async fn tags_page_snapshot_count_accepts_50000_and_rejects_50001_valid_empty_ta
     .fetch_all(&pool)
     .await?;
     assert_eq!(after, expected);
-    let mut corrected = support::page(lease, vec![], true, None, 300);
+    let mut corrected = support::page(next_lease, vec![], true, None, 300);
     corrected.tags = vec![numbered_snapshot(50_000, 0)?];
     assert_eq!(
         store.commit_page(corrected).await?.stats,

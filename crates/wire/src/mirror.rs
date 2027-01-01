@@ -103,6 +103,7 @@ pub enum OperationError {
 }
 
 impl OperationError {
+    #[must_use]
     pub fn unhandled(source: ErrorMetadata) -> Self {
         Self::Unhandled(Unhandled {
             source,
@@ -136,6 +137,7 @@ impl fmt::Display for Detail {
 
 impl Error for Detail {}
 
+#[must_use]
 pub fn snake_case(name: &str) -> String {
     let mut out = String::with_capacity(name.len().saturating_add(4));
     let mut previous: Option<char> = None;

@@ -115,14 +115,14 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
                 .try_into()
                 .map_err(|_| "chunk length")?,
         );
-        let length = usize::try_from(length).map_err(|_| "chunk length conversion")?;
+        let converted_length = usize::try_from(length).map_err(|_| "chunk length conversion")?;
         let kind_end = length_end.checked_add(4).ok_or("chunk type")?;
         let kind: [u8; 4] = bytes
             .get(length_end..kind_end)
             .ok_or("truncated chunk type")?
             .try_into()
             .map_err(|_| "chunk type")?;
-        let data_end = kind_end.checked_add(length).ok_or("chunk data")?;
+        let data_end = kind_end.checked_add(converted_length).ok_or("chunk data")?;
         let crc_end = data_end.checked_add(4).ok_or("chunk CRC")?;
         let data = bytes
             .get(kind_end..data_end)
@@ -165,9 +165,9 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, Box<dyn std::error::Error>> {
     if !ended || cursor != bytes.len() {
         return Err("PNG end marker or trailing bytes".into());
     }
-    let dimensions = dimensions.ok_or("missing IHDR")?;
-    let width = dimensions.width();
-    let height = dimensions.height();
+    let resolved_dimensions = dimensions.ok_or("missing IHDR")?;
+    let width = resolved_dimensions.width();
+    let height = resolved_dimensions.height();
     let row_bytes = width
         .checked_mul(4)
         .and_then(|value| value.checked_add(1))
@@ -418,7 +418,7 @@ fn multiple_deflate_blocks_preserve_all_raster_rows() -> Result<(), Box<dyn std:
     );
     assert_eq!(
         (decoded.width, decoded.height),
-        (MAX_LAYOUT_COLUMNS as u32 * 40, 56)
+        (u32::try_from(MAX_LAYOUT_COLUMNS)? * 40, 56)
     );
     assert_eq!(decoded.data.len(), (MAX_LAYOUT_COLUMNS * 40 * 4 + 1) * 56);
     assert!(usize::try_from(decoded.width)? <= MAX_PNG_WIDTH);
@@ -472,7 +472,9 @@ fn oversized_decode_rejects_before_allocation_and_valid_decode_recovers()
         Err(error) => match error.downcast_ref::<PngError>() {
             Some(PngError::DimensionsExceeded { width, height, .. })
                 if *width == MAX_PNG_WIDTH && *height == MAX_PNG_HEIGHT => {}
-            Some(error) => return Err(format!("unexpected PNG error: {error:?}").into()),
+            Some(present_error) => {
+                return Err(format!("unexpected PNG error: {present_error:?}").into());
+            }
             None => return Err("wrong decode error".into()),
         },
         Ok(_) => return Err("oversized PNG decoded".into()),

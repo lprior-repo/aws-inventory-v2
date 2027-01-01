@@ -17,12 +17,12 @@ pub(super) async fn verify_committed_checkpoint(database: &Database) -> Result<(
                 .await
                 .map(|_| ())
                 .map_err(Into::into);
-            let role = sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE \"{role}\"")))
+            let inner_role = sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE \"{role}\"")))
                 .execute(&mut owner)
                 .await
                 .map(|_| ())
                 .map_err(Into::into);
-            result.and(owned).and(role)
+            result.and(owned).and(inner_role)
         }
         Err(error) => Err(error.into()),
     };

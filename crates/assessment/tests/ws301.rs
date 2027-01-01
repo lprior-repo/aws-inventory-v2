@@ -79,7 +79,7 @@ const S3_STANDARD_OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"
 fn test_some<T>(value: Option<T>) -> T {
     assert!(value.is_some(), "expected fixture item to exist");
     match value {
-        Some(value) => value,
+        Some(present_value) => present_value,
         None => std::process::abort(),
     }
 }
@@ -218,8 +218,8 @@ fn public_report_projects_both_findings_without_hygiene_billing() {
         &priced.billing,
         BillingTreatment::MonthlySavings {
             amount: 1_150_000_000,
-            price,
-        } if price.region == &priced.resource.region
+            price: next_price,
+        } if next_price.region == &priced.resource.region
     ));
 
     let gap = outputs
@@ -795,17 +795,17 @@ fn wrong_currency_and_future_effective_offer_are_not_assessed() {
         price: Some(future),
         ..input("evidence-future-effective-offer", abandoned_bucket())
     };
-    let outputs = fixture_ok(
+    let next_outputs = fixture_ok(
         assess_all(&[policy_input], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
         "future-effective offer is an explicit unpriced result",
     );
     assert_eq!(
-        abandoned_classification(&outputs),
+        abandoned_classification(&next_outputs),
         Some(Classification::NotAssessed(
             NotAssessedReason::UnpricedEffectiveDate
         ))
     );
-    assert!(outputs.iter().all(|output| output.price.is_none()));
+    assert!(next_outputs.iter().all(|output| output.price.is_none()));
 }
 
 #[test]
@@ -1100,9 +1100,9 @@ fn public_intake_adverse_fields_never_fabricate_a_match() {
 
     let mut missing_rule = abandoned_bucket();
     missing_rule.has_abort_rule = None;
-    let outputs = assess_one("evidence-missing-rule", missing_rule);
+    let next_outputs = assess_one("evidence-missing-rule", missing_rule);
     assert_eq!(
-        outputs
+        next_outputs
             .iter()
             .find(|output| output.check_id == CheckId::IncompleteMultipartPolicyGap)
             .map(|output| output.classification),
@@ -1213,7 +1213,7 @@ fn public_report_deduplicates_exact_resource_check_period_only() {
         price: None,
         ..record
     };
-    let other_resource = PolicyInput {
+    let inner_other_resource = PolicyInput {
         resource: &other_resource,
         subject: "bucket-2",
         partition: Partition::Aws,
@@ -1221,7 +1221,7 @@ fn public_report_deduplicates_exact_resource_check_period_only() {
     };
     let distinct = fixture_ok(
         assess_report(
-            &[record, other_resource],
+            &[record, inner_other_resource],
             CURRENT_PERIOD,
             LOOKBACK_DAYS,
             THRESHOLD,

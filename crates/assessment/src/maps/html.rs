@@ -26,6 +26,7 @@ pub struct RenderLimits {
 }
 
 impl RenderLimits {
+    #[must_use]
     pub const fn maximum() -> Self {
         Self {
             max_nodes: MAX_HTML_NODES,
@@ -98,19 +99,19 @@ fn render_html_with_document(
         return Err(RenderError::FinancialProjectionUnsupported);
     }
     admitted_scene(scene, selection)?;
-    let limits = limits.bounded();
+    let inner_limits = limits.bounded();
     let nodes = scene.layout().positions().len();
     let edges = scene.layout().routes().len();
-    if !decision::within_limit(nodes, limits.max_nodes) {
+    if !decision::within_limit(nodes, inner_limits.max_nodes) {
         return Err(RenderError::NodeLimitExceeded {
             actual: nodes,
-            limit: limits.max_nodes,
+            limit: inner_limits.max_nodes,
         });
     }
-    if !decision::within_limit(edges, limits.max_edges) {
+    if !decision::within_limit(edges, inner_limits.max_edges) {
         return Err(RenderError::EdgeLimitExceeded {
             actual: edges,
-            limit: limits.max_edges,
+            limit: inner_limits.max_edges,
         });
     }
     let labels = label_bytes(scene)?;
@@ -125,13 +126,18 @@ fn render_html_with_document(
         edges,
         labels,
         counter.0,
-        limits.max_nodes,
-        limits.max_edges,
-        limits.max_label_bytes,
-        limits.max_output_bytes,
+        inner_limits.max_nodes,
+        inner_limits.max_edges,
+        inner_limits.max_label_bytes,
+        inner_limits.max_output_bytes,
     ) {
         return Err(first_exceeded_error(
-            kind, nodes, edges, labels, counter.0, &limits,
+            kind,
+            nodes,
+            edges,
+            labels,
+            counter.0,
+            &inner_limits,
         ));
     }
     let mut output = String::new();
@@ -153,8 +159,8 @@ fn admitted_scene(
     if !routes_admitted(scene) {
         return Err(RenderError::InvalidScene);
     }
-    if let Some(selection) = selection
-        && !selection_belongs_to_scene(scene, selection)
+    if let Some(present_selection) = selection
+        && !selection_belongs_to_scene(scene, present_selection)
     {
         return Err(RenderError::PathPanel(
             HtmlPathRenderError::SelectionOutsideScene,
@@ -300,17 +306,20 @@ fn identity_label_bytes(key: &ResourceKey) -> Result<usize, RenderError> {
     let kind = escaped_text_bytes(key.kind.as_str())?;
     let id = escaped_text_bytes(key.id.as_str())?;
     let scope = add_label(account, " / ".len())?;
-    let scope = add_label(scope, region)?;
-    let scope = add_label(scope, " / ".len())?;
-    let scope = add_label(scope, kind)?;
-    add_label(add_label(scope, " / ".len())?, id)
+    let resolved_scope = add_label(scope, region)?;
+    let resolved_scope_2 = add_label(resolved_scope, " / ".len())?;
+    let target_scope = add_label(resolved_scope_2, kind)?;
+    add_label(add_label(target_scope, " / ".len())?, id)
 }
 
 fn node_label_bytes(key: &ResourceKey, x: usize, y: usize) -> Result<usize, RenderError> {
     let identity = identity_label_bytes(key)?;
     let position = add_label("column ".len(), decimal_usize_digits(x))?;
-    let position = add_label(position, ", row ".len())?;
-    add_label(identity, add_label(position, decimal_usize_digits(y))?)
+    let resolved_position = add_label(position, ", row ".len())?;
+    add_label(
+        identity,
+        add_label(resolved_position, decimal_usize_digits(y))?,
+    )
 }
 
 fn target_label_bytes(route: &SceneRoute<'_, '_>) -> Result<usize, RenderError> {
@@ -328,9 +337,9 @@ fn target_label_bytes(route: &SceneRoute<'_, '_>) -> Result<usize, RenderError> 
 
 fn escaped_scope_bytes(account: &str, region: &str, kind: &str) -> Result<usize, RenderError> {
     let scope = add_label(escaped_text_bytes(account)?, " / ".len())?;
-    let scope = add_label(scope, escaped_text_bytes(region)?)?;
-    let scope = add_label(scope, " / ".len())?;
-    add_label(scope, escaped_text_bytes(kind)?)
+    let resolved_scope = add_label(scope, escaped_text_bytes(region)?)?;
+    let resolved_scope_2 = add_label(resolved_scope, " / ".len())?;
+    add_label(resolved_scope_2, escaped_text_bytes(kind)?)
 }
 
 fn reference_label_bytes(
@@ -360,9 +369,9 @@ fn reference_label_bytes(
         .candidate_kinds()
         .iter()
         .enumerate()
-        .try_fold(total, |total, (index, kind)| {
+        .try_fold(total, |item_total, (index, kind)| {
             let separator = if index == 0 { 0 } else { ", ".len() };
-            add_label(add_label(total, separator)?, escaped_text_bytes(kind)?)
+            add_label(add_label(item_total, separator)?, escaped_text_bytes(kind)?)
         })
 }
 
@@ -424,8 +433,8 @@ fn ambiguous_candidate_label_bytes(route: &SceneRoute<'_, '_>) -> Result<usize, 
 
 fn escaped_endpoint_label_bytes(endpoint: Endpoint<'_>) -> Result<usize, RenderError> {
     let scope = escaped_scope_bytes(endpoint.account(), endpoint.region(), endpoint.kind())?;
-    let scope = add_label(scope, " / ".len())?;
-    add_label(scope, escaped_text_bytes(endpoint.id())?)
+    let resolved_scope = add_label(scope, " / ".len())?;
+    add_label(resolved_scope, escaped_text_bytes(endpoint.id())?)
 }
 
 fn reference_path_output_bytes(path: &[u32]) -> Result<usize, RenderError> {

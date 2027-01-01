@@ -11,10 +11,10 @@ pub(super) fn coverage_asset_admitted(eligible: bool, deployed: bool) -> bool {
 }
 
 pub(super) fn classify(view: Option<&InheritedOwnershipView>) -> (CoverageClass, Option<OwnerId>) {
-    let Some(view) = view else {
+    let Some(present_view) = view else {
         return (CoverageClass::Unavailable, None);
     };
-    let owner = OperationalOwner::new(view.outcome());
+    let owner = OperationalOwner::new(present_view.outcome());
     match owner.status() {
         OperationalOwnerStatus::Assigned => {
             let Some(selected) = owner.selected() else {

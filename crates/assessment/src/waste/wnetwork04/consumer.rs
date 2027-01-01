@@ -103,6 +103,7 @@ impl AcceleratorTrafficEvidence {
         }
     }
 
+    #[must_use]
     pub const fn state(&self) -> AcceleratorState {
         if self.traffic_observed {
             AcceleratorState::Active
@@ -135,6 +136,7 @@ pub struct BoundObservation<'a> {
 
 impl<'a> BoundObservation<'a> {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
         self.check_id.eq(&check_id)
             && self.kind == subject.kind
@@ -144,26 +146,32 @@ impl<'a> BoundObservation<'a> {
             && self.related.eq(&subject.related)
     }
 
+    #[must_use]
     pub const fn interval(&self) -> Interval {
         self.interval
     }
 
+    #[must_use]
     pub const fn source_mask(&self) -> u8 {
         self.source_mask
     }
 
+    #[must_use]
     pub const fn is_provenance_valid(&self) -> bool {
         self.provenance_valid
     }
 
+    #[must_use]
     pub const fn evidence_interval(&self) -> Interval {
         self.interval
     }
 
+    #[must_use]
     pub const fn scope(&self) -> ScopeState {
         self.scope
     }
 
+    #[must_use]
     pub const fn provenance(&self) -> [u8; 32] {
         self.provenance
     }
@@ -174,14 +182,17 @@ impl<'a> BoundObservation<'a> {
 }
 
 impl BoundObservation<'_> {
+    #[must_use]
     pub const fn observed_attachment(&self) -> Option<AttachmentState> {
         self.observed_attachment
     }
 
+    #[must_use]
     pub const fn provenance_is_valid(&self) -> bool {
         self.provenance_valid
     }
 
+    #[must_use]
     pub const fn accelerator_state(&self) -> AcceleratorState {
         match self.accelerator_traffic {
             Some(traffic) => traffic.state(),
@@ -360,8 +371,8 @@ fn hash_bytes(hasher: &mut blake3::Hasher, bytes: &[u8]) {
 #[cfg(not(inventory_verus))]
 fn hash_optional(hasher: &mut blake3::Hasher, value: Option<&str>) {
     hasher.update(&[u8::from(value.is_some())]);
-    if let Some(value) = value {
-        hash_bytes(hasher, value.as_bytes());
+    if let Some(present_value) = value {
+        hash_bytes(hasher, present_value.as_bytes());
     }
 }
 
@@ -391,13 +402,13 @@ fn records_have_complete_endpoint_group_scopes(
     listener_arn_field: Option<FieldId>,
     scopes: &[ScopeOutcomeEvidence<'_>],
 ) -> Option<()> {
-    let records = records?;
-    let accelerator_arn_field = accelerator_arn_field?;
-    let listener_arn_field = listener_arn_field?;
+    let resolved_records = records?;
+    let resolved_accelerator_arn_field = accelerator_arn_field?;
+    let resolved_listener_arn_field = listener_arn_field?;
     let mut listener_count = 0usize;
     let mut subject_listener_present = false;
 
-    for listener in records.iter().filter(|record| {
+    for listener in resolved_records.iter().filter(|record| {
         let key = record.key();
         key.account.as_str() == subject.account
             && key.region.as_str() == subject.region
@@ -406,7 +417,7 @@ fn records_have_complete_endpoint_group_scopes(
         let Some(ValueRef::Text(accelerator_arn)) = listener
             .record()
             .root()
-            .get_field(accelerator_arn_field)
+            .get_field(resolved_accelerator_arn_field)
             .ok()
             .flatten()
         else {
@@ -468,7 +479,7 @@ fn records_have_complete_endpoint_group_scopes(
     }
 
     let mut subject_endpoint_group_present = false;
-    for endpoint_group in records.iter().filter(|record| {
+    for endpoint_group in resolved_records.iter().filter(|record| {
         let key = record.key();
         key.account.as_str() == subject.account
             && key.region.as_str() == subject.region
@@ -477,7 +488,7 @@ fn records_have_complete_endpoint_group_scopes(
         let Some(ValueRef::Text(listener_arn)) = endpoint_group
             .record()
             .root()
-            .get_field(listener_arn_field)
+            .get_field(resolved_listener_arn_field)
             .ok()
             .flatten()
         else {
@@ -485,7 +496,7 @@ fn records_have_complete_endpoint_group_scopes(
         };
         let mut belongs_to_accelerator = false;
         let mut listener_record_present = false;
-        for listener in records.iter().filter(|record| {
+        for listener in resolved_records.iter().filter(|record| {
             let key = record.key();
             key.account.as_str() == subject.account
                 && key.region.as_str() == subject.region
@@ -496,7 +507,7 @@ fn records_have_complete_endpoint_group_scopes(
             let Some(ValueRef::Text(accelerator_arn)) = listener
                 .record()
                 .root()
-                .get_field(accelerator_arn_field)
+                .get_field(resolved_accelerator_arn_field)
                 .ok()
                 .flatten()
             else {
@@ -651,20 +662,24 @@ fn route_attachment(
     if route_tables.peek().is_none() {
         return Some(AttachmentState::Unattached);
     }
-    let fields = fields?;
+    let resolved_fields = fields?;
     let mut row_budget = MAX_ROUTE_ROWS;
     let mut referenced = false;
     let mut excluded = false;
     for route_table in route_tables {
-        let vpc_id = fields.route_table_vpc_id(route_table).ok()??;
-        let (_, routes, status) = fields.parse(route_table, vpc_id, &mut row_budget);
+        let vpc_id = resolved_fields.route_table_vpc_id(route_table).ok()??;
+        let (_, routes, status) = resolved_fields.parse(route_table, vpc_id, &mut row_budget);
         if routes != RouteCollection::Present {
             return None;
         }
-        let RouteFactStatus::Observed { routes, .. } = status else {
+        let RouteFactStatus::Observed {
+            routes: next_routes,
+            ..
+        } = status
+        else {
             return None;
         };
-        for route in routes.iter() {
+        for route in next_routes.iter() {
             if route.target_kind != "gateway" || route.target_id != endpoint_id {
                 continue;
             }
@@ -699,17 +714,19 @@ fn parent_is_valid(subject: Subject<'_>, spec: SourceSpec, parent: Option<&Resou
     if matches!(spec.parent, ParentIdentity::Regional) {
         return parent.is_none();
     }
-    let (Some(parent), Some(expected_id)) = (parent, parent_id(subject, spec.parent)) else {
+    let (Some(present_parent), Some(expected_id)) = (parent, parent_id(subject, spec.parent))
+    else {
         return false;
     };
-    parent.account.as_str() == subject.account
-        && parent.region.as_str() == subject.region
-        && parent.kind.as_str() == spec.kind
-        && parent.id.as_str() == expected_id
+    present_parent.account.as_str() == subject.account
+        && present_parent.region.as_str() == subject.region
+        && present_parent.kind.as_str() == spec.kind
+        && present_parent.id.as_str() == expected_id
 }
 
 pub const CLOUDWATCH_TRAFFIC_BIT: u8 = 16;
 
+#[must_use]
 pub const fn required_source_mask(check_id: CheckId) -> u8 {
     match check_id {
         CheckId::FirewallEndpoint => 15,
@@ -724,6 +741,7 @@ const fn scope_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) 
     }
 }
 
+#[must_use]
 pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subject<'_>) -> u8 {
     let scope = scope_source_mask_for_subject(check_id, subject);
     match check_id {
@@ -734,7 +752,7 @@ pub const fn required_source_mask_for_subject(check_id: CheckId, subject: Subjec
 
 fn expected_source_mask(check_id: CheckId, subject: Option<Subject<'_>>) -> u8 {
     match subject {
-        Some(subject) => required_source_mask_for_subject(check_id, subject),
+        Some(present_subject) => required_source_mask_for_subject(check_id, present_subject),
         None => required_source_mask(check_id),
     }
 }
@@ -747,10 +765,11 @@ fn sources_for_subject(check_id: CheckId, subject: Subject<'_>) -> &'static [&'s
             "global-accelerator:ListListeners",
             "cloudwatch:GetMetricData",
         ],
-        _ => policy(check_id).sources(),
+        CheckId::FirewallEndpoint | CheckId::Accelerator => policy(check_id).sources(),
     }
 }
 
+#[must_use]
 pub fn valid_absolute_interval(policy: Policy, interval: Interval) -> bool {
     interval.start_ms >= 0
         && interval.end_ms > interval.start_ms
@@ -760,6 +779,7 @@ pub fn valid_absolute_interval(policy: Policy, interval: Interval) -> bool {
 
 #[cfg(not(inventory_verus))]
 impl<'a> ObservationEvidence<'a> {
+    #[must_use]
     pub fn from_scopes(
         check_id: CheckId,
         subject: Subject<'a>,
@@ -782,6 +802,7 @@ impl<'a> ObservationEvidence<'a> {
         )
     }
 
+    #[must_use]
     pub fn from_scopes_with_records(
         check_id: CheckId,
         subject: Subject<'a>,
@@ -885,16 +906,18 @@ impl<'a> ObservationEvidence<'a> {
             {
                 return Self::Rejected(ObservationRejection::MissingScope);
             }
-            let Some(traffic) = traffic else {
+            let Some(present_traffic) = traffic else {
                 return Self::Rejected(ObservationRejection::MissingScope);
             };
-            if traffic.accelerator_id != subject.resource_id || traffic.interval != interval {
+            if present_traffic.accelerator_id != subject.resource_id
+                || present_traffic.interval != interval
+            {
                 return Self::Rejected(ObservationRejection::InvalidSource);
             }
-            let Some(evidence) = accelerator_traffic_evidence(traffic) else {
+            let Some(evidence) = accelerator_traffic_evidence(present_traffic) else {
                 return Self::Rejected(ObservationRejection::MissingScope);
             };
-            Some((traffic, evidence))
+            Some((present_traffic, evidence))
         } else {
             None
         };
@@ -908,11 +931,11 @@ impl<'a> ObservationEvidence<'a> {
         };
         let observed_attachment = if check_id == CheckId::FirewallEndpoint {
             match (record_fields.association_fields, records) {
-                (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(records)) => {
+                (Some((firewall_arn_field, vpc_endpoint_id_field)), Some(present_records)) => {
                     firewall_attachment_from_records(
                         subject,
                         scope_state,
-                        records,
+                        present_records,
                         firewall_arn_field,
                         vpc_endpoint_id_field,
                         record_fields.route_table_fields,
@@ -932,7 +955,9 @@ impl<'a> ObservationEvidence<'a> {
         hash_bytes(&mut hasher, subject.kind.aws_kind().as_bytes());
         hash_bytes(&mut hasher, subject.resource_id.as_bytes());
         match accelerator_traffic {
-            Some((traffic, evidence)) => hash_accelerator_traffic(&mut hasher, traffic, evidence),
+            Some((matched_traffic, evidence)) => {
+                hash_accelerator_traffic(&mut hasher, matched_traffic, evidence)
+            }
             None => hash_bytes(&mut hasher, b"accelerator-traffic-missing\0"),
         }
         hash_optional(&mut hasher, subject.related.firewall_id);
@@ -974,12 +999,12 @@ impl<'a> ObservationEvidence<'a> {
             hash_bytes(&mut hasher, scope.service().as_str().as_bytes());
             hash_bytes(&mut hasher, scope.operation().as_str().as_bytes());
             match parent {
-                Some(parent) => {
+                Some(present_parent) => {
                     hash_bytes(&mut hasher, b"parent\0");
-                    hash_bytes(&mut hasher, parent.account.as_str().as_bytes());
-                    hash_bytes(&mut hasher, parent.region.as_str().as_bytes());
-                    hash_bytes(&mut hasher, parent.kind.as_str().as_bytes());
-                    hash_bytes(&mut hasher, parent.id.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.account.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.region.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.kind.as_str().as_bytes());
+                    hash_bytes(&mut hasher, present_parent.id.as_str().as_bytes());
                 }
                 None => hash_bytes(&mut hasher, b"no-parent\0"),
             }
@@ -1032,6 +1057,7 @@ pub struct BoundPrice<'a> {
 
 impl<'a> BoundPrice<'a> {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn matches_identity(&self, check_id: CheckId, subject: Subject<'a>) -> bool {
         self.check_id.eq(&check_id)
             && self.kind == subject.kind
@@ -1040,34 +1066,42 @@ impl<'a> BoundPrice<'a> {
             && self.resource_id.eq(subject.resource_id)
     }
 
+    #[must_use]
     pub const fn amount(&self) -> i128 {
         self.amount
     }
 
+    #[must_use]
     pub const fn quantity_scaled(&self) -> i128 {
         self.quantity_scaled
     }
 
+    #[must_use]
     pub const fn rate_scaled(&self) -> i128 {
         self.rate_scaled
     }
 
+    #[must_use]
     pub const fn rate_date_key(&self) -> i32 {
         self.rate_date_key
     }
 
+    #[must_use]
     pub const fn effective_start_ms(&self) -> i64 {
         self.effective_start_ms
     }
 
+    #[must_use]
     pub const fn effective_end_ms(&self) -> Option<i64> {
         self.effective_end_ms
     }
 
+    #[must_use]
     pub const fn source_sha256(&self) -> &[u8; 32] {
         &self.source_sha256
     }
 
+    #[must_use]
     pub const fn source_row(&self) -> usize {
         self.source_row
     }
@@ -1114,46 +1148,57 @@ pub struct PricedComponent<'a> {
 }
 
 impl<'a> PricedComponent<'a> {
+    #[must_use]
     pub const fn check_id(&self) -> CheckId {
         self.check_id
     }
 
+    #[must_use]
     pub const fn amount(&self) -> i128 {
         self.price.amount
     }
 
+    #[must_use]
     pub const fn quantity_scaled(&self) -> i128 {
         self.price.quantity_scaled
     }
 
+    #[must_use]
     pub const fn rate_scaled(&self) -> i128 {
         self.price.rate_scaled
     }
 
+    #[must_use]
     pub const fn rate_date_key(&self) -> i32 {
         self.price.rate_date_key
     }
 
+    #[must_use]
     pub const fn effective_start_ms(&self) -> i64 {
         self.price.effective_start_ms
     }
 
+    #[must_use]
     pub const fn effective_end_ms(&self) -> Option<i64> {
         self.price.effective_end_ms
     }
 
+    #[must_use]
     pub const fn source_sha256(&self) -> &[u8; 32] {
         &self.price.source_sha256
     }
 
+    #[must_use]
     pub const fn source_row(&self) -> usize {
         self.price.source_row
     }
 
+    #[must_use]
     pub const fn subject(&self) -> Subject<'a> {
         self.subject
     }
 
+    #[must_use]
     pub const fn interval(&self) -> Interval {
         self.interval
     }
@@ -1182,40 +1227,49 @@ pub struct Assessment<'a> {
 
 impl<'a> Assessment<'a> {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn check_id(&self) -> CheckId {
         self.check_id
     }
 
+    #[must_use]
     pub const fn stable_id(&self) -> &'static str {
         self.check_id.stable_id()
     }
 
+    #[must_use]
     pub const fn subject(&self) -> Option<Subject<'a>> {
         self.subject
     }
 
+    #[must_use]
     pub const fn signal(&self) -> Option<Signal> {
         self.signal
     }
 
+    #[must_use]
     pub const fn interval(&self) -> Option<Interval> {
         self.interval
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn decision(&self) -> CoreDecision {
         self.decision
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn decision_ref(&self) -> CoreDecision {
         self.decision
     }
 
+    #[must_use]
     pub const fn cleanup_guidance(&self) -> CleanupGuidance<'a> {
         self.cleanup_guidance
     }
 
+    #[must_use]
     pub fn sources(&self) -> &'static [&'static str] {
         let expected = expected_source_mask(self.check_id, self.subject);
         match self.observation {
@@ -1232,6 +1286,7 @@ impl<'a> Assessment<'a> {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn provenance(&self) -> Option<[u8; 32]> {
         match self.observation {
             Some(ObservationEvidence::Bound(observation)) if observation.provenance_valid => {
@@ -1242,11 +1297,12 @@ impl<'a> Assessment<'a> {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn component(&self) -> Option<PricedComponent<'a>> {
         let amount = match self.decision {
             CoreDecision::Priced { amount } | CoreDecision::BelowThreshold { amount } => amount,
             CoreDecision::CredibleZero => 0,
-            _ => return None,
+            CoreDecision::NoMatch(_) | CoreDecision::NotAssessed(_) => return None,
         };
         match (self.subject, self.interval, self.price) {
             (Some(subject), Some(interval), Some(PriceEvidence::Bound(price)))
@@ -1269,6 +1325,7 @@ impl<'a> Assessment<'a> {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn savings(&self) -> Option<i128> {
         match (savings_amount(self.decision), self.component()) {
             (Some(amount), Some(component)) if component.amount() == amount => Some(amount),
@@ -1300,6 +1357,7 @@ pub enum BatchError<'a> {
     AllocationFailed,
 }
 
+#[must_use]
 pub const fn policy_for_kind(kind: NetworkKind) -> Option<Policy> {
     match kind {
         NetworkKind::FirewallEndpoint => Some(super::decision::FIREWALL_POLICY),
@@ -1342,21 +1400,23 @@ fn observation_states(
                 Some(ScopeState::Complete),
             ),
         },
-        Some(ObservationEvidence::Bound(observation)) => {
+        Some(ObservationEvidence::Bound(bound_observation)) => {
             let related_valid = match subject {
-                Some(subject) => related_path_valid(check_id, subject),
+                Some(present_subject) => related_path_valid(check_id, present_subject),
                 None => false,
             };
             let source = if related_valid
-                && observation.source_mask == expected_source_mask(check_id, subject)
+                && bound_observation.source_mask == expected_source_mask(check_id, subject)
             {
                 EvidenceState::Valid
             } else {
                 EvidenceState::Invalid
             };
-            let provenance = if observation.is_provenance_valid() {
+            let provenance = if bound_observation.is_provenance_valid() {
                 match subject {
-                    Some(subject) if observation.matches_identity(check_id, subject) => {
+                    Some(matched_subject)
+                        if bound_observation.matches_identity(check_id, matched_subject) =>
+                    {
                         EvidenceState::Valid
                     }
                     _ => EvidenceState::Invalid,
@@ -1364,7 +1424,7 @@ fn observation_states(
             } else {
                 EvidenceState::Invalid
             };
-            (source, provenance, Some(observation.scope()))
+            (source, provenance, Some(bound_observation.scope()))
         }
     }
 }
@@ -1376,25 +1436,28 @@ fn core_interval(
     observation: Option<ObservationEvidence<'_>>,
     price: Option<PriceEvidence<'_>>,
 ) -> Option<CoreInterval> {
-    let interval = interval?;
+    let resolved_interval = interval?;
     let observation_mismatch = match observation {
-        Some(ObservationEvidence::Bound(observation)) => !observation.matches_interval(interval),
+        Some(ObservationEvidence::Bound(bound_observation)) => {
+            !bound_observation.matches_interval(resolved_interval)
+        }
         Some(ObservationEvidence::Rejected(ObservationRejection::InvalidInterval)) => true,
         _ => false,
     };
     let price_mismatch = match price {
-        Some(PriceEvidence::Bound(price)) => !price.matches_interval(interval),
+        Some(PriceEvidence::Bound(bound_price)) => !bound_price.matches_interval(resolved_interval),
         _ => false,
     };
-    if !valid_absolute_interval(policy, interval) || observation_mismatch || price_mismatch {
+    if !valid_absolute_interval(policy, resolved_interval) || observation_mismatch || price_mismatch
+    {
         Some(CoreInterval {
             start_ms: 0,
             end_ms: 0,
         })
     } else {
         Some(CoreInterval {
-            start_ms: interval.start_ms,
-            end_ms: interval.end_ms,
+            start_ms: resolved_interval.start_ms,
+            end_ms: resolved_interval.end_ms,
         })
     }
 }
@@ -1417,28 +1480,31 @@ fn price_states(
         Some(PriceEvidence::Rejected(PriceRejection::InvalidPrice)) => {
             (QuantityState::Valid, PriceState::Invalid, None)
         }
-        Some(PriceEvidence::Bound(price)) => {
-            if !price.unit_valid {
+        Some(PriceEvidence::Bound(bound_price)) => {
+            if !bound_price.unit_valid {
                 return (
                     QuantityState::InvalidUnit,
                     PriceState::Invalid,
-                    Some(price.amount),
+                    Some(bound_price.amount),
                 );
             }
             let identity = match subject {
-                Some(subject) => price.matches_identity(check_id, subject),
+                Some(present_subject) => bound_price.matches_identity(check_id, present_subject),
                 None => false,
             };
             let interval_matches = match interval {
-                Some(interval) => price.matches_interval(interval) && price.rate_covers(interval),
+                Some(present_interval) => {
+                    bound_price.matches_interval(present_interval)
+                        && bound_price.rate_covers(present_interval)
+                }
                 None => false,
             };
             let valid = identity
                 && interval_matches
-                && price.amount_valid
-                && price.amount >= 0
-                && price.quantity_scaled >= 0
-                && price.rate_scaled >= 0;
+                && bound_price.amount_valid
+                && bound_price.amount >= 0
+                && bound_price.quantity_scaled >= 0
+                && bound_price.rate_scaled >= 0;
             (
                 QuantityState::Valid,
                 if valid {
@@ -1446,7 +1512,7 @@ fn price_states(
                 } else {
                     PriceState::Invalid
                 },
-                Some(price.amount),
+                Some(bound_price.amount),
             )
         }
     }
@@ -1532,6 +1598,7 @@ fn assessment_with_decision<'a>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess<'a>(evidence: &NetworkEvidence<'a>) -> Assessment<'a> {
     let policy = policy(evidence.check_id);
     let input = make_core_input(evidence);

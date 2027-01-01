@@ -35,54 +35,55 @@ pub(crate) fn bounded_response(
         return Err(BodyLimitError::TooLarge { limit });
     }
     let body_eof = response.extension::<ResponseBodyEof>().cloned();
-    let capped_body = stream::try_unfold(
-        (body, 0_u64, body_eof, activity),
-        move |(mut body, total, body_eof, activity)| {
-            let stats = stats.clone();
-            async move {
-                match body.frame().await {
-                    None => {
-                        if let Some(body_eof) = body_eof.as_ref() {
-                            body_eof.mark_complete();
-                        }
-                        if let Some(activity) = activity.as_ref() {
-                            activity.finish();
-                        }
-                        Ok(None)
-                    }
-                    Some(Err(error)) => {
-                        if !http_error {
-                            stats.request_error();
-                        }
-                        Err(error)
-                    }
-                    Some(Ok(frame)) => match frame.into_data() {
-                        Ok(bytes) => {
-                            let chunk_size = u64_or_max(bytes.len());
-                            let next_total = match total.checked_add(chunk_size) {
-                                Some(total) if total <= maximum => total,
-                                _ => {
-                                    if !http_error {
-                                        stats.request_error();
-                                    }
-                                    let error: BoxError =
-                                        Box::new(BodyLimitError::TooLarge { limit });
-                                    return Err(error);
-                                }
-                            };
-                            Ok(Some((
-                                Frame::data(bytes),
-                                (body, next_total, body_eof, activity),
-                            )))
-                        }
-                        Err(frame) => Ok(Some((frame, (body, total, body_eof, activity)))),
-                    },
-                }
-            }
-        },
-    );
+    let capped_body = stream::try_unfold((body, 0_u64, body_eof, activity), move |state| {
+        next_bounded_frame(state, maximum, limit, stats.clone(), http_error)
+    });
     *response.body_mut() = SdkBody::from_body_1_x(StreamBody::new(capped_body));
     Ok(response)
+}
+
+type BoundedBodyState = (
+    SdkBody,
+    u64,
+    Option<ResponseBodyEof>,
+    Option<Arc<RequestActivity>>,
+);
+
+async fn next_bounded_frame(
+    (mut body, mut total, body_eof, activity): BoundedBodyState,
+    maximum: u64,
+    limit: usize,
+    stats: SharedStatistics,
+    http_error: bool,
+) -> Result<Option<(Frame<Bytes>, BoundedBodyState)>, BoxError> {
+    let Some(result) = body.frame().await else {
+        if let Some(eof) = body_eof.as_ref() {
+            eof.mark_complete();
+        }
+        if let Some(activity) = activity.as_ref() {
+            activity.finish();
+        }
+        return Ok(None);
+    };
+    let frame = result.inspect_err(|_| {
+        if !http_error {
+            stats.request_error();
+        }
+    })?;
+    if let Some(bytes) = frame.data_ref() {
+        let chunk_size = u64_or_max(bytes.len());
+        let Some(next_total) = total
+            .checked_add(chunk_size)
+            .filter(|size| *size <= maximum)
+        else {
+            if !http_error {
+                stats.request_error();
+            }
+            return Err(Box::new(BodyLimitError::TooLarge { limit }));
+        };
+        total = next_total;
+    }
+    Ok(Some((frame, (body, total, body_eof, activity))))
 }
 
 fn encodings(headers: &Headers) -> impl Iterator<Item = &str> {
@@ -102,10 +103,10 @@ fn outermost_is_gzip(headers: &Headers) -> bool {
 fn strip_outermost_encoding(headers: &mut Headers) -> Result<(), BoxError> {
     let mut remaining = encodings(headers).collect::<Vec<_>>();
     remaining.pop();
-    let remaining = remaining.join(", ");
+    let inner_remaining = remaining.join(", ");
     headers.remove(CONTENT_ENCODING);
-    if !remaining.is_empty() {
-        headers.try_insert(CONTENT_ENCODING, remaining)?;
+    if !inner_remaining.is_empty() {
+        headers.try_insert(CONTENT_ENCODING, inner_remaining)?;
     }
     Ok(())
 }
@@ -118,12 +119,13 @@ pub(crate) async fn prepare_response(
     activity: Option<Arc<RequestActivity>>,
 ) -> Result<HttpResponse, BoxError> {
     let is_gzip = outermost_is_gzip(response.headers());
-    let mut response = bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
+    let mut resolved_response =
+        bounded_response(response, limit, stats, http_error || is_gzip, activity)?;
     if http_error && !is_gzip {
-        let body = response.take_body().collect().await?.to_bytes();
-        *response.body_mut() = SdkBody::from(body);
+        let body = resolved_response.take_body().collect().await?.to_bytes();
+        *resolved_response.body_mut() = SdkBody::from(body);
     }
-    decode_gzip_response(response, limit).await
+    decode_gzip_response(resolved_response, limit).await
 }
 
 pub(crate) async fn decode_gzip_response(
@@ -190,7 +192,7 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
     let mut frames = 0_usize;
     let mut fed = false;
     while let Some(frame) = body.frame().await {
-        let frame = frame?;
+        let resolved_frame = frame?;
         frames = frames.saturating_add(1);
         if frames >= 128 {
             tokio::task::yield_now().await;
@@ -199,7 +201,7 @@ async fn inflate(mut body: SdkBody, limit: usize) -> Result<Vec<u8>, BoxError> {
         let Ok(decoder) = &mut decoding else {
             continue;
         };
-        let Ok(mut bytes) = frame.into_data() else {
+        let Ok(mut bytes) = resolved_frame.into_data() else {
             continue;
         };
         fed |= !bytes.is_empty();

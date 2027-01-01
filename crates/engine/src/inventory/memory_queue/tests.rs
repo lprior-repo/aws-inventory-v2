@@ -109,12 +109,12 @@ fn claim_batch_preserves_md5_priority_order_instead_of_scope_sorting() -> TestRe
     let batch = batch_queue.claim(&batch_queue.sweep.clone(), 1, 20, 3, false)?;
 
     let mut single_queue = fixture(4, 10, 8_192)?;
-    let works = [
+    let next_works = [
         work(&single_queue, "A", None)?,
         work(&single_queue, "B", None)?,
         work(&single_queue, "C", None)?,
     ];
-    single_queue.seed(&works)?;
+    single_queue.seed(&next_works)?;
     let single_claims = (0..3)
         .map(|_| claim_one(&mut single_queue, 1))
         .collect::<Result<Vec<_>, _>>()?;
@@ -152,11 +152,11 @@ fn old_generation_and_old_kept_deadline_are_fenced_then_a_cycle_finishes_partial
     };
     check_expiry_index(&queue);
     assert!(matches!(queue.release(&lease), Err(StoreError::StaleLease)));
-    let (false, Some(kept)) = queue.advance(&page(kept, 22, Some(2)), Some(20))? else {
+    let (false, Some(present_kept)) = queue.advance(&page(kept, 22, Some(2)), Some(20))? else {
         return Err(StoreError::Invalid("fixture failed to keep lease"));
     };
     assert!(matches!(
-        queue.advance(&page(kept, 23, Some(1)), None)?,
+        queue.advance(&page(present_kept, 23, Some(1)), None)?,
         (true, None)
     ));
     check_expiry_index(&queue);

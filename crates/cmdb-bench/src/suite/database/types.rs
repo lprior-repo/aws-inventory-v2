@@ -328,7 +328,9 @@ impl Case {
                     Strategy::Batch { batch_pages } => {
                         usize::from(case.shape.scopes).div_ceil(usize::from(batch_pages))
                     }
-                    _ => usize::from(case.shape.scopes),
+                    Strategy::Direct { .. } | Strategy::Buffered { .. } => {
+                        usize::from(case.shape.scopes)
+                    }
                 };
                 calls
                     .checked_mul(usize::from(case.shape.pages))
@@ -471,7 +473,7 @@ impl Case {
             Self::Write(_) | Self::Grouped { .. } => "pages",
             Self::Ready(_) | Self::ReadyCurrent(_) => "accounts",
             Self::Retirement(_) => "scope_finishes",
-            _ => "resources",
+            Self::Read(_) | Self::Export(_) | Self::Overlap(_) => "resources",
         };
         CaseMetadata {
             id: format!("database/v1/{id}"),

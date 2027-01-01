@@ -133,10 +133,10 @@ async fn empty_in_flight_set_gets_a_final_claim() {
         || 0,
         tokio::time::Instant::now,
         {
-            let claims = &claims;
+            let claims_ref = &claims;
             move |_| {
-                claims.set(claims.get().saturating_add(1));
-                let leases = if claims.get() == 1 {
+                claims_ref.set(claims_ref.get().saturating_add(1));
+                let leases = if claims_ref.get() == 1 {
                     vec![1_u8]
                 } else {
                     Vec::new()

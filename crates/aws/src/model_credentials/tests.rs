@@ -134,8 +134,8 @@ async fn given_sdk_provider_burst_at_default_bound_when_refresh_is_slow_then_one
     let sdk_provider = profile.credentials_provider();
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..options.max_refresh_waiters {
-        let sdk_provider = sdk_provider.clone();
-        tasks.spawn(async move { sdk_provider.provide_credentials().await.map(|_| ()) });
+        let sdk_provider_copy = sdk_provider.clone();
+        tasks.spawn(async move { sdk_provider_copy.provide_credentials().await.map(|_| ()) });
     }
     provider.started.notified().await;
     tokio::time::timeout(Duration::from_secs(1), async {
@@ -485,8 +485,8 @@ async fn given_identity_outside_wire_bounds_when_resolved_then_only_exact_limits
             .map(|_| ());
         match (accepted, outcome) {
             (true, Ok(())) | (false, Err(CredentialError::InvalidCredentials)) => {}
-            (_, outcome) => {
-                return Err(format!("{name}: accepted={accepted}, got {outcome:?}").into());
+            (_, matched_outcome) => {
+                return Err(format!("{name}: accepted={accepted}, got {matched_outcome:?}").into());
             }
         }
     }
@@ -580,6 +580,67 @@ fn given_invalid_options_when_configuring_then_no_provider_work_is_possible() ->
 }
 
 #[test]
+fn publication_rechecks_both_clocks_before_returning_a_signing_identity() -> TestResult {
+    let now = cache::Now {
+        wall: SystemTime::UNIX_EPOCH,
+        monotonic: tokio::time::Instant::now(),
+    };
+    let options = CredentialCacheOptions {
+        refresh_before_expiry: Duration::from_secs(10),
+        ..Default::default()
+    };
+    let ttl = Duration::from_secs(1);
+    let expiry = now
+        .wall
+        .checked_add(Duration::from_secs(11))
+        .ok_or("wall expiry")?;
+    for published_at in [
+        cache::Now {
+            wall: now.wall.checked_add(ttl).ok_or("wall deadline")?,
+            ..now
+        },
+        cache::Now {
+            monotonic: now.monotonic.checked_add(ttl).ok_or("monotonic deadline")?,
+            ..now
+        },
+    ] {
+        let value = cache::Cached::new(credentials(Some(expiry)), now, options)?;
+        let store = cache::Cache::default();
+        assert!(matches!(
+            store.publish(Ok(value), published_at, ttl),
+            Err(CredentialError::Expired)
+        ));
+        assert!(matches!(
+            store.read(published_at, |_| ()),
+            Err(CredentialError::Expired)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn cached_busy_remains_retryable_until_backoff_ends() -> TestResult {
+    let now = cache::Now::capture();
+    let backoff = Duration::from_secs(1);
+    let store = cache::Cache::default();
+    assert!(matches!(
+        store.publish(Err(CredentialError::Busy), now, backoff),
+        Err(CredentialError::Busy)
+    ));
+    let Err(error) = store.read(now, |_| ()) else {
+        return Err("missing cached overload".into());
+    };
+    assert!(matches!(error, CredentialError::Busy));
+    assert!(error.is_retryable());
+    let retry = cache::Now {
+        monotonic: now.monotonic.checked_add(backoff).ok_or("retry deadline")?,
+        ..now
+    };
+    assert!(store.read(retry, |_| ())?.is_none());
+    Ok(())
+}
+
+#[test]
 fn given_published_credentials_when_they_lapse_at_once_then_the_publisher_still_gets_them()
 -> TestResult {
     let now = cache::Now {
@@ -634,11 +695,11 @@ fn credential_cache_timing_probe() -> TestResult {
         Ok::<(), Box<dyn Error + Send + Sync>>(())
     })?;
     let uncached = before.elapsed();
-    let before = std::time::Instant::now();
+    let next_before = std::time::Instant::now();
     for _ in 0..samples {
         std::hint::black_box(cached.try_cached()?.ok_or("cache missed")?);
     }
-    let cached_elapsed = before.elapsed();
+    let cached_elapsed = next_before.elapsed();
     println!(
         "credential_cache samples={samples} uncached_ns_per_call={} cached_ns_per_call={} provider_calls={}",
         uncached.as_nanos() / u128::from(samples),

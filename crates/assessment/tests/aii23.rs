@@ -96,11 +96,11 @@ fn public_projection_rejects_malformed_replacement_and_recovers() -> Result<(), 
     ));
 
     publication.replace(evidence(VALID, key, &provenance), &graph, &[]);
-    let PulumiImportOutcome::Complete(import) = publication.outcome() else {
+    let PulumiImportOutcome::Complete(complete_import) = publication.outcome() else {
         return Err("valid Pulumi source did not recover after malformed replacement".into());
     };
-    assert_eq!(import.source(), key);
-    assert_eq!(import.export().resources().len(), 1);
+    assert_eq!(complete_import.source(), key);
+    assert_eq!(complete_import.export().resources().len(), 1);
     Ok(())
 }
 
@@ -333,10 +333,10 @@ fn committed_census(
     let authority = complete_live_authority(u32::try_from(entries.len())?);
     let offset = file.len();
     file.extend_from_slice(&authority.encode()?);
-    let authority = frame(SectionKind::Authority, 1, offset, &file)?;
+    let resolved_authority = frame(SectionKind::Authority, 1, offset, &file)?;
     let directory = SectionDirectory::build(
         (1_u8 << SectionKind::Records as u8) | (1_u8 << SectionKind::Authority as u8),
-        vec![records, authority],
+        vec![records, resolved_authority],
         u64::try_from(file.len())?,
     )?;
     let header = directory.encode()?;

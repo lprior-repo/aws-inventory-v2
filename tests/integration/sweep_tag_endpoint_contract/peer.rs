@@ -86,15 +86,15 @@ impl Peer {
                     requests <= 32,
                     "TLS tag fixture exhausted its fixed request budget"
                 );
-                let acceptor = acceptor.clone();
-                let state = Arc::clone(&serving);
+                let acceptor_copy = acceptor.clone();
+                let state_copy = Arc::clone(&serving);
                 handlers.spawn(async move {
                     let result = tokio::time::timeout(DEADLINE, async {
-                        let mut socket = acceptor.accept(socket).await?;
+                        let mut resolved_socket = acceptor_copy.accept(socket).await?;
                         let mut bytes = Vec::new();
                         let mut buffer = [0; 2048];
                         let header_end = loop {
-                            let count = socket.read(&mut buffer).await?;
+                            let count = resolved_socket.read(&mut buffer).await?;
                             anyhow::ensure!(count != 0, "request ended before headers");
                             bytes.extend_from_slice(buffer.get(..count).ok_or_else(|| anyhow::anyhow!("read length"))?);
                             anyhow::ensure!(bytes.len() < 32_768, "oversized fixture request");
@@ -113,7 +113,7 @@ impl Peer {
                         };
                         let required = header_end.checked_add(content_length).ok_or_else(|| anyhow::anyhow!("request length overflow"))?;
                         while bytes.len() < required {
-                            let count = socket.read(&mut buffer).await?;
+                            let count = resolved_socket.read(&mut buffer).await?;
                             anyhow::ensure!(count != 0, "request ended before body");
                             bytes.extend_from_slice(buffer.get(..count).ok_or_else(|| anyhow::anyhow!("read length"))?);
                             anyhow::ensure!(bytes.len() <= 32_768, "oversized fixture request");
@@ -134,7 +134,7 @@ impl Peer {
                             })
                             .ok_or_else(|| anyhow::anyhow!("unsigned request"))?;
                         let Some((status, content_type, payload)) =
-                            respond(method, target, body, authorization, mode, &state, &mut socket).await?
+                            respond(method, target, body, authorization, mode, &state_copy, &mut resolved_socket).await?
                         else {
                             return Ok(());
                         };
@@ -143,15 +143,15 @@ impl Peer {
                             payload.len()
                         );
                         let result = async {
-                            socket.write_all(header.as_bytes()).await?;
-                            socket.write_all(&payload).await?;
-                            socket.shutdown().await
+                            resolved_socket.write_all(header.as_bytes()).await?;
+                            resolved_socket.write_all(&payload).await?;
+                            resolved_socket.shutdown().await
                         }
                         .await;
                         if let Err(error) = result
                             && !(matches!(mode, Mode::Repeat)
                                 && body.contains("Marker=next")
-                                && state.tags.load(Ordering::SeqCst) == 3
+                                && state_copy.tags.load(Ordering::SeqCst) == 3
                                 && matches!(
                                     error.kind(),
                                     std::io::ErrorKind::BrokenPipe
@@ -166,8 +166,8 @@ impl Peer {
                     .await;
                     match result {
                         Ok(Ok(())) => {}
-                        Ok(Err(error)) => state.failures.lock().await.push(format!("{error:#}")),
-                        Err(error) => state.failures.lock().await.push(format!("TLS request deadline: {error}")),
+                        Ok(Err(error)) => state_copy.failures.lock().await.push(format!("{error:#}")),
+                        Err(error) => state_copy.failures.lock().await.push(format!("TLS request deadline: {error}")),
                     }
                 });
             }
@@ -447,7 +447,7 @@ fn first_iam_page(mode: Mode) -> Result<Vec<u8>> {
     } else {
         "<IsTruncated>false</IsTruncated>"
     };
-    let marker = if truncated {
+    let inner_marker = if truncated {
         format!("<Marker>{marker}</Marker>")
     } else {
         String::new()
@@ -458,20 +458,20 @@ fn first_iam_page(mode: Mode) -> Result<Vec<u8>> {
         format!("<Tags>{members}</Tags>")
     };
     Ok(format!(
-        "<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult>{tags}{completion}{marker}</ListRoleTagsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRoleTagsResponse>"
+        "<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult>{tags}{completion}{inner_marker}</ListRoleTagsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRoleTagsResponse>"
     )
     .into_bytes())
 }
 
 fn iam_tags(member: &str, marker: &str, truncated: bool) -> Vec<u8> {
     let is_truncated = if truncated { "true" } else { "false" };
-    let marker = if marker.is_empty() {
+    let inner_marker = if marker.is_empty() {
         String::new()
     } else {
         format!("<Marker>{marker}</Marker>")
     };
     format!(
-        "<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult><Tags>{member}</Tags><IsTruncated>{is_truncated}</IsTruncated>{marker}</ListRoleTagsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRoleTagsResponse>"
+        "<ListRoleTagsResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><ListRoleTagsResult><Tags>{member}</Tags><IsTruncated>{is_truncated}</IsTruncated>{inner_marker}</ListRoleTagsResult><ResponseMetadata><RequestId>fixture</RequestId></ResponseMetadata></ListRoleTagsResponse>"
     )
     .into_bytes()
 }

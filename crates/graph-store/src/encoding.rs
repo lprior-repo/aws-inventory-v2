@@ -27,7 +27,7 @@ impl Query {
     pub(crate) fn parameter(&mut self, name: &str, value: Option<&str>) -> Result<(), GraphError> {
         self.push(&format!(" {name}="))?;
         match value {
-            Some(value) => self.push(&quote(value)?),
+            Some(present_value) => self.push(&quote(present_value)?),
             None => self.push("null"),
         }
     }
@@ -49,8 +49,10 @@ pub(crate) fn quote(value: &str) -> Result<String, GraphError> {
         '\n' => query.push("\\n"),
         '\r' => query.push("\\r"),
         '\t' => query.push("\\t"),
-        value if value.is_control() => query.push(&format!("\\u{:04x}", u32::from(value))),
-        value => query.push(value.encode_utf8(&mut [0; 4])),
+        matched_value if matched_value.is_control() => {
+            query.push(&format!("\\u{:04x}", u32::from(matched_value)))
+        }
+        matched_value => query.push(matched_value.encode_utf8(&mut [0; 4])),
     })?;
     query.push("'")?;
     Ok(query.finish())

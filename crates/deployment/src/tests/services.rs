@@ -95,7 +95,7 @@ fn efs_file_system_counts_only_known_live_caller_owned_resources() -> Result<()>
 }
 
 fn dhcp(configurations: &[(&str, &[&str])]) -> Value {
-    let configurations = configurations
+    let inner_configurations = configurations
         .iter()
         .map(|(key, values)| {
             map(vec![
@@ -113,7 +113,7 @@ fn dhcp(configurations: &[(&str, &[&str])]) -> Value {
         })
         .collect();
     map(vec![
-        ("DhcpConfigurations", Value::List(configurations)),
+        ("DhcpConfigurations", Value::List(inner_configurations)),
         ("DhcpOptionsId", text_value("dopt-4d451c2a")),
         ("OwnerId", text_value("294022175841")),
         ("Tags", Value::List(Vec::new())),
@@ -556,9 +556,9 @@ fn route53_hosted_zones_report_exact_ids_without_substituting_settings() -> Resu
         (counts.deployed, counts.excluded, counts.unclassified),
         (2, 1, 0)
     );
-    let (counts, deployed) = run(&[(kind, second, zone(second))])?;
-    assert_eq!(deployed, [Some(second)]);
-    assert_eq!(counts.deployed, 1);
+    let (resolved_counts, resolved_deployed) = run(&[(kind, second, zone(second))])?;
+    assert_eq!(resolved_deployed, [Some(second)]);
+    assert_eq!(resolved_counts.deployed, 1);
     Ok(())
 }
 

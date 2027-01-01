@@ -62,6 +62,7 @@ record! {
 }
 
 impl<'data> FinancialNode<'data> {
+    #[must_use]
     pub fn resource(&self) -> Option<&'data ResourceKey> {
         match self.target {
             FinancialTarget::Resource(resource) => Some(resource),
@@ -69,6 +70,7 @@ impl<'data> FinancialNode<'data> {
         }
     }
 
+    #[must_use]
     pub const fn is_unattributed(&self) -> bool {
         matches!(self.target, FinancialTarget::Unattributed)
     }
@@ -130,10 +132,12 @@ record! {
 }
 
 impl<'data> FinancialView<'data> {
+    #[must_use]
     pub fn unattributed(&self) -> Option<&FinancialNode<'data>> {
         self.nodes.iter().find(|node| node.is_unattributed())
     }
 
+    #[must_use]
     pub const fn graph_coverage(&self) -> SnapshotCoverage {
         self.graph_coverage
     }
@@ -145,6 +149,7 @@ impl<'data> FinancialView<'data> {
             && self.graph_binding.evidence.as_slice() == graph.evidence()
     }
 
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         matches!(self.availability, FinancialAvailability::Available)
             && matches!(self.graph_coverage, SnapshotCoverage::Complete)
@@ -211,7 +216,7 @@ impl<'data> FinancialView<'data> {
 
         let mut nodes = crate::try_vec(buckets.len(), FinancialProjectionError::Allocation)?;
         for (target, bucket) in buckets {
-            let ownership = match target {
+            let inner_ownership = match target {
                 FinancialTarget::Resource(resource) => {
                     Some(resource_ownership(ownership, resource))
                 }
@@ -222,7 +227,7 @@ impl<'data> FinancialView<'data> {
             nodes.push(FinancialNode {
                 target,
                 amounts,
-                ownership,
+                ownership: inner_ownership,
                 line_count,
             });
         }
@@ -264,11 +269,11 @@ impl AmountBucket {
             decision::FinancialClass::Attributed => delta.attributed,
             decision::FinancialClass::Unattributed => delta.unattributed,
         };
-        let projected = Money::new(projected, amount.currency());
+        let inner_projected = Money::new(projected, amount.currency());
         self.amounts
             .try_reserve(1)
             .map_err(|_| FinancialProjectionError::Allocation)?;
-        self.amounts.push(projected);
+        self.amounts.push(inner_projected);
         self.line_count = self
             .line_count
             .checked_add(1)
@@ -324,6 +329,7 @@ impl<'data> FinancialPublication<'data> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&FinancialView<'data>> {
         self.view.as_ref()
     }
@@ -407,7 +413,9 @@ fn resource_ownership(ownership: &OwnershipView<'_>, resource: &ResourceKey) -> 
 
 fn financial_node_order(left: &FinancialNode<'_>, right: &FinancialNode<'_>) -> Ordering {
     match (&left.target, &right.target) {
-        (FinancialTarget::Resource(left), FinancialTarget::Resource(right)) => left.cmp(right),
+        (FinancialTarget::Resource(resource_left), FinancialTarget::Resource(resource_right)) => {
+            resource_left.cmp(resource_right)
+        }
         (FinancialTarget::Resource(_), FinancialTarget::Unattributed) => Ordering::Less,
         (FinancialTarget::Unattributed, FinancialTarget::Resource(_)) => Ordering::Greater,
         (FinancialTarget::Unattributed, FinancialTarget::Unattributed) => Ordering::Equal,
@@ -415,10 +423,10 @@ fn financial_node_order(left: &FinancialNode<'_>, right: &FinancialNode<'_>) -> 
 }
 
 fn amount_fault(error: &BillError<'_>) -> Option<(usize, AmountInput)> {
-    let BillError::Cur2Adapter(error) = error else {
+    let BillError::Cur2Adapter(cur2adapter_error) = error else {
         return None;
     };
-    match error {
+    match cur2adapter_error {
         Cur2AdapterError::InvalidRequiredField {
             row_number,
             field: RequiredField::Amount,
@@ -470,10 +478,10 @@ mod tests {
             [-i128::MAX, 1, i128::MAX],
         ] {
             let mut bucket = AmountBucket::default();
-            for (index, units) in units.into_iter().enumerate() {
+            for (index, current_units) in units.into_iter().enumerate() {
                 bucket.add(
                     index,
-                    Money::new(units, Currency::USD),
+                    Money::new(current_units, Currency::USD),
                     CurLineAttribution::Unresolved,
                 )?;
             }

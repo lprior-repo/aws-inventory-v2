@@ -38,6 +38,7 @@ impl AgePolicy {
         Ok(Self { minimum_age_ms })
     }
 
+    #[must_use]
     pub fn minimum_age_ms(self) -> u64 {
         self.minimum_age_ms
     }
@@ -201,6 +202,7 @@ impl<'a> IntakePlan<'a> {
             .reduce(usize::saturating_add)
     }
 
+    #[must_use]
     pub fn reason_count_by_category(
         &self,
         category: ReasonCategory,
@@ -211,6 +213,7 @@ impl<'a> IntakePlan<'a> {
             .find(|entry| entry.category == category && entry.reason == reason)
             .map(|entry| entry.count)
     }
+    #[must_use]
     pub fn finding_for(&self, key: &ResourceKey) -> Option<&Finding<'a>> {
         self.findings
             .binary_search_by(|finding| finding.key.cmp(key))
@@ -245,6 +248,7 @@ pub enum IntakeError {
     Allocation,
 }
 
+#[must_use]
 pub fn check_age(policy: AgePolicy, evidence: AgeEvidence) -> AgeDecision {
     match (
         decision::classify_age(
@@ -830,12 +834,12 @@ pub fn read_creation_time(
     if timestamp.seconds() < 0 {
         return Err(IntakeError::InvalidTagEvidence);
     }
-    let value = timestamp
+    let next_value = timestamp
         .seconds()
         .checked_mul(1_000)
         .and_then(|ms| ms.checked_add(i64::from(timestamp.nanoseconds().div_ceil(1_000_000))))
         .ok_or(IntakeError::InvalidTagEvidence)?;
-    EpochMillis::new(value)
+    EpochMillis::new(next_value)
         .map(Some)
         .map_err(|_| IntakeError::InvalidTagEvidence)
 }

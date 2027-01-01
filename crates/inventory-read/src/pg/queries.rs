@@ -145,12 +145,12 @@ pub(super) async fn fetch_page(
     #[cfg(test)]
     probes::query();
     let mut query = bind_filter(builder.build(), filter);
-    if let Some(cursor) = cursor {
+    if let Some(present_cursor) = cursor {
         query = query
-            .bind(&cursor.account)
-            .bind(&cursor.region)
-            .bind(&cursor.kind)
-            .bind(&cursor.id);
+            .bind(&present_cursor.account)
+            .bind(&present_cursor.region)
+            .bind(&present_cursor.kind)
+            .bind(&present_cursor.id);
     }
     let rows = query
         .bind(page_limit(request.limit)?)
@@ -358,26 +358,26 @@ pub(super) async fn record_lengths(
             }
         }
         let subset;
-        let columns = if group_batch.len() == groups.len() {
+        let inner_columns = if group_batch.len() == groups.len() {
             columns
         } else {
             subset = KeyColumns::from_iter(
                 group_batch
                     .iter()
-                    .flat_map(|(_, keys)| keys.iter().copied()),
+                    .flat_map(|(_, item_keys)| item_keys.iter().copied()),
             );
             &subset
         };
         let mut query =
             sqlx::QueryBuilder::<Postgres>::new("WITH requested AS (SELECT * FROM unnest(");
         query
-            .push_bind(columns.accounts.as_slice())
+            .push_bind(inner_columns.accounts.as_slice())
             .push("::text[],")
-            .push_bind(columns.regions.as_slice())
+            .push_bind(inner_columns.regions.as_slice())
             .push("::text[],")
-            .push_bind(columns.kinds.as_slice())
+            .push_bind(inner_columns.kinds.as_slice())
             .push("::text[],")
-            .push_bind(columns.ids.as_slice())
+            .push_bind(inner_columns.ids.as_slice())
             .push("::text[]) AS p(account,region,kind,id)) SELECT * FROM (");
         for (index, (kind, _)) in group_batch.iter().enumerate() {
             let table = snapshot.tables.get(*kind).ok_or(StoreError::StoredRow)?;
@@ -577,9 +577,10 @@ async fn fetch_endpoint_edges(
         .push(" LIMIT $5");
     let query = bind_node(builder.build(), node);
     let rows = query.bind(page_limit(limit)?).fetch_all(&mut **tx).await?;
-    let (rows, has_more) = limited(rows, limit);
+    let (inner_rows, has_more) = limited(rows, limit);
     Ok((
-        rows.into_iter()
+        inner_rows
+            .into_iter()
             .map(decode_edge)
             .collect::<Result<_, _>>()?,
         has_more,

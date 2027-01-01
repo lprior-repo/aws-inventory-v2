@@ -12,7 +12,7 @@ pub(super) fn valid_check_results(value: &Value<'_>) -> bool {
     match value {
         Value::Null => true,
         Value::Array(results) => results.iter().all(valid_check_result),
-        _ => false,
+        Value::Boolean | Value::Number(_) | Value::String(_) | Value::Object(_) => false,
     }
 }
 
@@ -104,12 +104,12 @@ fn is_base64_digit(byte: u8) -> bool {
 }
 
 fn valid_go_version(version: &str) -> bool {
-    let version = version.strip_prefix('v').unwrap_or(version);
-    let core_end = version
+    let inner_version = version.strip_prefix('v').unwrap_or(version);
+    let core_end = inner_version
         .bytes()
         .position(|byte| matches!(byte, b'-' | b'+'))
-        .unwrap_or(version.len());
-    let Some((core, suffix)) = version.split_at_checked(core_end) else {
+        .unwrap_or(inner_version.len());
+    let Some((core, suffix)) = inner_version.split_at_checked(core_end) else {
         return false;
     };
     if !core
@@ -124,13 +124,13 @@ fn valid_go_version(version: &str) -> bool {
             let Some(prerelease) = suffix.strip_prefix('-') else {
                 return false;
             };
-            let (prerelease, build) = prerelease
+            let (inner_prerelease, build) = prerelease
                 .split_once('+')
-                .map_or((prerelease, None), |(prerelease, build)| {
-                    (prerelease, Some(build))
+                .map_or((prerelease, None), |(item_prerelease, build)| {
+                    (item_prerelease, Some(build))
                 });
-            (valid_version_identifiers(prerelease)
-                || prerelease
+            (valid_version_identifiers(inner_prerelease)
+                || inner_prerelease
                     .strip_prefix('.')
                     .is_some_and(valid_version_identifiers))
                 && build.is_none_or(valid_version_identifiers)
@@ -249,7 +249,7 @@ fn valid_check_failure_messages(value: &Value<'_>) -> bool {
         Value::Array(messages) => messages
             .iter()
             .all(|message| matches!(message, Value::String(_))),
-        _ => false,
+        Value::Boolean | Value::Number(_) | Value::String(_) | Value::Object(_) => false,
     }
 }
 
@@ -277,13 +277,13 @@ impl CheckAddressKind {
 
     fn after_subject(self, subject: &str) -> Option<&str> {
         let (first, tail) = address_identifier(subject)?;
-        let tail = tail.strip_prefix('.')?;
+        let resolved_tail = tail.strip_prefix('.')?;
         let name = match self {
             Self::Resource if matches!(first, "data" | "ephemeral") => {
-                address_identifier(tail)?.1.strip_prefix('.')?
+                address_identifier(resolved_tail)?.1.strip_prefix('.')?
             }
-            Self::Resource => tail,
-            Self::Named(kind) if first == kind => tail,
+            Self::Resource => resolved_tail,
+            Self::Named(kind) if first == kind => resolved_tail,
             Self::Named(_) => return None,
         };
         Some(address_identifier(name)?.1)
@@ -341,8 +341,8 @@ fn after_modules<'a>(
 
 fn module_step(module: &str) -> Option<(&str, InstanceIndex<'_>, &str)> {
     let (name, tail) = address_identifier(module)?;
-    let (index, tail) = instance_index(tail, QuotedKeySyntax::AllowEscapedAliases)?;
-    Some((name, index, tail.strip_prefix('.')?))
+    let (index, resolved_tail) = instance_index(tail, QuotedKeySyntax::AllowEscapedAliases)?;
+    Some((name, index, resolved_tail.strip_prefix('.')?))
 }
 
 fn address_identifier(address: &str) -> Option<(&str, &str)> {
@@ -377,8 +377,10 @@ impl InstanceIndex<'_> {
     fn matches(&self, object: InstanceIndex<'_>) -> bool {
         match (self, object) {
             (Self::Unindexed, _) => true,
-            (Self::Count(config), InstanceIndex::Count(object)) => *config == object,
-            (Self::Key(config), InstanceIndex::Key(object)) => equal_quoted_keys(config, object),
+            (Self::Count(config), InstanceIndex::Count(count_object)) => *config == count_object,
+            (Self::Key(config), InstanceIndex::Key(key_object)) => {
+                equal_quoted_keys(config, key_object)
+            }
             _ => false,
         }
     }
@@ -389,8 +391,8 @@ fn instance_index(address: &str, syntax: QuotedKeySyntax) -> Option<(InstanceInd
         return Some((InstanceIndex::Unindexed, address));
     };
     if let Some(key) = index.strip_prefix('"') {
-        let (key, tail) = quoted_key(key, syntax)?;
-        return Some((InstanceIndex::Key(key), tail));
+        let (resolved_key, tail) = quoted_key(key, syntax)?;
+        return Some((InstanceIndex::Key(resolved_key), tail));
     }
     let (digits, tail) = index.split_once(']')?;
     if digits.len() > 20
@@ -773,14 +775,14 @@ mod tests {
             7,
             "before",
         );
-        for (serial, dependency, depends_on) in [
+        for (serial, current_dependency, depends_on) in [
             (8, "module.net[0].aws_item.a[0]", json!([address])),
             (9, dependency, json!(["aws_item.a[9223372036854775808]"])),
             (10, dependency, json!(42)),
             (11, dependency, json!([address, "var.region"])),
         ] {
             assert_eq!(
-                replay(serial, "unpublished", dependency, depends_on)?,
+                replay(serial, "unpublished", current_dependency, depends_on)?,
                 TerraformCoverage::Failed(CoverageFailure::InvalidState(
                     TfStateError::MalformedState
                 )),
@@ -1004,12 +1006,12 @@ mod tests {
 
         let over = format!(r#"module.a.module.m["{escaped}xx"].aws_item.b"#);
         let over_object = format!(r#"{over}["item"]"#);
-        for (config, address) in [
+        for (current_config, current_address) in [
             (config, over_object.as_str()),
             (over.as_str(), address.as_str()),
         ] {
             assert_eq!(
-                classify_checked_resource(&module, "item", config, address),
+                classify_checked_resource(&module, "item", current_config, current_address),
                 TerraformCoverage::Failed(CoverageFailure::InvalidState(
                     TfStateError::MalformedState
                 )),

@@ -25,16 +25,19 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PriceDate {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().0,))]
+    #[must_use]
     pub const fn year(self) -> u16 {
         self.year
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().1,))]
+    #[must_use]
     pub const fn month(self) -> u8 {
         self.month
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().2,))]
+    #[must_use]
     pub const fn day(self) -> u8 {
         self.day
     }

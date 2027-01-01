@@ -51,6 +51,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         })
     }
 
+    #[must_use]
     pub fn for_branches(
         mut self,
         parent: Option<&'a ExecutionBranch>,
@@ -61,6 +62,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         self
     }
 
+    #[must_use]
     pub fn is_bound_child(&self, child: &CallablePlan<'_>) -> bool {
         validate_child(&self.probe, self.parent_branch, self.child_branch, child).is_ok()
     }
@@ -138,7 +140,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
         );
         let scope = self.parent_scope(account)?;
         let ancestry = self.ancestry(page, row, &scope)?;
-        let row = child::RowContext {
+        let inner_row = child::RowContext {
             row,
             parent: None,
             scope: &scope,
@@ -151,7 +153,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
                 let (_, value) = child::resolve_binding(
                     &context,
                     self.probe.scope.region,
-                    &row,
+                    &inner_row,
                     &binding.source,
                 )?;
                 Ok(input::InputField {
@@ -211,7 +213,7 @@ impl<'a, 'catalog> ProbeSession<'a, 'catalog> {
             plan,
             &scope,
             probe.scope.region,
-            branch.map(|branch| branch.discriminator.as_str()),
+            branch.map(|item_branch| item_branch.discriminator.as_str()),
         )?;
         let endpoint = routing::resolve(plan, &region)?;
         let fields = super::first_page_fields(plan);
@@ -323,14 +325,14 @@ fn validate_child(
         .catalog
         .lookup(child.service_name(), child.operation_name());
     let child_branch = selected_branch.or_else(|| child.branches().first());
-    let parent_branch = parent_branch.map(|stage| stage.discriminator.as_str());
+    let inner_parent_branch = parent_branch.map(|stage| stage.discriminator.as_str());
     if !found.is_some_and(|plan| std::ptr::eq(plan, child))
         || child.service_name() != probe.plan.service_name()
         || !valid_branch(child, child_branch)
         || !child.has_exclusive_skip_bindings(probe.plan, child_branch)
         || child.effective_bindings(child_branch).any(|binding| {
             matches!(&binding.source, BindingSource::ContextFromBranch { branch, .. }
-                if Some(branch.as_ref()) != parent_branch)
+                if Some(branch.as_ref()) != inner_parent_branch)
         })
     {
         return Err(SweepError::InvalidConfig(
@@ -343,10 +345,10 @@ fn validate_child(
 fn valid_branch(plan: &CallablePlan<'_>, branch: Option<&ExecutionBranch>) -> bool {
     match branch {
         None => plan.branches().is_empty(),
-        Some(branch) => plan
+        Some(present_branch) => plan
             .branches()
             .iter()
-            .any(|candidate| std::ptr::eq(candidate, branch)),
+            .any(|candidate| std::ptr::eq(candidate, present_branch)),
     }
 }
 
@@ -365,7 +367,9 @@ fn continuation(
         || previous
             .as_ref()
             .zip(next.current.as_ref())
-            .is_some_and(|(previous, next)| previous.as_bytes() == next.as_bytes())
+            .is_some_and(|(item_previous, item_next)| {
+                item_previous.as_bytes() == item_next.as_bytes()
+            })
     {
         return Err(SweepError::Operation(
             "comparison pagination repeats or exceeds its bound",
@@ -426,12 +430,12 @@ mod tests {
                 record(&[(1, "filter"), (2, "token-2")])?,
             ))
         };
-        let outcome = outcome();
+        let inner_outcome = outcome();
         assert!(
-            outcome
+            inner_outcome
                 .as_ref()
                 .is_ok_and(|(actual, expected)| actual == expected),
-            "{outcome:?}"
+            "{inner_outcome:?}"
         );
     }
 }

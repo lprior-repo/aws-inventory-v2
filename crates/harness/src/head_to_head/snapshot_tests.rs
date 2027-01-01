@@ -28,8 +28,8 @@ async fn snapshot_signal_fixture() -> TestResult {
     let run = execute_with_snapshot(
         args,
         "postgres://postgres@127.0.0.1:1/postgres",
-        move |args| {
-            snapshot_dataset(args, |path| {
+        move |item_args| {
+            snapshot_dataset(item_args, |path| {
                 std::fs::write(&marker, "copying")?;
                 gate.recv_timeout(Duration::from_secs(5))
                     .map_err(|_| HarnessError::invalid("snapshot read gate elapsed"))?;

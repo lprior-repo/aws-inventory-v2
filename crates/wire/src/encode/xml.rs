@@ -35,7 +35,7 @@ impl<'a> Element<'a> {
         }
     }
 
-    fn item(element: &'a ElementIr, name: &'a str) -> Self {
+    const fn item(element: &'a ElementIr, name: &'a str) -> Self {
         Self {
             name,
             namespace: element.xml_namespace.as_ref(),
@@ -78,7 +78,10 @@ pub fn encode_payload(
     out: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
     let target = service.shape(member.target)?;
-    let name = member.xml_name.as_deref().unwrap_or(target.xml_name());
+    let name = member
+        .xml_name
+        .as_deref()
+        .unwrap_or_else(|| target.xml_name());
     let namespace = target
         .xml_namespace
         .as_ref()
@@ -113,7 +116,9 @@ fn qualified<'a, 'b>(
     namespace: Option<&XmlNamespaceIr>,
 ) -> ElWriter<'a, 'b> {
     match namespace {
-        Some(namespace) => element.write_ns(&namespace.uri, namespace.prefix.as_deref()),
+        Some(present_namespace) => {
+            element.write_ns(&present_namespace.uri, present_namespace.prefix.as_deref())
+        }
         None => element,
     }
 }
@@ -126,11 +131,12 @@ fn zero(target: &ShapeIr, value: &Value) -> bool {
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum,
+            | ShapeKind::IntEnum
+            | ShapeKind::Float
+            | ShapeKind::Double,
             Value::Int(number),
         ) => *number == 0,
         (ShapeKind::Float | ShapeKind::Double, Value::Float(number)) => number.to_f64() == 0.0,
-        (ShapeKind::Float | ShapeKind::Double, Value::Int(number)) => *number == 0,
         _ => false,
     }
 }
@@ -177,9 +183,9 @@ impl Encoding<'_> {
         depth: usize,
     ) -> Result<(), EncodeError> {
         guard(depth)?;
-        let (member, value) = super::union(shape, value)?;
+        let (member, resolved_value) = super::union(shape, value)?;
         let mut scope = element.finish();
-        self.element(&mut scope, &Element::member(member), value, depth)?;
+        self.element(&mut scope, &Element::member(member), resolved_value, depth)?;
         scope.finish();
         Ok(())
     }
@@ -245,8 +251,8 @@ impl Encoding<'_> {
             let mut inner = scope.start_el(name).finish();
             {
                 let label = inner.start_el(map.key.xml_name_or(MAP_KEY));
-                let mut label = qualified(label, map.key.xml_namespace.as_ref()).finish();
-                label.data(key);
+                let mut label_ref = qualified(label, map.key.xml_namespace.as_ref()).finish();
+                label_ref.data(key);
             }
             self.element(&mut inner, &item, entry, depth)?;
         }
@@ -275,11 +281,11 @@ impl Encoding<'_> {
                 .to_owned(),
             ShapeKind::Blob => aws_smithy_types::base64::encode(super::blob(target, value)?),
             ShapeKind::Timestamp => {
-                let format = format
+                let inner_format = format
                     .or(target.timestamp_format)
                     .map_or(Format::DateTime, smithy_format);
                 super::timestamp(target, value)?
-                    .fmt(format)
+                    .fmt(inner_format)
                     .map_err(|error| EncodeError::invalid(error.to_string()))?
             }
             _ => return Err(unsupported(target)),

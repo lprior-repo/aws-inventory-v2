@@ -30,6 +30,7 @@ pub struct TargetSpec {
 pub struct TargetId(u32);
 
 impl TargetId {
+    #[must_use]
     pub fn ordinal(self) -> u32 {
         self.0
     }
@@ -43,27 +44,35 @@ pub struct Target {
 }
 
 impl Target {
+    #[must_use]
     pub fn id(&self) -> TargetId {
         self.id
     }
+    #[must_use]
     pub fn account(&self) -> &str {
         &self.spec.account
     }
+    #[must_use]
     pub fn account_number(&self) -> u64 {
         self.number
     }
+    #[must_use]
     pub fn home_region(&self) -> &str {
         &self.spec.home_region
     }
+    #[must_use]
     pub fn partition(&self) -> Partition {
         self.spec.partition
     }
+    #[must_use]
     pub fn regions(&self) -> Option<&[String]> {
         self.spec.regions.as_deref()
     }
+    #[must_use]
     pub fn credentials(&self) -> &CredentialSpec {
         &self.spec.credentials
     }
+    #[must_use]
     pub fn spec(&self) -> &TargetSpec {
         &self.spec
     }
@@ -120,13 +129,17 @@ impl FleetPlan {
         let fingerprint = fingerprint(&spec)?;
         let mut targets = Vec::new();
         targets.try_reserve_exact(spec.targets.len())?;
-        for (index, spec) in spec.targets.into_iter().enumerate() {
-            let number = bounds::account(&spec.account).ok_or(Error::Target {
+        for (index, current_spec) in spec.targets.into_iter().enumerate() {
+            let number = bounds::account(&current_spec.account).ok_or(Error::Target {
                 index,
                 field: "account ID",
             })?;
             let id = TargetId(u32::try_from(index).map_err(|_| Error::Overflow("target ID"))?);
-            targets.push(Target { id, number, spec });
+            targets.push(Target {
+                id,
+                number,
+                spec: current_spec,
+            });
         }
         Ok(Self {
             targets,
@@ -136,21 +149,27 @@ impl FleetPlan {
         })
     }
 
+    #[must_use]
     pub fn targets(&self) -> &[Target] {
         &self.targets
     }
+    #[must_use]
     pub fn services(&self) -> &[String] {
         &self.services
     }
+    #[must_use]
     pub fn budget(&self) -> &Budget {
         &self.budget
     }
+    #[must_use]
     pub fn fingerprint(&self) -> &[u8; 32] {
         &self.fingerprint
     }
+    #[must_use]
     pub fn fingerprint_hex(&self) -> String {
         blake3::Hash::from(self.fingerprint).to_hex().to_string()
     }
+    #[must_use]
     pub fn target(&self, id: TargetId) -> Option<&Target> {
         usize::try_from(id.0)
             .ok()
@@ -161,9 +180,11 @@ impl FleetPlan {
             .iter()
             .filter(move |target| shard.contains(target))
     }
+    #[must_use]
     pub fn selected_count(&self, shard: Shard) -> usize {
         self.selected(shard).count()
     }
+    #[must_use]
     pub fn spec(&self) -> PlanSpec {
         PlanSpec {
             version: bounds::PLAN_VERSION,
@@ -327,8 +348,8 @@ mod tests {
             "eu-west-1".to_owned(),
         ]);
         let plan = FleetPlan::new(spec(vec![target]), &HOST)?;
-        let target = plan.targets().first().ok_or("missing target")?;
-        let regions = target.regions().ok_or("missing regions")?;
+        let resolved_target = plan.targets().first().ok_or("missing target")?;
+        let regions = resolved_target.regions().ok_or("missing regions")?;
         assert_eq!(strings(regions), ["eu-west-1", "us-east-1"]);
         Ok(())
     }
@@ -412,3 +433,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

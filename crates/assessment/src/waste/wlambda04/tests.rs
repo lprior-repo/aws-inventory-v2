@@ -297,10 +297,15 @@ fn unknown_signal_observation_is_not_assessed() {
         classify(CheckId::HighRetrySpend, e, policy(), resolved()),
         na(NotAssessedReason::MissingObservation)
     );
-    let mut e = recursion_priced();
-    e.recursion_observed = None;
+    let mut next_e = recursion_priced();
+    next_e.recursion_observed = None;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        classify(
+            CheckId::RecursiveInvocationCost,
+            next_e,
+            policy(),
+            resolved()
+        ),
         na(NotAssessedReason::MissingObservation)
     );
 }

@@ -404,7 +404,7 @@ fn parse_regions(
         let value = record::path_value(row.root(), path)?
             .ok_or(SweepError::Operation("region row omitted its name"))?;
         let name = match value {
-            inventory_core::record::ValueRef::Text(value) => value,
+            inventory_core::record::ValueRef::Text(text_value) => text_value,
             _ => return Err(SweepError::Operation("region name is not text")),
         };
         let region = RegionId::parse(name)

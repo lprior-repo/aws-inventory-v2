@@ -29,8 +29,15 @@ fn compatible_inner<'m>(model: &Model<'m>, left: ShapeRef<'m>, right: ShapeRef<'
             Comparison::Exit(pair) => {
                 active.remove(&pair);
             }
-            Comparison::Compare(left, right, depth) => {
-                if !compare_shapes(model, left, right, depth, &mut active, &mut pending) {
+            Comparison::Compare(compare_left, compare_right, depth) => {
+                if !compare_shapes(
+                    model,
+                    compare_left,
+                    compare_right,
+                    depth,
+                    &mut active,
+                    &mut pending,
+                ) {
                     return false;
                 }
             }
@@ -180,13 +187,13 @@ fn queue_structural_member<'m>(
     depth: usize,
     pending: &mut Vec<Comparison<'m>>,
 ) -> bool {
-    let Some((left, right)) = right
+    let Some((left, present_right)) = right
         .get(name)
         .and_then(|right_member| member_pair(model, left_member, right_member))
     else {
         return false;
     };
-    pending.push(Comparison::Compare(left, right, depth));
+    pending.push(Comparison::Compare(left, present_right, depth));
     true
 }
 fn structure_members<'a>(left: &'a Value, right: &'a Value) -> Option<StructureMembers<'a>> {
@@ -253,16 +260,20 @@ mod tests {
             }
         });
         let model = Model::parse(&value, "sample")?;
-        let left = model.shape("n#LeftUnion").ok_or(Error::InvalidModel {
-            service: "sample".to_owned(),
-            operation: "union-compatibility".to_owned(),
-            detail: "left union shape missing",
-        })?;
-        let right = model.shape("n#RightUnion").ok_or(Error::InvalidModel {
-            service: "sample".to_owned(),
-            operation: "union-compatibility".to_owned(),
-            detail: "right union shape missing",
-        })?;
+        let left = model
+            .shape("n#LeftUnion")
+            .ok_or_else(|| Error::InvalidModel {
+                service: "sample".to_owned(),
+                operation: "union-compatibility".to_owned(),
+                detail: "left union shape missing",
+            })?;
+        let right = model
+            .shape("n#RightUnion")
+            .ok_or_else(|| Error::InvalidModel {
+                service: "sample".to_owned(),
+                operation: "union-compatibility".to_owned(),
+                detail: "right union shape missing",
+            })?;
         Ok(compatible(&model, &left, &right))
     }
 

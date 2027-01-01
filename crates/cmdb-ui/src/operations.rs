@@ -150,7 +150,7 @@ fn serve(
             break;
         };
         let result = match &runtime {
-            Ok(runtime) => runtime.block_on(async {
+            Ok(resolved_runtime) => resolved_runtime.block_on(async {
                 tokio::select! {
                     timed = tokio::time::timeout(REPORT_TIMEOUT, load_report(&target, view)) => {
                         match timed {
@@ -194,8 +194,8 @@ impl OperationsWorker {
         let (events, results) = mpsc::sync_channel(1);
         let cancel = Arc::new(Notify::new());
         let cancelled = Arc::new(AtomicBool::new(false));
-        let cancel_for_thread = cancel.clone();
-        let cancelled_for_thread = cancelled.clone();
+        let cancel_for_thread = Arc::clone(&cancel);
+        let cancelled_for_thread = Arc::clone(&cancelled);
         let thread = builder
             .spawn(move || {
                 serve(
@@ -342,7 +342,7 @@ fn deployed_footprint(estate: &crate::data::Estate, errored: bool) -> DeployedFo
         }
     }
     let resources = u64::try_from(estate.nodes.len()).unwrap_or(u64::MAX);
-    let connected = u64::try_from(connected.len()).unwrap_or(u64::MAX);
+    let converted_connected = u64::try_from(connected.len()).unwrap_or(u64::MAX);
     let nodes_available = !errored || !estate.nodes.is_empty();
     let relationships_available = !errored && !estate.edges_truncated;
     DeployedFootprint {
@@ -351,8 +351,8 @@ fn deployed_footprint(estate: &crate::data::Estate, errored: bool) -> DeployedFo
         regions: nodes_available.then(|| u64::try_from(regions.len()).unwrap_or(u64::MAX)),
         relationships: relationships_available
             .then(|| u64::try_from(estate.edges.len()).unwrap_or(u64::MAX)),
-        connected: relationships_available.then_some(connected),
-        isolated: relationships_available.then_some(resources.saturating_sub(connected)),
+        connected: relationships_available.then_some(converted_connected),
+        isolated: relationships_available.then_some(resources.saturating_sub(converted_connected)),
         partial: errored || estate.edges_truncated,
     }
 }
@@ -495,7 +495,8 @@ impl OperationsPanel {
         self.sync(cx);
     }
 
-    pub fn reduced_motion(&self) -> bool {
+    #[must_use]
+    pub const fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
@@ -727,9 +728,9 @@ impl OperationsPanel {
             .as_ref()
             .and_then(|report| check_summary(&report.freshness));
         let total = summary.as_ref().map(|s| s.checks.total_scopes);
-        let summary = summary.filter(|s| s.checks.total_scopes > 0);
+        let inner_summary = summary.filter(|s| s.checks.total_scopes > 0);
         let status = self.view.label(cx, ids!(ops_summary_status));
-        if let Some(current) = &summary {
+        if let Some(current) = &inner_summary {
             let n = current.checks.total_scopes;
             let unit = if n == 1 { "check" } else { "checks" };
             status.set_text(
@@ -746,13 +747,13 @@ impl OperationsPanel {
             );
         }
         let notice = match self.state {
-            OperationsState::Error(_) if summary.is_some() => {
+            OperationsState::Error(_) if inner_summary.is_some() => {
                 "Could not reload. Showing the last results we could load."
             }
             OperationsState::Error(_) => {
                 "Could not load saved results. Check your connection to the inventory and try again."
             }
-            OperationsState::Loading if summary.is_some() => {
+            OperationsState::Loading if inner_summary.is_some() => {
                 "Showing previous results while reloading."
             }
             OperationsState::Loading | OperationsState::Unconfigured => {
@@ -771,13 +772,13 @@ impl OperationsPanel {
         message.set_visible(cx, !notice.is_empty());
         self.view
             .widget(cx, ids!(ops_summary_data))
-            .set_visible(cx, summary.is_some());
-        let Some(summary) = summary else {
+            .set_visible(cx, inner_summary.is_some());
+        let Some(present_summary) = inner_summary else {
             return;
         };
-        let checks = summary.checks;
+        let checks = present_summary.checks;
         for (id, count) in [
-            (ids!(ops_incomplete_count), summary.incomplete),
+            (ids!(ops_incomplete_count), present_summary.incomplete),
             (ids!(ops_skipped_count), checks.skipped_regions),
             (ids!(ops_success_count), checks.counts.complete),
         ] {
@@ -785,7 +786,7 @@ impl OperationsPanel {
         }
         self.view.label(cx, ids!(ops_incomplete_note)).set_text(
             cx,
-            if summary.incomplete == 0 {
+            if present_summary.incomplete == 0 {
                 "No checks need follow-up."
             } else {
                 "Some information may be missing."
@@ -812,7 +813,7 @@ impl OperationsPanel {
             .set_visible(cx, crate::data::deployed_only());
         self.view
             .widget(cx, ids!(ops_next_steps))
-            .set_visible(cx, summary.incomplete > 0);
+            .set_visible(cx, present_summary.incomplete > 0);
         for (row, label, count) in [
             (
                 ids!(ops_denied),
@@ -827,7 +828,7 @@ impl OperationsPanel {
             (
                 ids!(ops_unavailable),
                 ids!(ops_unavailable_count),
-                summary.unavailable,
+                present_summary.unavailable,
             ),
             (
                 ids!(ops_unsupported),
@@ -842,12 +843,12 @@ impl OperationsPanel {
             (
                 ids!(ops_failed_partial),
                 ids!(ops_failed_partial_count),
-                summary.failed_or_partial,
+                present_summary.failed_or_partial,
             ),
             (
                 ids!(ops_no_result),
                 ids!(ops_no_result_count),
-                summary.no_result,
+                present_summary.no_result,
             ),
         ] {
             self.view.widget(cx, row).set_visible(cx, count > 0);
@@ -981,20 +982,28 @@ impl OperationsPanel {
             (
                 report.map_or_else(
                     || NO_FIGURE.to_owned(),
-                    |report| grouped(report.counts.resources),
+                    |item_report| grouped(item_report.counts.resources),
                 ),
                 report.map_or_else(
                     || format!("{NO_FIGURE} / {NO_FIGURE}"),
-                    |report| format!("{} / {}", report.counts.accounts, report.counts.regions),
+                    |item_report| {
+                        format!(
+                            "{} / {}",
+                            item_report.counts.accounts, item_report.counts.regions
+                        )
+                    },
                 ),
-                report.map_or_else(|| NO_FIGURE.to_owned(), |report| grouped(report.lod.edges)),
                 report.map_or_else(
                     || NO_FIGURE.to_owned(),
-                    |report| grouped(report.lod.connected_resources),
+                    |item_report| grouped(item_report.lod.edges),
                 ),
                 report.map_or_else(
                     || NO_FIGURE.to_owned(),
-                    |report| grouped(report.lod.isolated_resources),
+                    |item_report| grouped(item_report.lod.connected_resources),
+                ),
+                report.map_or_else(
+                    || NO_FIGURE.to_owned(),
+                    |item_report| grouped(item_report.lod.isolated_resources),
                 ),
             )
         };
@@ -1102,8 +1111,8 @@ impl OperationsPanel {
             };
             let (item, existed) = list.item_with_existed(cx, item_id, id!(ScopeRow));
             item.widget(cx, ids!(open_scope))
-                .set_action_data(epoch.map(|epoch| ScopeClick {
-                    epoch,
+                .set_action_data(epoch.map(|item_epoch| ScopeClick {
+                    epoch: item_epoch,
                     action: OperationsAction::OpenScope {
                         account: row.account.clone(),
                         region: row.region.clone(),
@@ -1167,7 +1176,7 @@ impl Widget for OperationsPanel {
 }
 
 impl OutcomeFilter {
-    fn selection(self) -> ScopeOutcomeSelection {
+    const fn selection(self) -> ScopeOutcomeSelection {
         match self {
             Self::All => ScopeOutcomeSelection::All,
             Self::Excluded => ScopeOutcomeSelection::Excluded,
@@ -1182,7 +1191,7 @@ impl OutcomeFilter {
         }
     }
 
-    fn qualifier(self) -> &'static str {
+    const fn qualifier(self) -> &'static str {
         match self {
             Self::All => "",
             Self::FailedOrPartial => "failed or partial",
@@ -1237,15 +1246,15 @@ fn view_phrase(view: &QueueView, count: u64) -> String {
     } else {
         format!("{qualifier} {unit}")
     };
-    let label = if view.stale_only {
+    let inner_label = if view.stale_only {
         format!("{label} older than 7 days")
     } else {
         label
     };
     if view.search.is_empty() {
-        label
+        inner_label
     } else {
-        format!("{label} matching “{}”", view.search)
+        format!("{inner_label} matching “{}”", view.search)
     }
 }
 
@@ -1312,7 +1321,7 @@ fn check_summary(checks: &FreshnessPanel) -> Option<CheckSummary<'_>> {
 }
 
 fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState) -> String {
-    let Some(report) = report else {
+    let Some(present_report) = report else {
         return match state {
             OperationsState::Loading => {
                 "Loading API check total across services and regions.".to_owned()
@@ -1320,23 +1329,22 @@ fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState
             _ => "API check total unavailable.".to_owned(),
         };
     };
-    if check_summary(&report.freshness).is_none() {
+    if check_summary(&present_report.freshness).is_none() {
         return "API check total unavailable because saved outcome counts do not reconcile."
             .to_owned();
     }
     let provenance = match state {
-        OperationsState::Error(_) => "Last loaded report: ",
-        OperationsState::Loading => "Last loaded report: ",
+        OperationsState::Error(_) | OperationsState::Loading => "Last loaded report: ",
         OperationsState::Unconfigured | OperationsState::Ready => "",
     };
     let mut summary = format!(
         "{provenance}{} API checks across services and regions.",
-        grouped(report.freshness.total_scopes)
+        grouped(present_report.freshness.total_scopes)
     );
-    if report.freshness.truncated {
+    if present_report.freshness.truncated {
         summary.push_str(&format!(
             " Queue shows {} matching rows.",
-            grouped(u64::try_from(report.freshness.rows.len()).unwrap_or(u64::MAX))
+            grouped(u64::try_from(present_report.freshness.rows.len()).unwrap_or(u64::MAX))
         ));
     }
     if matches!(state, OperationsState::Error(_)) {
@@ -1368,7 +1376,7 @@ fn style_choice(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
     }
 }
 
-fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
+const fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
     match filter {
         OutcomeFilter::Complete => counts.complete,
         OutcomeFilter::Partial => counts.partial,
@@ -1395,7 +1403,8 @@ async fn load_report(target: &str, view: QueueView) -> Result<OperationsReport, 
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "system clock is before the Unix epoch".to_owned())?
         .as_millis();
-    let now_ms = i64::try_from(now_ms).map_err(|_| "system clock value is too large".to_owned())?;
+    let converted_now_ms =
+        i64::try_from(now_ms).map_err(|_| "system clock value is too large".to_owned())?;
     let query = ScopeFreshnessQuery {
         outcomes: view.filter.selection(),
         search: view.search.clone(),
@@ -1408,10 +1417,11 @@ async fn load_report(target: &str, view: QueueView) -> Result<OperationsReport, 
             .map_err(|error| error.to_string())?;
         let report = snapshot
             .scope_freshness_matching_before(
-                now_ms,
+                converted_now_ms,
                 SCOPE_LIMIT,
                 &query,
-                view.stale_only.then(|| now_ms.saturating_sub(STALE_AGE_MS)),
+                view.stale_only
+                    .then(|| converted_now_ms.saturating_sub(STALE_AGE_MS)),
             )
             .await
             .map_err(|error| error.to_string())?;

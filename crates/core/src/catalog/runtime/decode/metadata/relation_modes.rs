@@ -47,15 +47,15 @@ pub(super) fn guard(fields: MapRef<'_>) -> Result<Option<RelationGuard>, Runtime
     let Some(value) = fields.get_field(FieldId::new(13)?)? else {
         return Ok(None);
     };
-    let fields = map(value)?;
-    only_fields(fields, &[1, 2, 3, 4])?;
-    let source = choose(integer(fields, 1)?, &SOURCES)?;
-    let path_mode = choose(integer(fields, 2)?, &PATH_MODES)?;
-    let path = selected_path(list(fields, 3)?)?;
+    let resolved_fields = map(value)?;
+    only_fields(resolved_fields, &[1, 2, 3, 4])?;
+    let source = choose(integer(resolved_fields, 1)?, &SOURCES)?;
+    let path_mode = choose(integer(resolved_fields, 2)?, &PATH_MODES)?;
+    let path = selected_path(list(resolved_fields, 3)?)?;
     if path.is_empty() != (path_mode == RelationPathMode::RootText) {
         return Err(RuntimeCatalogError::Capability);
     }
-    let equals = text(fields, 4)?;
+    let equals = text(resolved_fields, 4)?;
     if equals.is_empty() {
         return Err(RuntimeCatalogError::Capability);
     }

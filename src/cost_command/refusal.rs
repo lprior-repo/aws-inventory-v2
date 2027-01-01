@@ -23,6 +23,7 @@ pub enum Reason {
 }
 
 impl Reason {
+    #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
             Self::NoManifest => "no_manifest",

@@ -46,8 +46,8 @@ pub(crate) fn nested_foreign_owned(
     let ItemPlan::Nested { owner, .. } = plan else {
         return Ok(false);
     };
-    let owner = match row.root().get_field(*owner)? {
-        Some(ValueRef::Text(owner)) => AccountId::parse(owner)
+    let resolved_owner = match row.root().get_field(*owner)? {
+        Some(ValueRef::Text(text_owner)) => AccountId::parse(text_owner)
             .map_err(|_| SweepError::Operation("nested item owner is invalid"))?,
         _ => {
             return Err(SweepError::Operation(
@@ -55,7 +55,7 @@ pub(crate) fn nested_foreign_owned(
             ));
         }
     };
-    Ok(&owner != account)
+    Ok(&resolved_owner != account)
 }
 pub(super) use identity_choice::is_identity_member;
 pub(super) use identity_validation::IdentityTextValidation;
@@ -93,16 +93,16 @@ pub(super) fn path_value<'a>(
     root: MapRef<'a>,
     path: &[FieldId],
 ) -> Result<Option<ValueRef<'a>>, SweepError> {
-    let root = match root.get_name("$value")? {
+    let resolved_root = match root.get_name("$value")? {
         Some(value) if path.is_empty() => return Ok(Some(value)),
         Some(ValueRef::Map(selected)) => selected,
         Some(_) => return Ok(None),
         None => root,
     };
     let Some(leaf) = path.last().copied() else {
-        return scalar_item(root).map_err(SweepError::from);
+        return scalar_item(resolved_root).map_err(SweepError::from);
     };
-    let parent = path_parent(root, path)?;
+    let parent = path_parent(resolved_root, path)?;
     parent.map_or(Ok(None), |map| {
         map.get_field(leaf).map_err(SweepError::from)
     })
@@ -272,7 +272,9 @@ fn template_text(
         let value = match part {
             IdentityPart::Literal(value) => Cow::Borrowed(value.as_str()),
             IdentityPart::Field(path) => required_text(record, path)?,
-            _ => Cow::Borrowed(context_text(context, part)?),
+            IdentityPart::Partition | IdentityPart::Account | IdentityPart::Region => {
+                Cow::Borrowed(context_text(context, part)?)
+            }
         };
         if text.len().saturating_add(value.len()) > 4096 {
             return Err(SweepError::Operation(
@@ -289,8 +291,9 @@ fn context_text<'a>(
     context: Option<&IdentityContext<'a>>,
     part: &IdentityPart,
 ) -> Result<&'a str, SweepError> {
-    let context = context.ok_or(SweepError::Operation("identity request context is absent"))?;
-    let region = context.region.as_str();
+    let operation_context =
+        context.ok_or(SweepError::Operation("identity request context is absent"))?;
+    let region = operation_context.region.as_str();
     if !commercial_region(region) {
         return Err(SweepError::Operation(
             "identity context requires the commercial partition",
@@ -298,9 +301,11 @@ fn context_text<'a>(
     }
     match part {
         IdentityPart::Partition => Ok("aws"),
-        IdentityPart::Account => Ok(context.account.as_str()),
+        IdentityPart::Account => Ok(operation_context.account.as_str()),
         IdentityPart::Region => Ok(region),
-        _ => Err(SweepError::Operation("invalid identity context part")),
+        IdentityPart::Literal(_) | IdentityPart::Field(_) => {
+            Err(SweepError::Operation("invalid identity context part"))
+        }
     }
 }
 
@@ -331,8 +336,8 @@ fn commercial_region(region: &str) -> bool {
 fn value_text(value: ValueRef<'_>) -> Result<Cow<'_, str>, SweepError> {
     match value {
         ValueRef::Text(text) => Ok(Cow::Borrowed(text)),
-        ValueRef::Int(value) => Ok(Cow::Owned(value.to_string())),
-        ValueRef::Bool(value) => Ok(Cow::Borrowed(if value { "true" } else { "false" })),
+        ValueRef::Int(int_value) => Ok(Cow::Owned(int_value.to_string())),
+        ValueRef::Bool(bool_value) => Ok(Cow::Borrowed(if bool_value { "true" } else { "false" })),
         _ => Err(SweepError::Operation(
             "modeled identity must be text, integer, or boolean",
         )),

@@ -607,15 +607,15 @@ fn stale_ami_empty_chain_without_creation_date_is_not_assessed() {
 
     let mut incomplete = ev.clone();
     incomplete.chain_complete = Observed::Missing;
-    let result = evaluate_wbackup03(&incomplete);
+    let next_result = evaluate_wbackup03(&incomplete);
     assert!(matches!(
-        result.disposition,
+        next_result.disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
             MissingField::ChainCompleteness
         ))
     ));
-    assert!(!result.evidence.newest_snapshot_present);
-    assert_eq!(result.evidence.newest_age_days, None);
+    assert!(!next_result.evidence.newest_snapshot_present);
+    assert_eq!(next_result.evidence.newest_age_days, None);
 
     let mut protected = ev.clone();
     protected.protection = Observed::Known(ProtectionState::LegalHold);
@@ -629,25 +629,25 @@ fn stale_ami_empty_chain_without_creation_date_is_not_assessed() {
 
     let mut partial = ev.clone();
     partial.chain_complete = Observed::Known(false);
-    let result = evaluate_wbackup03(&partial);
+    let observed_outcome = evaluate_wbackup03(&partial);
     assert!(matches!(
-        result.disposition,
+        observed_outcome.disposition,
         Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage { .. })
     ));
-    assert!(!result.evidence.newest_snapshot_present);
-    assert_eq!(result.evidence.newest_age_days, None);
+    assert!(!observed_outcome.evidence.newest_snapshot_present);
+    assert_eq!(observed_outcome.evidence.newest_age_days, None);
 
     let mut overridden = ev;
     overridden.newest_snapshot_epoch_day = Observed::Known(20_000);
-    let result = evaluate_wbackup03(&overridden);
+    let overridden_result = evaluate_wbackup03(&overridden);
     assert_eq!(
-        result.disposition,
+        overridden_result.disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
             MissingField::NewestSnapshot
         ))
     );
-    assert!(!result.evidence.newest_snapshot_present);
-    assert_eq!(result.evidence.newest_age_days, None);
+    assert!(!overridden_result.evidence.newest_snapshot_present);
+    assert_eq!(overridden_result.evidence.newest_age_days, None);
 }
 
 #[test]

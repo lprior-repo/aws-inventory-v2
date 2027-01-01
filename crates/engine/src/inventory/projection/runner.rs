@@ -82,7 +82,7 @@ fn settle<T>(
     released: Result<(), ProjectionError>,
 ) -> Result<T, ProjectionError> {
     match (result, released) {
-        (result, Ok(())) => result,
+        (matched_result, Ok(())) => matched_result,
         (Ok(_), Err(release)) => Err(release),
         (Err(primary), Err(release)) => {
             tracing::error!(error = %release, "projection delivery release failed after a projection error");
@@ -226,12 +226,12 @@ async fn deliver_resource<S: ProjectionStore, G: GraphBackend>(
 ) -> Result<(), EntryError> {
     let mut snapshot = store.begin_projection_snapshot().await?;
     let resource = snapshot.resource(key).await?;
-    let Some(resource) = resource else {
+    let Some(present_resource) = resource else {
         snapshot.finish().await?;
         return client.delete_node(key).await.map_err(entry_graph_error);
     };
     client
-        .upsert_node(&node_row(resource))
+        .upsert_node(&node_row(present_resource))
         .await
         .map_err(entry_graph_error)?;
     client.clear_tags(key).await.map_err(entry_graph_error)?;
@@ -249,14 +249,17 @@ async fn deliver_incident_edges<G: GraphBackend>(
 ) -> Result<(), EntryError> {
     let pages = stream::try_unfold(
         (snapshot, None, MAX_REBUILD_PAGES, false),
-        |(snapshot, cursor, remaining, done)| async move {
+        |(item_snapshot, cursor, remaining, done)| async move {
             if done {
                 return Ok(None);
             }
-            let remaining = remaining.checked_sub(1).ok_or(ProjectionError::Query)?;
-            let page = snapshot.edges_for(key, cursor, batch_limit).await?;
-            let done = page.next.is_none();
-            Ok::<_, EntryError>(Some((page.edges, (snapshot, page.next, remaining, done))))
+            let resolved_remaining = remaining.checked_sub(1).ok_or(ProjectionError::Query)?;
+            let page = item_snapshot.edges_for(key, cursor, batch_limit).await?;
+            let next_done = page.next.is_none();
+            Ok::<_, EntryError>(Some((
+                page.edges,
+                (item_snapshot, page.next, resolved_remaining, next_done),
+            )))
         },
     )
     .map_ok(|page| {
@@ -304,6 +307,6 @@ fn node_row(resource: crate::inventory::ProjectionResource) -> NodeRow {
 fn delivery_error(error: StoreError) -> ProjectionError {
     match error {
         StoreError::DeliveryBusy => ProjectionError::DeliveryBusy,
-        error => ProjectionError::Store(error),
+        matched_error => ProjectionError::Store(matched_error),
     }
 }

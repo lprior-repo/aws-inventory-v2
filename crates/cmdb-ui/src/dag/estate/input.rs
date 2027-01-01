@@ -123,7 +123,8 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
 }
 
 pub(super) fn opened_key(model: &EstateModel, node: Option<usize>) -> Option<String> {
-    node.and_then(|node| model.key(node)).map(str::to_owned)
+    node.and_then(|item_node| model.key(item_node))
+        .map(str::to_owned)
 }
 
 pub(super) fn select(map: &mut EstateMap, cx: &mut Cx, node: Option<usize>) {

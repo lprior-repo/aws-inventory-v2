@@ -27,7 +27,7 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
         value => Some(
             value
                 .ok()
-                .and_then(|value| value.parse::<u16>().ok())
+                .and_then(|item_value| item_value.parse::<u16>().ok())
                 .filter(|port| *port >= 1024)
                 .ok_or_else(|| {
                     HarnessError::invalid("INVENTORY_TEST_PG_PORT must be 1024–65535")
@@ -81,13 +81,13 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
     url.set_password(Some(&password))
         .map_err(|()| HarnessError::invalid("cannot set fixture database password"))?;
     let ca = root.path().join("ca.pem");
-    let ca = ca
+    let inner_ca = ca
         .to_str()
         .ok_or_else(|| HarnessError::invalid("fixture CA path must be UTF-8"))?;
     url.query_pairs_mut()
         .append_pair("hostaddr", "127.0.0.1")
         .append_pair("sslmode", "verify-full")
-        .append_pair("sslrootcert", ca);
+        .append_pair("sslrootcert", inner_ca);
 
     let result = async {
         start?;
@@ -105,7 +105,7 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
             .env("PGUSER", "inventory")
             .env("PGDATABASE", "inventory_test")
             .env("PGSSLMODE", "verify-full")
-            .env("PGSSLROOTCERT", ca)
+            .env("PGSSLROOTCERT", inner_ca)
             .env("PGPASSWORD", password)
             .env("INVENTORY_POSTGRES_URL", url.as_str())
             .spawn()?;
@@ -116,10 +116,10 @@ pub(super) async fn run(program: &str, args: &[String]) -> Result<ExitCode, Harn
                 code
             }
             status = child.wait() => {
-                let status = status?;
-                status
+                let resolved_status = status?;
+                resolved_status
                     .code()
-                    .or_else(|| status.signal().and_then(|signal| 128_i32.checked_add(signal)))
+                    .or_else(|| resolved_status.signal().and_then(|signal| 128_i32.checked_add(signal)))
                     .and_then(|code| u8::try_from(code).ok())
                     .unwrap_or(1)
             }
@@ -154,8 +154,8 @@ async fn ready_database(url: &mut url::Url, statements: bool) -> Result<(), Harn
         sqlx::query("CREATE DATABASE inventory_test").execute(&mut connection).await?;
         url.set_path("/inventory_test");
         if statements {
-            let mut connection = database::options(url.as_str())?.connect().await?;
-            sqlx::query("CREATE EXTENSION pg_stat_statements").execute(&mut connection).await?;
+            let mut resolved_connection = database::options(url.as_str())?.connect().await?;
+            sqlx::query("CREATE EXTENSION pg_stat_statements").execute(&mut resolved_connection).await?;
         }
         Ok(())
     }).await

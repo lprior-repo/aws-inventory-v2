@@ -166,24 +166,28 @@ async fn durable_tag_route(
         })
         .await?;
     store.close().await;
-    let store = crate::test_store::open(&database).await?;
-    store.validate_catalog(&compiled.bytes).await?;
-    let lease = claim(&store, &sweep, 2).await?;
-    assert_eq!(lease.scope().parent(), Some(&owner));
-    assert_eq!(lease.scope().region(), &region);
-    assert_eq!(lease.scope().branch(), Some(branch));
+    let resolved_store = crate::test_store::open(&database).await?;
+    resolved_store.validate_catalog(&compiled.bytes).await?;
+    let resolved_lease = claim(&resolved_store, &sweep, 2).await?;
+    assert_eq!(resolved_lease.scope().parent(), Some(&owner));
+    assert_eq!(resolved_lease.scope().region(), &region);
+    assert_eq!(resolved_lease.scope().branch(), Some(branch));
     assert_eq!(
-        lease.context(),
+        resolved_lease.context(),
         discovery.as_slice(),
         "source stage belongs in durable ancestry"
     );
     let plan = catalog
         .lookup("wafv2", "ListTagsForResource")
         .ok_or("tag target absent")?;
-    let request_region =
-        routing::request_region(plan, lease.scope().region(), &home, lease.scope().branch())?;
+    let request_region = routing::request_region(
+        plan,
+        resolved_lease.scope().region(),
+        &home,
+        resolved_lease.scope().branch(),
+    )?;
     assert_eq!(request_region.as_str(), expected_request_region);
-    let bindings = Record::from_bytes(lease.bindings().to_vec())?;
+    let bindings = Record::from_bytes(resolved_lease.bindings().to_vec())?;
     let replay = SdkReplay::new([ReplayResponse::new(
         http::StatusCode::OK,
         http::HeaderMap::new(),
@@ -211,7 +215,7 @@ async fn durable_tag_route(
         body.get("Scope").is_none(),
         "tag endpoint has no Scope input; route is its own reviewed branch"
     );
-    store.close().await;
+    resolved_store.close().await;
     Ok(database.finish().await?)
 }
 

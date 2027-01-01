@@ -72,9 +72,9 @@ pub async fn run(workload: &BatchWorkload) -> BenchResult {
     let result = stream::iter(BATCH_SIZES)
         .map(Ok::<_, Box<dyn std::error::Error + Send + Sync>>)
         .try_fold(0_usize, |offset, size| {
-            let catalog = benchmark_catalog;
-            let store = store_ref;
-            async move { run_size(workload, catalog, store, size, offset).await }
+            let next_catalog = benchmark_catalog;
+            let next_store = store_ref;
+            async move { run_size(workload, next_catalog, next_store, size, offset).await }
         })
         .await;
     store.close().await;

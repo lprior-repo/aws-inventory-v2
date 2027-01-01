@@ -127,10 +127,10 @@ impl<'a, 'catalog> Probe<'a, 'catalog> {
             if self.selected(plan.service_name()) {
                 rows.push(row(plan, outcome(plan, answer.as_ref())));
             }
-            if let Ok(answer) = answer
-                && answer.items != 0
+            if let Ok(resolved_answer) = answer
+                && resolved_answer.items != 0
             {
-                parents.push((plan, answer));
+                parents.push((plan, resolved_answer));
             }
         });
         Ok(parents)
@@ -185,8 +185,8 @@ fn append_children<'a, 'catalog>(
     children: Result<Vec<ChildResult<'a, 'catalog>>, SweepError>,
 ) -> Result<Option<SweepError>, ProbeError> {
     match children {
-        Ok(children) => rows.extend(
-            children
+        Ok(resolved_children) => rows.extend(
+            resolved_children
                 .into_iter()
                 .map(|(plan, result)| row(plan, outcome::child(plan, result))),
         ),
@@ -228,8 +228,8 @@ fn row<'a>(plan: &'a CallablePlan<'_>, outcome: Outcome) -> Row<'a> {
 
 fn outcome(plan: &CallablePlan<'_>, answer: Result<&ProbeAnswer, &SweepError>) -> Outcome {
     match answer {
-        Ok(answer) if answer.items == 0 => Outcome::Empty,
-        Ok(answer) => Outcome::Items(answer.items),
+        Ok(resolved_answer) if resolved_answer.items == 0 => Outcome::Empty,
+        Ok(resolved_answer) => Outcome::Items(resolved_answer.items),
         Err(error) => outcome::failed(plan, error),
     }
 }

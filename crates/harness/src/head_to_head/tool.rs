@@ -43,6 +43,7 @@ pub struct Definition {
 }
 
 impl Definition {
+    #[must_use]
     pub fn ours(binary: PathBuf) -> Self {
         Self {
             name: "ours".into(),
@@ -111,6 +112,7 @@ impl Definition {
                 .map_or_else(|| "endpoint/private CA and free plugin availability unverified; failure defers comparison to J3".into(), str::to_owned) })
     }
 
+    #[must_use]
     pub fn scope<'a>(&'a self, requested: &'a [String]) -> &'a [String] {
         match &self.services {
             Some(services) => services,
@@ -127,15 +129,15 @@ fn collector_binary(binary: &str, definition: &Path) -> Result<PathBuf, HarnessE
         .parent()
         .ok_or_else(|| HarnessError::invalid("tool definition has no directory"))?
         .join(binary);
-    let binary = std::fs::canonicalize(&path)
+    let next_binary = std::fs::canonicalize(&path)
         .map_err(|error| HarnessError::invalid(format!("collector {}: {error}", path.display())))?;
-    if !binary.is_file() {
+    if !next_binary.is_file() {
         return Err(HarnessError::invalid(format!(
             "collector {} is not a regular file",
-            binary.display()
+            next_binary.display()
         )));
     }
-    Ok(binary)
+    Ok(next_binary)
 }
 
 fn environment(table: &toml::Table, tool: &Tool) -> Result<BTreeMap<String, String>, HarnessError> {
@@ -151,7 +153,7 @@ fn environment(table: &toml::Table, tool: &Tool) -> Result<BTreeMap<String, Stri
             .map(|(key, value)| {
                 value
                     .as_str()
-                    .map(|value| (key.clone(), value.to_owned()))
+                    .map(|item_value| (key.clone(), item_value.to_owned()))
                     .ok_or_else(|| HarnessError::invalid("tool environment values must be strings"))
             })
             .collect(),
@@ -174,7 +176,7 @@ fn command(table: &toml::Table, key: &str) -> Result<Vec<String>, HarnessError> 
         .map(|value| {
             value
                 .as_str()
-                .filter(|value| !value.is_empty())
+                .filter(|item_value| !item_value.is_empty())
                 .map(str::to_owned)
                 .ok_or_else(|| {
                     HarnessError::invalid("tool command arguments must be nonempty strings")
@@ -249,14 +251,14 @@ async fn run_external(
             "external stages require an external definition",
         ));
     };
-    let reset = execute_stage(definition, reset, variables, directory, "reset").await?;
+    let resolved_reset = execute_stage(definition, reset, variables, directory, "reset").await?;
     let started = Instant::now();
     let collected = execute_stage(definition, run, variables, directory, "collect").await?;
     let elapsed = started.elapsed();
     let counted = execute_stage(definition, counts, variables, directory, "counts").await?;
-    let counts = parse_counts(&counted.stdout)?;
+    let parsed_counts = parse_counts(&counted.stdout)?;
     let mut left_processes =
-        reset.left_processes || collected.left_processes || counted.left_processes;
+        resolved_reset.left_processes || collected.left_processes || counted.left_processes;
     let calls = match api_calls {
         Some(command) => {
             let output =
@@ -270,7 +272,7 @@ async fn run_external(
     };
     Ok(Run {
         elapsed,
-        counts,
+        counts: parsed_counts,
         api_calls: calls,
         left_processes,
     })
@@ -374,10 +376,10 @@ pub fn parse_counts(text: &str) -> Result<Counts, HarnessError> {
             if kind.is_empty() || counts.contains_key(kind) {
                 return Err(HarnessError::invalid("empty or duplicate count kind"));
             }
-            let count = count
+            let inner_count = count
                 .parse()
                 .map_err(|_| HarnessError::invalid("count rows must be kind<TAB>unsigned-count"))?;
-            counts.insert(kind.into(), count);
+            counts.insert(kind.into(), inner_count);
             Ok(counts)
         })
 }
@@ -457,13 +459,13 @@ async fn execute_process_with_timeout(
 ) -> Result<ProcessOutput, HarnessError> {
     let stdout = directory.join(format!("{stage}.stdout"));
     let stderr = directory.join(format!("{stage}.stderr"));
-    let mut command = command.into_std();
-    command
+    let mut inner_command = command.into_std();
+    inner_command
         .current_dir(directory)
         .stdin(Stdio::null())
         .stdout(Stdio::from(std::fs::File::create(&stdout)?))
         .stderr(Stdio::from(std::fs::File::create(&stderr)?));
-    let child = ChildOwner::spawn(&mut command)?;
+    let child = ChildOwner::spawn(&mut inner_command)?;
     let (status, left_processes) = wait_process(child, stage, timeout).await?;
     if !status.success() {
         return Err(HarnessError::invalid(format!(
@@ -538,15 +540,15 @@ fn remaining_group_members(pid: rustix::process::Pid) -> Result<bool, HarnessErr
     let raw_pid = pid.as_raw_nonzero().get();
     std::fs::read_dir("/proc")?
         .map(|entry| {
-            let entry = entry?;
-            let name = entry.file_name();
+            let resolved_entry = entry?;
+            let name = resolved_entry.file_name();
             let Ok(process) = name.to_string_lossy().parse::<i32>() else {
                 return Ok(false);
             };
             if process == raw_pid {
                 return Ok(false);
             }
-            match std::fs::read_to_string(entry.path().join("stat")) {
+            match std::fs::read_to_string(resolved_entry.path().join("stat")) {
                 Ok(stat) => Ok(stat.rsplit_once(") ").is_some_and(|(_, tail)| {
                     let mut fields = tail.split_whitespace();
                     let alive = fields
@@ -570,6 +572,7 @@ fn remaining_group_members(pid: rustix::process::Pid) -> Result<bool, HarnessErr
         .map(|found| found == Some(true))
 }
 
+#[must_use]
 pub fn variables(context: &Context<'_>) -> BTreeMap<String, String> {
     let mut configured = Command::new("environment");
     context.stack.configure(&mut configured);
@@ -577,10 +580,10 @@ pub fn variables(context: &Context<'_>) -> BTreeMap<String, String> {
         .as_std()
         .get_envs()
         .filter_map(|(name, value)| {
-            value.map(|value| {
+            value.map(|item_value| {
                 (
                     name.to_string_lossy().into_owned(),
-                    value.to_string_lossy().into_owned(),
+                    item_value.to_string_lossy().into_owned(),
                 )
             })
         })
@@ -617,9 +620,9 @@ fn command_variables(
     ]
     .into_iter()
     .map(|(key, value)| (key.into(), value))
-    .fold(environment, |mut environment, (key, value)| {
-        environment.insert(key, value);
-        environment
+    .fold(environment, |mut item_environment, (key, value)| {
+        item_environment.insert(key, value);
+        item_environment
     })
 }
 

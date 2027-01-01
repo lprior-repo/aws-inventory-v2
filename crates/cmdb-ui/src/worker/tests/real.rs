@@ -222,9 +222,9 @@ fn given_divergent_stores_and_concurrent_sweep_when_expanding_then_native_topolo
             assert_eq!(retained.truncated, direct.truncated);
 
             worker.refresh(Filter::default())?;
-            let (counts, refreshed, total) = snapshot(&worker).await?;
-            assert_eq!(counts.resources, 5);
-            assert_eq!(total, 5);
+            let (resolved_counts, refreshed, resolved_total) = snapshot(&worker).await?;
+            assert_eq!(resolved_counts.resources, 5);
+            assert_eq!(resolved_total, 5);
             assert_eq!(refreshed, after);
             let refreshed_graph = graph(&worker).await?;
             assert_edges(&refreshed_graph, &native_edges)?;
@@ -360,15 +360,15 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
         match fixtures::await_event(&worker, true).await? {
             WorkerEvent::Snapshot {
                 counts,
-                rows,
-                total,
+                rows: next_rows,
+                total: next_total,
                 has_more,
                 error,
             } => {
                 assert_eq!(error, Some("invalid stored resource row".to_owned()));
                 assert_eq!(counts, Counts::default());
-                assert_eq!(rows, Vec::<Row>::new());
-                assert_eq!(total, 0);
+                assert_eq!(next_rows, Vec::<Row>::new());
+                assert_eq!(next_total, 0);
                 assert!(!has_more);
             }
             other => return Err(format!("expected failed real snapshot, got {other:?}").into()),
@@ -387,7 +387,7 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
             .await?;
         sort_rows(&mut expected);
         worker.refresh(Filter::default())?;
-        let (counts, rows, total) = snapshot(&worker).await?;
+        let (counts, resolved_rows, resolved_total) = snapshot(&worker).await?;
         assert_eq!(
             counts,
             Counts {
@@ -397,8 +397,8 @@ fn given_real_query_failure_when_storage_is_repaired_then_worker_clears_error_an
                 resources: 2
             }
         );
-        assert_eq!(rows, expected);
-        assert_eq!(total, 2);
+        assert_eq!(resolved_rows, expected);
+        assert_eq!(resolved_total, 2);
         drop(worker);
         writer.close().await;
         fixture.finish().await
@@ -438,7 +438,7 @@ fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_a
                 kind: Some(KIND.into()),
                 ..Filter::default()
             })?;
-            let (counts, rows, total) = snapshot(&worker).await?;
+            let (resolved_counts, rows, resolved_total) = snapshot(&worker).await?;
             let sql = database
                 .page(
                     &ResourceFilter {
@@ -454,8 +454,8 @@ fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_a
                     },
                 )
                 .await?;
-            assert_eq!(total, 1);
-            assert_eq!(counts.resources, 3);
+            assert_eq!(resolved_total, 1);
+            assert_eq!(resolved_counts.resources, 3);
             assert_eq!(
                 rows,
                 expected
@@ -464,7 +464,7 @@ fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_a
                     .cloned()
                     .collect::<Vec<_>>()
             );
-            assert_eq!(sql.total_matching, total);
+            assert_eq!(sql.total_matching, resolved_total);
             assert_eq!(
                 sql.resources
                     .iter()
@@ -477,10 +477,10 @@ fn given_hostile_text_and_scope_filters_when_actual_worker_refreshes_then_rows_a
             account: Some("222222222222".into()),
             ..Filter::default()
         })?;
-        let (counts, rows, total) = snapshot(&worker).await?;
+        let (resolved_counts, rows, resolved_total) = snapshot(&worker).await?;
         assert_eq!(rows, Vec::<Row>::new());
-        assert_eq!(total, 0);
-        assert_eq!(counts.resources, 3);
+        assert_eq!(resolved_total, 0);
+        assert_eq!(resolved_counts.resources, 3);
         drop(worker);
         drop(database);
         fixture.finish().await

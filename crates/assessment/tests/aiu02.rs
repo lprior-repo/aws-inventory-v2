@@ -186,11 +186,11 @@ fn failed_tags_after_valid_result_return_unknown_without_stale_owner()
     assert!(matches!(
         explicit,
         OwnerResolution::Owner {
-            selected,
+            selected: next_selected,
             coverage: TagCoverage::Failed,
             ..
-        } if selected.owner.as_str() == "Team-Blue"
-            && selected.strategy == OwnershipStrategy::ExplicitOverride
+        } if next_selected.owner.as_str() == "Team-Blue"
+            && next_selected.strategy == OwnershipStrategy::ExplicitOverride
     ));
 
     let recovered = TagObservation::dedicated(
@@ -200,10 +200,14 @@ fn failed_tags_after_valid_result_return_unknown_without_stale_owner()
     )?;
     let recovered_result =
         resolve_direct_owner(&query(&key, &["owner"], Some(&recovered), None)?, &policy)?;
-    let OwnerResolution::Owner { selected, .. } = recovered_result else {
+    let OwnerResolution::Owner {
+        selected: next_selected,
+        ..
+    } = recovered_result
+    else {
         return Err("recovered complete tags did not select a new owner".into());
     };
-    assert_eq!(selected.owner.as_str(), "Team-Green");
+    assert_eq!(next_selected.owner.as_str(), "Team-Green");
     Ok(())
 }
 

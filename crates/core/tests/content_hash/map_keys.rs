@@ -20,12 +20,12 @@ fn names(entries: &[(&str, i64)]) -> Value {
 }
 
 fn mask(path: &[u32], key: &str) -> Result<Exclusions, RecordError> {
-    let path = path
+    let inner_path = path
         .iter()
         .copied()
         .map(FieldId::new)
         .collect::<Result<Vec<_>, _>>()?;
-    Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(path, key)?])
+    Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(inner_path, key)?])
 }
 
 #[test]
@@ -62,11 +62,12 @@ fn literal_map_mask_omits_only_the_exact_path_and_key_without_changing_record() 
         .root()
         .get_field(FieldId::new(1)?)?
         .ok_or("missing map")?;
-    let ValueRef::Map(map) = map else {
+    let ValueRef::Map(map_map) = map else {
         return Err("wrong map kind".into());
     };
     assert_eq!(
-        map.get_name("SubscriptionsConfirmed")?
+        map_map
+            .get_name("SubscriptionsConfirmed")?
             .ok_or("missing counter")?
             .to_value()?,
         Value::Int(1)
@@ -206,8 +207,8 @@ proptest::proptest! {
         let digest = |counter| -> Result<ContentHash, RecordError> {
             excluding(&fields([(1, names(&[("counter", counter), ("kept", 8)]))])?, &mask(&[1], "counter")?)
         };
-        let left = digest(left).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        let right = digest(right).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-        proptest::prop_assert_eq!(left, right);
+        let owned_left = digest(left).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let owned_right = digest(right).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        proptest::prop_assert_eq!(owned_left, owned_right);
     }
 }

@@ -13,6 +13,7 @@ pub enum CheckId {
 #[cfg(not(inventory_verus))]
 impl CheckId {
     pub const ALL: [Self; 2] = [Self::TemporaryMigrationBackup, Self::ExpiredAmiArchive];
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::TemporaryMigrationBackup => "backup.temporary_migration_backup",
@@ -211,6 +212,7 @@ fn check_kind_matches(check: CheckId, kind: Option<BackupKind>) -> bool {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, _threshold, lookback)))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: BackupEvidence,
@@ -729,11 +731,13 @@ pub struct Assessment {
 }
 #[cfg(not(inventory_verus))]
 impl Assessment {
+    #[must_use]
     pub const fn all(&self) -> [Finding; 2] {
         [self.temporary_migration_backup, self.expired_ami_archive]
     }
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess(ev: BackupEvidence, threshold: i128, lookback: i128) -> Assessment {
     Assessment {
         resource_key_digest: ev.resource_key_digest,
@@ -839,6 +843,7 @@ pub fn project_unpriced_finding(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn consume_subjects(
     rows: &[BackupEvidence],
     threshold: i128,
@@ -923,13 +928,14 @@ fn assess_one(check: CheckId, ev: BackupEvidence, threshold: i128, lookback: i12
     }
 }
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn priced_component(finding: &Finding) -> Option<i128> {
     match finding {
         Finding::Match {
             outcome: Classification::Priced { monthly_savings },
             ..
         } => Some(*monthly_savings),
-        _ => None,
+        Finding::Match { .. } | Finding::NoMatch { .. } | Finding::Unknown { .. } => None,
     }
 }
 
@@ -1105,15 +1111,15 @@ pub fn consume_savings_csv<'a>(
             let scope_text = scope_id.to_string();
             let mut candidates = view.findings().filter(|candidate| {
                 let resource = candidate.resource();
-                let finding = candidate.finding();
-                finding.rule_id() == check_id.as_bytes()
+                let next_finding = candidate.finding();
+                next_finding.rule_id() == check_id.as_bytes()
                     && resource.digest().as_bytes() == &resource_key_digest
                     && resource.id.as_str().as_bytes() == point_text.as_bytes()
                     && resource.kind.as_str() == "AWS::Backup::RecoveryPoint"
-                    && finding.subject_key() == resource.id.as_str().as_bytes()
-                    && finding.envelope().coverage_class()
+                    && next_finding.subject_key() == resource.id.as_str().as_bytes()
+                    && next_finding.envelope().coverage_class()
                         == crate::evidence::fact::CoverageClass::Fresh
-                    && matches!(finding.selected_context().scope(),
+                    && matches!(next_finding.selected_context().scope(),
                         crate::evidence::fact::ResourceScope::Known(scope)
                             if scope.as_bytes() == scope_text.as_bytes())
             });
@@ -1250,10 +1256,10 @@ mod tests {
             assess(e, THRESHOLD, LOOKBACK).temporary_migration_backup,
             Finding::NoMatch { .. }
         ));
-        let mut e = migration(30);
-        e.migration_completed = Some(false);
+        let mut next_e = migration(30);
+        next_e.migration_completed = Some(false);
         assert!(matches!(
-            assess(e, THRESHOLD, LOOKBACK).temporary_migration_backup,
+            assess(next_e, THRESHOLD, LOOKBACK).temporary_migration_backup,
             Finding::NoMatch { .. }
         ));
         let mut a = archive(4);
@@ -1524,7 +1530,7 @@ mod tests {
                 assessment
                     .all()
                     .iter()
-                    .filter(|finding| priced_component(finding).is_some())
+                    .filter(|item_finding| priced_component(item_finding).is_some())
                     .count(),
                 0
             );

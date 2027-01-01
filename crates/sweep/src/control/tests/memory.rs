@@ -37,7 +37,7 @@ async fn memory_collection_consumes_and_stages_the_exact_continuation() -> TestR
         .work()
         .iter()
         .filter_map(|commit| match commit {
-            WorkCommit::Page(page)
+            WorkCommit::PageWithExpectedChildren { item: page, .. }
                 if page.page.lease.scope().operation().as_str() == "ListQueues" =>
             {
                 Some(page)
@@ -69,7 +69,7 @@ async fn memory_collection_consumes_and_stages_the_exact_continuation() -> TestR
         .work()
         .iter()
         .filter_map(|commit| match commit {
-            WorkCommit::Page(page)
+            WorkCommit::PageWithExpectedChildren { item: page, .. }
                 if page.page.lease.scope().operation().as_str() == "GetQueueAttributes" =>
             {
                 Some(page)
@@ -101,7 +101,7 @@ async fn memory_collection_stages_exactly_one_bound_child_per_parent() -> TestRe
         .work()
         .iter()
         .find_map(|commit| match commit {
-            WorkCommit::Page(page)
+            WorkCommit::PageWithExpectedChildren { item: page, .. }
                 if page.page.lease.scope().operation().as_str() == "ListQueues" =>
             {
                 Some(page)
@@ -115,13 +115,16 @@ async fn memory_collection_stages_exactly_one_bound_child_per_parent() -> TestRe
     assert!(ids(&parent.page).is_empty());
     let mut observed = BTreeSet::new();
     for child in trace.work() {
-        let WorkCommit::Page(child) = child else {
+        let WorkCommit::PageWithExpectedChildren {
+            item: inner_child, ..
+        } = child
+        else {
             continue;
         };
-        if child.page.lease.scope().operation().as_str() != "GetQueueAttributes" {
+        if inner_child.page.lease.scope().operation().as_str() != "GetQueueAttributes" {
             continue;
         }
-        let page = &child.page;
+        let page = &inner_child.page;
         let scope = page.lease.scope();
         let spec = parent
             .page

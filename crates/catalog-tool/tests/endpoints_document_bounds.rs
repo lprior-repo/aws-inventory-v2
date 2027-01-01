@@ -71,12 +71,12 @@ fn parameter_count_exactly_256_succeeds_and_257_fails() -> TestResult {
     assert!(RuleSet::parse(Path::new("parameters.json"), &document).is_ok());
     let mut excess = parameters;
     excess.insert("Excess".into(), json!({"type":"string"}));
-    let document = rules(
+    let next_document = rules(
         json!(excess),
         json!([endpoint(json!("https://bounds.test"), json!([]))]),
     );
     assert!(
-        matches!(RuleSet::parse(Path::new("parameters.json"), &document),
+        matches!(RuleSet::parse(Path::new("parameters.json"), &next_document),
         Err(Error::Model { file, kind: Fault::Bound("parameters") })
             if file == Path::new("parameters.json"))
     );

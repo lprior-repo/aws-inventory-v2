@@ -75,7 +75,7 @@ fn reproduced(derived: &DerivedService, case: &Case, name: &str) -> TestResult {
                 && signing_name == name
                 && template.replace("{region}", region) == signing_region
         }
-        _ => false,
+        DerivedEndpoint::NeedsOverlay { .. } | DerivedEndpoint::Unsupported { .. } => false,
     };
     assert!(
         matched

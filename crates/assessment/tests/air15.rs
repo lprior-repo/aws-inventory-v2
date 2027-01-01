@@ -39,7 +39,8 @@ use inventory_assessment::report::html::{StandaloneHtmlError, render_standalone_
 use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::report::template::Template;
 use inventory_core::inventory::{
-    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
+    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
+    ServiceId,
 };
 
 const EVIDENCE: &[u8] = b"private-bucket-source";
@@ -784,22 +785,22 @@ fn oversized_field_is_rejected_without_stale_partial_output() -> Result<(), Box<
         &Branding::new(true, Some(&overlong), None, None),
     );
     assert_eq!(document, Err(StandaloneHtmlError::FieldTooLong));
-    let document = render_standalone_html(
+    let next_document = render_standalone_html(
         &fixture.view,
         &presentation,
         &actions,
         &controls,
         &Branding::new(true, Some("valid"), None, None),
     )?;
-    check!(document.contains("</html>"));
-    let document = render_standalone_html(
+    check!(next_document.contains("</html>"));
+    let standalone_document = render_standalone_html(
         &fixture.view,
         &presentation,
         &actions,
         &controls,
         &branding_opted_in(),
     )?;
-    check!(document.contains("</html>"));
+    check!(standalone_document.contains("</html>"));
     Ok(())
 }
 
@@ -944,9 +945,9 @@ fn html_coverage_summary_preserves_defaults_and_scope_outcomes() -> Result<(), B
         &Branding::default(),
     )?;
     check!(document.contains("<dt>Eligible resources</dt><dd>0 observed of 0 eligible</dd>"));
-    check!(document.contains(
-        "<dt>Default resources</dt><dd>1 observed of 2 default resources</dd>"
-    ));
+    check!(
+        document.contains("<dt>Default resources</dt><dd>1 observed of 2 default resources</dd>")
+    );
     check!(document.contains("<dt>Expected scopes</dt><dd>4</dd>"));
     check!(document.contains(
         "<dt>Source scope outcomes</dt><dd>Complete 1; partial 1; unavailable 1; unknown 1</dd>"

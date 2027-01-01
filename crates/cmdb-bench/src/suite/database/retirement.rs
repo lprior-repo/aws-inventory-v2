@@ -266,34 +266,34 @@ async fn content_digest(fixture: &Fixture, catalog: &RuntimeCatalog<'_>) -> Suit
                 },
             )
             .await?;
-    let digest = sqlx::query_as::<_, (String, String, String, String)>("SELECT account,id,tag_key,tag_value FROM inventory.tags ORDER BY account COLLATE \"C\",id COLLATE \"C\",tag_key COLLATE \"C\"")
+    let inner_digest = sqlx::query_as::<_, (String, String, String, String)>("SELECT account,id,tag_key,tag_value FROM inventory.tags ORDER BY account COLLATE \"C\",id COLLATE \"C\",tag_key COLLATE \"C\"")
         .fetch(&fixture.pool).map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.into() })
-        .try_fold(digest, |mut digest, (account, id, key, value)| async move {
-            for bytes in [account.as_bytes(), id.as_bytes(), key.as_bytes(), value.as_bytes()] { field(&mut digest, bytes)?; }
-            Ok(digest)
+        .try_fold(digest, |mut item_digest, (account, id, key, value)| async move {
+            for bytes in [account.as_bytes(), id.as_bytes(), key.as_bytes(), value.as_bytes()] { field(&mut item_digest, bytes)?; }
+            Ok(item_digest)
         }).await?;
-    let digest = digest_rows(
+    let inner_digest_2 = digest_rows(
         fixture,
         "SELECT to_jsonb(r)::text FROM inventory.resources r ORDER BY account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\"",
-        digest,
+        inner_digest,
     )
     .await?;
-    let digest = digest_rows(
+    let row_digest = digest_rows(
         fixture,
         "SELECT to_jsonb(t)::text FROM inventory.tag_observations t ORDER BY account COLLATE \"C\",region COLLATE \"C\",kind COLLATE \"C\",id COLLATE \"C\"",
-        digest,
+        inner_digest_2,
     )
     .await?;
-    Ok(digest.finalize().into())
+    Ok(row_digest.finalize().into())
 }
 
 async fn digest_rows(fixture: &Fixture, sql: &str, digest: Sha256) -> SuiteResult<Sha256> {
     sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
         .fetch(&fixture.pool)
         .map_err(|error| -> Box<dyn std::error::Error + Send + Sync> { error.into() })
-        .try_fold(digest, |mut digest, row| async move {
-            field(&mut digest, row.as_bytes())?;
-            Ok(digest)
+        .try_fold(digest, |mut item_digest, row| async move {
+            field(&mut item_digest, row.as_bytes())?;
+            Ok(item_digest)
         })
         .await
 }

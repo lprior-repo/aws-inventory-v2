@@ -89,24 +89,24 @@ fn compare(old: &[u8], new: &[u8]) -> Result<Vec<(usize, String)>, Failure> {
 }
 
 fn plans(old: Value, new: Value) -> Result<Vec<(usize, String)>, Failure> {
-    let (Value::List(old), Value::List(new)) = (old, new) else {
+    let (Value::List(list_old), Value::List(list_new)) = (old, new) else {
         return Err("plan list missing".into());
     };
-    if old.len() != new.len() {
+    if list_old.len() != list_new.len() {
         return Err("serialized plan counts changed".into());
     }
     let mut groups = Vec::new();
-    groups.try_reserve_exact(new.len())?;
-    for (ordinal, (old, new)) in old.into_iter().zip(new).enumerate() {
-        let old = fields(old)?;
-        let mut new = fields(new)?;
-        if let Some(group) = new.remove(&key(27)?) {
-            let Value::Text(group) = group else {
+    groups.try_reserve_exact(list_new.len())?;
+    for (ordinal, (current_old, current_new)) in list_old.into_iter().zip(list_new).enumerate() {
+        let resolved_old = fields(current_old)?;
+        let mut resolved_new = fields(current_new)?;
+        if let Some(group) = resolved_new.remove(&key(27)?) {
+            let Value::Text(text_group) = group else {
                 return Err("quota group is not text".into());
             };
-            groups.push((ordinal, group));
+            groups.push((ordinal, text_group));
         }
-        if old != new {
+        if resolved_old != resolved_new {
             return Err(format!("plan {ordinal} changed outside quota metadata").into());
         }
     }
@@ -114,18 +114,18 @@ fn plans(old: Value, new: Value) -> Result<Vec<(usize, String)>, Failure> {
 }
 
 fn receipt(old: Value, new: Value) -> Result<(), Failure> {
-    let mut old = fields(old)?;
-    let mut new = fields(new)?;
+    let mut resolved_old = fields(old)?;
+    let mut resolved_new = fields(new)?;
     for field in [6, 7] {
-        for receipt in [&mut old, &mut new] {
+        for receipt in [&mut resolved_old, &mut resolved_new] {
             if !matches!(take(receipt, field)?, Value::Bytes(bytes) if bytes.len() == 32) {
                 return Err("receipt hash malformed".into());
             }
         }
     }
     equal(
-        &old,
-        &new,
+        &resolved_old,
+        &resolved_new,
         "model, kind registry or CloudFormation provenance changed",
     )
 }

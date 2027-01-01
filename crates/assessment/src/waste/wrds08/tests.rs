@@ -10,14 +10,14 @@ const BASE_TIME: i64 = 1_800_000_000;
 fn test_some<T>(value: Option<T>) -> T {
     assert!(value.is_some());
     match value {
-        Some(value) => value,
+        Some(present_value) => present_value,
         None => std::process::abort(),
     }
 }
 
 fn test_ok<T, E: std::fmt::Debug>(value: Result<T, E>) -> T {
     match value {
-        Ok(value) => value,
+        Ok(resolved_value) => resolved_value,
         Err(error) => panic!("{error:?}"),
     }
 }
@@ -25,7 +25,7 @@ fn test_ok<T, E: std::fmt::Debug>(value: Result<T, E>) -> T {
 fn test_ref<T>(value: Option<&T>) -> &T {
     assert!(value.is_some());
     match value {
-        Some(value) => value,
+        Some(present_value) => present_value,
         None => std::process::abort(),
     }
 }
@@ -697,10 +697,10 @@ fn expiry_owner_and_protection_keep_claims_isolated() {
         Classification::NotEligible
     );
     let mut at_expiry_boundary = priced_valid();
-    let ended = BASE_TIME + LOOKBACK_SECONDS;
+    let next_ended = BASE_TIME + LOOKBACK_SECONDS;
     if let Some(expiry) = at_expiry_boundary.evidence.expiry.as_mut() {
-        expiry.expires_at = ended - EXPIRY_THRESHOLD_SECONDS;
-        expiry.observed_through = ended;
+        expiry.expires_at = next_ended - EXPIRY_THRESHOLD_SECONDS;
+        expiry.observed_through = next_ended;
     }
     assert_eq!(
         classify(at_expiry_boundary.evidence, at_expiry_boundary.price),
@@ -1071,25 +1071,25 @@ fn unavailable_price_and_mismatched_price_binding_are_not_assessed() {
 
     let mut wrong_scope = test_some(quoted.price);
     wrong_scope.scope_digest = [11; 32];
-    let mismatch = project_consumer(&[AssessmentInput {
+    let next_mismatch = project_consumer(&[AssessmentInput {
         evidence: quoted.evidence,
         price: Some(wrong_scope),
     }]);
-    assert!(mismatch.publication().is_empty());
+    assert!(next_mismatch.publication().is_empty());
     assert_eq!(
-        mismatch.items().checked_first().classification,
+        next_mismatch.items().checked_first().classification,
         Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
     );
 
     let mut wrong_date = test_some(quoted.price);
     wrong_date.effective_date = (2026, 4, 1);
-    let mismatch = project_consumer(&[AssessmentInput {
+    let date_discrepancy = project_consumer(&[AssessmentInput {
         evidence: quoted.evidence,
         price: Some(wrong_date),
     }]);
-    assert!(mismatch.publication().is_empty());
+    assert!(date_discrepancy.publication().is_empty());
     assert_eq!(
-        mismatch.items().checked_first().classification,
+        date_discrepancy.items().checked_first().classification,
         Classification::NotAssessed(NotAssessedReason::PriceBindingMismatch)
     );
 }

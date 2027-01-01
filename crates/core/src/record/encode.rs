@@ -12,12 +12,14 @@ impl super::Record {
         encoder.map(count)?;
         let mut previous = None;
         for (id, text) in present {
-            if previous.is_some_and(|last| last >= id) {
-                let offset = encoder.writer().bytes.len();
-                return Err(if previous == Some(id) {
-                    RecordError::DuplicateKey { offset }
-                } else {
-                    RecordError::KeyOutOfOrder { offset }
+            if previous == Some(id) {
+                return Err(RecordError::DuplicateKey {
+                    offset: encoder.writer().bytes.len(),
+                });
+            }
+            if previous.is_some_and(|last| last > id) {
+                return Err(RecordError::KeyOutOfOrder {
+                    offset: encoder.writer().bytes.len(),
                 });
             }
             encoder.u32(id.value())?.str(text)?;

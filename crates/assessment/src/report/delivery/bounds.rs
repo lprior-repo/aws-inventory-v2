@@ -22,6 +22,7 @@ pub struct OutputLimits {
 
 impl OutputLimits {
     #[cfg_attr(flux, flux::sig(fn(max_bytes: u128, max_files: usize) -> OutputLimits[max_bytes, max_files]))]
+    #[must_use]
     pub const fn new(max_bytes: u128, max_files: usize) -> Self {
         Self {
             max_bytes,
@@ -179,12 +180,12 @@ pub fn plan_delivery(
     encoded_files: &[&[u8]],
     limits: OutputLimits,
 ) -> Result<DeliveryPlan, BoundsError> {
-    let limits = limits.validate()?;
+    let resolved_limits = limits.validate()?;
     let file_count = encoded_files.len();
-    if !file_limit_fits(file_count, limits.max_files) {
+    if !file_limit_fits(file_count, resolved_limits.max_files) {
         return Err(BoundsError::FileLimitExceeded {
             actual: file_count,
-            limit: limits.max_files,
+            limit: resolved_limits.max_files,
         });
     }
     let mut expected_bytes = 0_u128;
@@ -247,10 +248,10 @@ pub fn plan_delivery(
         assert(expected_bytes as int == decision::encoded_bytes_from(encoded_files@, 0));
     }
 
-    if !byte_limit_fits(expected_bytes, limits.max_bytes) {
+    if !byte_limit_fits(expected_bytes, resolved_limits.max_bytes) {
         return Err(BoundsError::ByteLimitExceeded {
             actual: expected_bytes,
-            limit: limits.max_bytes,
+            limit: resolved_limits.max_bytes,
         });
     }
     Ok(DeliveryPlan {
@@ -269,6 +270,7 @@ pub struct BoundedReport {
 }
 
 impl BoundedReport {
+    #[must_use]
     pub fn new(limits: OutputLimits) -> Self {
         Self {
             limits,
@@ -428,10 +430,12 @@ pub struct PreparedReport {
 }
 
 impl PreparedReport {
+    #[must_use]
     pub const fn plan(&self) -> DeliveryPlan {
         self.plan
     }
 
+    #[must_use]
     pub fn file(&self, index: usize) -> Option<&[u8]> {
         let range = self.files.get(index)?;
         self.bytes.get(range.clone())
@@ -465,8 +469,8 @@ fn render_view_summary(
     output.reserve_file()?;
     output.write_chunk(b"Assessment summary\nSections: ")?;
     let mut count = [0_u8; 64];
-    let count = format_usize(view.sections().len(), &mut count)?;
-    output.write_chunk(count)?;
+    let resolved_count = format_usize(view.sections().len(), &mut count)?;
+    output.write_chunk(resolved_count)?;
     output.write_chunk(b"\nStatus: ")?;
     if view.sections().is_empty() {
         output.write_chunk(b"unknown (no sections reported)\n")?;

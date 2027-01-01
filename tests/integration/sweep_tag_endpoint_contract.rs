@@ -195,12 +195,12 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         }
     });
     let (sweep, scope, token) = tokio::select! {
-        checkpoint = checkpoint => checkpoint.context("tag page did not durably checkpoint")??,
+        resolved_checkpoint = checkpoint => resolved_checkpoint.context("tag page did not durably checkpoint")??,
         status = child.wait() => {
-            let status = status?;
+            let resolved_status = status?;
             let output = child.wait_with_output().await?;
             anyhow::bail!(
-                "tag collector exited before publication ({status}): {}",
+                "tag collector exited before publication ({resolved_status}): {}",
                 String::from_utf8_lossy(&output.stderr)
             );
         }
@@ -242,10 +242,12 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         .iter()?
         .next()
         .context("checkpoint contains no tag pair")??;
-    let inventory_core::record::ValueRef::List(pair) = pair else {
+    let inventory_core::record::ValueRef::List(list_pair) = pair else {
         anyhow::bail!("checkpoint tag pair is not a list");
     };
-    let values = pair.iter()?.collect::<std::result::Result<Vec<_>, _>>()?;
+    let values = list_pair
+        .iter()?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     anyhow::ensure!(matches!(
         values.as_slice(),
         [
@@ -266,20 +268,20 @@ async fn given_checkpointed_partial_tags_when_process_restarts_then_pending_pair
         String::from_utf8_lossy(&refused.stderr)
     );
     assert_identity_isolation(&fixture.database, &[("known", "old")]).await?;
-    let pool = connect(&fixture.database).await?;
+    let resolved_pool = connect(&fixture.database).await?;
     let expired = sqlx::query(
         "UPDATE inventory.work_queue SET lease_until=0 WHERE sweep_id=$1 AND scope_key=$2 AND state=1",
     )
     .bind(&sweep)
     .bind(&scope)
-    .execute(&pool)
+    .execute(&resolved_pool)
     .await?;
     check_eq!(
         expired.rows_affected(),
         1,
         "resumption requires an expired checkpoint lease"
     );
-    pool.close().await;
+    resolved_pool.close().await;
     peer.allow_resume();
     let output = fixture.collect(&peer, true, 20).await?;
     anyhow::ensure!(

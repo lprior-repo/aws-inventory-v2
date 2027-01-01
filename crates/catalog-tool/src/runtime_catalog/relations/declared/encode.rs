@@ -1,4 +1,4 @@
-use super::*;
+use super::{ResourceSource, RuntimeCatalogCompileError, Scope, ServiceIndex, Value, map, path};
 
 pub(super) fn relation(
     services: &ServiceIndex<'_>,
@@ -11,7 +11,7 @@ pub(super) fn relation(
         .ok_or(RuntimeCatalogCompileError::Capability)?;
     let components = rest
         .iter()
-        .map(|(source, target)| component(services, source, target))
+        .map(|(item_source, item_target)| component(services, item_source, item_target))
         .collect::<Result<Vec<_>, _>>()?;
     let scope = match target.scope {
         Some(Scope::Account) => 1,

@@ -23,6 +23,7 @@ impl CheckId {
         Self::UnconsumedAnalyticsExports,
     ];
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::EmptyInventoryDestination => "s3.empty_inventory_destination",

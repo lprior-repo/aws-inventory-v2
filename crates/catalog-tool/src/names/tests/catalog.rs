@@ -69,10 +69,12 @@ fn oracle_difference(kind: &str, expected: &str) -> Option<String> {
     } else {
         None
     };
-    let expected = shortened.as_deref().map_or(expected, |name| name);
+    let expected_ref = shortened.as_deref().map_or(expected, |name| name);
     match sql_name(kind, &Exceptions::none()) {
-        Ok(name) if name.as_str() == expected => None,
-        actual => Some(format!("{kind}: oracle={expected}, contract={actual:?}")),
+        Ok(name) if name.as_str() == expected_ref => None,
+        actual => Some(format!(
+            "{kind}: oracle={expected_ref}, contract={actual:?}"
+        )),
     }
 }
 

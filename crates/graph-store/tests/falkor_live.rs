@@ -38,7 +38,9 @@ async fn graph_backend_conformance() -> TestResult {
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) => Err(error),
         (Ok(()), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup failed: {cleanup}").into()),
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; cleanup failed: {failed_cleanup}").into())
+        }
     }
 }
 
@@ -257,7 +259,9 @@ async fn paged_replacement_2001_shrinks_replays_and_rejects_foreign_edges() -> T
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) => Err(error),
         (Ok(()), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup failed: {cleanup}").into()),
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; cleanup failed: {failed_cleanup}").into())
+        }
     }
 }
 

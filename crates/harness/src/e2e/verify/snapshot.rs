@@ -69,9 +69,9 @@ pub(super) fn relevant(
         let required = expected.required.get(kind);
         let deferred = expected.deferred.get(kind);
         let before = baseline.0.get(kind);
-        if let Some((required, before)) = required.zip(before) {
-            required
-                .intersection(before)
+        if let Some((present_required, present_before)) = required.zip(before) {
+            present_required
+                .intersection(present_before)
                 .filter(|id| ids.contains(*id))
                 .try_for_each(|(account, region, id)| {
                     writeln!(output, "preexisting {kind} {account}/{region}/{id}")

@@ -23,9 +23,9 @@ fn fixture_row(catalog: &[u8], coverage: Option<&str>) -> Result<Vec<u8>> {
     });
     let record = Record::encode(&Value::Map(Default::default()))?;
     let hash = record.content_hash(&Exclusions::none())?;
-    let observation = coverage.map(|coverage| {
+    let observation = coverage.map(|inner_coverage| {
         json!({
-            "coverage": coverage,
+            "coverage": inner_coverage,
             "observed_at_ms": 7,
             "last_complete_at_ms": null,
         })

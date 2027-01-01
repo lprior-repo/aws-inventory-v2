@@ -149,7 +149,7 @@ async fn verify_case(
 ) -> TestResult {
     let owner_index = owner(index, INDEX)?;
     let body = match &tags {
-        Some(tags) => serde_json::json!({"Arn": INDEX, "Tags": tags}),
+        Some(present_tags) => serde_json::json!({"Arn": INDEX, "Tags": present_tags}),
         None => serde_json::json!({"Arn": INDEX}),
     };
     let row = decode(catalog, index, &body).await?;
@@ -180,8 +180,8 @@ async fn verify_case(
         tag_child(index, endpoint, &row, &owner_index)?,
         view_child.clone(),
     ];
-    let mut expected = planned.iter().map(|work| work.scope().clone()).collect();
-    drop_redundant_index_tag_read(index, &snapshots, &mut planned, &mut expected);
+    let mut expected_iter = planned.iter().map(|work| work.scope().clone()).collect();
+    drop_redundant_index_tag_read(index, &snapshots, &mut planned, &mut expected_iter);
     assert_eq!(planned.len(), remaining + 1);
     assert_eq!(
         planned

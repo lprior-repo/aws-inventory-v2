@@ -68,19 +68,19 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
                 1,
             )
             .await?;
-        let lease = scenario
+        let next_lease = scenario
             .store
             .claim(&scenario.sweep, 1000, 10000)
             .await?
             .ok_or("bound child absent")?;
-        assert_eq!(lease.scope().operation().as_str(), producer.operation);
-        let (request, wire) = scenario.request(child, &lease).await?;
+        assert_eq!(next_lease.scope().operation().as_str(), producer.operation);
+        let (resolved_request, wire) = scenario.request(child, &next_lease).await?;
         let field = compiled
             .fields
             .id(producer.input)
             .ok_or("input field absent")?;
         assert_eq!(
-            record::path_value(request.root(), &[field])?
+            record::path_value(resolved_request.root(), &[field])?
                 .map(|value| value.to_value())
                 .transpose()?,
             Some(Value::Text(owner.to_owned()))
@@ -115,8 +115,8 @@ async fn exercise_assertion(service: &str, date: &str, producer: Producer) -> Te
             .apply(
                 &catalog,
                 child,
-                lease,
-                &request,
+                next_lease,
+                &resolved_request,
                 json!({(items):[first,row]}),
                 0,
             )

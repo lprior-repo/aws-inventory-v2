@@ -158,8 +158,8 @@ fn invalid_schedule_rejection_does_not_reuse_or_partially_publish_a_previous_pla
 
     let replay = ActionPlan::from_view(&assessment, &accepted_schedule)?;
     assert_eq!(replay, accepted);
-    let [_, second, _] = replay.windows();
-    let [action] = second.actions() else {
+    let [_, next_second, _] = replay.windows();
+    let [action] = next_second.actions() else {
         return Err("replayed finding was missing".into());
     };
     assert_eq!(action.finding_id(), finding.stable_id());

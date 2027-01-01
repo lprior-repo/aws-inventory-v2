@@ -87,10 +87,10 @@ impl RdsRates {
         {
             return Err(RdsPriceError::MissingInstanceType);
         }
-        let dimension_names_unique = dimensions.iter().enumerate().all(|(index, (key, _))| {
+        let dimension_names_unique = dimensions.iter().enumerate().all(|(index_iter, (key, _))| {
             dimensions
                 .iter()
-                .skip(index)
+                .skip(index_iter)
                 .skip(1)
                 .all(|(other_key, _)| key != other_key)
         });
@@ -195,9 +195,9 @@ impl RdsRates {
         let alternative_rate = alternative_resolved
             .rate()
             .as_rate()
-            .filter(|rate| {
-                rate.amount().currency() == Currency::USD
-                    && rate.unit() == Unit::Hours
+            .filter(|item_rate| {
+                item_rate.amount().currency() == Currency::USD
+                    && item_rate.unit() == Unit::Hours
                     && alternative_offer.product_family() == Some("Database Instance")
                     && alternative_exact_dimensions
             })
@@ -243,6 +243,7 @@ impl RdsRates {
         })
     }
 
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             rate_per_unit: None,
@@ -251,6 +252,7 @@ impl RdsRates {
         }
     }
 
+    #[must_use]
     pub fn applies_to_instance_class(
         &self,
         resource: &ResourceKey,
@@ -265,6 +267,7 @@ impl RdsRates {
             })
     }
 
+    #[must_use]
     pub fn applies_to(&self, resource: &ResourceKey) -> bool {
         let Some(authority) = self.authority.as_ref() else {
             return false;
@@ -289,6 +292,7 @@ impl RdsRates {
             && authority.index_sha256.iter().any(|byte| *byte != 0)
     }
 
+    #[must_use]
     pub fn authority(&self) -> Option<&RdsPriceAuthority> {
         self.authority.as_ref()
     }

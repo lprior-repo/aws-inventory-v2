@@ -47,10 +47,10 @@ impl Scenario {
             last_request,
         } = self;
         store.close().await;
-        let store = test_store::open(&database).await?;
+        let resolved_store = test_store::open(&database).await?;
         Ok(Self {
             database,
-            store,
+            store: resolved_store,
             sweep,
             account,
             home,
@@ -264,7 +264,9 @@ fn verify_request(
         }
         RuntimeProtocol::RestJson1 if plan.service_name() == "iot" => http::Method::GET,
         RuntimeProtocol::RestJson1 => http::Method::POST,
-        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+        RuntimeProtocol::RpcV2Cbor | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => {
+            return Err("unreviewed IoT/IAM request protocol".into());
+        }
     };
     assert_eq!(wire.method, expected_method);
     if expected_method == http::Method::GET {
@@ -279,7 +281,9 @@ fn verify_request(
         RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
         RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
         RuntimeProtocol::RestJson1 => "application/json",
-        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+        RuntimeProtocol::RpcV2Cbor | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => {
+            return Err("unreviewed IoT/IAM request protocol".into());
+        }
     };
     if expected_method != http::Method::GET {
         assert_eq!(
@@ -324,7 +328,9 @@ fn verify_request(
                 let _: Json = serde_json::from_slice(&wire.body)?;
             }
         }
-        _ => return Err("unreviewed IoT/IAM request protocol".into()),
+        RuntimeProtocol::RpcV2Cbor | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => {
+            return Err("unreviewed IoT/IAM request protocol".into());
+        }
     }
     assert_sigv4_scope(plan, region, wire)?;
     Ok(())

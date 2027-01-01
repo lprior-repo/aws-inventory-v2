@@ -684,22 +684,25 @@ impl App {
         const MAX_CSV_ROWS: usize = 5_000;
         const MAX_CSV_BYTES: usize = 2_097_152;
         let table = self.table(cx);
-        let Some(mut table) = table.borrow_mut::<ResourceTable>() else {
+        let Some(mut present_table) = table.borrow_mut::<ResourceTable>() else {
             return;
         };
-        let total = table.visible_len();
-        let message = if let Some(reason) = table.export_blocked() {
+        let total = present_table.visible_len();
+        let message = if let Some(reason) = present_table.export_blocked() {
             reason
         } else {
-            let (csv, count) =
-                crate::table::rows_to_csv(table.display_rows(), MAX_CSV_ROWS, MAX_CSV_BYTES);
+            let (csv, count) = crate::table::rows_to_csv(
+                present_table.display_rows(),
+                MAX_CSV_ROWS,
+                MAX_CSV_BYTES,
+            );
             if count > 0 {
                 cx.copy_to_clipboard(&csv);
             }
             crate::table::copy_status(count, total)
         };
-        table.set_status_note(Some(message));
-        drop(table);
+        present_table.set_status_note(Some(message));
+        drop(present_table);
         self.refresh(cx);
     }
 
@@ -766,55 +769,60 @@ impl App {
     pub(super) fn sync_estate_map(&mut self, cx: &mut Cx) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let table = self.table(cx);
-        let (Some(mut map), Some(table)) = (
+        let (Some(mut map), Some(present_table)) = (
             canvas.borrow_mut::<EstateMap>(),
             table.borrow::<ResourceTable>(),
         ) else {
             return;
         };
-        let connections_error = table.estate_error();
-        let inventory_error = table.inventory_error();
+        let connections_error = present_table.estate_error();
+        let inventory_error = present_table.inventory_error();
         let error = inventory_error.or(connections_error);
         let state = match error {
-            Some(error)
-                if table.estate().nodes.is_empty()
-                    && (table.estate().unclassified > 0 || table.estate().unreadable > 0) =>
+            Some(present_error)
+                if present_table.estate().nodes.is_empty()
+                    && (present_table.estate().unclassified > 0
+                        || present_table.estate().unreadable > 0) =>
             {
                 EstateState::FailedWithUnverified {
-                    error,
-                    unknown: table.estate().unclassified,
-                    unreadable: table.estate().unreadable,
+                    error: present_error,
+                    unknown: present_table.estate().unclassified,
+                    unreadable: present_table.estate().unreadable,
                 }
             }
-            Some(error) if table.estate().nodes.is_empty() => EstateState::Failed(error),
+            Some(present_error) if present_table.estate().nodes.is_empty() => {
+                EstateState::Failed(present_error)
+            }
             Some(_) => EstateState::Ready,
-            None if table.estate_loaded()
-                && (table.estate().unclassified > 0 || table.estate().unreadable > 0) =>
+            None if present_table.estate_loaded()
+                && (present_table.estate().unclassified > 0
+                    || present_table.estate().unreadable > 0) =>
             {
                 EstateState::ReadyWithUnverified {
-                    unknown: table.estate().unclassified,
-                    unreadable: table.estate().unreadable,
+                    unknown: present_table.estate().unclassified,
+                    unreadable: present_table.estate().unreadable,
                 }
             }
-            None if table.estate_loaded() => EstateState::Ready,
+            None if present_table.estate_loaded() => EstateState::Ready,
             None => EstateState::Loading,
         };
         let ready = matches!(
             state,
             EstateState::Ready | EstateState::ReadyWithUnverified { .. }
         );
-        let all = table.filter().class == crate::data::RecordClass::All;
+        let all = present_table.filter().class == crate::data::RecordClass::All;
         let can_sample =
-            all && table.estate().nodes.len() > crate::dag::estate::layout::SAMPLE_NODES;
+            all && present_table.estate().nodes.len() > crate::dag::estate::layout::SAMPLE_NODES;
         let sample = can_sample && self.estate_sample;
         let toggle = self.ui.button(cx, ids!(estate_limit));
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
-        let no_bench = table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
+        let no_bench = present_table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
         let (shown, fingerprint) = if self.tag_mode {
-            self.tag_projection.get(table.estate(), &self.tag_query)
+            self.tag_projection
+                .get(present_table.estate(), &self.tag_query)
         } else {
-            (table.estate(), table.estate_fingerprint())
+            (present_table.estate(), present_table.estate_fingerprint())
         };
         self.ui.button(cx, ids!(estate_tags)).set_text(
             cx,
@@ -827,13 +835,15 @@ impl App {
         self.ui
             .widget(cx, ids!(estate_tag_search))
             .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
-        let display_state =
-            if ready && self.tag_mode && shown.nodes.is_empty() && !table.estate().nodes.is_empty()
-            {
-                EstateState::EmptyTags(&self.tag_query)
-            } else {
-                state
-            };
+        let display_state = if ready
+            && self.tag_mode
+            && shown.nodes.is_empty()
+            && !present_table.estate().nodes.is_empty()
+        {
+            EstateState::EmptyTags(&self.tag_query)
+        } else {
+            state
+        };
         map.set_display(
             cx,
             shown,
@@ -843,39 +853,39 @@ impl App {
             fingerprint,
         );
         map.reveal_scope();
-        let selected = table.selected_key();
+        let selected = present_table.selected_key();
         map.select_key(cx, selected.as_deref());
         let mut status = if matches!(state, EstateState::FailedWithUnverified { .. })
-            || (matches!(state, EstateState::Failed(_)) && table.estate().excluded > 0)
+            || (matches!(state, EstateState::Failed(_)) && present_table.estate().excluded > 0)
         {
             map.message().to_owned()
         } else if ready {
             let mut status = estate_status(
                 map.model(),
-                table.estate(),
-                table.estate().edges_truncated || connections_error.is_some(),
+                present_table.estate(),
+                present_table.estate().edges_truncated || connections_error.is_some(),
             );
             if all {
                 status = format!(
                     "{} of {} nodes · {} connections{}",
                     map.model().layout().node_count(),
-                    table.estate().nodes.len(),
+                    present_table.estate().nodes.len(),
                     map.model().layout().edges().len(),
                     if sample { " · sample" } else { "" }
                 );
-                if table.estate().edges_truncated || connections_error.is_some() {
+                if present_table.estate().edges_truncated || connections_error.is_some() {
                     status.push_str(" · connections incomplete");
                 }
             }
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
             }
-            crate::data::append_additional_records(&mut status, table.estate().excluded);
-            if table.estate().unclassified > 0 || table.estate().unreadable > 0 {
+            crate::data::append_additional_records(&mut status, present_table.estate().excluded);
+            if present_table.estate().unclassified > 0 || present_table.estate().unreadable > 0 {
                 status.push_str(&format!(
                     " · {} unknown · {} unreadable",
-                    table.estate().unclassified,
-                    table.estate().unreadable,
+                    present_table.estate().unclassified,
+                    present_table.estate().unreadable,
                 ));
             }
             status
@@ -911,11 +921,18 @@ impl App {
         }
         let can_retry = inventory_error.is_some();
         let has_selection = map.selected_key().is_some();
-        let selected = has_selection.then(|| table.selected_row()).flatten();
+        let next_selected = has_selection
+            .then(|| present_table.selected_row())
+            .flatten();
         drop(map);
-        drop(table);
+        drop(present_table);
         if self.view_mode == ViewMode::Estate {
-            crate::chrome::write_details(&self.ui, cx, selected, self.expanded_tags.as_deref());
+            crate::chrome::write_details(
+                &self.ui,
+                cx,
+                next_selected,
+                self.expanded_tags.as_deref(),
+            );
         }
         self.ui.label(cx, ids!(estate_status)).set_text(cx, &status);
         if self.view_mode == ViewMode::Estate {
@@ -949,15 +966,15 @@ impl App {
             self.ui.view(cx, row_id).set_visible(cx, chip.is_some());
             let mut dot = self.ui.view(cx, swatch_id);
             dot.set_visible(cx, chip.is_some());
-            if let Some(chip) = chip {
-                let [r, g, b] = swatch(chip.color);
+            if let Some(present_chip) = chip {
+                let [r, g, b] = swatch(present_chip.color);
                 let fill = vec4(r, g, b, 1.0);
                 script_apply_eval!(cx, dot, {draw_bg +: {color: #(fill)}});
             }
             let button = self.ui.button(cx, chip_id);
             button.set_visible(cx, chip.is_some());
-            if let Some(chip) = chip {
-                button.set_text(cx, &chip.text);
+            if let Some(present_chip) = chip {
+                button.set_text(cx, &present_chip.text);
                 let active = scope.as_deref() == shown.get(index).map(|s| s.name.as_str());
                 style_scope_chip(cx, button, active);
             }
@@ -967,24 +984,24 @@ impl App {
 
     fn sync_estate_pager(&mut self, cx: &mut Cx, total: usize, page: usize) {
         let pages = page_count(total);
-        let page = clamp_page(total, page);
+        let inner_page = clamp_page(total, page);
         let paged = pages > 1;
         let label = self.ui.label(cx, ids!(estate_service_page));
         label.set_visible(cx, paged);
         label.set_text(
             cx,
             &if paged {
-                page_label(total, page)
+                page_label(total, inner_page)
             } else {
                 String::new()
             },
         );
         let prev = self.ui.button(cx, ids!(estate_service_prev));
         prev.set_visible(cx, paged);
-        prev.set_enabled(cx, page > 0);
+        prev.set_enabled(cx, inner_page > 0);
         let next = self.ui.button(cx, ids!(estate_service_next));
         next.set_visible(cx, paged);
-        next.set_enabled(cx, page.saturating_add(1) < pages);
+        next.set_enabled(cx, inner_page.saturating_add(1) < pages);
     }
 
     fn handle_estate_actions(&mut self, cx: &mut Cx, actions: &Actions) {
@@ -1018,7 +1035,7 @@ impl App {
         let Some(EstateMapAction { key, open }) = picked else {
             return;
         };
-        let Some(key) = key else {
+        let Some(present_key) = key else {
             let changed = !open
                 && self
                     .table(cx)
@@ -1039,19 +1056,19 @@ impl App {
             }
             return;
         };
-        if let Some(tag) = super::drill::hub_filter(&key) {
+        if let Some(tag) = super::drill::hub_filter(&present_key) {
             self.open_tag(cx, tag);
             return;
         }
-        let row = self.estate_row(cx, &key);
-        let Some(row) = row else {
+        let row = self.estate_row(cx, &present_key);
+        let Some(present_row) = row else {
             return;
         };
         if open {
-            self.request_selection(cx, row);
+            self.request_selection(cx, present_row);
             self.open_relationships(cx);
         } else {
-            self.request_selection(cx, row);
+            self.request_selection(cx, present_row);
         }
     }
 
@@ -1068,12 +1085,12 @@ impl App {
             let canvas = self.ui.widget(cx, ids!(estate_canvas));
             if let Some(mut map) = canvas.borrow_mut::<EstateMap>() {
                 let page = map.chip_page();
-                let page = if forward {
+                let inner_page = if forward {
                     page.saturating_add(1)
                 } else {
                     page.saturating_sub(1)
                 };
-                map.set_chip_page(page);
+                map.set_chip_page(inner_page);
             }
             self.sync_estate_scope(cx);
             return;
@@ -1182,7 +1199,7 @@ impl App {
     }
 
     fn open_estate_relationships(&mut self, cx: &mut Cx, key: Option<String>) {
-        let Some(row) = key.and_then(|key| self.estate_row(cx, &key)) else {
+        let Some(row) = key.and_then(|present_key| self.estate_row(cx, &present_key)) else {
             return;
         };
         self.request_selection(cx, row);
@@ -1310,15 +1327,15 @@ impl App {
 
     fn activate_overview(&mut self, cx: &mut Cx) {
         let table = self.table(cx);
-        if let (Some(table), Some(mut panel)) = (
+        if let (Some(present_table), Some(mut panel)) = (
             table.borrow::<ResourceTable>(),
             self.ui
                 .widget(cx, ids!(overview_panel))
                 .borrow_mut::<OverviewPanel>(),
         ) {
-            panel.sync_table(cx, &table, true);
+            panel.sync_table(cx, &present_table, true);
             if crate::data::deployed_only() {
-                panel.set_isolated(cx, scoped_isolated(&table));
+                panel.set_isolated(cx, scoped_isolated(&present_table));
             }
         }
     }
@@ -1328,7 +1345,7 @@ impl App {
             return;
         }
         let table = self.table(cx);
-        let Some(table) = table.borrow::<ResourceTable>() else {
+        let Some(present_table) = table.borrow::<ResourceTable>() else {
             return;
         };
         if self.view_mode == ViewMode::Tags {
@@ -1337,7 +1354,7 @@ impl App {
                 .widget(cx, ids!(tags_panel))
                 .borrow_mut::<crate::tags::TagsPanel>()
             {
-                panel.sync_table(cx, &table);
+                panel.sync_table(cx, &present_table);
             }
             return;
         }
@@ -1346,9 +1363,9 @@ impl App {
             .widget(cx, ids!(overview_panel))
             .borrow_mut::<OverviewPanel>()
         {
-            panel.sync_table(cx, &table, false);
+            panel.sync_table(cx, &present_table, false);
             if crate::data::deployed_only() {
-                panel.set_isolated(cx, scoped_isolated(&table));
+                panel.set_isolated(cx, scoped_isolated(&present_table));
             }
         }
     }
@@ -1378,9 +1395,9 @@ impl App {
             .widget(cx, ids!(tags_panel))
             .borrow_mut::<crate::tags::TagsPanel>()
             .and_then(|mut panel| panel.handle_actions(cx, actions));
-        if let Some(tag) = tag {
+        if let Some(present_tag) = tag {
             let mut filter = self.filter(cx);
-            filter.refine_tag(tag);
+            filter.refine_tag(present_tag);
             self.open_inventory_filter(cx, filter);
         }
     }
@@ -1406,11 +1423,11 @@ impl App {
             .widget(cx, ids!(overview_panel))
             .borrow_mut::<OverviewPanel>()
             .and_then(|mut panel| panel.handle_actions(cx, actions));
-        let Some(action) = action else {
+        let Some(present_action) = action else {
             return;
         };
         let mut filter = self.filter(cx);
-        match action {
+        match present_action {
             OverviewAction::Browse(facet) => {
                 self.open_command_palette(cx, Some(facet));
                 return;
@@ -1486,10 +1503,10 @@ impl App {
     fn copy_inventory_rows(&self, cx: &mut Cx) {
         const MAX_CLIPBOARD_ROWS: usize = 5_000;
         let table = self.table(cx);
-        let Some(table) = table.borrow::<ResourceTable>() else {
+        let Some(present_table) = table.borrow::<ResourceTable>() else {
             return;
         };
-        let rows = table.loaded_rows();
+        let rows = present_table.loaded_rows();
         let limit = rows.len().min(MAX_CLIPBOARD_ROWS);
         let (tsv, count) = crate::workflows::export_loaded_tsv_bounded(
             rows.get(..limit).unwrap_or_default(),

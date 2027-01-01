@@ -73,8 +73,8 @@ async fn catalog_bound_stale_over_payload_page_preserves_queue_and_allows_retry(
         stale.page_charge().payload_bytes()?
             > inventory_core::inventory::page_charge::MAX_PAGE_PAYLOAD_BYTES
     );
-    let admitted = store.admit_page(&stale)?;
-    assert_eq!(admitted.catalog_digest(), &catalog);
+    let resolved_admitted = store.admit_page(&stale)?;
+    assert_eq!(resolved_admitted.catalog_digest(), &catalog);
     let digest = queue.checkpoint_digest();
     let bytes = queue.logical_bytes();
     let history_len = queue.history_len();
@@ -86,7 +86,7 @@ async fn catalog_bound_stale_over_payload_page_preserves_queue_and_allows_retry(
             &root.identity,
             pure_page(&root, &stale, None),
             Vec::new(),
-            admitted,
+            resolved_admitted,
         ),
         Err(PageCommitError::Queue(SweepError::Stale))
     ));
@@ -109,15 +109,15 @@ async fn catalog_bound_stale_over_payload_page_preserves_queue_and_allows_retry(
         Some(observation(&account, "AWS::Example::Kind1", "retry-page")?),
         None,
     );
-    let admitted = store.admit_page(&retry)?;
-    assert_eq!(admitted.catalog_digest(), &catalog);
+    let admitted_entry = store.admit_page(&retry)?;
+    assert_eq!(admitted_entry.catalog_digest(), &catalog);
     assert_eq!(
         commit_charged_page(
             &mut queue,
             &root.identity,
             pure_page(&root, &retry, None),
             Vec::new(),
-            admitted,
+            admitted_entry,
         )?,
         Committed {
             repeated: false,

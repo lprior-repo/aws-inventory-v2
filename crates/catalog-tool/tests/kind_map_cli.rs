@@ -99,7 +99,7 @@ fn kind_map_given_changed_generated_file_when_checked_then_drift_is_not_overwrit
 
 fn add_conflicting_shapes(value: &mut serde_json::Value) -> Result {
     let shapes = value.pointer_mut("/shapes").ok_or("shapes absent")?;
-    let shapes = shapes.as_object_mut().ok_or("shapes absent")?;
+    let resolved_shapes = shapes.as_object_mut().ok_or("shapes absent")?;
     for (name, shape) in [
         (
             "n#ListOtherWidgets",
@@ -118,7 +118,7 @@ fn add_conflicting_shapes(value: &mut serde_json::Value) -> Result {
             serde_json::json!({"type":"structure","members":{"Arn":{"target":"smithy.api#String"}}}),
         ),
     ] {
-        shapes.insert(name.to_owned(), shape);
+        resolved_shapes.insert(name.to_owned(), shape);
     }
     Ok(())
 }

@@ -319,8 +319,8 @@ fn missing_running_hours_is_unpriced_at_public_consumer_then_recovers()
 
             let recovered = project_savings_batch_outcome(view, safe, &[unpriced_row], index)?;
             assert_eq!(recovered, unpriced_outcome);
-            let recovered = project_savings_batch(view, safe, &[valid_row], index)?;
-            assert_eq!(recovered, expected);
+            let resolved_recovered = project_savings_batch(view, safe, &[valid_row], index)?;
+            assert_eq!(resolved_recovered, expected);
             Ok(())
         })?;
     }

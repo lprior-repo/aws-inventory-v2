@@ -223,10 +223,10 @@ fn seal(root: &mut Value) -> TestResult {
         .ok_or("runtime extension missing")?;
     let reviewed = compiled_inputs_sha256(Record::encode(extension)?.root())?;
     let source_hash = sha2::Sha256::digest(include_bytes!("modeled_catalog.rs"));
-    let Value::Map(extension) = extension else {
+    let Value::Map(map_extension) = extension else {
         return Err("runtime extension is not a map".into());
     };
-    extension.insert(
+    map_extension.insert(
         Key::Field(FieldId::new(7)?),
         wire([
             (1, Value::Int(1)),

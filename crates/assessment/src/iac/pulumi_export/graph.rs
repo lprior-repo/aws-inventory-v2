@@ -21,13 +21,15 @@ impl ReferenceNode {
         self,
         dependencies: Option<&[usize]>,
     ) -> Result<impl Iterator<Item = usize> + '_, PulumiError> {
-        let dependencies = match dependencies {
+        let inner_dependencies = match dependencies {
             Some(targets) => targets
                 .get(self.dependency_start..self.dependency_end)
                 .ok_or(PulumiError::InvalidResource)?,
             None => &[],
         };
-        Ok(self.fixed_targets().chain(dependencies.iter().copied()))
+        Ok(self
+            .fixed_targets()
+            .chain(inner_dependencies.iter().copied()))
     }
 }
 
@@ -155,15 +157,15 @@ impl ReferenceGraph {
             node.incoming_or_rank = rank;
             rank = rank.saturating_add(1);
             for target in targets {
-                let node = self
+                let next_node = self
                     .nodes
                     .get_mut(target)
                     .ok_or(PulumiError::InvalidResource)?;
-                node.incoming_or_rank = node
+                next_node.incoming_or_rank = next_node
                     .incoming_or_rank
                     .checked_sub(1)
                     .ok_or(PulumiError::InvalidResource)?;
-                if node.incoming_or_rank == 0 {
+                if next_node.incoming_or_rank == 0 {
                     ready.push(target);
                 }
             }

@@ -15,6 +15,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ArchPriceDelta => "lambda.architecture_price_delta",
@@ -22,6 +23,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::ArchPriceDelta => ("lambda:GetFunctionConfiguration+CUR", "GB-second"),
@@ -72,6 +74,7 @@ pub struct LambdaPolicy;
 
 #[cfg(not(inventory_verus))]
 impl LambdaPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self
     }
@@ -239,24 +242,24 @@ fn first_tier_duration_rate(
 fn parse_tier_bounds(begin: &str, end: &str) -> Result<(i128, Option<i128>), LambdaPriceError> {
     use crate::prices::p01::DecimalScaled;
 
-    let begin = DecimalScaled::parse(begin)
+    let parsed_begin = DecimalScaled::parse(begin)
         .map_err(|_| LambdaPriceError::InvalidRate)?
         .scaled_units();
-    if begin < 0 {
+    if parsed_begin < 0 {
         return Err(LambdaPriceError::InvalidRate);
     }
-    let end = if end == "Inf" {
+    let inner_end = if end == "Inf" {
         None
     } else {
-        let end = DecimalScaled::parse(end)
+        let parsed_end = DecimalScaled::parse(end)
             .map_err(|_| LambdaPriceError::InvalidRate)?
             .scaled_units();
-        if end <= begin {
+        if parsed_end <= parsed_begin {
             return Err(LambdaPriceError::InvalidRate);
         }
-        Some(end)
+        Some(parsed_end)
     };
-    Ok((begin, end))
+    Ok((parsed_begin, inner_end))
 }
 
 #[cfg(not(inventory_verus))]
@@ -269,7 +272,7 @@ fn tier_point(begin: i128, end: Option<i128>) -> Result<u64, LambdaPriceError> {
     let point_scaled = i128::from(point)
         .checked_mul(DURATION_TIER_SCALE)
         .ok_or(LambdaPriceError::InvalidRate)?;
-    if point_scaled < begin || end.is_some_and(|end| point_scaled >= end) {
+    if point_scaled < begin || end.is_some_and(|item_end| point_scaled >= item_end) {
         return Err(LambdaPriceError::InvalidRate);
     }
     Ok(point)
@@ -464,6 +467,7 @@ impl LambdaRates {
         })
     }
 
+    #[must_use]
     pub const fn unpriced() -> Self {
         Self {
             x86_rate_per_gb_second: None,
@@ -471,6 +475,7 @@ impl LambdaRates {
         }
     }
 
+    #[must_use]
     pub const fn resolved(x86: i128, arm: i128) -> Self {
         Self {
             x86_rate_per_gb_second: Some(x86),
@@ -721,57 +726,46 @@ fn classify_arch_with_price_result(
     rates: Result<LambdaRates, LambdaPriceError>,
 ) -> Classification {
     match ev.architecture {
-        Architecture::Arm64 => Classification::NotEligible,
-        Architecture::X86_64 => match ev.architecture_compatible {
-            None => Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
-            Some(false) => Classification::NotEligible,
-            Some(true) => match ev.duration_gb_seconds {
-                None => Classification::NotAssessed(NotAssessedReason::MissingDuration),
-                Some(duration) => match ev.requests {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingRequests),
-                    Some(_) => match ev.arch_share_scaled {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingArchShare),
-                        Some(share) => {
-                            if !quantities_valid_exec(ev) {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else {
-                                match rates {
-                                    Err(LambdaPriceError::MissingRate) => {
-                                        Classification::NotAssessed(NotAssessedReason::MissingRate)
-                                    }
-                                    Err(LambdaPriceError::InvalidRate) => {
-                                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                    }
-                                    Ok(rates) => {
-                                        if !rates_valid_exec(rates) {
-                                            Classification::NotAssessed(
-                                                NotAssessedReason::InvalidRate,
-                                            )
-                                        } else {
-                                            match (
-                                                rates.x86_rate_per_gb_second,
-                                                rates.arm_rate_per_gb_second,
-                                            ) {
-                                                (None, _) | (Some(_), None) => {
-                                                    Classification::NotAssessed(
-                                                        NotAssessedReason::MissingRate,
-                                                    )
-                                                }
-                                                (Some(x86), Some(arm)) => {
-                                                    arch_delta_classification(
-                                                        duration, share, x86, arm,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                },
-            },
-        },
+        Architecture::Arm64 => return Classification::NotEligible,
+        Architecture::X86_64 => {}
+    }
+    match ev.architecture_compatible {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingCompatibility),
+        Some(false) => return Classification::NotEligible,
+        Some(true) => {}
+    }
+    let duration = match ev.duration_gb_seconds {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingDuration),
+        Some(duration) => duration,
+    };
+    if ev.requests.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingRequests);
+    }
+    let share = match ev.arch_share_scaled {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingArchShare),
+        Some(share) => share,
+    };
+    if !quantities_valid_exec(ev) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let resolved_rates = match rates {
+        Err(LambdaPriceError::MissingRate) => {
+            return Classification::NotAssessed(NotAssessedReason::MissingRate);
+        }
+        Err(LambdaPriceError::InvalidRate) => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+        }
+        Ok(resolved_rates) => resolved_rates,
+    };
+    if !rates_valid_exec(resolved_rates) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    match (
+        resolved_rates.x86_rate_per_gb_second,
+        resolved_rates.arm_rate_per_gb_second,
+    ) {
+        (None, _) | (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
+        (Some(x86), Some(arm)) => arch_delta_classification(duration, share, x86, arm),
     }
 }
 
@@ -844,6 +838,7 @@ fn classify_with_price_result(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates)
 ))]
+#[must_use]
 pub fn classify_with_rates(
     check: CheckId,
     ev: FunctionEvidence,
@@ -854,6 +849,7 @@ pub fn classify_with_rates(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     evidence: FunctionEvidence,
@@ -905,9 +901,9 @@ mod tests {
         production_reference: Option<bool>,
         event_mapping: Option<bool>,
     ) -> FunctionEvidence {
-        let alias_name = name.map(|name| {
+        let alias_name = name.map(|inner_name| {
             let mut bytes = [0; 128];
-            bytes[..name.len()].copy_from_slice(name.as_bytes());
+            bytes[..inner_name.len()].copy_from_slice(inner_name.as_bytes());
             bytes
         });
         FunctionEvidence {
@@ -1152,6 +1148,10 @@ mod tests {
                 Classification::NotAssessed(NotAssessedReason::MissingAliasEvidence)
             );
         }
+        assert_ineligible_aliases(policy);
+    }
+
+    fn assert_ineligible_aliases(policy: LambdaPolicy) {
         for evidence in [
             alias_evidence(
                 Some("production"),

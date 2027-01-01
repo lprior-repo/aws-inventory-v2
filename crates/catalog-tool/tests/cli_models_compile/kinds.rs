@@ -27,13 +27,13 @@ const SERVICES: [&str; 8] = [
 ];
 
 fn read_catalog(path: &str) -> TestResult<Vec<u8>> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let inner_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(path);
-    if fs::metadata(&path)?.len() > u64::try_from(MAX_CATALOG_BYTES)? {
+    if fs::metadata(&inner_path)?.len() > u64::try_from(MAX_CATALOG_BYTES)? {
         return Err("catalog fixture exceeds size bound".into());
     }
-    Ok(fs::read(path)?)
+    Ok(fs::read(inner_path)?)
 }
 
 #[test]

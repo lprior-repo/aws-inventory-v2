@@ -130,10 +130,14 @@ pub(super) fn parse(listing: &str) -> Result<Vec<Entry>, HarnessError> {
 }
 
 fn field(input: &str) -> Result<(&str, &str), HarnessError> {
-    let input = input.trim_start_matches(' ');
-    let end = input.find(' ').ok_or_else(|| reject("listing field"))?;
-    let value = input.get(..end).ok_or_else(|| reject("listing field"))?;
-    let rest = input
+    let inner_input = input.trim_start_matches(' ');
+    let end = inner_input
+        .find(' ')
+        .ok_or_else(|| reject("listing field"))?;
+    let value = inner_input
+        .get(..end)
+        .ok_or_else(|| reject("listing field"))?;
+    let rest = inner_input
         .get(end.saturating_add(1)..)
         .ok_or_else(|| reject("listing field"))?;
     if value.is_empty() {
@@ -144,15 +148,15 @@ fn field(input: &str) -> Result<(&str, &str), HarnessError> {
 
 fn parse_line(line: &str) -> Result<Entry, HarnessError> {
     let (mode, rest) = field(line)?;
-    let (_, rest) = field(rest)?;
-    let (_, rest) = field(rest)?;
-    let (_, rest) = field(rest)?;
-    let (size, rest) = field(rest)?;
-    let (_, rest) = field(rest)?;
-    let (_, rest) = field(rest)?;
-    let (_, name) = field(rest)?;
-    let size = size.parse::<u64>().map_err(|_| reject("listing size"))?;
-    entry(mode, size, name)
+    let (_, resolved_rest) = field(rest)?;
+    let (_, resolved_rest_2) = field(resolved_rest)?;
+    let (_, resolved_fields) = field(resolved_rest_2)?;
+    let (size, unresolved_tail) = field(resolved_fields)?;
+    let (_, resolved_tail) = field(unresolved_tail)?;
+    let (_, remaining_fields) = field(resolved_tail)?;
+    let (_, name) = field(remaining_fields)?;
+    let parsed_size = size.parse::<u64>().map_err(|_| reject("listing size"))?;
+    entry(mode, parsed_size, name)
 }
 
 fn entry(mode: &str, size: u64, listed: &str) -> Result<Entry, HarnessError> {
@@ -190,12 +194,12 @@ pub(super) fn validate(entries: &[Entry]) -> Result<(), HarnessError> {
             if !name_allowed(&entry.name, &seen) || !kind_allowed(entry) {
                 return Err(reject("member or link"));
             }
-            let total = total
+            let inner_total = total
                 .checked_add(entry.size)
                 .filter(|n| *n <= MAX_EXTRACT)
                 .ok_or_else(|| reject("extraction byte bound"))?;
             seen.insert(entry.name.as_str());
-            Ok((seen, total))
+            Ok((seen, inner_total))
         })
         .map(|_| ())
 }

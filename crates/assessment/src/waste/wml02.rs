@@ -274,6 +274,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnusedProvisionedBedrockThroughput => {
@@ -283,6 +284,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         self.as_str().as_bytes()
     }
@@ -347,6 +349,7 @@ pub enum Classification {
     result == positive_spend_classification_spec(delta),
 ))]
 #[cfg_attr(flux, flux::sig(fn(delta: i128) -> Classification))]
+#[must_use]
 pub fn positive_spend_classification(delta: i128) -> Classification {
     if delta > 0 {
         Classification::Candidate {
@@ -408,7 +411,7 @@ fn digest_equal(left: [u8; 32], right: [u8; 32]) -> bool {
 ))]
 fn option_digest_equal(left: Option<[u8; 32]>, right: Option<[u8; 32]>) -> bool {
     match (left, right) {
-        (Some(left), Some(right)) => digest_equal(left, right),
+        (Some(present_left), Some(present_right)) => digest_equal(present_left, present_right),
         _ => false,
     }
 }
@@ -511,6 +514,7 @@ fn kind_matches(check: CheckId, e: MlEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
     if !kind_matches(check, e) {
         return Classification::NotEligible;
@@ -628,7 +632,7 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
             MlKind::Other => 0,
         };
         let check_id = check;
-        let check = match check {
+        let inner_check = match check {
             CheckId::UnusedProvisionedBedrockThroughput => 1,
             CheckId::InactiveNotebook => 2,
         };
@@ -636,7 +640,7 @@ pub fn classify(check: CheckId, e: MlEvidence) -> Classification {
             #[cfg(not(inventory_verus))]
             {
                 flux_core::eligible_for_savings(flux_core::SavingsInput {
-                    check,
+                    check: inner_check,
                     kind,
                     identity_present,
                     retention_guard: e.retention_guard,
@@ -727,12 +731,14 @@ pub struct MlAssessment {
 
 #[cfg(not(inventory_verus))]
 impl MlAssessment {
+    #[must_use]
     pub fn items(&self) -> &[(CheckId, Classification)] {
         &self.items
     }
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_batch(rows: &[(CheckId, MlEvidence)]) -> MlAssessment {
     let mut conflicted: Vec<[u8; 32]> = Vec::new();
     for (index, (check, evidence)) in rows.iter().enumerate() {
@@ -777,6 +783,7 @@ mod tests {
     const LOOKBACK_HOURS: i128 = super::LOOKBACK_HOURS;
 
     fn bedrock(spend: i128, usage: Option<i128>) -> MlEvidence {
+        let window_end = u64::try_from(1 + LOOKBACK_HOURS).ok();
         MlEvidence {
             kind: MlKind::BedrockProvisionedThroughput,
             deployed_resource_digest: Some([7; 32]),
@@ -785,9 +792,9 @@ mod tests {
             usage_deployed_resource_digest: Some([7; 32]),
             usage_lookback_hours: Some(LOOKBACK_HOURS),
             usage_window_start: Some(1),
-            usage_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            usage_window_end: window_end,
             spend_window_start: Some(1),
-            spend_window_end: Some(1 + LOOKBACK_HOURS as u64),
+            spend_window_end: window_end,
             lookback_hours: Some(LOOKBACK_HOURS),
             provisioned_unit_hours: Some(1),
             reserved_or_dr_capacity: Some(false),

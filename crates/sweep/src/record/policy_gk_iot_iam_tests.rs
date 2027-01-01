@@ -43,7 +43,7 @@ fn given_metadata_list_plans_when_compiled_then_no_body_credential_paid_or_mutat
     assert_eq!(metadata.service().field_name(*input)?, "KeyId");
     assert_eq!(metadata.service().field_name(*source)?, "KeyArn");
     assert!(metadata.branches().is_empty());
-    for (service, operations) in [
+    for (current_service, operations) in [
         (
             "iot",
             &[
@@ -68,10 +68,10 @@ fn given_metadata_list_plans_when_compiled_then_no_body_credential_paid_or_mutat
         ),
         ("kms", &["GetKeyPolicy"][..]),
     ] {
-        for operation in operations {
+        for current_operation in operations {
             assert!(
-                catalog.lookup(service, operation).is_none(),
-                "forbidden call {service}.{operation} became callable"
+                catalog.lookup(current_service, current_operation).is_none(),
+                "forbidden call {current_service}.{current_operation} became callable"
             );
         }
     }

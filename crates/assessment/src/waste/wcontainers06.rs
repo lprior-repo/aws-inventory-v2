@@ -13,6 +13,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnderutilizedEcsMemory => "containers.underutilized_ecs_memory",
@@ -20,6 +21,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_source(&self) -> &'static [u8] {
         match self {
             CheckId::UnderutilizedEcsMemory => {
@@ -29,6 +31,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnderutilizedEcsMemory => (
@@ -41,6 +44,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn signal(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnderutilizedEcsMemory => (
@@ -54,6 +58,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn remediation(&self) -> &'static str {
         match self {
             CheckId::UnderutilizedEcsMemory => {
@@ -107,6 +112,7 @@ pub struct ContainersPolicy {
 }
 
 impl ContainersPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             memory_threshold: 10,
@@ -127,6 +133,7 @@ pub struct ContainersRates {
 }
 
 impl ContainersRates {
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             memory_per_mib_month: None,
@@ -137,6 +144,7 @@ impl ContainersRates {
 
 #[cfg(any(test, kani, inventory_verus))]
 impl ContainersRates {
+    #[must_use]
     pub const fn resolved(memory_per_mib_month: i128, task_per_task_month: i128) -> Self {
         Self {
             memory_per_mib_month: Some(memory_per_mib_month),
@@ -225,6 +233,7 @@ impl ContainersAssessment {
         }
     }
 
+    #[must_use]
     pub fn items(&self) -> &[ContainersResult] {
         match &self.state {
             ContainersAssessmentState::Total { items, .. }
@@ -232,6 +241,7 @@ impl ContainersAssessment {
         }
     }
 
+    #[must_use]
     pub fn publication(&self) -> &[ContainersResult] {
         match &self.state {
             ContainersAssessmentState::Total { publication, .. } => publication,
@@ -239,6 +249,7 @@ impl ContainersAssessment {
         }
     }
 
+    #[must_use]
     pub fn priced_total_monthly_savings(&self) -> Option<i128> {
         match &self.state {
             ContainersAssessmentState::Total {
@@ -249,6 +260,7 @@ impl ContainersAssessment {
         }
     }
 
+    #[must_use]
     pub const fn overflowed(&self) -> bool {
         matches!(&self.state, ContainersAssessmentState::Overflow { .. })
     }
@@ -565,6 +577,7 @@ mod flux_core;
     flux,
     flux::sig(fn(check: CheckId, ev: ContainersEvidence, policy: ContainersPolicy, rates: ContainersRates) -> Classification)
 )]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: ContainersEvidence,
@@ -630,7 +643,7 @@ fn classify_memory(
         Some(quantity) => quantity,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
-    let quantity = if quantity > ev.oom_headroom_mib {
+    let inner_quantity = if quantity > ev.oom_headroom_mib {
         match quantity.checked_sub(ev.oom_headroom_mib) {
             Some(net) => net,
             None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -639,7 +652,7 @@ fn classify_memory(
         0
     };
     priced_gate(
-        quantity,
+        inner_quantity,
         rates.memory_per_mib_month,
         policy.memory_threshold,
     )
@@ -696,15 +709,18 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
     }
     let rate_state = match rate {
         None => (flux_core::rate_status(false, true), None),
-        Some(rate) => (flux_core::rate_status(true, rate >= 0), Some(rate)),
+        Some(validated_rate) => (
+            flux_core::rate_status(true, validated_rate >= 0),
+            Some(validated_rate),
+        ),
     };
-    let rate = match rate_state {
+    let next_rate = match rate_state {
         (0, None) => return Classification::NotAssessed(NotAssessedReason::MissingRate),
         (1, Some(_)) => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
-        (2, Some(rate)) => rate,
+        (2, Some(present_rate)) => present_rate,
         _ => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
     };
-    let monthly_cost = match flux_core::monthly_cost(quantity, rate) {
+    let monthly_cost = match flux_core::monthly_cost(quantity, next_rate) {
         Some(cost) => cost,
         None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -719,6 +735,7 @@ fn priced_gate(quantity: i128, rate: Option<i128>, threshold: i128) -> Classific
     flux,
     flux::sig(fn(cost: i128, threshold: i128) -> Classification)
 )]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let savings = flux_core::savings_at_gate(cost, threshold);
     if savings > 0 {
@@ -741,6 +758,7 @@ fn merge_duplicate(
     }
 }
 
+#[must_use]
 pub fn classify_batch(
     inputs: &[ContainersInput],
     policy: ContainersPolicy,
@@ -779,6 +797,7 @@ pub fn classify_batch(
     .collect()
 }
 
+#[must_use]
 pub fn assess_containers(request: &ContainersRequest) -> ContainersAssessment {
     let items = classify_batch(&request.inputs, request.policy, request.rates);
     let mut priced_total_monthly_savings: i128 = 0;

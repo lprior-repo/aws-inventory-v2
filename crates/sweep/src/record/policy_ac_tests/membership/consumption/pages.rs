@@ -46,9 +46,9 @@ impl PageContext<'_, '_> {
         } = self;
         let mut seen = BTreeSet::new();
         for at in 1..=expected.len() {
-            let at = i64::try_from(at)?;
+            let converted_at = i64::try_from(at)?;
             let lease = store
-                .claim(sweep, at, 10_000)
+                .claim(sweep, converted_at, 10_000)
                 .await?
                 .ok_or("expected child page absent")?;
             let plan = catalog
@@ -195,8 +195,11 @@ impl PageContext<'_, '_> {
                 "first-page cursor or terminal completion lost"
             );
             let done = next.is_none();
-            let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-                (Some(next.cursor.into_bytes()), next.continuation_digest)
+            let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+                (
+                    Some(inner_next.cursor.into_bytes()),
+                    inner_next.continuation_digest,
+                )
             });
             store
                 .commit_page(PageCommit {
@@ -209,7 +212,7 @@ impl PageContext<'_, '_> {
                     next_token,
                     continuation_digest,
                     done,
-                    observed_at_ms: at,
+                    observed_at_ms: converted_at,
                 })
                 .await?;
             store.close().await;

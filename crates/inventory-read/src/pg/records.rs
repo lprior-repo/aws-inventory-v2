@@ -34,22 +34,22 @@ pub(super) async fn read(
     stream::iter(groups.into_iter().map(Ok))
         .try_fold(
             (snapshot, details),
-            |(snapshot, mut details), (kind, rows)| async move {
-                let payloads = fetch_details(snapshot, kind, &rows, fields).await?;
+            |(item_snapshot, mut item_details), (kind, item_rows)| async move {
+                let payloads = fetch_details(item_snapshot, kind, &item_rows, fields).await?;
                 payloads.into_iter().try_for_each(|row| {
                     let index = usize::try_from(row.try_get::<i64, _>("row_index")?)
                         .map_err(|_| StoreError::StoredRow)?;
-                    let slot = details.get_mut(index).ok_or(StoreError::StoredRow)?;
+                    let slot = item_details.get_mut(index).ok_or(StoreError::StoredRow)?;
                     if slot.replace(row).is_some() {
                         return Err(StoreError::StoredRow);
                     }
                     Ok(())
                 })?;
-                Ok::<_, StoreError>((snapshot, details))
+                Ok::<_, StoreError>((item_snapshot, item_details))
             },
         )
         .await
-        .map(|(_, details)| details)
+        .map(|(_, item_details)| item_details)
 }
 
 async fn fetch_details(

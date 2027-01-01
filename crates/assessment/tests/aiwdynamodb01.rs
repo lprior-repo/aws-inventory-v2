@@ -457,8 +457,8 @@ fn assess_public(inputs: Vec<DynamoDbInput>) -> Result<PublicOutcome, Box<dyn Er
             BillingPeriod::Monthly,
         )?;
         savings_rows.push(input.is_some());
-        if let Some(input) = input {
-            savings_inputs.push(input);
+        if let Some(present_input) = input {
+            savings_inputs.push(present_input);
         }
     }
     let safe = safe_report_with_consent(&view, true)?;

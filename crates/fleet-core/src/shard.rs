@@ -31,12 +31,15 @@ impl Shard {
         }
         Ok(Self { index, count })
     }
+    #[must_use]
     pub fn index(self) -> u16 {
         self.index
     }
+    #[must_use]
     pub fn count(self) -> u16 {
         self.count
     }
+    #[must_use]
     pub fn contains(self, target: &Target) -> bool {
         target.account_number().checked_rem(u64::from(self.count)) == Some(u64::from(self.index))
     }
@@ -126,8 +129,8 @@ mod tests {
     fn deserialize_refuses_out_of_range_shard() {
         let result = serde_json::from_str::<Shard>(r#"{"index":5,"count":4}"#);
         assert!(matches!(result, Err(_)));
-        let result = serde_json::from_str::<Shard>(r#"{"index":0,"count":0}"#);
-        assert!(matches!(result, Err(_)));
+        let next_result = serde_json::from_str::<Shard>(r#"{"index":0,"count":0}"#);
+        assert!(matches!(next_result, Err(_)));
     }
 
     #[test]
@@ -163,3 +166,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

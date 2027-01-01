@@ -77,15 +77,17 @@ fn production_price(id: PolicyId, evidence: &NetworkEvidence, price: NetworkPric
 
 fn public_assessment(core: CoreAssessment, price: Option<NetworkPrice>) -> Assessment {
     let priced = match (core.amount_minor, core.evidence, core.provenance, price) {
-        (Some(amount), Some(evidence), Some(provenance), Some(price)) => Some(PricedComponent {
-            subject: evidence.subject,
-            interval_ms: evidence.interval_ms,
-            source: evidence.source,
-            unit: price.rate.unit(),
-            quantity_scaled: evidence.quantity_scaled,
-            provenance,
-            amount: Money::new(amount, price.rate.amount().currency()),
-        }),
+        (Some(amount), Some(evidence), Some(provenance), Some(present_price)) => {
+            Some(PricedComponent {
+                subject: evidence.subject,
+                interval_ms: evidence.interval_ms,
+                source: evidence.source,
+                unit: present_price.rate.unit(),
+                quantity_scaled: evidence.quantity_scaled,
+                provenance,
+                amount: Money::new(amount, present_price.rate.amount().currency()),
+            })
+        }
         _ => None,
     };
     Assessment {
@@ -106,6 +108,7 @@ fn hourly_quote_applies(id: PolicyId) -> bool {
     matches!(id, PolicyId::UnreferencedResolverEndpoint)
 }
 
+#[must_use]
 pub fn assess(observation: &NetworkObservation) -> Assessment {
     let preliminary = evaluate(observation.policy_id, observation.evidence, None);
     if preliminary.decision == Decision::Match
@@ -157,6 +160,7 @@ mod tests {
     }
 }
 
+#[must_use]
 pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
     let mut grouped: BTreeMap<(u8, u8, u64), (NetworkObservation, bool)> = BTreeMap::new();
     for observation in observations {

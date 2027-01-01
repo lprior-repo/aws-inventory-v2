@@ -40,7 +40,9 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
             "1 of 2 deployed · 1 metadata record",
         )
     };
-    wait_for(app, cx, |app, cx| status(app, cx) == initial)?;
+    wait_for(app, cx, |item_app, item_cx| {
+        status(item_app, item_cx) == initial
+    })?;
     let before = selected(app, cx).ok_or("no initial selection")?;
     let target = match before.id.as_str() {
         "alpha" => "beta",
@@ -62,8 +64,9 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
         ..Filter::default()
     };
     assert_eq!(app.filter(cx), expected);
-    wait_for(app, cx, |app, cx| {
-        status(app, cx) == filtered && selected(app, cx).is_some_and(|row| row.id == target)
+    wait_for(app, cx, |item_app, item_cx| {
+        status(item_app, item_cx) == filtered
+            && selected(item_app, item_cx).is_some_and(|row| row.id == target)
     })?;
     assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
     if !deployed_only {
@@ -74,12 +77,12 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
                 ..Filter::default()
             },
         );
-        wait_for(app, cx, |app, cx| {
-            status(app, cx) == "3 of 3 inventory records"
+        wait_for(app, cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "3 of 3 inventory records"
         })?;
         let _all = draw_table(app, cx);
-        let before = selected(app, cx).ok_or("no selection in All")?;
-        let other = if before.id == "alpha" {
+        let resolved_before = selected(app, cx).ok_or("no selection in All")?;
+        let other = if resolved_before.id == "alpha" {
             "beta"
         } else {
             "alpha"
@@ -91,16 +94,20 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
             pointer_press(metadata, MouseButton::SECONDARY, 1.2),
         );
         assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
-        let point = row_point(app, cx, other)?;
-        pointer_click(app, cx, pointer_press(point, MouseButton::SECONDARY, 1.4));
+        let resolved_point = row_point(app, cx, other)?;
+        pointer_click(
+            app,
+            cx,
+            pointer_press(resolved_point, MouseButton::SECONDARY, 1.4),
+        );
         assert!(app.ui.menu_layer(cx, ids!(menus)).is_open());
-        assert_eq!(selected(app, cx), Some(before));
+        assert_eq!(selected(app, cx), Some(resolved_before));
         pick_resource_action(app, cx, live_id!(inspect_resource));
         assert_eq!(app.filter(cx).class, RecordClass::All);
         assert_eq!(app.filter(cx).query, format!("id={other}"));
-        wait_for(app, cx, |app, cx| {
-            status(app, cx) == "1 of 3 inventory records"
-                && selected(app, cx).is_some_and(|row| row.id == other)
+        wait_for(app, cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "1 of 3 inventory records"
+                && selected(item_app, item_cx).is_some_and(|row| row.id == other)
         })?;
     }
     app.open_inventory_filter(
@@ -118,12 +125,16 @@ fn menu_case(app: &mut App, cx: &mut Cx) -> TestResult {
         assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
         return Ok(());
     }
-    wait_for(app, cx, |app, cx| {
-        selected(app, cx).is_some_and(|row| row.id == "excluded")
+    wait_for(app, cx, |item_app, item_cx| {
+        selected(item_app, item_cx).is_some_and(|row| row.id == "excluded")
     })?;
     let _redrawn = draw_table(app, cx);
-    let point = row_point(app, cx, "excluded")?;
-    pointer_click(app, cx, pointer_press(point, MouseButton::SECONDARY, 2.0));
+    let resolved_point = row_point(app, cx, "excluded")?;
+    pointer_click(
+        app,
+        cx,
+        pointer_press(resolved_point, MouseButton::SECONDARY, 2.0),
+    );
     assert!(!app.ui.menu_layer(cx, ids!(menus)).is_open());
     assert!(app.resource_menu.is_none());
     assert_eq!(app.filter(cx).class, RecordClass::Excluded);

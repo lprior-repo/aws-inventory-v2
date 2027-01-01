@@ -80,15 +80,15 @@ async fn retire_with_excluded_child(store: &PgStore, pool: &PgPool, _: &str) -> 
         .await?;
 
     let missed = start(store, "missed-once").await?;
-    let lease = claim(store, missed.as_str(), 200).await?;
+    let resolved_lease = claim(store, missed.as_str(), 200).await?;
     store
-        .commit_page(terminal_page(lease, Vec::new(), 201))
+        .commit_page(terminal_page(resolved_lease, Vec::new(), 201))
         .await?;
     assert_eq!(misses(pool).await?, Some(1));
 
     let sweep = start(store, "missed-twice").await?;
-    let lease = claim(store, sweep.as_str(), 300).await?;
-    let mut page = terminal_page(lease, Vec::new(), 301);
+    let held_lease = claim(store, sweep.as_str(), 300).await?;
+    let mut page = terminal_page(held_lease, Vec::new(), 301);
     let mut child = work(sweep.as_str(), Some(key("parent")?))?;
     child.mark_region_unavailable();
     page.children.push(child);
@@ -416,8 +416,8 @@ async fn mixed_authority_retirement(store: &PgStore, pool: &PgPool, _: &str) -> 
             scope.operation().clone(),
             None,
         )?;
-        let west = WorkSpec::new(east.sweep().clone(), west, None, Vec::new())?;
-        Ok([east, west])
+        let west_copy = WorkSpec::new(east.sweep().clone(), west, None, Vec::new())?;
+        Ok([east, west_copy])
     };
     let observed = seed_roots(store, &both("observed-both")?).await?;
     let [east, west] = distinct_regional_leases(store, &observed).await?;
@@ -425,7 +425,7 @@ async fn mixed_authority_retirement(store: &PgStore, pool: &PgPool, _: &str) -> 
     let west_row = observation("west-retain", [], Exclusions::none())?;
     let mut west_key = west_row.key().clone();
     west_key.region = Region::parse("us-west-2")?;
-    let west_row = inventory_core::inventory::Observation::new(
+    let inner_west_row = inventory_core::inventory::Observation::new(
         west_key,
         west_row.record().clone(),
         &Exclusions::none(),
@@ -435,18 +435,18 @@ async fn mixed_authority_retirement(store: &PgStore, pool: &PgPool, _: &str) -> 
         .commit_page(terminal_page(east, vec![east_row], 101))
         .await?;
     store
-        .commit_page(terminal_page(west, vec![west_row], 102))
+        .commit_page(terminal_page(west, vec![inner_west_row], 102))
         .await?;
     let initial_rows = mixed_rows(pool).await?;
 
     let partial = seed_roots(store, &both("mixed-partial")?).await?;
-    let [east, west] = distinct_regional_leases(store, &partial).await?;
+    let [resolved_east, resolved_west] = distinct_regional_leases(store, &partial).await?;
     store
-        .commit_page(terminal_page(east, Vec::new(), 201))
+        .commit_page(terminal_page(resolved_east, Vec::new(), 201))
         .await?;
     store
         .finish_scope(
-            west,
+            resolved_west,
             inventory_core::inventory::ScopeOutcome::Partial,
             202,
             Some("fixture partial"),

@@ -221,3 +221,307 @@ fn header_size_matches_the_cbor_header_width_at_every_boundary() -> TestResult {
 fn builder(bytes: usize, nodes: usize, depth: usize) -> Result<RecordBuilder, BuildError> {
     RecordBuilder::new(bytes, nodes, depth)
 }
+
+#[test]
+fn unordered_map_runs_preserve_canonical_bytes_across_power_of_two_boundaries() -> TestResult {
+    for count in [31, 32, 33, 63, 64, 65, 127, 128, 129, 511, 512, 513] {
+        let mut expected = BTreeMap::new();
+        let mut stream = builder(65_536, 4096, 1)?;
+        stream.begin_map(None)?;
+        for index in 0..count {
+            let id = (index * 137) % 521 + 1;
+            let name = format!("k{id}");
+            let key = if index % 3 == 0 {
+                KeyRef::Name(&name)
+            } else {
+                KeyRef::Field(FieldId::new(id)?)
+            };
+            let value = i64::from(index);
+            stream.scalar(Some(key), ValueRef::Int(value))?;
+            assert!(expected.insert(key.to_key(), Value::Int(value)).is_none());
+        }
+        stream.end()?;
+        assert_eq!(stream.finish()?, Record::encode(&Value::Map(expected))?);
+    }
+    Ok(())
+}
+
+#[test]
+fn duplicate_in_any_run_is_rejected_at_insertion_after_dense_prefix() -> TestResult {
+    for duplicate in [1, 32, 33, 64, 65, 96, 112, 120, 124, 126] {
+        let mut stream = builder(4096, 512, 1)?;
+        stream.begin_map(None)?;
+        for id in 1..=126 {
+            let key = if id == 65 {
+                KeyRef::Name("split")
+            } else {
+                KeyRef::Field(FieldId::new(id)?)
+            };
+            stream.scalar(Some(key), ValueRef::Null)?;
+        }
+        let repeated = if duplicate == 65 {
+            KeyRef::Name("split")
+        } else {
+            KeyRef::Field(FieldId::new(duplicate)?)
+        };
+        assert!(matches!(
+            stream.scalar(Some(repeated), ValueRef::Null),
+            Err(BuildError::State("duplicate map key"))
+        ));
+        assert!(stream.finish().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn reverse_order_does_not_fall_back_to_scanning_after_65536_keys() -> TestResult {
+    let mut stream = builder(600_000, 66_000, 1)?;
+    stream.begin_map(None)?;
+    for id in (1..=65_537).rev() {
+        stream.scalar(Some(KeyRef::Field(FieldId::new(id)?)), ValueRef::Null)?;
+    }
+    let before = stream.frames.last().ok_or("missing frame")?.comparisons;
+    assert!(matches!(
+        stream.scalar(Some(KeyRef::Field(FieldId::new(1)?)), ValueRef::Null),
+        Err(BuildError::State("duplicate map key"))
+    ));
+    let after = stream.frames.last().ok_or("missing frame")?.comparisons;
+    assert!(after - before <= 20);
+    Ok(())
+}
+
+fn borrowed_key(key: &Key) -> KeyRef<'_> {
+    match key {
+        Key::Field(field) => KeyRef::Field(*field),
+        Key::Name(name) => KeyRef::Name(name),
+    }
+}
+
+fn seeded_keys(
+    count: u32,
+    dense: u32,
+    mut seed: u64,
+) -> Result<Vec<Key>, Box<dyn std::error::Error>> {
+    let mut keys = Vec::new();
+    for id in 1..=dense {
+        keys.push(Key::Field(FieldId::new(id)?));
+    }
+    let mut sparse = Vec::new();
+    let mut names = Vec::new();
+    for index in dense..count {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        if index.is_multiple_of(2) {
+            let id = u32::MAX.checked_sub(index).ok_or("field overflow")?;
+            sparse.push((seed, Key::Field(FieldId::new(id)?)));
+        } else {
+            let name = match index % 6 {
+                1 => index.to_string(),
+                3 => format!("prefix\0{index}"),
+                _ => format!("prefixλ{index}"),
+            };
+            names.push((seed, Key::Name(name)));
+        }
+    }
+    sparse.sort_unstable();
+    names.sort_unstable();
+    keys.extend(sparse.into_iter().chain(names).map(|(_, key)| key));
+    Ok(keys)
+}
+
+fn assert_terminal(mut stream: RecordBuilder) {
+    for result in [
+        stream.scalar(None, ValueRef::Null),
+        stream.begin_map(None),
+        stream.begin_list(None),
+        stream.end(),
+    ] {
+        assert!(matches!(
+            result,
+            Err(BuildError::State("builder is terminally failed"))
+        ));
+    }
+    assert!(matches!(
+        stream.finish(),
+        Err(BuildError::State("builder is terminally failed"))
+    ));
+}
+
+fn compare_stream(keys: &[Key], seed: u64) -> TestResult {
+    let mut stream = builder(MAX_RECORD_BYTES, MAX_RECORD_BYTES, 1)?;
+    stream.begin_map(None)?;
+    let mut expected = BTreeMap::new();
+    for (offset, key) in keys.iter().enumerate() {
+        let value = i64::try_from(offset)?;
+        let result = stream.scalar(Some(borrowed_key(key)), ValueRef::Int(value));
+        if expected.insert(key.clone(), Value::Int(value)).is_some() {
+            assert_eq!(Some(offset), keys.len().checked_sub(1));
+            assert!(
+                matches!(result, Err(BuildError::State("duplicate map key"))),
+                "seed {seed:#x}, offset {offset}, key {key:?}: {result:?}"
+            );
+            assert_terminal(stream);
+            return Ok(());
+        }
+        assert!(
+            result.is_ok(),
+            "seed {seed:#x}, offset {offset}, key {key:?}: {result:?}"
+        );
+    }
+    stream.end()?;
+    let reference = Record::encode(&Value::Map(expected))?;
+    assert!(
+        stream.finish()?.as_bytes() == reference.as_bytes(),
+        "seed {seed:#x}, count {}",
+        keys.len()
+    );
+    Ok(())
+}
+
+fn compare_duplicate_replays(keys: &[Key], seed: u64) -> TestResult {
+    let mut replay = Vec::new();
+    for key in keys {
+        replay.push(key.clone());
+        if replay.len() == keys.len() || replay.len().is_power_of_two() {
+            let mut duplicate = replay.clone();
+            duplicate.push(key.clone());
+            compare_stream(&duplicate, seed)?;
+        }
+    }
+    for key in keys {
+        replay.push(key.clone());
+        compare_stream(&replay, seed)?;
+        replay.pop();
+    }
+    Ok(())
+}
+
+#[test]
+fn seeded_dense_sparse_and_named_runs_match_reference_at_each_transition() -> TestResult {
+    for seed in [0x1234_5678_9abc_def0, 0xdead_beef, 0x715a_08f2] {
+        for count in [31, 32, 33, 63, 64, 65, 127, 128, 129] {
+            for dense in [count / 3, count - 2, count] {
+                let keys = seeded_keys(count, dense, seed)?;
+                compare_stream(&keys, seed)?;
+                compare_duplicate_replays(&keys, seed)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn seeded_mixed_runs_match_reference_across_u16_width() -> TestResult {
+    let seed = 0x86bb_efa1_5210_7f09;
+    for (count, probe) in [(65_535, 0), (65_536, 32_768), (65_537, 65_536)] {
+        let mut keys = seeded_keys(count, 21_845, seed)?;
+        compare_stream(&keys, seed)?;
+        let repeated = keys.get(probe).ok_or("missing duplicate probe")?.clone();
+        keys.push(repeated);
+        compare_stream(&keys, seed)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn sibling_maps_reuse_parent_keys_without_sharing_membership() -> TestResult {
+    let keys = seeded_keys(129, 33, 0xf1e1_d123)?;
+    let mut stream = builder(65_536, 1024, 3)?;
+    stream.begin_map(None)?;
+    let mut root = BTreeMap::new();
+    for key in &keys {
+        stream.scalar(Some(borrowed_key(key)), ValueRef::Null)?;
+        root.insert(key.clone(), Value::Null);
+    }
+    stream.begin_list(Some(KeyRef::Name("children")))?;
+    let mut children = Vec::new();
+    for shift in [0, 32, 64] {
+        stream.begin_map(None)?;
+        let mut child = BTreeMap::new();
+        for (offset, key) in keys.iter().cycle().skip(shift).take(keys.len()).enumerate() {
+            let value = i64::try_from(offset)?;
+            stream.scalar(Some(borrowed_key(key)), ValueRef::Int(value))?;
+            child.insert(key.clone(), Value::Int(value));
+        }
+        stream.end()?;
+        children.push(Value::Map(child));
+    }
+    stream.end()?;
+    root.insert(Key::Name("children".to_owned()), Value::List(children));
+    stream.end()?;
+    assert_eq!(stream.finish()?, Record::encode(&Value::Map(root))?);
+    Ok(())
+}
+
+fn check_parent_duplicate(
+    keys: &[Key],
+    repeated: &KeyRef<'_>,
+    container_first: bool,
+) -> TestResult {
+    let mut stream = builder(65_536, 512, 2)?;
+    stream.begin_map(None)?;
+    for entry in keys {
+        let key = borrowed_key(entry);
+        if container_first && &key == repeated {
+            stream.begin_list(Some(key))?;
+            stream.scalar(None, ValueRef::Null)?;
+            stream.end()?;
+        } else {
+            stream.scalar(Some(key), ValueRef::Bool(true))?;
+        }
+    }
+    let result = if container_first {
+        stream.scalar(Some(*repeated), ValueRef::Null)
+    } else {
+        stream.begin_map(Some(*repeated))?;
+        stream.scalar(Some(*repeated), ValueRef::Null)?;
+        stream.end()
+    };
+    assert!(matches!(
+        result,
+        Err(BuildError::State("duplicate map key"))
+    ));
+    assert_terminal(stream);
+    Ok(())
+}
+
+#[test]
+fn closed_child_entries_participate_in_parent_duplicate_checks() -> TestResult {
+    let keys = seeded_keys(129, 31, 0xc001_cafe)?;
+    for probe in [0, 31, 128] {
+        let repeated = borrowed_key(keys.get(probe).ok_or("missing parent key")?);
+        for container_first in [false, true] {
+            check_parent_duplicate(&keys, &repeated, container_first)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_positions_poison_the_whole_stream_after_indexing() -> TestResult {
+    for count in [31, 32, 33, 65, 129] {
+        let keys = seeded_keys(count, 15, 0xfade_1234)?;
+        for in_list in [false, true] {
+            let mut stream = builder(65_536, 512, 3)?;
+            stream.begin_map(None)?;
+            for key in &keys {
+                stream.scalar(Some(borrowed_key(key)), ValueRef::Null)?;
+            }
+            if in_list {
+                stream.begin_list(Some(KeyRef::Name("items")))?;
+                assert!(matches!(
+                    stream.begin_map(Some(KeyRef::Name("bad"))),
+                    Err(BuildError::State("list child cannot have a key"))
+                ));
+            } else {
+                assert!(matches!(
+                    stream.begin_list(None),
+                    Err(BuildError::State("map child requires a key"))
+                ));
+            }
+            assert_terminal(stream);
+        }
+    }
+    Ok(())
+}

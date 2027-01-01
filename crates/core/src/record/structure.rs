@@ -27,22 +27,24 @@ enum Frame<'a> {
 }
 
 impl Frame<'_> {
-    fn complete(self) -> bool {
+    const fn complete(self) -> bool {
         matches!(self, Self::Items(0, _) | Self::MapKey { remaining: 0, .. })
     }
 
-    fn reachability(self) -> Reachability {
+    const fn reachability(self) -> Reachability {
         match self {
             Self::Items(_, reachability) => reachability,
             Self::MapValue { .. } => Reachability::Reachable,
-            _ => Reachability::Opaque,
+            Self::MapKey { .. } | Self::Array | Self::IndefMapKey | Self::IndefMapValue => {
+                Reachability::Opaque
+            }
         }
     }
 }
 
 pub(super) fn validate(d: &mut Decoder<'_>, limit: Option<usize>) -> Result<(), RecordError> {
     match limit {
-        Some(limit) => validate_bounded(d, limit),
+        Some(present_limit) => validate_bounded(d, present_limit),
         None => validate_frames(d, Frames::dynamic()),
     }
 }
@@ -121,7 +123,7 @@ fn read_key<'a>(
 ) -> Result<(), RecordError> {
     let offset = d.position();
     let key = readers::read_key(d)?;
-    match previous.map(|previous| previous.cmp(&key)) {
+    match previous.map(|item_previous| item_previous.cmp(&key)) {
         Some(Ordering::Equal) => return Err(RecordError::DuplicateKey { offset }),
         Some(Ordering::Greater) => return Err(RecordError::KeyOutOfOrder { offset }),
         _ => {}
@@ -163,7 +165,7 @@ fn close(
         });
     }
     d.skip()?;
-    frames.pop().ok_or(RecordError::Malformed {
+    frames.pop().ok_or_else(|| RecordError::Malformed {
         offset: d.position(),
     })?;
     Ok(false)
@@ -174,17 +176,17 @@ fn read_item<'a>(
     frames: &mut Frames<'a, '_>,
     reachability: Reachability,
 ) -> Result<(), RecordError> {
-    let reachability = if read_tags(d)? {
+    let resolved_reachability = if read_tags(d)? {
         Reachability::Opaque
     } else {
         reachability
     };
     let frame = match d.datatype()? {
         Type::Array | Type::ArrayIndef => match d.array()? {
-            Some(n) => Frame::Items(n, reachability),
+            Some(n) => Frame::Items(n, resolved_reachability),
             None => Frame::Array,
         },
-        Type::Map | Type::MapIndef => map_frame(d.map()?, d.position(), reachability)?,
+        Type::Map | Type::MapIndef => map_frame(d.map()?, d.position(), resolved_reachability)?,
         _ => {
             d.skip()?;
             return Ok(());
@@ -232,7 +234,7 @@ fn map_frame(
         }
         (Some(n), Reachability::Opaque) => n
             .checked_mul(2)
-            .map(|n| Frame::Items(n, Reachability::Opaque))
+            .map(|items_n| Frame::Items(items_n, Reachability::Opaque))
             .ok_or(RecordError::Malformed { offset }),
         (None, _) => Ok(Frame::IndefMapKey),
     }

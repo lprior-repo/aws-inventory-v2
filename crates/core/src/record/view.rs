@@ -21,10 +21,12 @@ impl<'a> RecordView<'a> {
         Ok(Record::encode(&ValueRef::Map(map).to_value()?)?.into())
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
+    #[must_use]
     pub fn into_record(self) -> Record {
         Record(self.0.into_owned())
     }

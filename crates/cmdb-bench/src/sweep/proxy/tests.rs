@@ -79,15 +79,18 @@ async fn upstream(
     count: Arc<AtomicU64>,
     cancel: CancellationToken,
 ) -> Result<(), String> {
-    let incoming = stream::try_unfold((listener, cancel), |(listener, cancel)| async move {
-        tokio::select! {
-            () = cancel.cancelled() => Ok(None),
-            accepted = listener.accept() => {
-                let (socket, _) = accepted.map_err(text)?;
-                Ok::<_, String>(Some((socket, (listener, cancel))))
+    let incoming = stream::try_unfold(
+        (listener, cancel),
+        |(inner_listener, inner_cancel)| async move {
+            tokio::select! {
+                () = inner_cancel.cancelled() => Ok(None),
+                accepted = inner_listener.accept() => {
+                    let (socket, _) = accepted.map_err(text)?;
+                    Ok::<_, String>(Some((socket, (inner_listener, inner_cancel))))
+                }
             }
-        }
-    });
+        },
+    );
     incoming
         .take(64)
         .map_ok(|socket| respond(socket, acceptor.clone(), response, count.clone()))
@@ -101,15 +104,15 @@ async fn respond(
     response: &'static [u8],
     count: Arc<AtomicU64>,
 ) -> Result<(), String> {
-    let mut socket = acceptor.accept(socket).await.map_err(text)?;
+    let mut resolved_socket = acceptor.accept(socket).await.map_err(text)?;
     let mut bytes = vec![0; REQUEST.len()];
-    socket.read_exact(&mut bytes).await.map_err(text)?;
+    resolved_socket.read_exact(&mut bytes).await.map_err(text)?;
     if bytes != REQUEST {
         return Err("upstream request was changed".into());
     }
     count.fetch_add(1, Ordering::Relaxed);
-    socket.write_all(response).await.map_err(text)?;
-    socket.shutdown().await.map_err(text)
+    resolved_socket.write_all(response).await.map_err(text)?;
+    resolved_socket.shutdown().await.map_err(text)
 }
 async fn within<T, E>(future: impl Future<Output = Result<T, E>>) -> TestResult<T>
 where
@@ -192,7 +195,7 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
     };
     let (result, samples) = tokio::join!(collect, record_all(observers, cancel.clone()));
     result?;
-    let samples = samples?;
+    let resolved_samples = samples?;
     let home_snapshot = home_observer.snapshot().map_err(text)?;
     let west_snapshot = west_observer.snapshot().map_err(text)?;
     if home_snapshot.counters.requests != 1
@@ -202,7 +205,7 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
     {
         return Err("regional front observer counters differ from interleaved traffic".into());
     }
-    Ok(samples)
+    Ok(resolved_samples)
 }
 #[tokio::test(start_paused = true)]
 async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() -> TestResult {
@@ -415,12 +418,12 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
     let drained_second = within(second.shutdown()).await;
     let stopped = within(upstream.finish()).await;
     result?;
-    let samples = samples?;
+    let resolved_samples = samples?;
     drained_second?;
     stopped?;
-    assert_eq!(samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(resolved_samples.first(), Some(&(0, 0, 0)));
     assert_eq!(
-        samples.last().map(|sample| (sample.1, sample.2)),
+        resolved_samples.last().map(|sample| (sample.1, sample.2)),
         Some((5, 2))
     );
     Ok(())
@@ -482,13 +485,13 @@ async fn interleaved_two_front_traffic_records_one_shared_quota_window() -> Test
     let drained_west = within(west.shutdown()).await;
     let stopped = within(upstream.finish()).await;
     result?;
-    let samples = samples?;
+    let resolved_samples = samples?;
     drained_east?;
     drained_west?;
     stopped?;
-    assert_eq!(samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(resolved_samples.first(), Some(&(0, 0, 0)));
     assert_eq!(
-        samples.last().map(|sample| (sample.1, sample.2)),
+        resolved_samples.last().map(|sample| (sample.1, sample.2)),
         Some((7, 2))
     );
     Ok(())
@@ -531,14 +534,14 @@ async fn two_per_second_bucket_throttles_and_recording_observes_responses() -> T
         result
     };
     let (result, samples) = tokio::join!(collect, record(proxy, cancel.clone()));
-    let samples = samples?;
+    let resolved_samples = samples?;
     let drained = within(front.shutdown()).await;
     let stopped = within(upstream.finish()).await;
     result?;
     drained?;
     stopped?;
-    assert_eq!(samples.first(), Some(&(0, 0, 0)));
-    assert_eq!(samples.last(), Some(&(500, 4, 1)));
+    assert_eq!(resolved_samples.first(), Some(&(0, 0, 0)));
+    assert_eq!(resolved_samples.last(), Some(&(500, 4, 1)));
     Ok(())
 }
 #[tokio::test(start_paused = true)]

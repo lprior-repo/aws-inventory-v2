@@ -116,7 +116,7 @@ pub(super) fn decimal_parts(coefficient: u128, scale: u8) -> Option<DecimalParts
     }
     let divisor = scale_factor(scale)?;
     let multiplier = scale_factor(MAX_SCALE.checked_sub(scale)?)?;
-    let divisor = u128::from(divisor);
+    let converted_divisor = u128::from(divisor);
     #[cfg(inventory_verus)]
     proof! {
         assert(divisor > 0 && divisor <= 1000000);
@@ -135,8 +135,8 @@ pub(super) fn decimal_parts(coefficient: u128, scale: u8) -> Option<DecimalParts
         vstd::arithmetic::div_mod::lemma_fundamental_div_mod(coefficient as int, divisor as int);
         vstd::arithmetic::div_mod::lemma_mod_bound(coefficient as int, divisor as int);
     }
-    let whole = coefficient.checked_div(divisor)?;
-    let remainder = coefficient.checked_rem(divisor)?;
+    let whole = coefficient.checked_div(converted_divisor)?;
+    let remainder = coefficient.checked_rem(converted_divisor)?;
     #[cfg(inventory_verus)]
     proof! {
         assert((remainder as int * multiplier as int) < 1000000

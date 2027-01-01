@@ -15,7 +15,7 @@ pub(super) async fn replace(
         return update(tx, tags, count).await;
     }
     if existing {
-        let keys = Keys::new(tags.iter().map(|tags| tags.resource()));
+        let keys = Keys::new(tags.iter().map(|tags_iter| tags_iter.resource()));
         let delete = "DELETE FROM inventory.tags t USING UNNEST($1::text[],$2::text[],$3::text[],$4::text[]) u(a,r,k,id) WHERE t.account=u.a AND t.region=u.r AND t.kind=u.k AND t.id=u.id";
         sqlx::query(delete)
             .bind(&keys.accounts)
@@ -85,9 +85,9 @@ async fn update(
 }
 
 fn tag_count(tags: &[&TagObservation]) -> Result<usize, StoreError> {
-    let capacity = tags.iter().try_fold(0_usize, |count, tags| {
+    let capacity = tags.iter().try_fold(0_usize, |count, tags_iter| {
         count
-            .checked_add(tags.tags().len())
+            .checked_add(tags_iter.tags().len())
             .ok_or(StoreError::Invalid("tag count overflow"))
     })?;
     Ok(capacity)
@@ -150,17 +150,17 @@ mod tests {
             kind,
             id: ResourceId::parse("two")?,
         };
-        let first = TagObservation::new(
+        let inner_first = TagObservation::new(
             first,
             TagCoverage::Complete,
             vec![Tag::new("z", "last")?, Tag::new("a", "first")?],
         )?;
-        let second = TagObservation::new(
+        let inner_second = TagObservation::new(
             second,
             TagCoverage::Complete,
             vec![Tag::new("only", "second")?],
         )?;
-        let observations = [&first, &second];
+        let observations = [&inner_first, &inner_second];
         let arrays = input_arrays(&observations, 3);
         assert_eq!(arrays.keys.ids, vec!["one", "one", "two"]);
         assert_eq!(arrays.tag_keys, vec!["a", "z", "only"]);

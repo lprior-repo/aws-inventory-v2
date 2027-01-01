@@ -62,6 +62,7 @@ struct EntityQueryPlan {
     changes_by_scope: Vec<Vec<ScheduledChange>>,
 }
 
+#[must_use]
 pub fn organization_scope_count_admitted(accounts: usize, regions: usize) -> bool {
     scope_count_admitted(
         accounts,
@@ -799,7 +800,7 @@ fn publish(
     }
     let mut events = crate::try_vec_exact(total, OrganizationHealthError::Allocation)?;
     let mut position = 0usize;
-    let mut entity_values = entity_values.into_iter();
+    let mut entity_values_iter = entity_values.into_iter();
     for (scope_index, scope) in scopes.iter_mut().enumerate() {
         let changes = changes_by_scope
             .get(scope_index)
@@ -825,7 +826,7 @@ fn publish(
                 .get(position)
                 .copied()
                 .ok_or(OrganizationHealthError::InvalidResponse)?;
-            let entities = entity_values
+            let entities = entity_values_iter
                 .next()
                 .ok_or(OrganizationHealthError::InvalidResponse)?;
             position = position
@@ -841,7 +842,7 @@ fn publish(
                     })
                 }
                 QueryCompletion::Unavailable(reason) if failure.is_none() => failure = Some(reason),
-                _ => {}
+                QueryCompletion::Complete | QueryCompletion::Unavailable(_) => {}
             }
         }
         if let Some(reason) = failure {

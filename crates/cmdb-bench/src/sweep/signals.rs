@@ -71,7 +71,7 @@ mod tests {
                 })
                 .filter_map(|value| async move { value });
             tokio::pin!(ready);
-            let ready = ready.next().await.ok_or("collector not ready")?;
+            let resolved_ready = ready.next().await.ok_or("collector not ready")?;
             let status = tokio::process::Command::new("/bin/kill")
                 .args(["-s", signal, &std::process::id().to_string()])
                 .status()
@@ -80,13 +80,13 @@ mod tests {
             if !status.success() {
                 return Err("send signal failed".to_string());
             }
-            Ok::<_, String>(ready)
+            Ok::<_, String>(resolved_ready)
         };
         let (result, sent) = tokio::join!(shutdown.run(operation), send);
-        let pid = sent?;
+        let resolved_pid = sent?;
         let error = result.err().ok_or("signal did not fail operation")?;
         assert!(error.contains(signal), "{error}");
-        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+        assert!(!std::path::Path::new(&format!("/proc/{resolved_pid}")).exists());
         Ok(())
     }
 }

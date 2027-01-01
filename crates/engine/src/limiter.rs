@@ -120,8 +120,8 @@ impl TimingWindow {
 
 impl<'a> TimingSample<'a> {
     fn new(observer: Option<&'a dyn ExecutionTimingObserver>, phase: TimingPhase) -> Option<Self> {
-        observer.map(|observer| Self {
-            observer,
+        observer.map(|item_observer| Self {
+            observer: item_observer,
             phase,
             window: TimingWindow(Some(Instant::now())),
         })
@@ -168,9 +168,8 @@ mod policy;
 pub use policy::*;
 mod stats;
 pub use stats::*;
-mod pacing;
-use pacing::*;
 mod bucket;
+mod pacing;
 use bucket::*;
 mod adaptive;
 use adaptive::*;

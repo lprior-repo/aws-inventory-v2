@@ -50,13 +50,13 @@ pub(in crate::execution::page) fn work_with_row_children(
         let (discovery, discovery_digest) = ancestry
             .encode_with_discriminator()
             .map_err(|_| SweepError::Operation("discovery ancestry encoding failed"))?;
-        let discovery = bytes::Bytes::from(discovery);
+        let converted_discovery = bytes::Bytes::from(discovery);
         let observation = batch.observations.get(ordinal).map(AsRef::as_ref);
         let bound = BoundRow {
             row: row_context(row, observation, batch.scope, ancestry),
             observation,
             request: batch.request,
-            discovery: &discovery,
+            discovery: &converted_discovery,
             discovery_digest,
             producer,
         };
@@ -74,9 +74,9 @@ pub(in crate::execution::page) fn reconcile_scopes(
     expected: &[ScopeKey],
     children: &[WorkSpec],
 ) -> Result<(), SweepError> {
-    let mut expected = expected.to_vec();
-    expected.sort();
-    if expected
+    let mut inner_expected = expected.to_vec();
+    inner_expected.sort();
+    if inner_expected
         .windows(2)
         .any(|pair| matches!(pair, [first, second] if first == second))
     {
@@ -92,7 +92,7 @@ pub(in crate::execution::page) fn reconcile_scopes(
     if actual
         .windows(2)
         .any(|pair| matches!(pair, [first, second] if first == second))
-        || actual != expected
+        || actual != inner_expected
     {
         return Err(SweepError::Operation(
             "planned child scopes differ from emitted child scopes",
@@ -118,8 +118,8 @@ fn for_each_candidate(
     branch: Option<&str>,
     mut visit: impl FnMut(&CallablePlan<'_>) -> Result<(), SweepError>,
 ) -> Result<(), SweepError> {
-    if let Some(producer) = producer {
-        for id in context.consumers.consumers(producer) {
+    if let Some(present_producer) = producer {
+        for id in context.consumers.consumers(present_producer) {
             let child = context
                 .consumers
                 .plan(id)
@@ -210,8 +210,8 @@ fn append_enumeration(
         if let Some(scope) = expected_scope {
             expected.push(scope);
         }
-        if let Some(work) = work {
-            push(children, work)?;
+        if let Some(present_work) = work {
+            push(children, present_work)?;
         }
     }
     Ok(())
@@ -231,7 +231,7 @@ fn append_tags(
     let target_stage = target_stage(child, row.row.scope.branch());
     for branch in branches_or_none(child).filter(|branch| {
         target_stage.is_none_or(|source| {
-            branch.is_some_and(|branch| branch.discriminator.as_str() == source)
+            branch.is_some_and(|item_branch| item_branch.discriminator.as_str() == source)
         })
     }) {
         append_tag_branch(context, child, row, branch, budget, children, expected)?;
@@ -250,11 +250,11 @@ fn branches_or_none<'a>(
 }
 
 fn target_stage<'a>(child: &CallablePlan<'_>, source: Option<&'a str>) -> Option<&'a str> {
-    source.filter(|source| {
+    source.filter(|item_source| {
         child
             .branches()
             .iter()
-            .any(|target| target.discriminator.as_str() == *source)
+            .any(|target| target.discriminator.as_str() == *item_source)
     })
 }
 

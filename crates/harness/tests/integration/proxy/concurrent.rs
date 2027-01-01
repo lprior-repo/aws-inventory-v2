@@ -34,11 +34,11 @@ async fn run(
     left.write_all(&request(first, "us-east-1", "s3")).await?;
     reached(&proxy, 1).await?;
     right.write_all(&request(second, "us-east-1", "s3")).await?;
-    let (left, right) = responses(left, right).await?;
+    let (resolved_left, resolved_right) = responses(left, right).await?;
     finished(&proxy, 2).await?;
     let snapshot = proxy.snapshot()?;
-    observe(&snapshot, first, &left)?;
-    observe(&snapshot, second, &right)?;
+    observe(&snapshot, first, &resolved_left)?;
+    observe(&snapshot, second, &resolved_right)?;
     proxy.shutdown().await?;
     Ok(snapshot)
 }
@@ -47,8 +47,8 @@ async fn responses(
     left: TcpStream,
     right: TcpStream,
 ) -> Result<Responses, Box<dyn std::error::Error>> {
-    let (left, right) = tokio::join!(wire::remaining(left), wire::remaining(right));
-    Ok((left?, right?))
+    let (inner_left, inner_right) = tokio::join!(wire::remaining(left), wire::remaining(right));
+    Ok((inner_left?, inner_right?))
 }
 
 fn observe(snapshot: &Snapshot, key: &str, bytes: &[u8]) -> TestResult {

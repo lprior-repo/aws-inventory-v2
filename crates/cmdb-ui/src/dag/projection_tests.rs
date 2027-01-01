@@ -31,14 +31,14 @@ fn given_a_fresh_and_an_old_row_when_projected_then_only_the_fresh_node_is_ringe
         ..Graph::default()
     };
     let graph = builder::from_data_graph(&source);
-    let fresh = graph
+    let next_fresh = graph
         .index_of("key-fresh")
         .and_then(|index| graph.node(index));
-    let old = graph
+    let next_old = graph
         .index_of("key-old")
         .and_then(|index| graph.node(index));
-    assert!(fresh.is_some_and(|node| node.recently_changed()));
-    assert!(old.is_some_and(|node| !node.recently_changed()));
+    assert!(next_fresh.is_some_and(|node| node.recently_changed()));
+    assert!(next_old.is_some_and(|node| !node.recently_changed()));
 }
 
 #[test]
@@ -252,8 +252,8 @@ fn given_identical_tag_text_when_scopes_differ_then_tag_vertex_identities_do_not
     let source = native_tag_graph("111111111111", "us-east-1");
     let other_account = native_tag_graph("222222222222", "us-east-1");
     let other_region = native_tag_graph("111111111111", "eu-west-1");
-    let tag_id = |source: &Graph| -> Result<String, &'static str> {
-        builder::from_data_graph(source)
+    let tag_id = |next_source: &Graph| -> Result<String, &'static str> {
+        builder::from_data_graph(next_source)
             .nodes()
             .iter()
             .find(|node| node.kind() == NodeKind::Tag)
@@ -285,16 +285,16 @@ fn given_missing_or_foreign_tag_root_when_projecting_then_no_affiliation_is_inve
         0
     );
     source.tag_root = None;
-    let graph = builder::from_data_graph(&source);
+    let next_graph = builder::from_data_graph(&source);
     assert_eq!(
-        graph
+        next_graph
             .nodes()
             .iter()
             .filter(|node| node.kind() == NodeKind::Tag)
             .count(),
         0
     );
-    assert_eq!(graph.edges().len(), 4);
+    assert_eq!(next_graph.edges().len(), 4);
     Ok(())
 }
 
@@ -371,8 +371,8 @@ fn hierarchy_resource_name_cannot_create_a_kind_subtitle() {
         .and_then(|i| hierarchy.node(i));
     assert_eq!(label.map(|node| node.label()), Some("alpha beta gamma"));
     let relationships = builder::from_relationship_graph(&source);
-    let label = relationships
+    let next_label = relationships
         .index_of("key-bucket")
         .and_then(|i| relationships.node(i));
-    assert!(label.is_some_and(|node| node.label().starts_with("alpha beta gamma\n")));
+    assert!(next_label.is_some_and(|node| node.label().starts_with("alpha beta gamma\n")));
 }

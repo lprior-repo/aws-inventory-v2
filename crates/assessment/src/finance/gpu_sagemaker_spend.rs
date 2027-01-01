@@ -28,6 +28,7 @@ pub enum ComputeService {
 }
 
 impl ComputeService {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Ec2 => "AmazonEC2",
@@ -99,6 +100,7 @@ record! {
 }
 
 impl ComputeAttributionCoverage {
+    #[must_use]
     pub const fn is_provisional(self) -> bool {
         true
     }
@@ -320,7 +322,7 @@ fn aggregate_inputs<'line, 'data, 'source>(
                 )
         })
         .count();
-    let attribution = attribution.map(|source| ComputeAttributionCoverage {
+    let inner_attribution = attribution.map(|source| ComputeAttributionCoverage {
         source_status: source.source_status,
         source_qualification: source.source_qualification,
         graph_coverage: source.graph_coverage,
@@ -337,7 +339,7 @@ fn aggregate_inputs<'line, 'data, 'source>(
         totals,
         observation,
         line_count: contributions.len(),
-        attribution,
+        attribution: inner_attribution,
     })
 }
 
@@ -417,8 +419,9 @@ fn aggregate_contributions<'line, 'data>(
 
 fn same_bucket(contributions: &[Contribution<'_, '_>], left: usize, right: usize) -> bool {
     match (contributions.get(left), contributions.get(right)) {
-        (Some(left), Some(right)) => {
-            left.product == right.product && compare_keys(left.key, right.key) == Ordering::Equal
+        (Some(present_left), Some(present_right)) => {
+            present_left.product == present_right.product
+                && compare_keys(present_left.key, present_right.key) == Ordering::Equal
         }
         _ => false,
     }

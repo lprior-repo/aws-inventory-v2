@@ -77,7 +77,7 @@ fn ec2<'a, 'c>(records: &Records<'a, 'c>, key: Key<'a>) -> Option<Fields<'a, 'c>
     };
     if let Some((field, resource)) = optional
         && let Some(value) = fields.lookup(field)?
-        && !matches!(value, ValueRef::Text(value) if matches_arn(key,value,resource))
+        && !matches!(value, ValueRef::Text(inner_value) if matches_arn(key,inner_value,resource))
     {
         return None;
     }
@@ -146,8 +146,8 @@ fn db_subnets<'a>(
     let mut targets = BTreeSet::new();
     for member in maps(row, "Subnets")? {
         if member.text("SubnetStatus") == Some("Active")
-            && let Some(id) = member.text("SubnetIdentifier")
-            && let Some(target) = subnet(records, key, id, vpc)
+            && let Some(present_id) = member.text("SubnetIdentifier")
+            && let Some(target) = subnet(records, key, present_id, vpc)
         {
             targets.insert(target);
         }
@@ -221,8 +221,8 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
                 } else {
                     continue;
                 };
-                if let Some(vpc) = vpc {
-                    let target = [account, region, VPC, vpc];
+                if let Some(present_vpc) = vpc {
+                    let target = [account, region, VPC, present_vpc];
                     if ec2(records, target).and_then(|v| v.text("State")) == Some("available") {
                         edges.push(edge(key, target, label, source));
                     }
@@ -247,10 +247,10 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
         }
     }
     for (subnet, table) in assigned {
-        if let Some(table) = table {
+        if let Some(present_table) = table {
             edges.push(edge(
                 subnet,
-                table,
+                present_table,
                 "USES_ROUTE_TABLE",
                 "record:RouteTable.Associations[].SubnetId",
             ));

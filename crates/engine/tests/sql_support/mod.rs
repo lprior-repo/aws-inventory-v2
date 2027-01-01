@@ -132,7 +132,7 @@ async fn finish_resources(
     pool.close().await;
     let database_result = database.finish().await.map_err(Into::into);
     let role_result = match role {
-        Some(role) => drop_role(role).await,
+        Some(present_role) => drop_role(present_role).await,
         None => Ok(()),
     };
     after_cleanup(database_result, role_result)

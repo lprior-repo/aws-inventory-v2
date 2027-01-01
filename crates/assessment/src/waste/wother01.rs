@@ -9,6 +9,7 @@ pub enum CheckId {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::IdleElastiCacheCluster => "wother01.idle_elasticache_cluster",
@@ -169,6 +170,7 @@ pub const REDSHIFT_POLICY: PolicyDefinition = PolicyDefinition {
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const POLICIES: [PolicyDefinition; 2] = [CACHE_POLICY, REDSHIFT_POLICY];
 #[cfg_attr(inventory_verus, verus_verify)]
+#[must_use]
 pub fn policy(check: CheckId) -> &'static PolicyDefinition {
     match check {
         CheckId::IdleElastiCacheCluster => &CACHE_POLICY,
@@ -177,11 +179,13 @@ pub fn policy(check: CheckId) -> &'static PolicyDefinition {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PolicyDefinition {
+    #[must_use]
     pub fn supports_engine(&self, engine: CloudEngine) -> bool {
         self.eligible_engines
             .get(..self.engine_count)
             .is_some_and(|engines| engines.contains(&engine))
     }
+    #[must_use]
     pub fn signal(&self, index: usize) -> Option<&MetricRule> {
         if index < self.signal_count {
             match self.signals.get(index) {
@@ -263,26 +267,32 @@ pub struct BoundClassification {
 }
 
 impl BoundClassification {
+    #[must_use]
     pub fn resource_id(&self) -> &str {
         &self.resource_id
     }
 
+    #[must_use]
     pub fn account_id(&self) -> &str {
         &self.account_id
     }
 
+    #[must_use]
     pub fn region_id(&self) -> &str {
         &self.region_id
     }
 
+    #[must_use]
     pub fn period(&self) -> Option<u64> {
         self.period
     }
 
+    #[must_use]
     pub fn window_end_ms(&self) -> Option<u64> {
         self.window_end_ms
     }
 
+    #[must_use]
     pub fn classification(&self) -> &Classification {
         &self.classification
     }
@@ -515,7 +525,11 @@ fn cache_coverage_valid(input: &CacheInput) -> Result<(), NotAssessedReason> {
         if !valid_identifier(id) {
             return Err(NotAssessedReason::InvalidIdentifier);
         }
-        if input.expected_node_ids.get(..index).is_some_and(|ids| ids.contains(id)) {
+        if input
+            .expected_node_ids
+            .get(..index)
+            .is_some_and(|ids| ids.contains(id))
+        {
             return Err(NotAssessedReason::DuplicateNode);
         }
     }
@@ -681,6 +695,7 @@ fn classify_series_for_resource(
         result, CheckId::IdleElastiCacheCluster,
     )),
 ))]
+#[must_use]
 pub fn classify_cache(input: &CacheInput) -> Classification {
     let check = CheckId::IdleElastiCacheCluster;
     let definition = policy(check);
@@ -816,6 +831,7 @@ pub fn classify_cache(input: &CacheInput) -> Classification {
         result, CheckId::IdleRedshiftCluster,
     )),
 ))]
+#[must_use]
 pub fn classify_redshift(input: &RedshiftInput) -> Classification {
     let check = CheckId::IdleRedshiftCluster;
     let definition = policy(check);

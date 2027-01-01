@@ -24,12 +24,12 @@ async fn establishment_cleanup(admin: &PgPool) -> TestResult {
     };
     let remaining = presence(admin, &name, &role).await;
     let cleanup = drop_role(&role).await;
-    let remaining = after_cleanup(remaining, cleanup)?;
+    let resolved_remaining = after_cleanup(remaining, cleanup)?;
     assert_eq!(
         error.to_string(),
         "SQL requires PostgreSQL setting standard_conforming_strings = on"
     );
-    assert_eq!(remaining, (false, false));
+    assert_eq!(resolved_remaining, (false, false));
     Ok(())
 }
 
@@ -84,12 +84,12 @@ async fn cleanup_priority(admin: &PgPool) -> TestResult {
     .map(|_| ())
     .map_err(Into::into);
     let role_cleanup = drop_role(&role).await;
-    let remaining = after_cleanup(remaining, after_cleanup(schema, role_cleanup))?;
+    let resolved_remaining = after_cleanup(remaining, after_cleanup(schema, role_cleanup))?;
     assert_eq!(
         actual.err().ok_or("expected an error")?.to_string(),
         "fixture check failed"
     );
-    assert_eq!(remaining, (false, true));
+    assert_eq!(resolved_remaining, (false, true));
     Ok(())
 }
 
@@ -130,20 +130,22 @@ async fn database_cleanup_failure(admin: &PgPool) -> TestResult {
     .map(|_| ())
     .map_err(Into::into);
     let role_cleanup = drop_role(&role).await;
-    let remaining = after_cleanup(remaining, after_cleanup(database_cleanup, role_cleanup))?;
+    let resolved_remaining =
+        after_cleanup(remaining, after_cleanup(database_cleanup, role_cleanup))?;
     let error = finished.err().ok_or("expected an error")?;
-    let error = error
+    let inner_error = error
         .downcast_ref::<inventory_harness::HarnessError>()
         .ok_or("expected a harness error")?;
-    let inventory_harness::HarnessError::Sqlx(sqlx::Error::Database(error)) = error else {
+    let inventory_harness::HarnessError::Sqlx(sqlx::Error::Database(database_error)) = inner_error
+    else {
         return Err("expected a PostgreSQL database error".into());
     };
-    assert_eq!(error.code().as_deref(), Some("3D000"));
+    assert_eq!(database_error.code().as_deref(), Some("3D000"));
     assert_eq!(
-        error.message(),
+        database_error.message(),
         format!("database \"{parent_name}\" does not exist")
     );
-    assert_eq!(remaining, (true, false));
+    assert_eq!(resolved_remaining, (true, false));
     Ok(())
 }
 
@@ -180,13 +182,16 @@ async fn panic_cleanup(admin: &PgPool) -> TestResult {
     };
     let remaining = presence(admin, &name, &role).await;
     let cleanup = drop_role(&role).await;
-    let remaining = after_cleanup(remaining, cleanup)?;
-    let actual = actual.map_err(|_| "fixture panic escaped cleanup")?;
+    let resolved_remaining = after_cleanup(remaining, cleanup)?;
+    let resolved_actual = actual.map_err(|_| "fixture panic escaped cleanup")?;
     assert_eq!(
-        actual.err().ok_or("expected an error")?.to_string(),
+        resolved_actual
+            .err()
+            .ok_or("expected an error")?
+            .to_string(),
         "SQL fixture check panicked: assertion `left == right` failed: injected fixture assertion failure\n  left: 1\n right: 2"
     );
-    assert_eq!(remaining, (false, false));
+    assert_eq!(resolved_remaining, (false, false));
     Ok(())
 }
 

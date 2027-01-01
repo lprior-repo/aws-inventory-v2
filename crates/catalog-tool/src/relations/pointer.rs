@@ -71,19 +71,19 @@ pub(super) fn resolve(
                 };
                 let element = container.element()?;
                 return element
-                    .map(|target| (target, path, Traversal::List))
+                    .map(|item_target| (item_target, path, Traversal::List))
                     .ok_or_else(|| Error::Segment(segment.into_owned()));
             }
-            let (target, crossed) = member(service, target, &segment)?;
+            let (resolved_target, crossed) = member(service, target, &segment)?;
             if !path.is_empty() {
                 path.push('.');
             }
             path.push_str(&segment);
-            Ok((target, path, traversal.merge(crossed)))
+            Ok((resolved_target, path, traversal.merge(crossed)))
         },
     )?;
-    let (target, traversal) = terminal_target(service, target, traversal)?;
-    let terminal = match target {
+    let (resolved_target, resolved_traversal) = terminal_target(service, target, traversal)?;
+    let terminal = match resolved_target {
         Target::Shape(index) => service
             .shape(index)?
             .ok_or(CatalogError::Reference)?
@@ -97,7 +97,10 @@ pub(super) fn resolve(
     if !matches!(terminal, "string" | "enum") {
         return Err(Error::Terminal);
     }
-    Ok(ResolvedPointer { path, traversal })
+    Ok(ResolvedPointer {
+        path,
+        traversal: resolved_traversal,
+    })
 }
 
 fn terminal_target(
@@ -174,12 +177,12 @@ fn member(
     container
         .members()?
         .try_fold(None, |found, member| {
-            let member = member?;
-            if member.name()? == segment {
-                return Ok::<_, CatalogError>(Some(member.target));
+            let resolved_member = member?;
+            if resolved_member.name()? == segment {
+                return Ok::<_, CatalogError>(Some(resolved_member.target));
             }
             Ok(found)
         })?
-        .map(|target| (target, traversal))
+        .map(|item_target| (item_target, traversal))
         .ok_or_else(|| Error::Segment(segment.to_owned()))
 }

@@ -531,13 +531,13 @@ fn section_verification_reports_missing_length_and_nonadjacent_errors() -> Resul
     let mut one_frame = [empty_frame(SectionKind::Identity, 0)];
     let one_wire = canonical_wire(1, &mut one_frame)?;
     let one_length = u64::try_from(one_wire.len())?;
-    let directory = SectionDirectory::decode(&one_wire, one_length)?;
+    let resolved_directory = SectionDirectory::decode(&one_wire, one_length)?;
     let wrong_file_length = usize::try_from(one_length)?
         .checked_add(1)
         .ok_or(FixtureError::Integer)?;
     let wrong_length = blank_file(wrong_file_length)?;
     check_eq(
-        directory.verify(SectionKind::Identity, &wrong_length),
+        resolved_directory.verify(SectionKind::Identity, &wrong_length),
         Err(DirectoryError::LengthMismatch),
         "file length mismatch did not report its variant",
     )?;
@@ -550,10 +550,10 @@ fn section_verification_reports_missing_length_and_nonadjacent_errors() -> Resul
         .offset
         .checked_add(last.length)
         .ok_or(FixtureError::Integer)?;
-    let directory = SectionDirectory::decode(&gapped, file_length)?;
+    let resolved_directory = SectionDirectory::decode(&gapped, file_length)?;
     let file = blank_file(usize::try_from(file_length)?)?;
     check_eq(
-        directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
+        resolved_directory.decode_adjacent(SectionKind::Identity, SectionKind::Sweep, &file),
         Err(DirectoryError::NotAdjacent),
         "gapped frames did not report NotAdjacent",
     )
@@ -712,12 +712,12 @@ proptest! {
         let prefix_length = truncation.min(encoded.len());
         let prefix = encoded.get(..prefix_length).ok_or_else(|| TestCaseError::fail("bounded prefix missing"))?;
         if prefix_length < encoded.len() {
-            let expected = if prefix_length >= complete_first.len() && first_length > MAX_SECTION_BYTES {
+            let next_expected = if prefix_length >= complete_first.len() && first_length > MAX_SECTION_BYTES {
                 DirectoryError::SizeLimit
             } else {
                 DirectoryError::Malformed
             };
-            prop_assert_eq!(SectionDirectory::decode(prefix, file_length), Err(expected));
+            prop_assert_eq!(SectionDirectory::decode(prefix, file_length), Err(next_expected));
         }
     }
 

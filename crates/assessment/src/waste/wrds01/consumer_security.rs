@@ -84,10 +84,10 @@ fn historical_finding_never_prices_even_when_still_current()
 
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
-    let current = current
+    let inner_current = current
         .first()
         .ok_or_else(|| std::io::Error::other("current recommendation missing"))?;
-    assert_eq!(current.evidence_period(), 18);
+    assert_eq!(inner_current.evidence_period(), 18);
     let replacement = view
         .section("rds-a")
         .ok_or_else(|| std::io::Error::other("replacement section missing"))?;
@@ -95,10 +95,10 @@ fn historical_finding_never_prices_even_when_still_current()
         .findings()
         .first()
         .ok_or_else(|| std::io::Error::other("replacement finding missing"))?;
-    assert_eq!(current.finding, *replacement_finding);
+    assert_eq!(inner_current.finding, *replacement_finding);
     assert_eq!(
         recommendations(&view, &assessment).as_slice(),
-        std::slice::from_ref(current)
+        std::slice::from_ref(inner_current)
     );
 
     let stale_finding = view
@@ -140,12 +140,12 @@ fn historical_finding_never_prices_even_when_still_current()
         .is_none()
     );
 
-    let new_amount = priced_amount_text(current);
+    let new_amount = priced_amount_text(inner_current);
     assert!(
         savings_input(
             &view,
             &assessment,
-            current,
+            inner_current,
             new_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -156,7 +156,7 @@ fn historical_finding_never_prices_even_when_still_current()
         savings_input(
             &view,
             &assessment,
-            current,
+            inner_current,
             Some("999.00"),
             "USD",
             BillingPeriod::Monthly,

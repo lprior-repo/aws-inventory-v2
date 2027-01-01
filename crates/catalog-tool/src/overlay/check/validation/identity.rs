@@ -14,13 +14,19 @@ pub(super) fn validate_identity(
     item: Option<crate::plans::model::ShapeRef<'_>>,
     violations: &mut Vec<Violation>,
 ) -> bool {
-    let Some(item) = item else {
+    let Some(present_item) = item else {
         return identity_failure(service, operation, "item selection unavailable", violations);
     };
-    let Some(identity) = identity else {
+    let Some(present_identity) = identity else {
         return identity_failure(service, operation, "missing", violations);
     };
-    identity_paths((service, operation), model, item, identity, violations)
+    identity_paths(
+        (service, operation),
+        model,
+        present_item,
+        present_identity,
+        violations,
+    )
 }
 
 fn identity_failure(

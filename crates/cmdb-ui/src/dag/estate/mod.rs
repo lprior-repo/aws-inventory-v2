@@ -184,6 +184,7 @@ fn sample_rows(estate: &Estate) -> Vec<crate::data::Row> {
         .collect()
 }
 
+#[must_use]
 pub fn empty_tags(query: &str) -> &'static str {
     if query.trim().is_empty() {
         "No tags recorded for these resources"
@@ -253,8 +254,9 @@ impl EstateMap {
         fingerprint: u64,
     ) -> bool {
         self.message = estate_message(state, estate);
-        let fingerprint = fingerprint ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
-        if fingerprint == self.model.fingerprint() {
+        let converted_fingerprint =
+            fingerprint ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
+        if converted_fingerprint == self.model.fingerprint() {
             self.model.refresh_recent(crate::age::now_ms());
             self.redraw(cx);
             return false;
@@ -264,30 +266,31 @@ impl EstateMap {
             .and_then(|node| self.model.key(node))
             .map(str::to_owned);
         let other = self.alternate_layout.take();
-        let replacement =
-            if let Some(mut cached) = other.filter(|cached| cached.fingerprint() == fingerprint) {
-                cached.refresh_recent(crate::age::now_ms());
-                cached
-            } else {
-                let display;
-                let input = if (all && !estate.records.is_empty()) || sample {
-                    let mut view = Estate {
-                        nodes: estate.nodes.clone(),
-                        edges: estate.edges.clone(),
-                        ..Estate::default()
-                    };
-                    if sample {
-                        view.nodes = std::sync::Arc::new(sample_rows(estate));
-                    }
-                    display = view;
-                    &display
-                } else {
-                    estate
+        let replacement = if let Some(mut cached) =
+            other.filter(|cached| cached.fingerprint() == converted_fingerprint)
+        {
+            cached.refresh_recent(crate::age::now_ms());
+            cached
+        } else {
+            let display;
+            let input = if (all && !estate.records.is_empty()) || sample {
+                let mut view = Estate {
+                    nodes: std::sync::Arc::clone(&estate.nodes),
+                    edges: estate.edges.clone(),
+                    ..Estate::default()
                 };
-                EstateModel::build_with_fingerprint(input, fingerprint)
+                if sample {
+                    view.nodes = std::sync::Arc::new(sample_rows(estate));
+                }
+                display = view;
+                &display
+            } else {
+                estate
             };
+            EstateModel::build_with_fingerprint(input, converted_fingerprint)
+        };
         let old = std::mem::replace(&mut self.model, replacement);
-        if (all && old.fingerprint() == (fingerprint ^ (1_u64 << 63)))
+        if (all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
             || (crate::data::deployed_only() && !old.layout().edges().is_empty())
         {
             self.alternate_layout = Some(old);
@@ -310,27 +313,32 @@ impl EstateMap {
         true
     }
 
-    pub fn model(&self) -> &EstateModel {
+    #[must_use]
+    pub const fn model(&self) -> &EstateModel {
         &self.model
     }
 
+    #[must_use]
     pub fn message(&self) -> &str {
         &self.message
     }
 
+    #[must_use]
     pub fn services(&self) -> &[ServiceEntry] {
         self.model.services()
     }
 
+    #[must_use]
     pub fn scope(&self) -> Option<&str> {
         self.scope.as_deref()
     }
 
+    #[must_use]
     pub fn chip_page(&self) -> usize {
         scope::clamp_page(self.model.services().len(), self.chip_page)
     }
 
-    pub fn set_chip_page(&mut self, page: usize) {
+    pub const fn set_chip_page(&mut self, page: usize) {
         self.chip_page = page;
     }
 
@@ -341,14 +349,14 @@ impl EstateMap {
                 .iter()
                 .position(|service| service.name == name)
         });
-        if let Some(index) = index {
-            self.chip_page = chip_window::page_of(index);
+        if let Some(present_index) = index {
+            self.chip_page = chip_window::page_of(present_index);
         }
     }
 
     pub fn set_scope(&mut self, cx: &mut Cx, name: Option<&str>) {
         let scope = name
-            .filter(|name| scope::is_service(self.model.services(), name))
+            .filter(|item_name| scope::is_service(self.model.services(), item_name))
             .map(str::to_owned);
         if scope == self.scope {
             return;
@@ -374,12 +382,13 @@ impl EstateMap {
             .map(str::to_owned)
     }
 
+    #[must_use]
     pub fn selected_key(&self) -> Option<&str> {
         self.selected.and_then(|node| self.model.key(node))
     }
 
     pub fn select_key(&mut self, cx: &mut Cx, key: Option<&str>) {
-        let node = key.and_then(|key| self.model.index_of(key));
+        let node = key.and_then(|inner_key| self.model.index_of(inner_key));
         if node != self.selected {
             self.selected = node;
             self.selection_changed(cx);
@@ -420,7 +429,8 @@ impl EstateMap {
         }
     }
 
-    pub fn reduced_motion(&self) -> bool {
+    #[must_use]
+    pub const fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
 
@@ -587,7 +597,7 @@ impl EstateMap {
         self.lit.get(node).copied().unwrap_or(false)
     }
 
-    fn split(&mut self, rect: Rect) {
+    const fn split(&mut self, rect: Rect) {
         self.map_rect = rect;
     }
 }
@@ -599,13 +609,13 @@ pub(super) fn relight(
     new: Option<usize>,
 ) {
     for (node, on) in [(old, false), (new, true)] {
-        let Some(node) = node else {
+        let Some(present_node) = node else {
             continue;
         };
-        if let Some(flag) = lit.get_mut(node) {
+        if let Some(flag) = lit.get_mut(present_node) {
             *flag = on;
         }
-        for &next in layout.neighbours_of(node) {
+        for &next in layout.neighbours_of(present_node) {
             if let Some(flag) = lit.get_mut(next) {
                 *flag = on;
             }

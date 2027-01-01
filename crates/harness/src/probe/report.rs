@@ -43,8 +43,8 @@ pub(super) fn render(mut rows: Vec<Row<'_>>) -> Result<String, ProbeError> {
         row.write(&mut report)?;
     }
     write_totals(&mut report, &total)?;
-    for (protocol, total) in protocols {
-        writeln!(report, "protocol {protocol} {total}")?;
+    for (protocol, current_total) in protocols {
+        writeln!(report, "protocol {protocol} {current_total}")?;
     }
     Ok(report.0)
 }
@@ -75,8 +75,8 @@ impl Row<'_> {
             Outcome::FailedPlan(detail) => writeln!(report, "failed plan {detail}"),
             Outcome::SkippedChild { reason, detail } => {
                 write!(report, "skipped child {reason}")?;
-                if let Some(detail) = detail {
-                    write!(report, ": {detail}")?;
+                if let Some(present_detail) = detail {
+                    write!(report, ": {present_detail}")?;
                 }
                 writeln!(report)
             }

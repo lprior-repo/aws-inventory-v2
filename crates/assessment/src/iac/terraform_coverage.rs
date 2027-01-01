@@ -16,6 +16,7 @@ mod proofs;
 pub type CoverageFailure = decision::CoverageFailure<TfStateError>;
 pub type TerraformCoverage = decision::TerraformCoverage<TfCapturedState, TfStateError>;
 
+#[must_use]
 pub fn classify_state_source(evidence: StateFileEvidence<'_>) -> TerraformCoverage {
     let bytes = match admit_source(evidence) {
         Ok(bytes) => bytes,

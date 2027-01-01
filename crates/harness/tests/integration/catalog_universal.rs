@@ -141,12 +141,15 @@ fn given_archive_when_generated_then_every_matrix_type_is_classified()
             assert!(
                 field(row, "parent_type")?
                     .as_str()
-                    .is_some_and(|parent| parent.starts_with("AWS::")),
+                    .is_some_and(|item_parent| item_parent.starts_with("AWS::")),
                 "{name}"
             );
         }
-        if let Some(previous) = previous {
-            assert!(previous < name, "{name} must be sorted after {previous}");
+        if let Some(present_previous) = previous {
+            assert!(
+                present_previous < name,
+                "{name} must be sorted after {present_previous}"
+            );
         }
         previous = Some(name);
     }

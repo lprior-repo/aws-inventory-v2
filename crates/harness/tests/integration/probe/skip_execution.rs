@@ -82,10 +82,10 @@ fn identity_pool_catalog(evidence: Option<&overlay::SkipEvidence>) -> TestResult
         if service != "cognito-identity" || operation != "ListIdentityPools" {
             return Ok(());
         }
-        if let Some(evidence) = evidence {
+        if let Some(present_evidence) = evidence {
             let child = overlay::OperationName::new("DescribeIdentityPool")?;
             plan.skip.push(child.clone());
-            plan.skip_evidence.insert(child, evidence.clone());
+            plan.skip_evidence.insert(child, present_evidence.clone());
         }
         Ok(())
     })

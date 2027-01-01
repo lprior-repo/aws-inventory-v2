@@ -84,7 +84,9 @@ fn alarm_metrics(step: &SeedStep) -> TestResult<Value> {
         };
         value = fields
             .iter_mut()
-            .find_map(|(key, item)| matches!(key, Key::Name(key) if key == name).then_some(item))
+            .find_map(|(key, item)| {
+                matches!(key, Key::Name(name_key) if name_key == name).then_some(item)
+            })
             .ok_or_else(|| format!("seed metric is missing {name}"))?;
     }
     let Value::Map(metric) = value else {
@@ -111,14 +113,18 @@ fn role_trust(step: &SeedStep) -> TestResult<Value> {
     else {
         return Err("fixture IAM trust must contain exactly one statement".into());
     };
-    let statement = statement
+    let inner_statement = statement
         .as_object()
         .filter(|fields| fields.len() == 3)
         .ok_or("fixture IAM trust statement must contain Effect, Action and Principal")?;
     let (Some(effect), Some(action), Some(service)) = (
-        statement.get("Effect").and_then(serde_json::Value::as_str),
-        statement.get("Action").and_then(serde_json::Value::as_str),
-        statement
+        inner_statement
+            .get("Effect")
+            .and_then(serde_json::Value::as_str),
+        inner_statement
+            .get("Action")
+            .and_then(serde_json::Value::as_str),
+        inner_statement
             .get("Principal")
             .and_then(serde_json::Value::as_object)
             .filter(|principal| principal.len() == 1)
@@ -129,7 +135,7 @@ fn role_trust(step: &SeedStep) -> TestResult<Value> {
             "fixture IAM trust requires literal Effect, Action and a Service principal".into(),
         );
     };
-    let statement = named_map([
+    let next_statement = named_map([
         ("effect", Value::Text(effect.into())),
         ("actions", Value::List(vec![Value::Text(action.into())])),
         (
@@ -142,7 +148,7 @@ fn role_trust(step: &SeedStep) -> TestResult<Value> {
         ("condition_values_omitted", Value::Bool(false)),
     ]);
     Ok(named_map([
-        ("trust_statements", Value::List(vec![statement])),
+        ("trust_statements", Value::List(vec![next_statement])),
         ("trust_policy_values_omitted", Value::Bool(true)),
     ]))
 }
@@ -170,10 +176,10 @@ fn configured_value(step: &SeedStep, input: &str) -> TestResult<Value> {
         })
         .ok_or_else(|| format!("fixture {} lacks safe literal {input}", step.kind))?;
     Ok(match &value.value {
-        SeedInputValue::Text(value) => Value::Text(value.clone()),
-        SeedInputValue::Boolean(value) => Value::Bool(*value),
-        SeedInputValue::Integer(value) => Value::Int(*value),
-        SeedInputValue::Literal(value) => value.clone(),
+        SeedInputValue::Text(text_value) => Value::Text(text_value.clone()),
+        SeedInputValue::Boolean(boolean_value) => Value::Bool(*boolean_value),
+        SeedInputValue::Integer(integer_value) => Value::Int(*integer_value),
+        SeedInputValue::Literal(literal_value) => literal_value.clone(),
         other => {
             return Err(format!("expected independent literal for {input}, got {other:?}").into());
         }
@@ -402,8 +408,8 @@ fn at_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
         let Value::Map(fields) = current else {
             return None;
         };
-        fields.iter().find_map(|(key, value)| match key {
-            inventory_core::record::Key::Name(name) if name == component => Some(value),
+        fields.iter().find_map(|(key, item_value)| match key {
+            inventory_core::record::Key::Name(name) if name == component => Some(item_value),
             _ => None,
         })
     })
@@ -414,24 +420,24 @@ fn named_value(value: ValueRef<'_>, catalog: Catalog<'_>) -> TestResult<Value> {
         ValueRef::Map(map) => Value::Map(
             map.iter()?
                 .map(|entry| {
-                    let (key, value) = entry?;
+                    let (key, resolved_value) = entry?;
                     let name = match key {
                         KeyRef::Field(id) => catalog.field_name(id)?,
                         KeyRef::Name(name) => name,
                     };
                     Ok((
                         inventory_core::record::Key::Name(name.into()),
-                        named_value(value, catalog)?,
+                        named_value(resolved_value, catalog)?,
                     ))
                 })
                 .collect::<TestResult<BTreeMap<_, _>>>()?,
         ),
         ValueRef::List(list) => Value::List(
             list.iter()?
-                .map(|value| named_value(value?, catalog))
+                .map(|item_value| named_value(item_value?, catalog))
                 .collect::<TestResult<Vec<_>>>()?,
         ),
-        value => value.to_value()?,
+        matched_value => matched_value.to_value()?,
     })
 }
 
@@ -454,29 +460,29 @@ fn compare_value(
     issues: &mut Violations,
 ) {
     match (actual, expected) {
-        (Some(Value::Map(actual)), Some(Value::Map(expected))) => {
-            for (key, value) in expected {
+        (Some(Value::Map(map_actual)), Some(Value::Map(map_expected))) => {
+            for (key, value) in map_expected {
                 compare_value(
                     kind,
                     &child_path(path, key),
-                    actual.get(key),
+                    map_actual.get(key),
                     Some(value),
                     issues,
                 );
             }
-            for (key, value) in actual {
-                if !expected.contains_key(key) {
+            for (key, value) in map_actual {
+                if !map_expected.contains_key(key) {
                     compare_value(kind, &child_path(path, key), Some(value), None, issues);
                 }
             }
         }
-        (Some(Value::List(actual)), Some(Value::List(expected))) => {
-            for index in 0..actual.len().max(expected.len()) {
+        (Some(Value::List(list_actual)), Some(Value::List(list_expected))) => {
+            for index in 0..list_actual.len().max(list_expected.len()) {
                 compare_value(
                     kind,
                     &format!("{path}[{index}]"),
-                    actual.get(index),
-                    expected.get(index),
+                    list_actual.get(index),
+                    list_expected.get(index),
                     issues,
                 );
             }
@@ -501,15 +507,17 @@ fn compare_value(
 
 fn fixture_value_source(kind: &str, path: &str) -> Option<&'static str> {
     match (kind, path) {
-        ("AWS::CloudWatch::Alarm", path)
-            if path.starts_with("Metrics[0].MetricStat.Metric.Dimensions") =>
+        ("AWS::CloudWatch::Alarm", inner_path)
+            if inner_path.starts_with("Metrics[0].MetricStat.Metric.Dimensions") =>
         {
             Some("DescribeAlarms emits Dimensions=[] for the undimensioned metric")
         }
         ("AWS::SNS::Subscription", "Attributes.SubscriptionPrincipal") => {
             Some("GetSubscriptionAttributes returns the emulator STS caller ARN")
         }
-        ("AWS::StepFunctions::Activity", path) if path.starts_with("encryptionConfiguration") => {
+        ("AWS::StepFunctions::Activity", matched_path)
+            if matched_path.starts_with("encryptionConfiguration") =>
+        {
             Some("DescribeActivity emits type AWS_OWNED_KEY for the seeded activity")
         }
         _ => None,

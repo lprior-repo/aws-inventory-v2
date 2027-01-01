@@ -30,8 +30,13 @@ impl RequestedMonthRange {
             .checked_sub(start_month)
             .filter(|count| *count > 0 && *count <= maximum)
             .ok_or(RequestedRangeError::InvalidRange)?;
-        let months = usize::try_from(months).map_err(|_| RequestedRangeError::InvalidRange)?;
-        Ok(Self { start, end, months })
+        let converted_months =
+            usize::try_from(months).map_err(|_| RequestedRangeError::InvalidRange)?;
+        Ok(Self {
+            start,
+            end,
+            months: converted_months,
+        })
     }
     fn expected_period(self, index: usize) -> Option<(PriceDate, PriceDate)> {
         if index >= self.months {
@@ -71,6 +76,7 @@ record! {
     }
 }
 impl<'a> CostExplorerQuery<'a> {
+    #[must_use]
     pub const fn is_complete(&self) -> bool {
         matches!(self.page_coverage, PageCoverage::Complete)
             && matches!(self.range_coverage, RangeCoverage::Complete)
@@ -134,7 +140,7 @@ fn range_coverage<'a>(
             .period
             .end
             .and_then(|value| PriceDate::parse(value).ok());
-        let (Some(start), Some(end)) = (start, end) else {
+        let (Some(present_start), Some(present_end)) = (start, end) else {
             let field = match (result.period.start, result.period.end) {
                 (None, _) => PeriodField::Start,
                 (Some(text), _) if PriceDate::parse(text).is_err() => PeriodField::Start,
@@ -146,17 +152,17 @@ fn range_coverage<'a>(
                 field,
             }));
         };
-        if start < requested.start || end > requested.end {
+        if present_start < requested.start || present_end > requested.end {
             return Err(QueryError::PeriodOutsideRequestedRange { period_index });
         }
-        if start >= end {
+        if present_start >= present_end {
             return Err(QueryError::Adapter(CeError::InvalidPeriod {
                 source_id: response.source_id,
                 period_index,
                 field: PeriodField::Order,
             }));
         }
-        if requested.expected_period(period_index) != Some((start, end)) {
+        if requested.expected_period(period_index) != Some((present_start, present_end)) {
             complete = false;
         }
     }

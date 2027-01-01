@@ -34,9 +34,11 @@ pub struct Lease {
 }
 
 impl Lease {
+    #[must_use]
     pub fn service(&self) -> &ServiceName {
         &self.name
     }
+    #[must_use]
     pub fn epoch(&self) -> i64 {
         self.epoch
     }
@@ -75,10 +77,10 @@ impl ControlStore {
             .max_connections(u32::from(options.spec().connections))
             .acquire_timeout(Duration::from_millis(u64::from(options.spec().database_timeout_ms)))
             .after_connect(move |connection, _| {
-                let timeout = timeout.clone();
+                let timeout_copy = timeout.clone();
                 Box::pin(async move {
                     sqlx::query("SELECT set_config('statement_timeout',$1,false), set_config('lock_timeout',$1,false), set_config('idle_in_transaction_session_timeout',$1,false), set_config('application_name','inventory-control',false), set_config('default_transaction_isolation','read committed',false)")
-                        .bind(timeout).execute(connection).await?;
+                        .bind(timeout_copy).execute(connection).await?;
                     Ok(())
                 })
             })
@@ -90,9 +92,10 @@ impl ControlStore {
             options,
             conversion: Arc::new(Semaphore::new(CONVERSION_PERMITS)),
         };
-        let timeout = Duration::from_millis(u64::from(store.options.spec().database_timeout_ms));
+        let converted_timeout =
+            Duration::from_millis(u64::from(store.options.spec().database_timeout_ms));
         let initialized = async {
-            let connection = tokio::time::timeout(timeout, store.initialize_schema())
+            let connection = tokio::time::timeout(converted_timeout, store.initialize_schema())
                 .await
                 .map_err(|_| Error::Deadline)??;
             tokio::time::timeout(
@@ -104,7 +107,7 @@ impl ControlStore {
         }
         .await;
         if let Err(error) = initialized {
-            if tokio::time::timeout(timeout, store.pool.close())
+            if tokio::time::timeout(converted_timeout, store.pool.close())
                 .await
                 .is_err()
             {
@@ -115,12 +118,15 @@ impl ControlStore {
         Ok(store)
     }
 
+    #[must_use]
     pub fn name(&self) -> &ServiceName {
         &self.name
     }
+    #[must_use]
     pub fn contract(&self) -> Contract {
         self.contract
     }
+    #[must_use]
     pub fn options(&self) -> Options {
         self.options
     }

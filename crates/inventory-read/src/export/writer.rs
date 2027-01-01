@@ -144,25 +144,22 @@ impl Writer {
         )
         .map_err(|_| ReadError::ExportBudget("byte"))?;
         self.buffer.clear();
-        let item_bytes = {
-            let mut buffer = Bounded {
-                bytes: &mut self.buffer,
-                limit,
-                exceeded: false,
-            };
-            ciborium::ser::into_writer(value, &mut buffer).map_err(|error| {
-                if buffer.exceeded {
-                    ReadError::ExportBudget("byte")
-                } else {
-                    ReadError::Io(std::io::Error::other(error))
-                }
-            })?;
-            let item_bytes =
-                u64::try_from(buffer.bytes.len()).map_err(|_| ReadError::ExportBudget("byte"))?;
-            self.file.write_all(buffer.bytes).await?;
-            self.hash.update(&*buffer.bytes);
-            item_bytes
+        let mut buffer = Bounded {
+            bytes: &mut self.buffer,
+            limit,
+            exceeded: false,
         };
+        ciborium::ser::into_writer(value, &mut buffer).map_err(|error| {
+            if buffer.exceeded {
+                ReadError::ExportBudget("byte")
+            } else {
+                ReadError::Io(std::io::Error::other(error))
+            }
+        })?;
+        let item_bytes =
+            u64::try_from(buffer.bytes.len()).map_err(|_| ReadError::ExportBudget("byte"))?;
+        self.file.write_all(buffer.bytes).await?;
+        self.hash.update(&*buffer.bytes);
         self.bytes = self
             .bytes
             .checked_add(item_bytes)

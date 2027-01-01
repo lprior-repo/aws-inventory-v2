@@ -55,16 +55,16 @@ async fn harvest(
 }
 
 fn simulate(query: &str, start: usize) -> TestResult<String> {
-    let query: std::collections::BTreeMap<_, _> = query
+    let inner_query: std::collections::BTreeMap<_, _> = query
         .split('&')
         .map(|part| part.split_once('=').ok_or("invalid fixture query"))
         .collect::<Result<_, _>>()?;
-    let size = query
+    let size = inner_query
         .get("maxitems")
         .ok_or("missing maxitems")?
         .parse::<usize>()?;
     let marker = (start != 0).then(|| start.to_string());
-    assert_eq!(query.get("marker").copied(), marker.as_deref());
+    assert_eq!(inner_query.get("marker").copied(), marker.as_deref());
     assert!((1..=100).contains(&size));
     let end = start
         .checked_add(size)

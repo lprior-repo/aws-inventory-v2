@@ -147,6 +147,7 @@ pub enum CeMetric {
 }
 
 impl CeMetric {
+    #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::BlendedCost => "BlendedCost",

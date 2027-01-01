@@ -88,26 +88,26 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
     let mut resumed_analyzers = Vec::new();
     let mut detail_count = 0_u32;
     for at in 1..=16 {
-        let Some(lease) = store.claim(&sweep, at, 10_000).await? else {
+        let Some(present_lease) = store.claim(&sweep, at, 10_000).await? else {
             break;
         };
         let plan = catalog
             .lookup(
-                lease.scope().service().as_str(),
-                lease.scope().operation().as_str(),
+                present_lease.scope().service().as_str(),
+                present_lease.scope().operation().as_str(),
             )
             .ok_or("leased plan absent")?;
-        let base = Record::from_bytes(lease.bindings().to_vec())?;
-        let ancestry = DiscoveryContext::decode(lease.context())?;
+        let base = Record::from_bytes(present_lease.bindings().to_vec())?;
+        let ancestry = DiscoveryContext::decode(present_lease.context())?;
         let analyzer = text(&base, &compiled.fields, "analyzerName")?;
         assert!(matches!(analyzer.as_str(), "analyzer-a" | "analyzer-b"));
-        let cursor = Cursor::decode(lease.token())?;
+        let cursor = Cursor::decode(present_lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual_request = input::merge_input(&base, &fields)?;
         let (name, response_body) = match plan.operation_name() {
-            "ListArchiveRules" if lease.token().is_none() => {
+            "ListArchiveRules" if present_lease.token().is_none() => {
                 assert!(
-                    lease
+                    present_lease
                         .scope()
                         .parent()
                         .ok_or("archive work lost analyzer parent")?
@@ -140,13 +140,13 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         };
         let wire =
             super::super::sdk_request(&catalog, plan, &actual_request, &response_body).await?;
-        let response = &wire.record;
+        let response_ref = &wire.record;
         assert!(
             wire.uri
                 .path()
                 .contains(&format!("/analyzer/{analyzer}/archive-rule"))
         );
-        if plan.operation_name() == "ListArchiveRules" && lease.token().is_some() {
+        if plan.operation_name() == "ListArchiveRules" && present_lease.token().is_some() {
             assert!(
                 wire.uri
                     .query()
@@ -154,17 +154,17 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
                     .contains("nextToken=later-rules")
             );
         }
-        let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
-        let (observations, children) = child::policy_dfgk_tests::project_children(
+        let next_context = child::Context::new(plan, &sweep, &account, &home, &consumers);
+        let (observations, next_children) = child::policy_dfgk_tests::project_children(
             &catalog,
-            &context,
-            lease.scope(),
+            &next_context,
+            present_lease.scope(),
             &actual_request,
-            &response,
+            &response_ref,
             &ancestry,
         )?;
         assert_eq!(observations.len(), 1);
-        let selected = record::item_records(&response, plan.items())?;
+        let selected = record::item_records(&response_ref, plan.items())?;
         let row = selected.first().ok_or("archive rule row absent")?;
         assert!(
             record::path_value(
@@ -216,16 +216,24 @@ async fn given_two_analyzers_with_identical_rule_names_when_later_pages_and_deta
         assert_eq!(reference.target.value().as_str(), analyzer);
         assert_eq!(reference.target.account(), &account);
         assert_eq!(reference.target.region(), &region);
-        let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
+        let next = cursor.next(
+            plan.pagination(),
+            &response_ref,
+            &http::HeaderMap::new(),
+            10,
+        )?;
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {
-                lease,
+                lease: present_lease,
                 observations,
-                children,
+                children: next_children,
                 unresolved,
                 edges: Vec::new(),
                 tags: Vec::new(),

@@ -71,6 +71,7 @@ impl Question {
         value == subject.query_id_base().saturating_add(self.ordinal()),
     ))]
     #[cfg_attr(flux, flux::sig(fn(Question, Subject) -> u32))]
+    #[must_use]
     pub const fn id_value(self, subject: Subject) -> u32 {
         subject.query_id_base().saturating_add(self.ordinal())
     }
@@ -129,10 +130,12 @@ const MISSING_COLUMNS: [ResultColumn; 4] = [
 ];
 
 impl Question {
+    #[must_use]
     pub fn documentation(self) -> QuestionDocumentation {
         self.documentation_for(Subject::Instances)
     }
 
+    #[must_use]
     pub fn documentation_for(self, subject: Subject) -> QuestionDocumentation {
         let (result_schema, eligibility) = match self {
             Self::Identifiers => (
@@ -156,7 +159,7 @@ impl Question {
                 "Lists explicit incomplete detail evidence in fully covered matching scopes; unavailable scopes are rejected, not empty.",
             ),
         };
-        let eligibility = match (subject, self) {
+        let inner_eligibility = match (subject, self) {
             (Subject::Buckets, Self::ByState) => {
                 "Groups captured S3 BucketRegion location classification in fully covered matching scopes; not lifecycle state. Rows with unavailable classification evidence are excluded."
             }
@@ -215,7 +218,7 @@ impl Question {
         QuestionDocumentation {
             stable_name: self.slug(),
             input_units,
-            eligibility,
+            eligibility: inner_eligibility,
             result_schema,
         }
     }
@@ -268,10 +271,12 @@ impl<'schema> InventoryPack<'schema> {
         Ok(Self { subject, catalog })
     }
 
+    #[must_use]
     pub const fn subject(&self) -> Subject {
         self.subject
     }
 
+    #[must_use]
     pub fn definitions(&self) -> &[NamedQueryDefinition] {
         self.catalog.definitions()
     }
@@ -285,6 +290,7 @@ impl<'schema> InventoryPack<'schema> {
         QueryId::new(query_id_value(self.subject, question))
     }
 
+    #[must_use]
     pub fn documentation(&self, question: Question) -> QuestionDocumentation {
         question.documentation_for(self.subject)
     }
@@ -331,10 +337,12 @@ impl<'schema> InventoryLibrary<'schema> {
         Ok(Self { packs })
     }
 
+    #[must_use]
     pub fn packs(&self) -> &[InventoryPack<'schema>] {
         &self.packs
     }
 
+    #[must_use]
     pub fn pack(&self, subject: Subject) -> Option<&InventoryPack<'schema>> {
         self.packs.iter().find(|pack| pack.subject == subject)
     }
@@ -363,6 +371,7 @@ impl<'schema> InventoryLibrary<'schema> {
     value == u32::from(subject.pack_number()) * 10 + question.ordinal(),
 ))]
 #[cfg_attr(flux, flux::sig(fn(subject: Subject, question: Question) -> u32[question.id_value(subject)]))]
+#[must_use]
 pub fn query_id_value(subject: Subject, question: Question) -> u32 {
     question.id_value(subject)
 }

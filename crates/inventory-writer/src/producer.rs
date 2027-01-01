@@ -76,16 +76,19 @@ impl AccountBarrier {
             tokio::pin!(notified);
             notified.as_mut().enable();
             if self.accepted.load(Ordering::Acquire) == 0 {
-                return if self.uncertain.load(Ordering::Acquire) {
-                    Err(error::unknown())
-                } else {
-                    Ok(())
-                };
+                return self.settled_result();
             }
             timeout_at(deadline, notified)
                 .await
                 .map_err(|_| error::unknown())?;
         }
+    }
+
+    fn settled_result(&self) -> Result<(), StoreError> {
+        if self.uncertain.load(Ordering::Acquire) {
+            return Err(error::unknown());
+        }
+        Ok(())
     }
 
     pub(crate) fn uncertain(&self) {
@@ -132,16 +135,17 @@ impl Delivery {
             self.account_barrier.uncertain();
         }
         let dropped = match sender {
-            Reply::Page(sender) => sender
-                .send(result.and_then(|result| match result {
-                    WorkCommitResult::Page { result, kept } => {
-                        Ok((result, kept.map(|lease| *lease)))
-                    }
+            Reply::Page(page_sender) => page_sender
+                .send(result.and_then(|item_result| match item_result {
+                    WorkCommitResult::Page {
+                        result: matched_result,
+                        kept,
+                    } => Ok((matched_result, kept.map(|lease| *lease))),
                     WorkCommitResult::Finish(_) => Err(error::unknown()),
                 }))
                 .is_err(),
-            Reply::Finish(sender) => sender
-                .send(result.and_then(|result| match result {
+            Reply::Finish(finish_sender) => finish_sender
+                .send(result.and_then(|item_result| match item_result {
                     WorkCommitResult::Finish(stats) => Ok(stats),
                     WorkCommitResult::Page { .. } => Err(error::unknown()),
                 }))
@@ -274,6 +278,42 @@ impl Producer {
             ));
         }
         let lane = self.lane(item.lease().scope())?;
+        let (admission, payload) = self.reserve_capacity(lane, bytes).await?;
+        let slot = self.reserve_slot(lane)?;
+        if self.shared.closing.is_cancelled() {
+            return Err(error::closed());
+        }
+        let kind = Kind::of(&item);
+        let inner_account_barrier =
+            account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account()));
+        inner_account_barrier.accepted();
+        stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
+        slot.send(Queued::new(
+            Command::Work(Box::new(Envelope {
+                item,
+                delivery: Delivery {
+                    sender: Some(sender),
+                    kind,
+                    _payload: payload,
+                    counters: Arc::clone(&self.shared.counters),
+                    account_barrier: inner_account_barrier,
+                },
+                counts,
+            })),
+            admission,
+            self.lanes
+                .get(lane)
+                .ok_or(StoreError::Invalid("group writer lane is absent"))?
+                .progress_handle(),
+        ));
+        Ok(())
+    }
+
+    async fn reserve_capacity(
+        &self,
+        lane: usize,
+        bytes: usize,
+    ) -> Result<(OwnedSemaphorePermit, OwnedSemaphorePermit), StoreError> {
         let deadline = self.deadline()?;
         let lane_started = Instant::now();
         let admission = self.reserve_lane(lane, deadline).await?;
@@ -292,34 +332,7 @@ impl Producer {
             requested_bytes = bytes,
             wait_us = byte_started.elapsed().as_micros()
         );
-        let slot = self.reserve_slot(lane)?;
-        if self.shared.closing.is_cancelled() {
-            return Err(error::closed());
-        }
-        let kind = Kind::of(&item);
-        let account_barrier =
-            account_barrier.unwrap_or_else(|| self.account_barrier(item.lease().scope().account()));
-        account_barrier.accepted();
-        stats::add(&self.shared.counters.outcomes(kind).accepted, 1);
-        slot.send(Queued::new(
-            Command::Work(Box::new(Envelope {
-                item,
-                delivery: Delivery {
-                    sender: Some(sender),
-                    kind,
-                    _payload: payload,
-                    counters: Arc::clone(&self.shared.counters),
-                    account_barrier,
-                },
-                counts,
-            })),
-            admission,
-            self.lanes
-                .get(lane)
-                .ok_or(StoreError::Invalid("group writer lane is absent"))?
-                .progress_handle(),
-        ));
-        Ok(())
+        Ok((admission, payload))
     }
 
     async fn reserve_bytes(
@@ -436,8 +449,8 @@ fn shard(scope: &ScopeKey) -> u64 {
     ]
     .into_iter()
     .fold(0xcbf2_9ce4_8422_2325_u64, |hash, part| {
-        part.bytes().chain([0xff]).fold(hash, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+        part.bytes().chain([0xff]).fold(hash, |item_hash, byte| {
+            (item_hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
         })
     });
     hash ^ (hash >> 32)

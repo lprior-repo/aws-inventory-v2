@@ -97,11 +97,14 @@ fn vpc_record(
     let mut builder = RecordBuilder::new(1024, 16, 4)?;
     builder.begin_map(None)?;
     builder.scalar(Some(KeyRef::Field(*id_field)), ValueRef::Text(id))?;
-    if let Some(state) = state {
+    if let Some(present_state) = state {
         let state_field = state_path
             .first()
             .ok_or_else(|| std::io::Error::other("VPC state path is empty"))?;
-        builder.scalar(Some(KeyRef::Field(*state_field)), ValueRef::Text(state))?;
+        builder.scalar(
+            Some(KeyRef::Field(*state_field)),
+            ValueRef::Text(present_state),
+        )?;
     }
     builder.end()?;
     Ok(builder.finish()?)

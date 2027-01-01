@@ -51,11 +51,12 @@ pub(super) async fn consume(
         let rows = record::item_records(&response, plan.items())?;
         assert_eq!(rows.len(), page.ids.len());
         for (row, id) in rows.iter().zip(&page.ids) {
-            let field = compiled
+            let inner_field = compiled
                 .fields
                 .id(field)
                 .ok_or("target fixture field absent")?;
-            let Some(ValueRef::Text(value)) = record::path_value(row.root(), &[field])? else {
+            let Some(ValueRef::Text(value)) = record::path_value(row.root(), &[inner_field])?
+            else {
                 return Err("target fixture value absent".into());
             };
             target_ids.insert((plan.kind().to_string(), value.to_owned()), id.clone());
@@ -210,8 +211,11 @@ pub(super) async fn consume(
         }
         let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {

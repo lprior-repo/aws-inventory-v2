@@ -49,9 +49,9 @@ fn version_text() -> impl Strategy<Value = String> {
         prop::sample::select(vec!['0', '1', '2', '9', '5', '.', 'x', '-', '+', ' ']),
         0..7,
     );
-    (prefix, body).prop_map(|(prefix, chars)| {
+    (prefix, body).prop_map(|(item_prefix, chars)| {
         let tail: String = chars.into_iter().collect();
-        format!("{prefix}{tail}")
+        format!("{item_prefix}{tail}")
     })
 }
 

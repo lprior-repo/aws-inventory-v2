@@ -207,8 +207,11 @@ async fn exercise(mode: Mode) -> TestResult {
             }
         }
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {
@@ -228,8 +231,8 @@ async fn exercise(mode: Mode) -> TestResult {
         store = crate::test_store::open(&database).await?;
     }
     store.close().await;
-    let store = crate::test_store::open(&database).await?;
-    let resources = crate::test_store::projection_resources(&store, None, 100).await?;
+    let resolved_store = crate::test_store::open(&database).await?;
+    let resources = crate::test_store::projection_resources(&resolved_store, None, 100).await?;
     let servers = resources
         .iter()
         .filter(|resource| resource.key.kind.as_str() == "AWS::Cognito::UserPoolResourceServer")
@@ -247,7 +250,7 @@ async fn exercise(mode: Mode) -> TestResult {
             .into_iter()
             .collect::<BTreeSet<_>>();
         assert_eq!(actual_ids, expected_ids);
-        let edges = crate::test_store::projection_edges(&store, None, 100).await?;
+        let edges = crate::test_store::projection_edges(&resolved_store, None, 100).await?;
         assert_eq!(edges.edges.len(), 2);
         for edge in edges.edges {
             assert_eq!(edge.relation.as_str(), "IN_USER_POOL");
@@ -267,7 +270,7 @@ async fn exercise(mode: Mode) -> TestResult {
             assert_eq!(edge.from.region, region);
             assert_eq!(edge.to.region, region);
         }
-        assert!(store.claim(&sweep, 6, 10_000).await?.is_none());
+        assert!(resolved_store.claim(&sweep, 6, 10_000).await?.is_none());
     } else {
         assert!(rejected);
         assert!(servers.is_empty());
@@ -277,13 +280,13 @@ async fn exercise(mode: Mode) -> TestResult {
             "only the previously committed pools may remain"
         );
         assert!(
-            crate::test_store::projection_edges(&store, None, 100)
+            crate::test_store::projection_edges(&resolved_store, None, 100)
                 .await?
                 .edges
                 .is_empty()
         );
     }
-    store.close().await;
+    resolved_store.close().await;
     database.finish().await?;
     Ok(())
 }

@@ -285,12 +285,12 @@ fn validate(
     path: &str,
     value_type: RowValueType,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let target = if path == "$" {
+    let inner_target = if path == "$" {
         target
     } else {
         super::super::model_path::resolve(service, target, path)?.1
     };
-    let kind = super::super::model_path::kind(service, target)?;
+    let kind = super::super::model_path::kind(service, inner_target)?;
     match (value_type, kind) {
         (RowValueType::String, "string" | "enum")
         | (RowValueType::Boolean, "boolean")

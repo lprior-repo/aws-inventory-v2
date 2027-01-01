@@ -72,11 +72,11 @@ impl Server {
         respond: &impl Fn(&str) -> TestResult<(u16, &'static str)>,
     ) -> TestResult {
         let (socket, _) = self.listener.accept().await?;
-        let mut socket = self.acceptor.accept(socket).await?;
-        let request = read_request(&mut socket).await?;
+        let mut resolved_socket = self.acceptor.accept(socket).await?;
+        let request = read_request(&mut resolved_socket).await?;
         requests.push(request);
         let (status, body) = respond(requests.last().ok_or("missing recorded request")?)?;
-        reply(&mut socket, status, body).await
+        reply(&mut resolved_socket, status, body).await
     }
 
     pub async fn serve_until(
@@ -93,14 +93,14 @@ impl Server {
             let body = bodies
                 .get(requests.len())
                 .ok_or("unexpected comparison request")?;
-            let mut socket = self.acceptor.accept(socket).await?;
-            requests.push(read_request(&mut socket).await?);
+            let mut resolved_socket = self.acceptor.accept(socket).await?;
+            requests.push(read_request(&mut resolved_socket).await?);
             let response = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/x-amz-json-1.1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len(),
             );
-            socket.write_all(response.as_bytes()).await?;
-            socket.shutdown().await?;
+            resolved_socket.write_all(response.as_bytes()).await?;
+            resolved_socket.shutdown().await?;
         }
         Err("comparison test request bound exceeded".into())
     }
@@ -124,7 +124,7 @@ fn content_length(head: &str) -> io::Result<usize> {
         .transpose()
         .map_err(io::Error::other)?;
     match length {
-        Some(length) if length <= 65_536 => Ok(length),
+        Some(present_length) if present_length <= 65_536 => Ok(present_length),
         None => Ok(0),
         Some(_) => Err(io::Error::other("probe test body length oversized")),
     }

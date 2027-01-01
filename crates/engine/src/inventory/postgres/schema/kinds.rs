@@ -34,14 +34,14 @@ async fn create_batch(
     lane: Option<i32>,
 ) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
-    if let Some(lane) = lane {
+    if let Some(present_lane) = lane {
         sqlx::query(
             "SELECT pg_advisory_xact_lock_shared(hashtextextended('inventory.schema_init',0))",
         )
         .execute(&mut *tx)
         .await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext('inventory.schema_kind_lane'), $1)")
-            .bind(lane)
+            .bind(present_lane)
             .execute(&mut *tx)
             .await?;
     } else {
@@ -75,9 +75,9 @@ async fn create_batch(
     schemas
         .iter()
         .try_for_each(|schema| append_reference_indexes(&mut ddl, registry, schema))?;
-    let ddl = ddl.into_sql();
-    if !ddl.as_str().is_empty() {
-        sqlx::raw_sql(ddl).execute(&mut *tx).await?;
+    let inner_ddl = ddl.into_sql();
+    if !inner_ddl.as_str().is_empty() {
+        sqlx::raw_sql(inner_ddl).execute(&mut *tx).await?;
     }
     if !kinds.is_empty() {
         sqlx::query(

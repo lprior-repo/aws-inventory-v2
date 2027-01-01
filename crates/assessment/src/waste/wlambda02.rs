@@ -289,6 +289,7 @@ fn quantities_valid(e: LambdaEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, min_lookback_days),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: LambdaEvidence, min_lookback_days: i128) -> Classification {
     if !quantities_valid(e) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
@@ -789,20 +790,20 @@ mod tests {
             assess_hygiene(e),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let e = LambdaEvidence {
+        let next_e = LambdaEvidence {
             alias_references: Some(-1),
             ..unreferenced_version()
         };
         assert_eq!(
-            assess_version(e),
+            assess_version(next_e),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let e = LambdaEvidence {
+        let pending_evidence = LambdaEvidence {
             version_size_kib: Some(-1),
             ..unreferenced_version()
         };
         assert_eq!(
-            assess_version(e),
+            assess_version(pending_evidence),
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }

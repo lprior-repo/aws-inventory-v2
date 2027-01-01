@@ -112,8 +112,8 @@ impl Scenario {
                 request: &request,
                 wire: &wire,
             })?;
-            let fields = crate::sdk_test_support::production_fields()?;
-            let record = crate::sdk_test_support::record_from_json(&fields, &body)?;
+            let resolved_fields = crate::sdk_test_support::production_fields()?;
+            let record = crate::sdk_test_support::record_from_json(&resolved_fields, &body)?;
             self.apply(
                 &store,
                 lease,
@@ -151,13 +151,19 @@ impl Scenario {
             max_pages: 10,
         };
         let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
-        let response = call::DecodedResponse {
+        let inner_response = call::DecodedResponse {
             http_version: None,
             record: response,
             headers: http::HeaderMap::new(),
         };
         let parts = assembly::prepare(
-            &context, &lease, plan, cursor, response, &request, &ancestry,
+            &context,
+            &lease,
+            plan,
+            cursor,
+            inner_response,
+            &request,
+            &ancestry,
         )
         .await?;
         let done = parts.next.is_none();

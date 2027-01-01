@@ -51,7 +51,7 @@ pub(super) fn read(args: &Args) -> Result<Inputs, HarnessError> {
         )));
     }
     let explanations = match bounded(&args.differences, 1_048_576) {
-        Ok(bytes) => String::from_utf8(bytes).map_err(message)?,
+        Ok(resolved_bytes) => String::from_utf8(resolved_bytes).map_err(message)?,
         Err(HarnessError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(HarnessError::invalid(format!(
                 "Cloud Control differences input not found: {}",
@@ -107,15 +107,15 @@ fn seed_gate(
     let (mut gated, excluded): (BTreeSet<_>, BTreeSet<_>) = seeded
         .into_iter()
         .partition(|kind| cfn.contains(kind.as_str()));
-    let kinds: Vec<_> = gated
+    let next_kinds: Vec<_> = gated
         .extract_if(.., |kind| {
             !targets
                 .iter()
                 .any(|target| target.kind == *kind || target.type_name == *kind)
         })
         .collect();
-    if !kinds.is_empty() {
-        return Err(CloudControlError::UnmappedKinds { kinds }.into());
+    if !next_kinds.is_empty() {
+        return Err(CloudControlError::UnmappedKinds { kinds: next_kinds }.into());
     }
     Ok((gated, excluded))
 }
@@ -169,9 +169,9 @@ fn seeded(args: &Args) -> Result<BTreeSet<String>, HarnessError> {
                 .steps()
                 .iter()
                 .filter(|step| !step.kind.is_empty())
-                .fold(kinds, |mut kinds, step| {
-                    kinds.insert(step.kind.clone());
-                    kinds
+                .fold(kinds, |mut item_kinds, step| {
+                    item_kinds.insert(step.kind.clone());
+                    item_kinds
                 }))
         })
 }
@@ -201,18 +201,18 @@ fn oracle_kinds(text: &str) -> Result<BTreeSet<String>, HarnessError> {
 }
 
 pub(super) fn bounded(path: &Path, limit: u64) -> Result<Vec<u8>, HarnessError> {
-    let limit = usize::try_from(limit).map_err(message)?;
-    crate::files::read_limited(crate::files::regular_input(path)?, limit).map_err(|error| {
-        match error {
-            crate::files::ReadError::Io(error) => HarnessError::Io(error),
+    let converted_limit = usize::try_from(limit).map_err(message)?;
+    crate::files::read_limited(crate::files::regular_input(path)?, converted_limit).map_err(
+        |error| match error {
+            crate::files::ReadError::Io(io_error) => HarnessError::Io(io_error),
             crate::files::ReadError::TooLarge => {
                 HarnessError::invalid("Cloud Control input byte bound exceeded")
             }
             crate::files::ReadError::InvalidBudget => {
                 HarnessError::invalid("Cloud Control input byte bound is not representable")
             }
-        }
-    })
+        },
+    )
 }
 
 fn message(error: impl std::fmt::Display) -> HarnessError {

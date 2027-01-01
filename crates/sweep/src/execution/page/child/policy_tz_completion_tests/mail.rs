@@ -12,7 +12,7 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
         "m-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "m-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
     ];
-    let (scenario, seen) = scenario.drain(&catalog, "workmail", |plan, request, wire, resumed| {
+    let (inner_scenario, seen) = scenario.drain(&catalog, "workmail", |plan, request, wire, resumed| {
         let operation = plan.operation_name();
         let native: Json = serde_json::from_slice(wire.body())?;
         assert_eq!(wire.method(), http::Method::POST);
@@ -92,7 +92,7 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
                 expected.push(correlated(&[org, &local]));
             }
         }
-        scenario
+        inner_scenario
             .assert_ids(&format!("AWS::ApiOnly::{kind}"), expected)
             .await?;
         let parents = organizations
@@ -112,7 +112,7 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
                 })
             })
             .collect();
-        scenario
+        inner_scenario
             .assert_edges(&format!("AWS::ApiOnly::{kind}"), "IN_ORGANIZATION", parents)
             .await?;
     }
@@ -124,10 +124,10 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
             .iter()
             .map(|org| correlated(&[org, id]))
             .collect();
-        scenario
+        inner_scenario
             .assert_ids(&format!("AWS::ApiOnly::{kind}"), expected)
             .await?;
-        scenario
+        inner_scenario
             .assert_edges(
                 &format!("AWS::ApiOnly::{kind}"),
                 "IN_ORGANIZATION",
@@ -150,13 +150,13 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
             ["device-1", "device-2"].map(|device| correlated(&[org, "shared-user", device]))
         })
         .collect();
-    scenario
+    inner_scenario
         .assert_ids(
             "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
             overrides,
         )
         .await?;
-    scenario
+    inner_scenario
         .assert_edges(
             "AWS::ApiOnly::WorkMailMobileDeviceAccessOverride",
             "IN_ORGANIZATION",
@@ -227,11 +227,11 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
                 }
             }
         }
-        scenario
+        inner_scenario
             .assert_ids(&format!("AWS::ApiOnly::{kind}"), expected)
             .await?;
         let source_kind = format!("AWS::ApiOnly::{kind}");
-        scenario
+        inner_scenario
             .assert_edges(&source_kind, "IN_ORGANIZATION", org_edges)
             .await?;
         let relation = match kind {
@@ -239,11 +239,11 @@ async fn given_two_organizations_when_all_safe_mail_metadata_fans_out_then_nativ
             "WorkMailResourceDelegate" => "FOR_RESOURCE",
             _ => "FOR_ENTITY",
         };
-        scenario
+        inner_scenario
             .assert_edges(&source_kind, relation, owner_edges)
             .await?;
         if kind == "WorkMailEntityGroup" {
-            scenario
+            inner_scenario
                 .assert_edges(&source_kind, "IN_GROUP", group_edges)
                 .await?;
         }

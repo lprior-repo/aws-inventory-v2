@@ -71,6 +71,7 @@ verus! {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn miss_count(state: MissState) -> i64 {
     match state {
         MissState::Clear => 0,
@@ -123,6 +124,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == completion_is_new_spec(has_last, last, next),
 ))]
+#[must_use]
 pub fn completion_is_new(has_last: bool, last: u64, next: u64) -> bool {
     next > 0 && (!has_last || last < next)
 }
@@ -132,6 +134,7 @@ pub fn completion_is_new(has_last: bool, last: u64, next: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(next => ensures
     next == next_state_spec(state, relation, observation),
 ))]
+#[must_use]
 pub fn next_state(
     state: MissState,
     relation: SweepRelation,
@@ -154,6 +157,7 @@ pub fn next_state(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == completed_evidence_state_spec(state, evidence),
 ))]
+#[must_use]
 pub fn completed_evidence_state(
     state: MissState,
     evidence: Option<(SweepRelation, ResourceObservation)>,
@@ -169,6 +173,7 @@ pub fn completed_evidence_state(
 #[cfg_attr(inventory_verus, verus_spec(equal => ensures
     equal == (left_generation == right_generation && prefixes_match),
 ))]
+#[must_use]
 pub fn authority_is_comparable(
     left_generation: u64,
     right_generation: u64,

@@ -91,14 +91,14 @@ impl ApiExecutor {
         deadline: Option<Instant>,
         bucket: &Bucket,
     ) -> Result<(), ApiError> {
-        let Some(deadline) = deadline else {
+        let Some(present_deadline) = deadline else {
             return self.ensure_running();
         };
         tokio::select! {
             biased;
             () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
             () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
-            () = sleep_until(deadline) => Ok(()),
+            () = sleep_until(present_deadline) => Ok(()),
         }
     }
 

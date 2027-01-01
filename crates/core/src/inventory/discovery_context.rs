@@ -62,8 +62,8 @@ impl DiscoveryFrame {
         }
         .with_branch(source.2)?;
         let projection = DiscoveryProjection {
-            response: frame.response.clone(),
-            request: frame.request.clone(),
+            response: Arc::clone(&frame.response),
+            request: Arc::clone(&frame.request),
         };
         Ok((frame, projection))
     }
@@ -81,8 +81,8 @@ impl DiscoveryFrame {
             ordinal,
             branch: None,
             selected: projection::project(selected, &plan.selected)?,
-            response: projection.response.clone(),
-            request: projection.request.clone(),
+            response: Arc::clone(&projection.response),
+            request: Arc::clone(&projection.request),
         }
         .with_branch(source.2)
     }
@@ -146,6 +146,7 @@ impl Default for DiscoveryContext {
 }
 
 impl DiscoveryContext {
+    #[must_use]
     pub fn empty() -> Self {
         Self::default()
     }
@@ -161,7 +162,7 @@ impl DiscoveryContext {
         codec::encode(self).map(Record::into_bytes)
     }
 
-    pub fn encoded_len(&self) -> Result<usize, ContextError> {
+    pub const fn encoded_len(&self) -> Result<usize, ContextError> {
         Ok(self.encoded_len)
     }
 
@@ -254,13 +255,13 @@ impl DiscoveryContext {
             }
             current = node.previous.as_deref();
         };
-        let Some(frame) = frame else {
+        let Some(present_frame) = frame else {
             return Ok(None);
         };
         let record = match source {
-            ContextSource::SelectedItem => &frame.selected,
-            ContextSource::Response => &frame.response,
-            ContextSource::Request => &frame.request,
+            ContextSource::SelectedItem => &present_frame.selected,
+            ContextSource::Response => &present_frame.response,
+            ContextSource::Request => &present_frame.request,
         };
         projection::value(record, path)
     }

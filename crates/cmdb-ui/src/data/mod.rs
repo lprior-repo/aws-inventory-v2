@@ -21,6 +21,7 @@ pub struct Row {
 }
 
 impl Row {
+    #[must_use]
     pub fn matches_node(&self, node: &inventory_read::model::GraphNode) -> bool {
         self.account == node.account
             && self.region == node.region
@@ -119,10 +120,12 @@ impl RecordClass {
         }
     }
 
+    #[must_use]
     pub fn is_deployment_scope(self) -> bool {
         matches!(self, Self::Deployed | Self::WithoutBenchmarks)
     }
 
+    #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
             Self::All => "All",
@@ -133,6 +136,7 @@ impl RecordClass {
         }
     }
 
+    #[must_use]
     pub fn includes(
         self,
         disposition: inventory_assessment::evidence::estate::EstateDisposition,
@@ -189,6 +193,7 @@ impl Filter {
         self.tag = self.required_tags.pop();
     }
 
+    #[must_use]
     pub fn initial() -> Self {
         Self {
             class: startup::initial_class(),
@@ -243,12 +248,15 @@ pub enum GraphContext {
     Explored,
 }
 
+#[must_use]
 pub fn graph_display_status(graph: &Graph, error: Option<&str>, context: GraphContext) -> String {
     let mut status = match (context, error) {
-        (GraphContext::Passive { .. }, Some(error)) => format!("Graph offline · {error}"),
-        (GraphContext::Explored, Some(error)) => {
+        (GraphContext::Passive { .. }, Some(present_error)) => {
+            format!("Graph offline · {present_error}")
+        }
+        (GraphContext::Explored, Some(present_error)) => {
             format!(
-                "Expansion failed · {error} · {}",
+                "Expansion failed · {present_error} · {}",
                 graph_summary(graph, context)
             )
         }
@@ -311,25 +319,29 @@ fn graph_summary(graph: &Graph, context: GraphContext) -> String {
         }
     }
     write!(status, " · {count} {edge_label}").unwrap_or_default();
-    for (name, count) in counts {
-        write!(status, " · {name}({count})").unwrap_or_default();
+    for (name, current_count) in counts {
+        write!(status, " · {name}({current_count})").unwrap_or_default();
     }
     status
 }
 
 impl Data {
+    #[must_use]
     pub fn loaded_rows(&self) -> &[Row] {
         &self.rows
     }
 
+    #[must_use]
     pub fn estate(&self) -> &Estate {
         &self.estate
     }
 
+    #[must_use]
     pub fn estate_error(&self) -> Option<&str> {
         self.estate_error.as_deref()
     }
 
+    #[must_use]
     pub fn estate_loaded(&self) -> bool {
         self.estate_loaded
     }
@@ -412,6 +424,7 @@ impl Data {
             .min_by_key(|row| row.kind.starts_with(API_ONLY_KIND_PREFIX))
     }
 
+    #[must_use]
     pub fn has_more(&self) -> bool {
         !self.loading && self.has_more
     }
@@ -441,9 +454,9 @@ impl Data {
         }
         self.more_pending = false;
         self.has_more = has_more;
-        if let Some(error) = error {
+        if let Some(present_error) = error {
             self.set_error(Some(format!(
-                "could not finish loading ({} of {} loaded) · {error} · Refresh to retry",
+                "could not finish loading ({} of {} loaded) · {present_error} · Refresh to retry",
                 self.rows.len(),
                 self.total_matching,
             )));
@@ -467,15 +480,8 @@ impl Data {
                 (Facet::Kind, &row.kind),
             ] {
                 add_option(self.options_mut(facet), value);
-                match self.facet_counts.entry((facet, value.clone())) {
-                    std::collections::hash_map::Entry::Occupied(entry) => {
-                        let count = entry.into_mut();
-                        *count = count.saturating_add(1);
-                    }
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(1);
-                    }
-                }
+                let count = self.facet_counts.entry((facet, value.clone())).or_default();
+                *count = count.saturating_add(1);
             }
         }
     }
@@ -488,6 +494,7 @@ impl Data {
         }
     }
 
+    #[must_use]
     pub fn facet_count(&self, facet: Facet, value: &str) -> Option<u64> {
         self.facet_counts.get(&(facet, value.to_owned())).copied()
     }
@@ -500,10 +507,12 @@ impl Data {
         self.counts = None;
     }
 
+    #[must_use]
     pub fn counts(&self) -> Option<&Counts> {
         self.counts.as_ref()
     }
 
+    #[must_use]
     pub fn is_loading(&self) -> bool {
         self.loading
     }
@@ -516,6 +525,7 @@ impl Data {
         self.error = error;
     }
 
+    #[must_use]
     pub fn inventory_error(&self) -> Option<&str> {
         if self.loading || self.more_pending {
             None
@@ -524,6 +534,7 @@ impl Data {
         }
     }
 
+    #[must_use]
     pub fn unavailable_reason(&self) -> Option<&str> {
         self.inventory_error().or_else(|| {
             self.estate_error().filter(|_| {
@@ -535,6 +546,7 @@ impl Data {
         })
     }
 
+    #[must_use]
     pub fn empty_inventory_unavailable(&self) -> bool {
         self.counts.is_none() || self.unavailable_reason().is_some()
     }
@@ -555,8 +567,8 @@ impl Data {
         };
         if node.record_bytes.is_some() {
             self.selected = Some(node.clone());
-        } else if let Some(selected) = self.selected.as_ref().filter(|_| selected_loaded) {
-            *node = selected.clone();
+        } else if let Some(present_selected) = self.selected.as_ref().filter(|_| selected_loaded) {
+            *node = present_selected.clone();
         }
     }
 
@@ -564,18 +576,22 @@ impl Data {
         self.graph_error = error;
     }
 
+    #[must_use]
     pub fn visible_row(&self, index: usize) -> Option<&Row> {
         self.rows.get(index)
     }
 
+    #[must_use]
     pub fn visible_len(&self) -> usize {
         self.rows.len()
     }
 
+    #[must_use]
     pub fn total_len(&self) -> Option<u64> {
         self.counts.as_ref().map(|counts| counts.resources)
     }
 
+    #[must_use]
     pub fn selected_row(&self) -> Option<&Row> {
         self.selected.as_ref()
     }
@@ -588,6 +604,7 @@ impl Data {
         self.select_row(row)
     }
 
+    #[must_use]
     pub fn row_for_key(&self, key: &str) -> Option<&Row> {
         self.rows
             .iter()
@@ -595,6 +612,7 @@ impl Data {
             .find(|row| row.key == key)
     }
 
+    #[must_use]
     pub fn row_for_node(&self, node: &inventory_read::model::GraphNode) -> Option<&Row> {
         self.rows
             .iter()
@@ -660,6 +678,7 @@ impl Data {
         changed
     }
 
+    #[must_use]
     pub fn filter(&self) -> &Filter {
         &self.filter
     }
@@ -698,6 +717,7 @@ impl Data {
         self.filter.tag = value;
     }
 
+    #[must_use]
     pub fn graph_status(&self) -> String {
         graph_display_status(
             &self.graph,
@@ -708,10 +728,12 @@ impl Data {
         )
     }
 
+    #[must_use]
     pub fn visual_graph(&self) -> Graph {
         self.visual_graph_ref().into_owned()
     }
 
+    #[must_use]
     pub fn visual_graph_ref(&self) -> std::borrow::Cow<'_, Graph> {
         let mut graph = std::borrow::Cow::Borrowed(&self.graph);
         if let Some(selected) = self
@@ -724,6 +746,7 @@ impl Data {
         graph
     }
 
+    #[must_use]
     pub fn visual_node_count(&self) -> usize {
         self.graph.nodes.len().saturating_add(usize::from(
             self.selected.as_ref().is_some_and(|selected| {
@@ -732,6 +755,7 @@ impl Data {
         ))
     }
 
+    #[must_use]
     pub fn summary(&self) -> String {
         if self.loading {
             return "Inventory counts loading…".to_owned();
@@ -751,48 +775,16 @@ impl Data {
         )
     }
 
+    #[must_use]
     pub fn status_line(&self) -> String {
         if self.loading {
             return "Loading inventory…".to_owned();
         }
         if let Some(error) = self.inventory_error() {
-            if self.estate_loaded {
-                if self.estate.nodes.is_empty()
-                    && self.estate.excluded == 0
-                    && self.estate.unclassified == 0
-                    && self.estate.unreadable == 0
-                    && let Some(estate_error) = &self.estate_error
-                {
-                    if error == estate_error {
-                        return format!("Database error · {error}");
-                    }
-                    return format!("Database error · {error} · {estate_error}");
-                }
-                return format!(
-                    "Database error · {error} · Last loaded snapshot: {} map entries · {} · {} unknown · {} unreadable",
-                    grouped(u64::try_from(self.estate.nodes.len()).unwrap_or(u64::MAX)),
-                    additional_records(self.estate.excluded),
-                    grouped(self.estate.unclassified),
-                    grouped(self.estate.unreadable),
-                );
-            }
-            return format!("Database error · {error}");
+            return self.database_error_status(error);
         }
         if let Some(error) = self.unavailable_reason() {
-            if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
-                let mut message = format!(
-                    "{error} · {} unknown · {} unreadable",
-                    grouped(self.estate.unclassified),
-                    grouped(self.estate.unreadable),
-                );
-                append_additional_records(&mut message, self.estate.excluded);
-                return message;
-            }
-            let mut message = error.to_owned();
-            if self.estate_loaded {
-                append_additional_records(&mut message, self.estate.excluded);
-            }
-            return message;
+            return self.unavailable_status(error);
         }
         let Some(counts) = self.counts.as_ref() else {
             return "Inventory counts unavailable".to_owned();
@@ -845,6 +837,48 @@ impl Data {
         line
     }
 
+    fn database_error_status(&self, error: &str) -> String {
+        if !self.estate_loaded {
+            return format!("Database error · {error}");
+        }
+        if self.estate.nodes.is_empty()
+            && self.estate.excluded == 0
+            && self.estate.unclassified == 0
+            && self.estate.unreadable == 0
+            && let Some(estate_error) = &self.estate_error
+        {
+            if error == estate_error {
+                return format!("Database error · {error}");
+            }
+            return format!("Database error · {error} · {estate_error}");
+        }
+        format!(
+            "Database error · {error} · Last loaded snapshot: {} map entries · {} · {} unknown · {} unreadable",
+            grouped(u64::try_from(self.estate.nodes.len()).unwrap_or(u64::MAX)),
+            additional_records(self.estate.excluded),
+            grouped(self.estate.unclassified),
+            grouped(self.estate.unreadable),
+        )
+    }
+
+    fn unavailable_status(&self, error: &str) -> String {
+        if self.estate_loaded && (self.estate.unclassified > 0 || self.estate.unreadable > 0) {
+            let mut message = format!(
+                "{error} · {} unknown · {} unreadable",
+                grouped(self.estate.unclassified),
+                grouped(self.estate.unreadable),
+            );
+            append_additional_records(&mut message, self.estate.excluded);
+            return message;
+        }
+        let mut message = error.to_owned();
+        if self.estate_loaded {
+            append_additional_records(&mut message, self.estate.excluded);
+        }
+        message
+    }
+
+    #[must_use]
     pub fn options(&self, facet: Facet) -> Vec<String> {
         self.options_ref(facet).to_vec()
     }
@@ -858,6 +892,7 @@ impl Data {
     }
 }
 
+#[must_use]
 pub fn additional_records(count: u64) -> String {
     crate::naming::counted(count, "metadata record", "metadata records")
 }

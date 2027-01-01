@@ -268,9 +268,9 @@ async fn read_request(socket: &mut TcpStream) -> Result<(String, String), String
         let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") else {
             continue;
         };
-        let end = end.checked_add(4).ok_or("header offset overflow")?;
+        let resolved_end = end.checked_add(4).ok_or("header offset overflow")?;
         let (header_bytes, body_bytes) = bytes
-            .split_at_checked(end)
+            .split_at_checked(resolved_end)
             .ok_or("request header exceeds buffer")?;
         let headers = std::str::from_utf8(header_bytes).map_err(|error| error.to_string())?;
         let length = request_header(headers, "content-length")?

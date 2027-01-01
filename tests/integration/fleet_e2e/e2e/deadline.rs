@@ -55,14 +55,14 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     );
     assertions::sql_state_with_buckets(session, Image::Changed, 0).await?;
     artifacts::exports(session, &directory, &report, Image::Changed).await?;
-    let checkpoint = assertions::checkpoint(session).await?;
+    let resolved_checkpoint = assertions::checkpoint(session).await?;
     ensure!(
-        checkpoint.0 == before.0
-            && checkpoint.1 == before.1
-            && checkpoint.2 == 0
-            && checkpoint.3 > before.3
-            && checkpoint.4 == 0
-            && checkpoint.5 == 0,
+        resolved_checkpoint.0 == before.0
+            && resolved_checkpoint.1 == before.1
+            && resolved_checkpoint.2 == 0
+            && resolved_checkpoint.3 > before.3
+            && resolved_checkpoint.4 == 0
+            && resolved_checkpoint.5 == 0,
         "deadline lost or falsely completed durable cursor"
     );
     ensure!(
@@ -73,22 +73,22 @@ async fn exercise(session: &mut Session, script: &Script) -> Result<()> {
     script.release();
     script.set_phase(Phase::Recovered)?;
     parallel_budget(session, 40)?;
-    let directory = session.fixture.root.path().join("deadline-recovered-e2e");
-    let (output, _) = run(session, &directory).await?;
+    let next_directory = session.fixture.root.path().join("deadline-recovered-e2e");
+    let (resolved_output, _) = run(session, &next_directory).await?;
     ensure!(
-        output.status.code() == Some(0),
+        resolved_output.status.code() == Some(0),
         "deadline recovery failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        String::from_utf8_lossy(&resolved_output.stderr)
     );
-    let report = artifacts::receipt(&directory, &output).await?;
-    artifacts::status(&report, "complete", 2, true, true, true)?;
+    let resolved_report = artifacts::receipt(&next_directory, &resolved_output).await?;
+    artifacts::status(&resolved_report, "complete", 2, true, true, true)?;
     let sweeps = assertions::settled(session, true).await?;
     ensure!(
-        sweeps.first() == Some(&checkpoint.0),
+        sweeps.first() == Some(&resolved_checkpoint.0),
         "deadline recovery restarted interrupted sweep"
     );
     assertions::exact_resume(script)?;
-    artifacts::exports(session, &directory, &report, Image::Changed).await?;
+    artifacts::exports(session, &next_directory, &resolved_report, Image::Changed).await?;
     Ok(())
 }
 

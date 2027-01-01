@@ -17,6 +17,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnderusedIo2Iops => "ebs.underused_io2_iops",

@@ -53,6 +53,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (billed_bytes > 0),))]
 #[cfg_attr(inventory_verus, allow(dead_code))]
+#[must_use]
 pub fn has_positive_billed_bytes(billed_bytes: u64) -> bool {
     billed_bytes > 0
 }
@@ -60,6 +61,7 @@ pub fn has_positive_billed_bytes(billed_bytes: u64) -> bool {
 #[cfg_attr(flux, flux::sig(fn(exemption: bool, security_or_audit: bool) -> bool{result: result == (exemption || security_or_audit)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (exemption || security_or_audit),))]
+#[must_use]
 pub fn is_excluded(exemption: bool, security_or_audit: bool) -> bool {
     exemption || security_or_audit
 }
@@ -73,6 +75,7 @@ pub fn is_excluded(exemption: bool, security_or_audit: bool) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == daily_window_matches_policy_spec(day_count, expected_days, dates_contiguous, last_day_matches),
 ))]
+#[must_use]
 pub fn daily_window_matches_policy(
     day_count: usize,
     expected_days: usize,
@@ -90,6 +93,7 @@ pub fn daily_window_matches_policy(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == stale_storage_qualifies_spec(stored_bytes, daily_window_is_zero),
 ))]
+#[must_use]
 pub fn stale_storage_qualifies(stored_bytes: u64, daily_window_is_zero: bool) -> bool {
     stored_bytes > 0 && daily_window_is_zero
 }
@@ -156,6 +160,7 @@ verus! {
         window_end,
     ),
 ))]
+#[must_use]
 pub fn daily_observations_are_zero(
     observations: &[DailyIncomingObservation],
     window_end: i64,

@@ -72,14 +72,14 @@ fn resolve_service_path(
         let member = shape
             .members()?
             .try_fold(None, |found, candidate| {
-                let candidate = candidate?;
-                if candidate.id != id {
+                let resolved_candidate = candidate?;
+                if resolved_candidate.id != id {
                     return Ok(found);
                 }
-                if found.is_some() || candidate.name()? != field.name {
+                if found.is_some() || resolved_candidate.name()? != field.name {
                     return Err(ProjectionError::MappingUnavailable);
                 }
-                Ok(Some(candidate))
+                Ok(Some(resolved_candidate))
             })?
             .ok_or(ProjectionError::MappingUnavailable)?;
         target = member.target;

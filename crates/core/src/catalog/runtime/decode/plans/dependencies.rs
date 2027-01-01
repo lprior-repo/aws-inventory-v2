@@ -49,7 +49,7 @@ impl CallablePlan<'_> {
             (IdentityPlan::Arn(path), IdentityPlan::Arn(_)) => {
                 bound(path)
                     || (self.identity() == parent.identity()
-                        && (name.is_some_and(|name| bound(&name.path))
+                        && (name.is_some_and(|item_name| bound(&item_name.path))
                             || self.bound_resource_name(parent)))
             }
             (IdentityPlan::Template(parts), IdentityPlan::Arn(_)) => {
@@ -59,7 +59,10 @@ impl CallablePlan<'_> {
                         .any(|part| matches!(part, IdentityPart::Field(_)))
                     && parts.iter().all(|part| match part {
                         IdentityPart::Field(path) => bound(path),
-                        _ => true,
+                        IdentityPart::Literal(_)
+                        | IdentityPart::Partition
+                        | IdentityPart::Account
+                        | IdentityPart::Region => true,
                     })
             }
             _ => false,
@@ -103,21 +106,55 @@ impl CallablePlan<'_> {
                     .and_then(|target| super::tags::target_kind(self.service(), target).ok())
                     == Some("structure")
             }
-            _ => false,
+            ItemPlan::Select { .. } | ItemPlan::Nested { .. } => false,
         }
     }
 }
 
-pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
-    let mut indices = std::collections::HashMap::new();
-    indices
-        .try_reserve(plans.len())
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for (index, plan) in plans.iter().enumerate() {
-        indices
-            .entry((plan.service_name(), plan.operation_name()))
-            .or_insert(index);
+type OperationKey<'a> = (&'a str, &'a str);
+
+pub(super) struct PlanIndex<'a>(Vec<(OperationKey<'a>, usize)>);
+
+impl<'a> PlanIndex<'a> {
+    fn new(
+        keys: impl ExactSizeIterator<Item = OperationKey<'a>>,
+    ) -> Result<Self, RuntimeCatalogError> {
+        let mut entries = Vec::new();
+        entries
+            .try_reserve_exact(keys.len())
+            .map_err(|_| RuntimeCatalogError::Bounds)?;
+        entries.extend(keys.enumerate().map(|(index, key)| (key, index)));
+        entries.sort_unstable();
+        entries.dedup_by_key(|(key, _)| *key);
+        Ok(Self(entries))
     }
+
+    pub(super) fn get(&self, service: &str, operation: &str) -> Option<usize> {
+        let position = self
+            .0
+            .binary_search_by(|(candidate, _)| candidate.cmp(&(service, operation)))
+            .ok()?;
+        self.0.get(position).map(|(_, index)| *index)
+    }
+}
+
+#[test]
+fn plan_index_preserves_first_match_and_service_boundary() -> Result<(), RuntimeCatalogError> {
+    let keys = [("b", "get"), ("a", "list"), ("a", "get"), ("b", "get")];
+    let index = PlanIndex::new(keys.into_iter())?;
+    assert_eq!(index.get("a", "get"), Some(2));
+    assert_eq!(index.get("b", "get"), Some(0));
+    assert_eq!(index.get("b", "list"), None);
+    assert_eq!(PlanIndex::new(std::iter::empty())?.get("a", "get"), None);
+    Ok(())
+}
+
+pub(super) fn validate(plans: &mut [CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {
+    let indices = PlanIndex::new(
+        plans
+            .iter()
+            .map(|plan| (plan.service_name(), plan.operation_name())),
+    )?;
     let tag_updates = super::tag_endpoint::validate_parents(plans, &indices)?;
     super::routing::validate_plans(plans, &indices)?;
     super::context::validate(plans, &indices)?;
@@ -234,15 +271,16 @@ fn own_context<'a>(
     owner: (&str, &str),
     field: &'a IdentityFieldPlan,
 ) -> Option<(ContextSource, &'a [FieldId])> {
-    match field {
-        IdentityFieldPlan::Context {
-            service,
-            operation,
-            source,
-            path,
-        } if (service.as_ref(), operation.as_ref()) == owner => Some((*source, path)),
-        _ => None,
-    }
+    let IdentityFieldPlan::Context {
+        service,
+        operation,
+        source,
+        path,
+    } = field
+    else {
+        return None;
+    };
+    ((service.as_ref(), operation.as_ref()) == owner).then_some((*source, path))
 }
 
 fn echoes_key(detail: &CallablePlan<'_>, parent: &CallablePlan<'_>) -> bool {
@@ -275,6 +313,21 @@ fn echoes(
     })
 }
 
+fn arn_template(parts: &[IdentityPart]) -> bool {
+    matches!(parts.first(), Some(IdentityPart::Literal(prefix)) if prefix.starts_with("arn:"))
+        && parts
+            .iter()
+            .map(|part| match part {
+                IdentityPart::Literal(value) => value.bytes().filter(|byte| *byte == b':').count(),
+                IdentityPart::Field(_)
+                | IdentityPart::Partition
+                | IdentityPart::Account
+                | IdentityPart::Region => 0,
+            })
+            .sum::<usize>()
+            >= 5
+}
+
 fn arn_domains(left: &super::IdentityPlan, right: &super::IdentityPlan) -> bool {
     arn_domain(left)
         && arn_domain(right)
@@ -285,8 +338,13 @@ fn arn_domains(left: &super::IdentityPlan, right: &super::IdentityPlan) -> bool 
 
 fn sentinels(identity: &super::IdentityPlan) -> impl Iterator<Item = &IdentityBranchPlan> {
     let branches: &[IdentityBranchPlan] = match identity {
-        super::IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => branches,
-        _ => &[],
+        IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => branches,
+        IdentityPlan::Choice(IdentityChoicePlan::PreferArn { .. })
+        | IdentityPlan::Arn(_)
+        | IdentityPlan::Key(_)
+        | IdentityPlan::Template(_)
+        | IdentityPlan::MapArn { .. }
+        | IdentityPlan::CorrelatedKey(_) => &[],
     };
     branches.iter().filter(|branch| !leaf_arn(&branch.identity))
 }
@@ -294,19 +352,7 @@ fn sentinels(identity: &super::IdentityPlan) -> impl Iterator<Item = &IdentityBr
 fn arn_domain(identity: &super::IdentityPlan) -> bool {
     match identity {
         super::IdentityPlan::Arn(_) => true,
-        super::IdentityPlan::Template(parts) => {
-            matches!(parts.first(), Some(super::IdentityPart::Literal(prefix)) if prefix.starts_with("arn:"))
-                && parts
-                    .iter()
-                    .filter_map(|part| match part {
-                        super::IdentityPart::Literal(value) => {
-                            Some(value.bytes().filter(|byte| *byte == b':').count())
-                        }
-                        _ => None,
-                    })
-                    .sum::<usize>()
-                    >= 5
-        }
+        IdentityPlan::Template(parts) => arn_template(parts),
         super::IdentityPlan::MapArn { .. } => true,
         super::IdentityPlan::Choice(IdentityChoicePlan::PreferArn { fallback, .. }) => {
             leaf_arn(fallback)
@@ -328,27 +374,17 @@ fn arn_sentinel(branch: &IdentityBranchPlan, branches: &[IdentityBranchPlan]) ->
     };
     branches.iter().any(|other| match &other.identity {
         IdentityLeafPlan::Arn(arn) | IdentityLeafPlan::OwnedArn { path: arn, .. } => arn == path,
-        _ => false,
+        IdentityLeafPlan::Template(_) | IdentityLeafPlan::Key(_) | IdentityLeafPlan::Fields(_) => {
+            false
+        }
     })
 }
 
 fn leaf_arn(identity: &IdentityLeafPlan) -> bool {
     match identity {
         IdentityLeafPlan::Arn(_) | IdentityLeafPlan::OwnedArn { .. } => true,
-        IdentityLeafPlan::Template(parts) => {
-            matches!(parts.first(), Some(super::IdentityPart::Literal(prefix)) if prefix.starts_with("arn:"))
-                && parts
-                    .iter()
-                    .filter_map(|part| match part {
-                        super::IdentityPart::Literal(value) => {
-                            Some(value.bytes().filter(|byte| *byte == b':').count())
-                        }
-                        _ => None,
-                    })
-                    .sum::<usize>()
-                    >= 5
-        }
-        _ => false,
+        IdentityLeafPlan::Template(parts) => arn_template(parts),
+        IdentityLeafPlan::Key(_) | IdentityLeafPlan::Fields(_) => false,
     }
 }
 

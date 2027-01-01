@@ -141,17 +141,17 @@ impl HttpConnector for Connector {
                         "wire contract request body was not buffered",
                     )))
                 })?;
-            let mut state = state.lock().map_err(|_| {
+            let mut state_guard = state.lock().map_err(|_| {
                 ConnectorError::user(Box::new(io::Error::other("wire fixture state poisoned")))
             })?;
-            state.request = Some(CapturedRequest {
+            state_guard.request = Some(CapturedRequest {
                 method,
                 uri,
                 headers,
                 body,
             });
-            let fixture = state.fixture.clone();
-            drop(state);
+            let fixture = state_guard.fixture.clone();
+            drop(state_guard);
             let status = SmithyStatusCode::try_from(fixture.status)
                 .map_err(|error| ConnectorError::user(Box::new(error)))?;
             let mut response = HttpResponse::new(status, SdkBody::from(fixture.body));
@@ -227,9 +227,9 @@ fn member_definition(
         .ok_or("catalog shape index was invalid")?
         .members()?
         .try_fold(None, |found, candidate| -> TestResult<_> {
-            let candidate = candidate?;
-            Ok(if candidate.name()? == name {
-                Some((candidate.id, candidate.target))
+            let resolved_candidate = candidate?;
+            Ok(if resolved_candidate.name()? == name {
+                Some((resolved_candidate.id, resolved_candidate.target))
             } else {
                 found
             })
@@ -266,9 +266,9 @@ async fn list_buckets_uses_the_decoded_continuation_token_for_the_next_request()
     let operation = s3
         .operations()?
         .try_fold(None, |found, candidate| -> TestResult<_> {
-            let candidate = candidate?;
-            Ok(if candidate.name()? == "ListBuckets" {
-                Some(candidate)
+            let resolved_candidate = candidate?;
+            Ok(if resolved_candidate.name()? == "ListBuckets" {
+                Some(resolved_candidate)
             } else {
                 found
             })
@@ -311,7 +311,7 @@ async fn list_buckets_uses_the_decoded_continuation_token_for_the_next_request()
         .root()
         .get_field(output_token)?
         .ok_or("ListBuckets omitted its continuation token")?;
-    let ValueRef::Text(token) = token else {
+    let ValueRef::Text(text_token) = token else {
         return Err("ListBuckets continuation token was not text".into());
     };
     let first_request = replay.take_request()?;
@@ -331,7 +331,7 @@ async fn list_buckets_uses_the_decoded_continuation_token_for_the_next_request()
         )?,
         "s3",
         "ListBuckets",
-        Value::Map([(Key::Field(input_token), Value::Text(token.to_owned()))].into()),
+        Value::Map([(Key::Field(input_token), Value::Text(text_token.to_owned()))].into()),
     )
     .await?;
     if second.record.root().get_field(output_token)?.is_some() {
@@ -370,9 +370,9 @@ async fn organizations_member_exclusion_removes_name_but_retains_account_identit
     let operation = organizations
         .operations()?
         .try_fold(None, |found, candidate| -> TestResult<_> {
-            let candidate = candidate?;
-            Ok(if candidate.name()? == "ListAccounts" {
-                Some(candidate)
+            let resolved_candidate = candidate?;
+            Ok(if resolved_candidate.name()? == "ListAccounts" {
+                Some(resolved_candidate)
             } else {
                 found
             })
@@ -417,21 +417,21 @@ async fn organizations_member_exclusion_removes_name_but_retains_account_identit
         .root()
         .get_field(accounts_field)?
         .ok_or("Organizations response omitted Accounts")?;
-    let ValueRef::List(accounts) = accounts else {
+    let ValueRef::List(list_accounts) = accounts else {
         return Err("Organizations Accounts was not a list".into());
     };
-    let account = accounts
+    let account = list_accounts
         .iter()?
         .next()
         .transpose()?
         .ok_or("Organizations fixture account missing")?;
-    let ValueRef::Map(account) = account else {
+    let ValueRef::Map(map_account) = account else {
         return Err("Organizations account was not a structure".into());
     };
     if !matches!(
-        account.get_field(id_field)?,
+        map_account.get_field(id_field)?,
         Some(ValueRef::Text("123456789012"))
-    ) || account.get_field(name_field)?.is_some()
+    ) || map_account.get_field(name_field)?.is_some()
     {
         return Err(
             "member exclusion removed identity or retained the excluded account name".into(),
@@ -491,9 +491,9 @@ async fn virtual_mfa_secrets_are_not_persisted_in_inventory_records() -> TestRes
     let operation = iam
         .operations()?
         .try_fold(None, |found, candidate| -> TestResult<_> {
-            let candidate = candidate?;
-            Ok(if candidate.name()? == "ListVirtualMFADevices" {
-                Some(candidate)
+            let resolved_candidate = candidate?;
+            Ok(if resolved_candidate.name()? == "ListVirtualMFADevices" {
+                Some(resolved_candidate)
             } else {
                 found
             })
@@ -543,19 +543,19 @@ async fn virtual_mfa_secrets_are_not_persisted_in_inventory_records() -> TestRes
         .root()
         .get_field(devices_field)?
         .ok_or("IAM response omitted VirtualMFADevices")?;
-    let ValueRef::List(devices) = devices else {
+    let ValueRef::List(list_devices) = devices else {
         return Err("VirtualMFADevices response was not a list".into());
     };
-    let device = devices
+    let device = list_devices
         .iter()?
         .next()
         .transpose()?
         .ok_or("IAM fixture device was not decoded")?;
-    let ValueRef::Map(device) = device else {
+    let ValueRef::Map(map_device) = device else {
         return Err("IAM device was not a structure".into());
     };
     if !matches!(
-        device.get_field(serial_field)?,
+        map_device.get_field(serial_field)?,
         Some(ValueRef::Text(
             "arn:aws:iam::123456789012:mfa/fixture-user-a"
         ))
@@ -588,9 +588,9 @@ async fn resource_explorer_decodes_iso8601_timestamp_offsets() -> TestResult {
     let operation = resource_explorer
         .operations()?
         .try_fold(None, |found, candidate| -> TestResult<_> {
-            let candidate = candidate?;
-            Ok(if candidate.name()? == "GetIndex" {
-                Some(candidate)
+            let resolved_candidate = candidate?;
+            Ok(if resolved_candidate.name()? == "GetIndex" {
+                Some(resolved_candidate)
             } else {
                 found
             })
@@ -630,16 +630,16 @@ async fn resource_explorer_decodes_iso8601_timestamp_offsets() -> TestResult {
         .root()
         .get_field(updated_field)?
         .ok_or("GetIndex omitted LastUpdatedAt")?;
-    let ValueRef::Time(created) = created else {
+    let ValueRef::Time(time_created) = created else {
         return Err("GetIndex CreatedAt was not decoded as a timestamp".into());
     };
-    let ValueRef::Time(updated) = updated else {
+    let ValueRef::Time(time_updated) = updated else {
         return Err("GetIndex LastUpdatedAt was not decoded as a timestamp".into());
     };
-    if created.seconds() != 1_704_164_645
-        || created.nanoseconds() != 6_000_000
-        || updated.seconds() != 1_704_164_646
-        || updated.nanoseconds() != 7_000_000
+    if time_created.seconds() != 1_704_164_645
+        || time_created.nanoseconds() != 6_000_000
+        || time_updated.seconds() != 1_704_164_646
+        || time_updated.nanoseconds() != 7_000_000
     {
         return Err("Resource Explorer timestamps did not preserve their UTC instants".into());
     }

@@ -34,7 +34,7 @@ pub(crate) async fn commit<B: Backend>(
         stats::add(&shared.counters.singletons, 1);
     }
     let result = Box::pin(backend.commit(std::mem::take(&mut batch.items))).await;
-    let result = match result {
+    let inner_result = match result {
         Ok(results) => Ok(results),
         Err(failure) => {
             let (items, error) = failure.into_parts();
@@ -42,14 +42,16 @@ pub(crate) async fn commit<B: Backend>(
             Err(error)
         }
     };
-    match result {
+    match inner_result {
         Ok(results)
             if results.len() == batch.deliveries.len()
                 && batch
                     .deliveries
                     .iter()
                     .zip(&results)
-                    .all(|(delivery, result)| matches_kind(delivery.kind(), result)) =>
+                    .all(|(delivery, matched_result)| {
+                        matches_kind(delivery.kind(), matched_result)
+                    }) =>
         {
             stats::add(&shared.counters.batches, 1);
             success(batch, results, shared);
@@ -122,7 +124,7 @@ async fn isolate_one<B: Backend>(
     stats::add(&shared.counters.singletons, 1);
     let kind = delivery.kind();
     let result = Box::pin(backend.commit(vec![item])).await;
-    let result = match result {
+    let inner_result = match result {
         Ok(results) => Ok(results),
         Err(failure) => {
             let (items, error) = failure.into_parts();
@@ -130,17 +132,17 @@ async fn isolate_one<B: Backend>(
             Err(error)
         }
     };
-    match result {
+    match inner_result {
         Ok(mut results)
             if results.len() == 1
                 && results
                     .first()
-                    .is_some_and(|result| matches_kind(kind, result)) =>
+                    .is_some_and(|matched_result| matches_kind(kind, matched_result)) =>
         {
-            if let Some(result) = results.pop() {
+            if let Some(present_result) = results.pop() {
                 stats::add(&shared.counters.batches, 1);
                 stats::add(&shared.counters.outcomes(kind).committed, 1);
-                delivery.send(Ok(result), &shared.counters);
+                delivery.send(Ok(present_result), &shared.counters);
             }
             Ok(())
         }
@@ -174,7 +176,9 @@ fn matches_kind(kind: Kind, result: &WorkCommitResult) -> bool {
 
 fn report(error: &StoreError, pages: usize) {
     let code = match error {
-        StoreError::Postgres(error) => error.as_database_error().and_then(|error| error.code()),
+        StoreError::Postgres(postgres_error) => postgres_error
+            .as_database_error()
+            .and_then(|pg_error| pg_error.code()),
         _ => None,
     };
     tracing::warn!(

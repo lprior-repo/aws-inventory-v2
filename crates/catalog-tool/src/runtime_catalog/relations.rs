@@ -299,7 +299,7 @@ fn optional_path(
 ) -> Result<Value, RuntimeCatalogCompileError> {
     value.map_or_else(
         || Ok(Value::List(Vec::new())),
-        |value| value_path(services, value),
+        |item_value| value_path(services, item_value),
     )
 }
 
@@ -308,7 +308,7 @@ pub(super) fn value_path(
     value: &ReviewedValuePath,
 ) -> Result<Value, RuntimeCatalogCompileError> {
     match value {
-        ReviewedValuePath::Fields(value) => path(services, value),
+        ReviewedValuePath::Fields(fields_value) => path(services, fields_value),
         ReviewedValuePath::RootText => Ok(Value::List(Vec::new())),
     }
 }

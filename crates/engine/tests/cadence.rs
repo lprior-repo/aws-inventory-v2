@@ -88,7 +88,7 @@ impl Sim {
             .into_iter()
             .filter_map(|event| match event {
                 Event::Start { profile, at } => Some((profile, at)),
-                _ => None,
+                Event::End { .. } | Event::Sleep { .. } => None,
             })
             .collect()
     }
@@ -415,8 +415,8 @@ async fn given_a_killed_run_when_restarted_then_the_owner_resumes_and_nothing_is
         now: Cell::new(0),
         passes_wanted: Cell::new(1),
     };
-    let report = serve(&second, ms(100), 3).await?;
-    assert_eq!(report.not_owner, 1);
+    let resolved_report = serve(&second, ms(100), 3).await?;
+    assert_eq!(resolved_report.not_owner, 1);
     assert_eq!(*store.sweeps_completed.borrow(), vec![0, 1, 2, 0]);
 
     let executed = store.executed.borrow();

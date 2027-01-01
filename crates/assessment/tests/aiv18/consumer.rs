@@ -89,11 +89,11 @@ fn checked_panel(document: &str) -> Result<&str, Box<dyn Error>> {
     let panel_end = document_tail
         .find("</section>")
         .ok_or("path section close is missing")?;
-    let panel_end = panel_end
+    let inner_panel_end = panel_end
         .checked_add("</section>\n".len())
         .ok_or("path section end overflowed")?;
     Ok(document_tail
-        .get(..panel_end)
+        .get(..inner_panel_end)
         .ok_or("path section range is invalid")?)
 }
 

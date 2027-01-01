@@ -96,8 +96,39 @@ pub(super) fn push_line(lines: &mut Vec<String>, line: &str) -> Result<(), PdfEr
 }
 
 pub(super) fn push_wrapped(lines: &mut Vec<String>, text: &str) -> Result<(), PdfError> {
-    let text = pdf_text_bounded(text, "line", MAX_PDF_LINE_INPUT_BYTES)?;
-    push_wrapped_normalized(lines, &text, "")
+    let resolved_text = pdf_text_bounded(text, "line", MAX_PDF_LINE_INPUT_BYTES)?;
+    push_wrapped_normalized(lines, &resolved_text, "")
+}
+
+pub(super) fn push_appendix_line(lines: &mut Vec<String>, text: &str) -> Result<(), PdfError> {
+    const MARKER: &str = r"\u{0020}";
+    const EXTRA_BYTES: usize = MARKER.len() - 1;
+    let normalized = pdf_text_bounded(text, "line", MAX_PDF_LINE_INPUT_BYTES)?;
+    let body = normalized.trim_matches(' ');
+    let repeats = body
+        .as_bytes()
+        .windows(2)
+        .filter(|pair| *pair == b"  ")
+        .count();
+    if repeats == 0 {
+        return push_wrapped_normalized(lines, body, "");
+    }
+    let length = repeats
+        .checked_mul(EXTRA_BYTES)
+        .and_then(|extra| body.len().checked_add(extra))
+        .ok_or(PdfError::TooManyBytes)?;
+    let mut marked = String::new();
+    marked.try_reserve_exact(length)?;
+    let mut after_space = false;
+    for character in body.chars() {
+        if after_space && character == ' ' {
+            marked.push_str(MARKER);
+        } else {
+            marked.push(character);
+        }
+        after_space = character == ' ';
+    }
+    push_wrapped_normalized(lines, &marked, "")
 }
 
 // Composed rows already contain display escapes from their individual fields.
@@ -181,20 +212,24 @@ fn push_long_word(
     let mut available = line_width(current)
         .and_then(|width| LINE_WIDTH_UNITS.checked_sub(width))
         .ok_or(PdfError::TooManyBytes)?;
-    while !word.is_empty() {
+    if word.is_empty() {
+        return Ok(());
+    }
+    for _ in 0..=word.len() {
         let (part, rest) = split_normalized(word, available, line_width)?;
         if part.is_empty() && current.is_empty() {
             return Err(PdfError::InvalidDocument);
         }
         current.try_reserve(part.len())?;
         current.push_str(part);
-        if !rest.is_empty() {
-            flush_line(lines, current)?;
-            available = LINE_WIDTH_UNITS;
+        if rest.is_empty() {
+            return Ok(());
         }
+        flush_line(lines, current)?;
+        available = LINE_WIDTH_UNITS;
         word = rest;
     }
-    Ok(())
+    Err(PdfError::InvalidDocument)
 }
 
 // Normalized text is ASCII. A doubled backslash, binary byte or Unicode
@@ -334,6 +369,56 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_literal_and_generated_space_markers_remain_distinct() -> Result<(), PdfError> {
+        let mut lines = Vec::new();
+        super::push_appendix_line(&mut lines, r"A\u{0020}   \u{0020}B")?;
+        assert_eq!(lines, [r"A\\u{0020} \u{0020}\u{0020}\\u{0020}B"]);
+        Ok(())
+    }
+
+    #[test]
+    fn appendix_wrap_preserves_every_extra_space_as_one_whole_marker() -> Result<(), PdfError> {
+        for extra in [16, 127, 1024] {
+            let mut lines = Vec::new();
+            let input = format!("A {}B", " ".repeat(extra));
+            super::push_appendix_line(&mut lines, &input)?;
+            assert!(lines.len() > 1);
+            assert_eq!(lines.concat(), format!("A {}B", r"\u{0020}".repeat(extra)));
+            for line in lines {
+                assert!(line_fits(&line));
+                let markers = line.trim_start_matches("A ").trim_end_matches('B');
+                assert!(markers.trim_start_matches(r"\u{0020}").is_empty());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn full_line_retries_the_entire_escape_once_on_a_fresh_line() -> Result<(), PdfError> {
+        let mut lines = Vec::new();
+        let mut current = "x".repeat(102);
+        let word = r"\u{1F600}tail";
+        assert_eq!(line_width(&current), Some(LINE_WIDTH_UNITS));
+        super::push_long_word(&mut lines, &mut current, word)?;
+        assert_eq!(lines, ["x".repeat(102)]);
+        assert_eq!(current, word);
+        Ok(())
+    }
+
+    #[test]
+    fn unbreakable_escape_wider_than_an_empty_line_is_rejected() {
+        let mut lines = Vec::new();
+        let mut current = String::new();
+        let word = format!(r"\u{{{}}}", "0".repeat(128));
+        assert!(matches!(
+            super::push_long_word(&mut lines, &mut current, &word),
+            Err(PdfError::InvalidDocument)
+        ));
+        assert!(lines.is_empty());
+        assert!(current.is_empty());
+    }
+
+    #[test]
     fn escaped_literals_and_generated_tokens_wrap_as_units() -> Result<(), PdfError> {
         assert_eq!(pdf_character_bytes('\\', false), Some(2));
         assert_eq!(pdf_character_bytes('\\', true), Some(8));
@@ -372,22 +457,22 @@ mod tests {
         assert_eq!(lines.concat(), text);
         assert!(lines.iter().all(|line| line_fits(line)));
 
-        let full = format!("x {}i", "x".repeat(100));
-        assert_eq!(line_width(&full), Some(LINE_WIDTH_UNITS));
-        let text = format!("{full} {long}");
+        let next_full = format!("x {}i", "x".repeat(100));
+        assert_eq!(line_width(&next_full), Some(LINE_WIDTH_UNITS));
+        let next_text = format!("{next_full} {long}");
         lines.clear();
-        push_wrapped(&mut lines, &text)?;
-        assert_eq!(lines.concat(), text);
+        push_wrapped(&mut lines, &next_text)?;
+        assert_eq!(lines.concat(), next_text);
         assert!(
             lines
                 .iter()
                 .all(|line| line_fits(line) && !line.starts_with(' '))
         );
 
-        let text = format!("{} item", "x".repeat(203));
+        let wrapped_text = format!("{} item", "x".repeat(203));
         lines.clear();
-        push_wrapped(&mut lines, &text)?;
-        assert_eq!(lines.concat(), text);
+        push_wrapped(&mut lines, &wrapped_text)?;
+        assert_eq!(lines.concat(), wrapped_text);
         assert_eq!(lines.last().map(String::as_str), Some("item"));
         Ok(())
     }

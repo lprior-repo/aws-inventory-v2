@@ -84,6 +84,19 @@ struct VpcSources {
     ambiguous: Option<EvidenceSource>,
 }
 
+impl VpcSources {
+    fn observe(&mut self, default: Option<bool>, source: EvidenceSource) {
+        let slot = match default {
+            Some(true) if self.owner_created.is_some() => &mut self.ambiguous,
+            Some(false) if self.default.is_some() => &mut self.ambiguous,
+            Some(true) => &mut self.default,
+            Some(false) => &mut self.owner_created,
+            None => &mut self.incomplete,
+        };
+        slot.get_or_insert(source);
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Scope {
     vpc_sources: HashMap<String, VpcSources>,
@@ -99,8 +112,7 @@ impl Scope {
     pub(crate) fn vpc_state(&self, vpc: &str) -> VpcEvidenceState {
         self.vpc_sources
             .get(vpc)
-            .map(vpc_state)
-            .unwrap_or(VpcEvidenceState::Missing)
+            .map_or(VpcEvidenceState::Missing, vpc_state)
     }
 }
 
@@ -163,7 +175,7 @@ fn linked_provenance(
     result: &mut EvidenceProvenance,
 ) {
     match key {
-        Ok(Some(key)) => match values.get(key) {
+        Ok(Some(present_key)) => match values.get(present_key) {
             Some(evidence) => result.sources.push(evidence.source.clone()),
             None => result.missing = true,
         },
@@ -172,7 +184,7 @@ fn linked_provenance(
     }
 }
 
-fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
+const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     if sources.ambiguous.is_some() || (sources.default.is_some() && sources.owner_created.is_some())
     {
         VpcEvidenceState::Ambiguous
@@ -305,7 +317,7 @@ impl Evidence {
             Ok(None) => result.missing = true,
             Err(_) => result.unresolved_field = true,
         }
-        let associations = match field(root, "Associations", catalog) {
+        let associations = match field(root, "Associations", &catalog) {
             Ok(Some(ValueRef::List(associations))) => associations,
             Ok(_) => {
                 result.incomplete_resource = true;
@@ -316,19 +328,20 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(associations) = associations.iter() else {
+        let Ok(resolved_associations) = associations.iter() else {
             result.incomplete_resource = true;
             return;
         };
-        for association in associations {
-            match association {
-                Ok(ValueRef::Map(association)) => match flag(association, "Main", catalog) {
-                    Ok(Some(true)) => result.main_route_table = true,
-                    Ok(Some(false)) => {}
-                    Ok(None) => result.incomplete_resource = true,
-                    Err(_) => result.unresolved_field = true,
-                },
-                Ok(_) | Err(_) => result.incomplete_resource = true,
+        for association in resolved_associations {
+            let Ok(ValueRef::Map(map_association)) = association else {
+                result.incomplete_resource = true;
+                continue;
+            };
+            match flag(map_association, "Main", catalog) {
+                Ok(Some(true)) => result.main_route_table = true,
+                Ok(Some(false)) => {}
+                Ok(None) => result.incomplete_resource = true,
+                Err(_) => result.unresolved_field = true,
             }
         }
     }
@@ -340,7 +353,7 @@ impl Evidence {
         catalog: Catalog<'_>,
         result: &mut EvidenceProvenance,
     ) {
-        let attachments = match field(root, "Attachments", catalog) {
+        let attachments = match field(root, "Attachments", &catalog) {
             Ok(Some(ValueRef::List(attachments))) => attachments,
             Ok(_) => {
                 result.incomplete_resource = true;
@@ -351,17 +364,19 @@ impl Evidence {
                 return;
             }
         };
-        let Ok(attachments) = attachments.iter() else {
+        let Ok(resolved_attachments) = attachments.iter() else {
             result.incomplete_resource = true;
             return;
         };
-        for attachment in attachments {
+        for attachment in resolved_attachments {
             match attachment {
-                Ok(ValueRef::Map(attachment)) => match text(attachment, &["VpcId"], catalog) {
-                    Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
-                    Ok(None) => result.missing = true,
-                    Err(_) => result.unresolved_field = true,
-                },
+                Ok(ValueRef::Map(map_attachment)) => {
+                    match text(map_attachment, &["VpcId"], catalog) {
+                        Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
+                        Ok(None) => result.missing = true,
+                        Err(_) => result.unresolved_field = true,
+                    }
+                }
                 Ok(_) | Err(_) => result.incomplete_resource = true,
             }
         }
@@ -423,34 +438,10 @@ impl Evidence {
         match stored.kind {
             VPC => {
                 let id = text(root, &["VpcId"], catalog)?.unwrap_or(stored.id);
-                {
-                    let default = flag(root, "IsDefault", catalog)?;
-                    let scope = self.scope_mut(stored);
-                    let sources = scope.vpc_sources.entry(id.to_owned()).or_default();
-                    let source = EvidenceSource {
-                        account: stored.account.to_owned(),
-                        region: stored.region.to_owned(),
-                        kind: stored.kind.to_owned(),
-                        id: stored.id.to_owned(),
-                    };
-                    match default {
-                        Some(true) if sources.owner_created.is_some() => {
-                            sources.ambiguous.get_or_insert(source);
-                        }
-                        Some(false) if sources.default.is_some() => {
-                            sources.ambiguous.get_or_insert(source);
-                        }
-                        Some(true) => {
-                            sources.default.get_or_insert(source);
-                        }
-                        Some(false) => {
-                            sources.owner_created.get_or_insert(source);
-                        }
-                        None => {
-                            sources.incomplete.get_or_insert(source);
-                        }
-                    }
-                }
+                let default = flag(root, "IsDefault", catalog)?;
+                let scope = self.scope_mut(stored);
+                let sources = scope.vpc_sources.entry(id.to_owned()).or_default();
+                sources.observe(default, evidence_source(stored));
             }
             SECURITY_GROUP => {
                 if let (Some(id), Some(name)) = (
@@ -593,3 +584,6 @@ fn component(input: &str) -> Option<(&str, &str)> {
     }
     rest.split_at_checked(length.parse().ok()?)
 }
+
+#[cfg(test)]
+mod invariant_tests;

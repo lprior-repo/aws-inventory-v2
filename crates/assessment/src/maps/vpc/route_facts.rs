@@ -71,6 +71,7 @@ pub struct VpcRoute<'a> {
 }
 
 impl VpcRoute<'_> {
+    #[must_use]
     pub fn duplicate_reason(self, other: Self) -> Option<RouteFactReason> {
         if self.destination != other.destination {
             return None;
@@ -306,17 +307,17 @@ impl RouteTableFields {
         let mut main_association = MainAssociation::Unobserved;
         let mut subnet_associations = Vec::new();
         let mut route_rows = Vec::new();
-        if let Some(associations) = associations {
+        if let Some(present_associations) = associations {
             parse_associations(
                 self,
-                associations,
+                present_associations,
                 row_budget,
                 &mut main_association,
                 &mut subnet_associations,
             )?;
         }
-        if let Some(routes) = routes {
-            parse_routes(self, routes, row_budget, &mut route_rows)?;
+        if let Some(present_routes) = routes {
+            parse_routes(self, present_routes, row_budget, &mut route_rows)?;
         }
         Ok((
             associations_collection,
@@ -463,10 +464,10 @@ impl<'a> RouteAssociationItemEvidence<'a> {
 }
 
 fn route_text<'a>(map: MapRef<'a>, field: Option<FieldId>) -> RouteTextEvidence<'a> {
-    let Some(field) = field else {
+    let Some(present_field) = field else {
         return RouteTextEvidence::Missing;
     };
-    match map.get_field(field) {
+    match map.get_field(present_field) {
         Err(_) => RouteTextEvidence::Malformed,
         Ok(None) => RouteTextEvidence::Missing,
         Ok(Some(ValueRef::Text(value))) if !value.is_empty() => RouteTextEvidence::Value(value),
@@ -562,10 +563,10 @@ fn unique_route_target<'a>(
 }
 
 fn route_bool(map: MapRef<'_>, field: Option<FieldId>) -> RouteBoolEvidence {
-    let Some(field) = field else {
+    let Some(present_field) = field else {
         return RouteBoolEvidence::Missing;
     };
-    match map.get_field(field) {
+    match map.get_field(present_field) {
         Err(_) => RouteBoolEvidence::Malformed,
         Ok(None) => RouteBoolEvidence::Missing,
         Ok(Some(ValueRef::Bool(value))) => RouteBoolEvidence::Value(value),
@@ -615,13 +616,13 @@ fn validate_non_authoritative_association(
     match evidence.subnet_id {
         RouteTextEvidence::Ambiguous => return Err(RouteFactReason::AmbiguousAssociationSubnet),
         RouteTextEvidence::Malformed => return Err(RouteFactReason::MalformedAssociationSubnet),
-        _ => {}
+        RouteTextEvidence::Missing | RouteTextEvidence::Invalid | RouteTextEvidence::Value(_) => {}
     }
     match evidence.association_id {
         RouteTextEvidence::Invalid => return Err(RouteFactReason::InvalidAssociationId),
         RouteTextEvidence::Ambiguous => return Err(RouteFactReason::AmbiguousAssociationId),
         RouteTextEvidence::Malformed => return Err(RouteFactReason::MalformedRecord),
-        _ => {}
+        RouteTextEvidence::Missing | RouteTextEvidence::Value(_) => {}
     }
     let state = evidence.association_state;
     if matches!(
@@ -650,10 +651,10 @@ fn parse_associations<'a>(
         .try_reserve(count)
         .map_err(|_| RouteFactReason::RouteItemLimit)?;
     for item in items.iter().map_err(record_error)? {
-        let ValueRef::Map(item) = item.map_err(record_error)? else {
+        let ValueRef::Map(map_item) = item.map_err(record_error)? else {
             return Err(RouteFactReason::UnexpectedFieldType);
         };
-        let evidence = RouteAssociationItemEvidence::extract(fields, item);
+        let evidence = RouteAssociationItemEvidence::extract(fields, map_item);
         validate_non_authoritative_association(evidence)?;
         match evidence.main_association()? {
             Some(MainAssociation::Main) => {
@@ -698,10 +699,10 @@ fn parse_routes<'a>(
         .try_reserve_exact(count)
         .map_err(|_| RouteFactReason::RouteItemLimit)?;
     for item in items.iter().map_err(record_error)? {
-        let ValueRef::Map(item) = item.map_err(record_error)? else {
+        let ValueRef::Map(map_item) = item.map_err(record_error)? else {
             return Err(RouteFactReason::UnexpectedFieldType);
         };
-        let route = RouteItemEvidence::extract(fields, item).into_route()?;
+        let route = RouteItemEvidence::extract(fields, map_item).into_route()?;
         if let Some(reason) = output
             .iter()
             .find_map(|existing| existing.duplicate_reason(route))
@@ -731,7 +732,9 @@ fn get<'a>(
     map: MapRef<'a>,
     field: Option<FieldId>,
 ) -> Result<Option<ValueRef<'a>>, RouteFactReason> {
-    field.map_or(Ok(None), |field| map.get_field(field).map_err(record_error))
+    field.map_or(Ok(None), |item_field| {
+        map.get_field(item_field).map_err(record_error)
+    })
 }
 
 fn text<'a>(map: MapRef<'a>, field: Option<FieldId>) -> Result<Option<&'a str>, RouteFactReason> {

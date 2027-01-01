@@ -2,11 +2,11 @@ use super::*;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn parse(arguments: &[&str]) -> Result<RunArgs, HarnessError> {
-    let arguments = arguments
+    let inner_arguments = arguments
         .iter()
         .map(|value| (*value).to_owned())
         .collect::<Vec<_>>();
-    RunArgs::parse(&arguments)
+    RunArgs::parse(&inner_arguments)
 }
 
 fn assert_invalid(arguments: &[&str]) {

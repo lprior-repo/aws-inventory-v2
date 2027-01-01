@@ -750,9 +750,9 @@ async fn given_sdk_context_when_one_shot_list_probe_runs_then_items_and_request_
             response,
         )
         .await?;
-    let answer = answer?;
+    let resolved_answer = answer?;
     let request = requests.first().ok_or("list request missing")?;
-    assert_eq!(answer.items, 2);
+    assert_eq!(resolved_answer.items, 2);
     assert_eq!(server::target(request)?, "ListUserPools");
     assert_eq!(requests.len(), 1);
     Ok(())

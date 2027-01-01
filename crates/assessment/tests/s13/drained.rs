@@ -74,9 +74,9 @@ fn manifest_for<'a>(
         hash.update([0]);
     }
     for timestamp in [checkpoint.claimed_at_ms, checkpoint.until_ms] {
-        if let Some(timestamp) = timestamp {
+        if let Some(present_timestamp) = timestamp {
             hash.update([1]);
-            hash.update(timestamp.to_le_bytes());
+            hash.update(present_timestamp.to_le_bytes());
         } else {
             hash.update([0]);
         }
@@ -192,7 +192,7 @@ fn complete_queue_rejects_distinct_seed_but_accepts_unchanged_retry() -> TestRes
         page(1, None, 1, None, None, true, None),
     )?;
     let before_retry = available.checkpoint_digest();
-    let bytes = available.logical_bytes();
+    let next_bytes = available.logical_bytes();
     available.seed(
         Seed {
             identity: identity(SCOPE)?,
@@ -201,7 +201,7 @@ fn complete_queue_rejects_distinct_seed_but_accepts_unchanged_retry() -> TestRes
         .unavailable(),
     )?;
     assert_eq!(available.checkpoint_digest(), before_retry);
-    assert_eq!(available.logical_bytes(), bytes);
+    assert_eq!(available.logical_bytes(), next_bytes);
     assert!(!state(&available, SCOPE)?.is_unavailable());
     assert_eq!(state(&available, SCOPE)?.outcome(), Some(Outcome::Complete));
 
@@ -213,11 +213,11 @@ fn complete_queue_rejects_distinct_seed_but_accepts_unchanged_retry() -> TestRes
         }
         .unavailable(),
     )?;
-    let before_retry = unavailable.checkpoint_digest();
-    let bytes = unavailable.logical_bytes();
+    let next_before_retry = unavailable.checkpoint_digest();
+    let pending_bytes = unavailable.logical_bytes();
     unavailable.seed_with_token(identity(SCOPE)?, Some(b"retry-token".to_vec()))?;
-    assert_eq!(unavailable.checkpoint_digest(), before_retry);
-    assert_eq!(unavailable.logical_bytes(), bytes);
+    assert_eq!(unavailable.checkpoint_digest(), next_before_retry);
+    assert_eq!(unavailable.logical_bytes(), pending_bytes);
     assert!(state(&unavailable, SCOPE)?.is_unavailable());
     assert!(state(&unavailable, SCOPE)?.outcome().is_none());
     assert_eq!(

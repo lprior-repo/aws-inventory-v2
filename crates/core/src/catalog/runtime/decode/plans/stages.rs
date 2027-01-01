@@ -61,64 +61,11 @@ pub(super) fn depths(plans: &[CallablePlan<'_>]) -> Result<Vec<u16>, RuntimeCata
 
 fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalogError> {
     let count = parents.len();
-    let offsets_len = count.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
-    let mut child_counts = zeroed(count)?;
-    let mut indegrees = Vec::new();
-    indegrees
-        .try_reserve_exact(count)
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    let mut edge_count = 0_usize;
-    for row in parents {
-        indegrees.push(row.len());
-        edge_count = edge_count
-            .checked_add(row.len())
-            .ok_or(RuntimeCatalogError::Bounds)?;
-        for parent in row {
-            let count = child_counts
-                .get_mut(*parent)
-                .ok_or(RuntimeCatalogError::Bounds)?;
-            *count = count.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
-        }
-    }
-
-    let mut offsets = Vec::new();
-    offsets
-        .try_reserve_exact(offsets_len)
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    offsets.push(0_usize);
-    for count in child_counts {
-        let next = offsets
-            .last()
-            .copied()
-            .ok_or(RuntimeCatalogError::Bounds)?
-            .checked_add(count)
-            .ok_or(RuntimeCatalogError::Bounds)?;
-        offsets.push(next);
-    }
-    if offsets.last().copied() != Some(edge_count) {
-        return Err(RuntimeCatalogError::Bounds);
-    }
-
-    let mut children = zeroed(edge_count)?;
-    let mut cursors = Vec::new();
-    cursors
-        .try_reserve_exact(count)
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    cursors.extend_from_slice(offsets.get(..count).ok_or(RuntimeCatalogError::Bounds)?);
-    for (child, row) in parents.iter().enumerate() {
-        for parent in row {
-            let cursor = cursors
-                .get_mut(*parent)
-                .ok_or(RuntimeCatalogError::Bounds)?;
-            *children
-                .get_mut(*cursor)
-                .ok_or(RuntimeCatalogError::Bounds)? = child;
-            *cursor = (*cursor)
-                .checked_add(1)
-                .ok_or(RuntimeCatalogError::Bounds)?;
-        }
-    }
-
+    let StageGraph {
+        mut indegrees,
+        offsets,
+        children,
+    } = stage_graph(parents)?;
     let mut depths = vec![None; count];
     let mut queue = VecDeque::new();
     queue
@@ -173,6 +120,88 @@ fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalo
         .collect()
 }
 
+struct StageGraph {
+    indegrees: Vec<usize>,
+    offsets: Vec<usize>,
+    children: Vec<usize>,
+}
+
+fn stage_graph(parents: &[Vec<usize>]) -> Result<StageGraph, RuntimeCatalogError> {
+    let count = parents.len();
+    let offsets_len = count.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+    let mut child_counts = zeroed(count)?;
+    let mut indegrees = Vec::new();
+    indegrees
+        .try_reserve_exact(count)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    let mut edge_count = 0_usize;
+    for row in parents {
+        indegrees.push(row.len());
+        edge_count = edge_count
+            .checked_add(row.len())
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        for parent in row {
+            let total = child_counts
+                .get_mut(*parent)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            *total = total.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+        }
+    }
+
+    let mut offsets = Vec::new();
+    offsets
+        .try_reserve_exact(offsets_len)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    offsets.push(0_usize);
+    for child_count in child_counts {
+        let next = offsets
+            .last()
+            .copied()
+            .ok_or(RuntimeCatalogError::Bounds)?
+            .checked_add(child_count)
+            .ok_or(RuntimeCatalogError::Bounds)?;
+        offsets.push(next);
+    }
+    if offsets.last().copied() != Some(edge_count) {
+        return Err(RuntimeCatalogError::Bounds);
+    }
+
+    let children = index_children(parents, &offsets, edge_count)?;
+    Ok(StageGraph {
+        indegrees,
+        offsets,
+        children,
+    })
+}
+
+fn index_children(
+    parents: &[Vec<usize>],
+    offsets: &[usize],
+    edge_count: usize,
+) -> Result<Vec<usize>, RuntimeCatalogError> {
+    let count = parents.len();
+    let mut children = zeroed(edge_count)?;
+    let mut cursors = Vec::new();
+    cursors
+        .try_reserve_exact(count)
+        .map_err(|_| RuntimeCatalogError::Bounds)?;
+    cursors.extend_from_slice(offsets.get(..count).ok_or(RuntimeCatalogError::Bounds)?);
+    for (child, row) in parents.iter().enumerate() {
+        for parent in row {
+            let cursor = cursors
+                .get_mut(*parent)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+            *children
+                .get_mut(*cursor)
+                .ok_or(RuntimeCatalogError::Bounds)? = child;
+            *cursor = (*cursor)
+                .checked_add(1)
+                .ok_or(RuntimeCatalogError::Bounds)?;
+        }
+    }
+    Ok(children)
+}
+
 fn zeroed(count: usize) -> Result<Vec<usize>, RuntimeCatalogError> {
     let mut values = Vec::new();
     values
@@ -187,38 +216,33 @@ fn add_parents(
     source: &BindingSource,
     parents: &mut BTreeSet<usize>,
 ) -> Result<(), RuntimeCatalogError> {
-    let source = match source {
-        BindingSource::Transformed { source, .. } => source.as_ref(),
-        _ => source,
-    };
-    match source {
-        BindingSource::ContextFromBranch {
-            service,
-            operation,
-            branch,
-            ..
-        } => {
-            let index = keys
-                .get(&(service.as_ref(), operation.as_ref(), Some(branch.as_ref())))
-                .ok_or(RuntimeCatalogError::Capability)?;
+    let inner_source = super::context::base(source);
+    if let BindingSource::ContextFromBranch {
+        service,
+        operation,
+        branch,
+        ..
+    } = inner_source
+    {
+        let index = keys
+            .get(&(service.as_ref(), operation.as_ref(), Some(branch.as_ref())))
+            .ok_or(RuntimeCatalogError::Capability)?;
+        parents.insert(*index);
+        return Ok(());
+    }
+    for (service, operation) in super::context::producers(inner_source) {
+        let mut found = false;
+        for ((candidate_service, candidate_operation, _), index) in
+            keys.range((service, operation, None)..)
+        {
+            if *candidate_service != service || *candidate_operation != operation {
+                break;
+            }
+            found = true;
             parents.insert(*index);
         }
-        _ => {
-            for (service, operation) in super::context::producers(source) {
-                let mut found = false;
-                for ((candidate_service, candidate_operation, _), index) in
-                    keys.range((service, operation, None)..)
-                {
-                    if *candidate_service != service || *candidate_operation != operation {
-                        break;
-                    }
-                    found = true;
-                    parents.insert(*index);
-                }
-                if !found {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-            }
+        if !found {
+            return Err(RuntimeCatalogError::Capability);
         }
     }
     Ok(())

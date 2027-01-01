@@ -91,7 +91,7 @@ fn a_gzip_csv_export_is_refused_as_unsupported_format() {
     assert_eq!(reason(refusal.clone()), Some(Reason::UnsupportedFormat));
     let detail = refusal
         .err()
-        .map(|refusal| refusal.to_string())
+        .map(|item_refusal| item_refusal.to_string())
         .unwrap_or_default();
     assert!(detail.contains("unsupported_format"), "{detail}");
     assert!(detail.contains("gzip CSV"), "{detail}");
@@ -141,12 +141,12 @@ fn a_part_listed_twice_is_a_duplicate() {
         Some(Reason::DuplicatePart)
     );
     // Two URIs in different buckets that map to the same local file.
-    let files = [
+    let next_files = [
         uri("a.snappy.parquet"),
         format!("s3://other/x/data/BILLING_PERIOD={PERIOD}/a.snappy.parquet"),
     ];
     assert_eq!(
-        reason(plan_manifest(&manifest(&files, "1"), PERIOD)),
+        reason(plan_manifest(&manifest(&next_files, "1"), PERIOD)),
         Some(Reason::DuplicatePart)
     );
 }

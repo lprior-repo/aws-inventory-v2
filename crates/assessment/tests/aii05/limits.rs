@@ -100,38 +100,44 @@ fn provider_and_module_segment_limits_are_enforced() -> Result<(), String> {
     let outer_alias_raw =
         format!("provider[\"registry.terraform.io/{max_namespace}/{max_provider}\"].{max_alias}");
     assert_eq!(outer_alias_raw.len(), max_provider_length);
-    let bytes = encode_state(json!({
+    let next_bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "provider": outer_alias_raw, "instances": [{"id": "b-1"}],
     }))?;
-    expect_parsed(parse_tf_state(&bytes), single_managed_state(&max_expected))?;
+    expect_parsed(
+        parse_tf_state(&next_bytes),
+        single_managed_state(&max_expected),
+    )?;
     let max_plain = format!("{max_namespace}/{max_provider}.{max_alias}");
-    let bytes = encode_state(json!({
+    let encoded_chunk = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "provider": max_plain, "instances": [{"id": "b-1"}],
     }))?;
-    expect_parsed(parse_tf_state(&bytes), single_managed_state(&max_plain))?;
+    expect_parsed(
+        parse_tf_state(&encoded_chunk),
+        single_managed_state(&max_plain),
+    )?;
     let boundary_namespace = filled("n", 127);
     let boundary_raw = format!(
         "provider[\"registry.terraform.io/{boundary_namespace}/{max_provider}.{max_alias}\"]"
     );
     let boundary_expected =
         format!("registry.terraform.io/{boundary_namespace}/{max_provider}.{max_alias}");
-    let bytes = encode_state(json!({
+    let encoded_bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "provider": boundary_raw, "instances": [{"id": "b-1"}],
     }))?;
     expect_parsed(
-        parse_tf_state(&bytes),
+        parse_tf_state(&encoded_bytes),
         single_managed_state(&boundary_expected),
     )?;
-    let bytes = encode_state(json!({
+    let pending_bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "provider": r#"provider["registry.terraform.io/hashicorp/aws"]"#,
         "instances": [{"id": "b-1"}],
     }))?;
     expect_parsed(
-        parse_tf_state(&bytes),
+        parse_tf_state(&pending_bytes),
         single_managed_state("registry.terraform.io/hashicorp/aws"),
     )?;
 
@@ -148,16 +154,16 @@ fn provider_and_module_segment_limits_are_enforced() -> Result<(), String> {
         r#"provider["registry.terraform.io/hashicorp/aws""#,
         r#"provider["registry.terraform.io/hashicorp/aws"]east"#,
     ] {
-        let bytes = encode_state(json!({
+        let json_bytes = encode_state(json!({
             "mode": "managed", "type": "aws_s3_bucket", "name": "b",
             "provider": provider, "instances": [{"id": "b-1"}],
         }))?;
-        expect_error_after_success(&bytes, TfStateError::InvalidIdentity)?;
+        expect_error_after_success(&json_bytes, TfStateError::InvalidIdentity)?;
     }
-    let bytes = encode_state(json!({
+    let buffered_bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "module": over_module_name, "provider": "hashicorp/aws",
         "instances": [{"id": "b-1"}],
     }))?;
-    expect_error_after_success(&bytes, TfStateError::InvalidIdentity)
+    expect_error_after_success(&buffered_bytes, TfStateError::InvalidIdentity)
 }

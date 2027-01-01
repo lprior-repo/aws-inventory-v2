@@ -27,8 +27,8 @@ pub(super) fn validate(map: MapRef<'_>) -> Result<(), CatalogError> {
 }
 
 pub(super) fn validate_value(value: Option<ValueRef<'_>>) -> Result<(), CatalogError> {
-    if let Some(value) = value {
-        parse(value)?;
+    if let Some(present_value) = value {
+        parse(present_value)?;
     }
     Ok(())
 }
@@ -66,7 +66,7 @@ fn parse(value: ValueRef<'_>) -> Result<ValueConstraints<'_>, CatalogError> {
         let (key, _) = entry?;
         match key {
             KeyRef::Field(id) if (1..=6).contains(&id.value()) => Ok(()),
-            _ => Err(invalid()),
+            KeyRef::Field(_) | KeyRef::Name(_) => Err(invalid()),
         }
     })?;
     let min_length = length(fields, 1)?;
@@ -76,14 +76,16 @@ fn parse(value: ValueRef<'_>) -> Result<ValueConstraints<'_>, CatalogError> {
     }
     let pattern = match fields.get_field(FieldId::new(3)?)? {
         None => None,
-        Some(ValueRef::Text(value)) if value.len() <= MAX_PATTERN_BYTES => Some(value),
+        Some(ValueRef::Text(text_value)) if text_value.len() <= MAX_PATTERN_BYTES => {
+            Some(text_value)
+        }
         _ => return Err(invalid()),
     };
     let min_integer = integer(fields, 4)?;
     let max_integer = integer(fields, 5)?;
     let integer_range_unrepresentable = match fields.get_field(FieldId::new(6)?)? {
         None => false,
-        Some(ValueRef::Bool(value)) => value,
+        Some(ValueRef::Bool(bool_value)) => bool_value,
         _ => return Err(invalid()),
     };
     Ok(ValueConstraints {
@@ -112,7 +114,7 @@ fn length(fields: MapRef<'_>, id: u32) -> Result<Option<usize>, CatalogError> {
     }
 }
 
-fn invalid() -> CatalogError {
+const fn invalid() -> CatalogError {
     CatalogError::Field(CatalogKey::ValueConstraints)
 }
 
@@ -136,8 +138,11 @@ mod tests {
         inspect: impl FnOnce(Result<ValueConstraints<'_>, CatalogError>) -> TestResult,
     ) -> TestResult {
         let mut fields = BTreeMap::new();
-        if let Some(value) = value {
-            fields.insert(Key::Field(CatalogKey::ValueConstraints.field()?), value);
+        if let Some(present_value) = value {
+            fields.insert(
+                Key::Field(CatalogKey::ValueConstraints.field()?),
+                present_value,
+            );
         }
         let record = Record::encode(&Value::Map(fields))?;
         inspect(read(record.root()))

@@ -106,9 +106,12 @@ fn timestamp(micros: i64) -> Result<SqlValue, SqlError> {
         .div_euclid(1_000_000)
         .checked_add(946_684_800)
         .ok_or(SqlError::InvalidValue("timestamp overflow"))?;
-    let micros = u32::try_from(micros.rem_euclid(1_000_000))
+    let converted_micros = u32::try_from(micros.rem_euclid(1_000_000))
         .map_err(|_| SqlError::InvalidValue("timestamp fraction"))?;
-    Ok(SqlValue::Timestamp { seconds, micros })
+    Ok(SqlValue::Timestamp {
+        seconds,
+        micros: converted_micros,
+    })
 }
 
 #[cfg(test)]

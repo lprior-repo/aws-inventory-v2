@@ -327,12 +327,12 @@ pub(crate) fn record_sample(
     if index < 0 {
         return None;
     }
-    let Ok(index) = usize::try_from(index) else {
+    let Ok(converted_index) = usize::try_from(index) else {
         return None;
     };
     #[cfg(inventory_verus)]
     let previous: Ghost<Seq<Bucket>> = verus_exec_expr!(Ghost(buckets@));
-    let bucket = buckets.get_mut(index)?;
+    let bucket = buckets.get_mut(converted_index)?;
     let (updated, next) = observe(prior, *bucket, ts, bits);
     *bucket = updated;
     #[cfg(inventory_verus)]
@@ -547,6 +547,7 @@ pub(crate) fn scratch_matches(expected: usize, actual: usize) -> bool {
     idx == exact_bucket_index(ts, start, bucket_ms, count as int),
     idx == -1 || 0 <= idx < count,
 ))]
+#[must_use]
 pub fn bucket_index(ts: i64, start: i64, bucket_ms: i64, count: u32) -> i64 {
     bounded_bucket(ts, start, bucket_ms, i64::from(count))
 }

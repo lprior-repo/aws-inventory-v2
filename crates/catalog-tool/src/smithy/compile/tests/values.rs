@@ -53,8 +53,8 @@ fn complete_ordered_shape_names_and_kinds_survive_compilation() -> TestResult {
     let shapes = service
         .shapes()?
         .map(|shape| {
-            let shape = shape?;
-            Ok((shape.name()?, shape.kind()?))
+            let resolved_shape = shape?;
+            Ok((resolved_shape.name()?, resolved_shape.kind()?))
         })
         .collect::<Result<Vec<_>, CatalogError>>()?;
     assert_eq!(shapes, SHAPES);

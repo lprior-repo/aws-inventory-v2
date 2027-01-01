@@ -191,7 +191,7 @@ pub(super) fn filter_row_admission(value: SqlValue<'_>) -> Result<bool, ()> {
     match value {
         SqlValue::Boolean(admitted) => Ok(admitted),
         SqlValue::Null => Ok(false),
-        _ => Err(()),
+        SqlValue::Integer(_) | SqlValue::Text(_) | SqlValue::TimestampMillis(_) => Err(()),
     }
 }
 
@@ -215,23 +215,23 @@ pub(super) fn filter_row_admission(value: SqlValue<'_>) -> Result<bool, ()> {
 pub(super) fn sql_typed_equality(left: SqlValue<'_>, right: SqlValue<'_>) -> SqlEquality {
     match (left, right) {
         (SqlValue::Null, _) | (_, SqlValue::Null) => SqlEquality::Null,
-        (SqlValue::Boolean(left), SqlValue::Boolean(right)) => {
-            if left == right {
+        (SqlValue::Boolean(boolean_left), SqlValue::Boolean(boolean_right)) => {
+            if boolean_left == boolean_right {
                 SqlEquality::Equal
             } else {
                 SqlEquality::NotEqual
             }
         }
-        (SqlValue::Integer(left), SqlValue::Integer(right))
-        | (SqlValue::TimestampMillis(left), SqlValue::TimestampMillis(right)) => {
-            if left == right {
+        (SqlValue::Integer(integer_left), SqlValue::Integer(integer_right))
+        | (SqlValue::TimestampMillis(integer_left), SqlValue::TimestampMillis(integer_right)) => {
+            if integer_left == integer_right {
                 SqlEquality::Equal
             } else {
                 SqlEquality::NotEqual
             }
         }
-        (SqlValue::Text(left), SqlValue::Text(right)) => {
-            if left == right {
+        (SqlValue::Text(text_left), SqlValue::Text(text_right)) => {
+            if text_left == text_right {
                 SqlEquality::Equal
             } else {
                 SqlEquality::NotEqual

@@ -141,10 +141,12 @@ impl LocalQueryCatalog {
         })
     }
 
+    #[must_use]
     pub fn tables(&self) -> &q03::SnapshotTables {
         &self.tables
     }
 
+    #[must_use]
     pub fn query_catalog(&self) -> q07::QueryCatalog<'_> {
         q07::QueryCatalog::new(&self.definitions, &self.schema)
     }
@@ -210,10 +212,10 @@ impl LocalQueryCatalog {
         if decision::id_is_unknown(definition.is_some()) {
             return Err(CatalogLookupError::UnknownId(id));
         }
-        let Some(definition) = definition else {
+        let Some(present_definition) = definition else {
             return Err(CatalogLookupError::UnknownId(id));
         };
-        q07::validate_named_query(definition, &catalog).map_err(CatalogLookupError::from)
+        q07::validate_named_query(present_definition, &catalog).map_err(CatalogLookupError::from)
     }
 
     pub async fn execute(
@@ -226,6 +228,7 @@ impl LocalQueryCatalog {
     }
 }
 
+#[must_use]
 pub fn selector_may_be_query_id(value: &str) -> bool {
     value
         .as_bytes()
@@ -254,6 +257,7 @@ pub enum SelectorDisposition {
     InvalidId(QueryIdParseError),
 }
 
+#[must_use]
 pub fn classify_selector(selector: &str, name_known: bool) -> SelectorDisposition {
     let is_id_selector = selector_may_be_query_id(selector);
     if !decision::selector_branch_is_resolvable(name_known, is_id_selector) {

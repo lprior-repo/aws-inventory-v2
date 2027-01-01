@@ -243,91 +243,94 @@ fn task_definition_families_must_match_even_when_revision_numbers_match() {
 #[test]
 fn memory_pricing_requires_verified_sample_coverage_and_matching_period() {
     for evidence in [
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_sample_count: Observed::Known(1),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_sample_count: Observed::Known(1),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_covered_day_count: Observed::Known(1),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_covered_day_count: Observed::Known(1),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_sample_count: Observed::Missing,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_sample_count: Observed::Partial,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_required_sample_count: Observed::Missing,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_required_sample_count: Observed::Partial,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_sample_count: Observed::Missing,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_sample_count: Observed::Partial,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_required_sample_count: Observed::Missing,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_required_sample_count: Observed::Partial,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_covered_day_count: Observed::Missing,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_covered_day_count: Observed::Partial,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_covered_day_count: Observed::Missing,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_covered_day_count: Observed::Partial,
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_window_start_day: Observed::Known(1),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_window_end_day: Observed::Known(29),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_required_sample_count: Observed::Known(31),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             memory_window_end_day: Observed::Known(31),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-        ContainerEvidence {
+        || ContainerEvidence {
             p95_window_end_day: Observed::Known(31),
             ..mem(1024, Observed::Known(0), Some(1))
         },
-    ] {
+    ]
+    .into_iter()
+    .map(|make| make())
+    {
         assert_eq!(
             classify(CheckId::LowRequestedMemory, evidence),
             Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
@@ -775,9 +778,9 @@ fn container_finding_in_scope_with_reference(
         kind: Kind::parse(kind)?,
         id: ResourceId::parse(resource_id)?,
     };
-    let scope = format!("aws/{account}");
+    let next_scope = format!("aws/{account}");
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        EvidenceContext::known(Eligibility::Eligible, next_scope.as_bytes())?,
         CoverageClass::Fresh,
         ReasonCode::None,
         1_735_689_600_000,
@@ -897,15 +900,15 @@ fn container_price_index(
     publication: &str,
     rate_date: &str,
 ) -> Result<PriceIndex, Box<dyn Error>> {
-    let region = Region::parse(region)?;
+    let parsed_region = Region::parse(region)?;
     let dimension = "CONTAINER01.TERM01.rate";
     let source = serde_json::to_vec(&json!({
         "formatVersion":"v1.0",
         "publicationDate":publication,
         "products":{"CONTAINER01":{"sku":"CONTAINER01","attributes":{
             "servicecode":"AmazonECS",
-            "regionCode":region.as_str(),
-            "location":if region.as_str() == "us-west-2" {
+            "regionCode":parsed_region.as_str(),
+            "location":if parsed_region.as_str() == "us-west-2" {
                 "US West (Oregon)"
             } else {
                 "US East (N. Virginia)"
@@ -921,7 +924,7 @@ fn container_price_index(
             }}
         }}}}
     }))?;
-    Ok(ingest_offer_file(Partition::Aws, region, &source)?)
+    Ok(ingest_offer_file(Partition::Aws, parsed_region, &source)?)
 }
 
 fn priced_container<'index>(
@@ -960,8 +963,8 @@ fn priced_container<'index>(
         at: PriceInstant::parse("2025-01-01T00:00:00Z")?,
         tier: 0,
     };
-    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::parse(quantity)?)?;
-    Ok(price_item_quantity(index, query, quantity)?)
+    let parsed_quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::parse(quantity)?)?;
+    Ok(price_item_quantity(index, query, parsed_quantity)?)
 }
 
 fn assert_generated_memory_projection(
@@ -991,7 +994,7 @@ fn assert_generated_memory_projection(
     let source = b"cur://wcontainers02-generated-memory";
     let (finding, key) = container_finding_for_memory_observation(source, evidence)?;
     let view = container_view(&finding, &key, source)?;
-    let finding = view.findings().next().ok_or("generated finding missing")?;
+    let resolved_finding = view.findings().next().ok_or("generated finding missing")?;
     let expected = Classification::Priced {
         monthly_savings: expected_savings,
     };
@@ -1000,7 +1003,7 @@ fn assert_generated_memory_projection(
         "generated memory classification differed from (request - p95) * rate",
     )?;
     ensure(
-        finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
+        resolved_finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
         "memory projection used the wrong policy ID",
     )?;
 
@@ -1028,7 +1031,7 @@ fn assert_generated_memory_projection(
     let price = priced_container(&index, &quantity)?;
     let mut buffer = String::from("prefix:");
     let result = assess_and_project_recommendation(
-        finding,
+        resolved_finding,
         CheckId::LowRequestedMemory,
         evidence,
         price,
@@ -1053,7 +1056,7 @@ fn assert_generated_memory_projection(
         "consumer amount differed from independently calculated savings",
     )?;
     ensure(
-        recommendation.finding_id() == finding.stable_id(),
+        recommendation.finding_id() == resolved_finding.stable_id(),
         "consumer recommendation changed its finding identity",
     )?;
     ensure(
@@ -1087,7 +1090,7 @@ fn assert_generated_reservation_withheld(
         "ecs-task-wcontainers02",
     )?;
     let view = container_view(&finding, &key, source)?;
-    let finding = view
+    let next_finding = view
         .findings()
         .next()
         .ok_or("generated reservation finding missing")?;
@@ -1101,12 +1104,13 @@ fn assert_generated_reservation_withheld(
         "generated reservation classification differed from units * rate",
     )?;
     ensure(
-        finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        next_finding.finding().rule_id()
+            == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
         "reservation projection used the wrong policy ID",
     )?;
     let mut buffer = String::from("reservation-prefix");
     let result = assess_and_project_recommendation(
-        finding,
+        next_finding,
         CheckId::UnscheduledReservedCapacity,
         evidence,
         price,
@@ -1221,75 +1225,6 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
             == ConsumerEligibility::EligibleForProjection,
         "priced memory classification was not a consumer candidate",
     )?;
-
-    for evidence in [
-        ContainerEvidence {
-            memory_window_sample_count: Observed::Missing,
-            ..priced
-        },
-        ContainerEvidence {
-            memory_window_sample_count: Observed::Partial,
-            ..priced
-        },
-        ContainerEvidence {
-            p95_sample_count: Observed::Missing,
-            ..priced
-        },
-        ContainerEvidence {
-            p95_sample_count: Observed::Partial,
-            ..priced
-        },
-        ContainerEvidence {
-            memory_window_required_sample_count: Observed::Missing,
-            ..priced
-        },
-        ContainerEvidence {
-            memory_window_required_sample_count: Observed::Partial,
-            ..priced
-        },
-        ContainerEvidence {
-            p95_required_sample_count: Observed::Missing,
-            ..priced
-        },
-        ContainerEvidence {
-            p95_required_sample_count: Observed::Partial,
-            ..priced
-        },
-    ] {
-        let (rejected_finding, rejected_key) =
-            container_finding_for_memory_observation(source, evidence)?;
-        let rejected_view = container_view(&rejected_finding, &rejected_key, source)?;
-        let rejected_finding_view = rejected_view
-            .findings()
-            .next()
-            .ok_or("rejected evidence finding missing")?;
-        let selected = rejected_finding_view.finding().selected_provenance();
-        let observation = ContainerObservation::new(
-            &rejected_key,
-            CheckId::LowRequestedMemory,
-            evidence,
-            selected.source(),
-            selected.evidence_reference(),
-            rejected_finding_view.finding().period(),
-        );
-        let admitted = AdmittedContainerObservation::bind(rejected_finding_view, observation)?;
-        let mut output = String::from("prior-output");
-        let result =
-            assess_and_project_admitted(admitted, price, BillingPeriod::Monthly, &mut output);
-        ensure(
-            result.classification
-                == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
-            "missing sample evidence was assessed at the consuming boundary",
-        )?;
-        ensure(
-            matches!(result.projection, Ok(None)),
-            "missing sample evidence produced a consumer recommendation",
-        )?;
-        ensure(
-            output == "prior-output",
-            "missing sample evidence published partial savings",
-        )?;
-    }
 
     let selected = finding_view.finding().selected_provenance();
     let valid_observation = ContainerObservation::new(
@@ -1483,365 +1418,6 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         recommendation.finding_id() == finding_view.stable_id(),
         "memory recommendation changed its finding ID",
-    )?;
-
-    let mut current_buffer = String::from("caller-prefix");
-    {
-        let initial_result = assess_and_project_admitted(
-            admitted,
-            price,
-            BillingPeriod::Monthly,
-            &mut current_buffer,
-        );
-        ensure(
-            initial_result.classification == classification,
-            "initial current memory observation changed its classification",
-        )?;
-        let initial_recommendation = initial_result
-            .projection
-            .map_err(|error| format!("initial memory recommendation failed: {error}"))?
-            .ok_or("initial current memory evidence did not project")?;
-        ensure(
-            initial_recommendation.finding_id() == finding_view.stable_id(),
-            "initial memory recommendation changed its finding ID",
-        )?;
-        ensure(
-            initial_recommendation.evidence_reference()
-                == finding_view
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference(),
-            "initial memory recommendation changed its evidence identity",
-        )?;
-        ensure(
-            initial_recommendation
-                .amount()
-                .map(|amount| amount.as_str())
-                == Some("768"),
-            "initial current memory observation published the wrong savings",
-        )?;
-    }
-    let selected = finding_view.finding().selected_provenance();
-    for evidence in [
-        ContainerEvidence {
-            memory_window_sample_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_sample_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_sample_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_sample_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-    ] {
-        let rejected = assess_and_project_recommendation(
-            finding_view,
-            CheckId::LowRequestedMemory,
-            evidence,
-            price,
-            BillingPeriod::Monthly,
-            &mut current_buffer,
-        );
-        ensure(
-            rejected.classification
-                == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
-            "missing or partial sample evidence retained a priced classification",
-        )?;
-        ensure(
-            matches!(rejected.projection, Ok(None)),
-            "unbound missing or partial sample evidence was accepted",
-        )?;
-        ensure(
-            current_buffer == "caller-prefix768",
-            "rejected sample evidence changed the publication buffer",
-        )?;
-    }
-    let changed_eligible = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        mem(2048, Observed::Known(128), Some(1)),
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
-    ensure(
-        matches!(
-            project_observation(
-                finding_view,
-                changed_eligible,
-                price,
-                BillingPeriod::Monthly,
-                &mut current_buffer,
-            ),
-            Err(RecommendationError::EvidenceMismatch)
-        ),
-        "changed but still-priced memory evidence passed after publication",
-    )?;
-    let changed_consumer_result = assess_and_project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        mem(896, Observed::Known(128), Some(1)),
-        price,
-        BillingPeriod::Monthly,
-        &mut current_buffer,
-    );
-    ensure(
-        matches!(
-            changed_consumer_result.projection,
-            Err(RecommendationError::EvidenceMismatch)
-        ),
-        "direct consumer projected changed savings against old finding provenance",
-    )?;
-    ensure(
-        current_buffer == "caller-prefix768",
-        "rejected changed memory evidence altered prior caller output",
-    )?;
-    current_buffer.truncate("caller-prefix".len());
-    for incomplete_coverage in [
-        ContainerEvidence {
-            memory_window_sample_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_sample_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_required_sample_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_required_sample_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_sample_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_sample_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_required_sample_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_required_sample_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_covered_day_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_covered_day_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_covered_day_count: Observed::Missing,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            memory_window_covered_day_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-        ContainerEvidence {
-            p95_covered_day_count: Observed::Partial,
-            ..mem(1024, Observed::Known(256), Some(1))
-        },
-    ] {
-        let incomplete_result = assess_and_project_recommendation(
-            finding_view,
-            CheckId::LowRequestedMemory,
-            incomplete_coverage,
-            price,
-            BillingPeriod::Monthly,
-            &mut current_buffer,
-        );
-        ensure(
-            incomplete_result.classification
-                == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
-            "incomplete sample coverage reused a priced memory classification",
-        )?;
-        ensure(
-            incomplete_result.eligibility
-                == ConsumerEligibility::Withheld(Withheld::NotAssessed(
-                    NotAssessedReason::IncompleteWindow,
-                )),
-            "incomplete sample coverage remained eligible for projection",
-        )?;
-        ensure(
-            matches!(incomplete_result.projection, Ok(None)),
-            "incomplete sample coverage was accepted against stale finding provenance",
-        )?;
-        ensure(
-            current_buffer == "caller-prefix",
-            "incomplete sample coverage changed prior caller output",
-        )?;
-    }
-    let missing_result = assess_and_project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Missing, Some(1)),
-        price,
-        BillingPeriod::Monthly,
-        &mut current_buffer,
-    );
-    ensure(
-        missing_result.classification
-            == Classification::NotAssessed(NotAssessedReason::MissingP95Usage),
-        "missing current memory observation reused the previous classification",
-    )?;
-    ensure(
-        missing_result.eligibility
-            == ConsumerEligibility::Withheld(Withheld::NotAssessed(
-                NotAssessedReason::MissingP95Usage,
-            )),
-        "missing current memory observation remained eligible for projection",
-    )?;
-    ensure(
-        matches!(missing_result.projection, Ok(None)),
-        "missing current memory observation reached the savings consumer",
-    )?;
-    ensure(
-        current_buffer == "caller-prefix",
-        "missing current memory observation changed prior caller output",
-    )?;
-    let recovered_result = assess_and_project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        priced,
-        price,
-        BillingPeriod::Monthly,
-        &mut current_buffer,
-    );
-    ensure(
-        recovered_result.classification == classification,
-        "valid current memory evidence failed to recover",
-    )?;
-    let recovered_recommendation = recovered_result
-        .projection
-        .map_err(|error| format!("recovered memory recommendation failed: {error}"))?
-        .ok_or("recovered memory evidence did not project")?;
-    ensure(
-        recovered_recommendation
-            .amount()
-            .map(|amount| amount.as_str())
-            == Some("768"),
-        "recovery emitted stale or duplicated memory savings",
-    )?;
-    ensure(
-        recovered_recommendation.finding_id() == finding_view.stable_id(),
-        "recovered memory recommendation changed its finding ID",
-    )?;
-    ensure(
-        current_buffer == "caller-prefix768",
-        "recovered memory projection did not append exactly the current amount",
-    )?;
-
-    let overflow_result = assess_and_project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        mem(i128::MAX, Observed::Known(0), Some(2)),
-        price,
-        BillingPeriod::Monthly,
-        &mut current_buffer,
-    );
-    ensure(
-        overflow_result.classification
-            == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-        "overflowing current memory price was not rejected",
-    )?;
-    ensure(
-        overflow_result.eligibility
-            == ConsumerEligibility::Withheld(Withheld::NotAssessed(
-                NotAssessedReason::ArithmeticOverflow,
-            )),
-        "overflowing current memory price remained eligible for projection",
-    )?;
-    ensure(
-        matches!(overflow_result.projection, Ok(None)),
-        "overflowing current memory price reached the savings consumer",
-    )?;
-    ensure(
-        current_buffer == "caller-prefix768",
-        "overflowing current memory price changed prior caller output",
-    )?;
-
-    let zero_rate_index = container_price_index(
-        "us-east-1",
-        "0",
-        "2024-12-31T00:00:00Z",
-        "2024-01-01T00:00:00Z",
-    )?;
-    let zero_rate_price = priced_container(&zero_rate_index, "0.75")?;
-    let zero_rate_evidence = ContainerEvidence {
-        memory_rate_per_mib_month: Some(0),
-        ..priced
-    };
-    let zero_rate_source = b"cur://wcontainers02-zero-rate";
-    let (zero_rate_finding, zero_rate_key) =
-        container_finding_for_memory_observation(zero_rate_source, zero_rate_evidence)?;
-    let zero_rate_view = container_view(&zero_rate_finding, &zero_rate_key, zero_rate_source)?;
-    let zero_rate_finding_view = zero_rate_view
-        .findings()
-        .next()
-        .ok_or("zero-rate finding missing")?;
-    let zero_rate_safe = container_safe_report(&zero_rate_view)?;
-    let zero_rate_classification = classify(CheckId::LowRequestedMemory, zero_rate_evidence);
-    ensure(
-        zero_rate_classification == Classification::Priced { monthly_savings: 0 },
-        "zero unit rate was not classified as exactly zero savings",
-    )?;
-    let mut zero_rate_buffer = String::new();
-    let zero_rate_result = assess_and_project_recommendation(
-        zero_rate_finding_view,
-        CheckId::LowRequestedMemory,
-        zero_rate_evidence,
-        zero_rate_price,
-        BillingPeriod::Monthly,
-        &mut zero_rate_buffer,
-    );
-    ensure(
-        zero_rate_result.classification == zero_rate_classification,
-        "current zero-rate evidence changed its classification",
-    )?;
-    ensure(
-        zero_rate_result.eligibility == ConsumerEligibility::EligibleForProjection,
-        "zero-rate priced evidence was withheld by the consumer",
-    )?;
-    let zero_recommendation = zero_rate_result
-        .projection
-        .map_err(|error| format!("zero-rate recommendation failed: {error}"))?
-        .ok_or("zero-rate priced evidence did not project")?;
-    ensure(
-        zero_recommendation.amount().map(|amount| amount.as_str()) == Some("0"),
-        "zero-rate recommendation did not preserve its zero amount",
-    )?;
-    let zero_batch = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        zero_rate_finding_view,
-        zero_rate_evidence,
-        zero_rate_classification,
-        zero_recommendation,
-        zero_rate_price,
-    )?;
-    let zero_deduplicated = deduplicate_batch(&[zero_batch])?;
-    ensure(
-        zero_deduplicated.len() == 1,
-        "zero recommendation was discarded",
-    )?;
-    let zero_csv = encode_savings_csv(&zero_rate_view, &zero_rate_safe, &zero_deduplicated)?;
-    ensure(
-        zero_csv == format!("{SAVINGS_CSV_HEADER}123456789012,0,USD,monthly,known\r\n"),
-        "zero savings recommendation changed at CSV boundary",
     )?;
 
     let annual_recommendation =
@@ -2043,6 +1619,486 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         "successful projection did not preserve earlier buffer contents",
     )?;
     ensure(recovered_csv == csv, "recovered savings CSV changed")?;
+    Ok(())
+}
+
+#[test]
+fn incomplete_sample_evidence_cannot_publish_savings() -> Result<(), Box<dyn Error>> {
+    let source = b"cur://wcontainers02-memory";
+    let price_index = container_price_index(
+        "us-east-1",
+        "1024",
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )?;
+    let price = priced_container(&price_index, "0.75")?;
+    let priced = mem(1024, Observed::Known(256), Some(1));
+    for evidence in [
+        ContainerEvidence {
+            memory_window_sample_count: Observed::Missing,
+            ..priced
+        },
+        ContainerEvidence {
+            memory_window_sample_count: Observed::Partial,
+            ..priced
+        },
+        ContainerEvidence {
+            p95_sample_count: Observed::Missing,
+            ..priced
+        },
+        ContainerEvidence {
+            p95_sample_count: Observed::Partial,
+            ..priced
+        },
+        ContainerEvidence {
+            memory_window_required_sample_count: Observed::Missing,
+            ..priced
+        },
+        ContainerEvidence {
+            memory_window_required_sample_count: Observed::Partial,
+            ..priced
+        },
+        ContainerEvidence {
+            p95_required_sample_count: Observed::Missing,
+            ..priced
+        },
+        ContainerEvidence {
+            p95_required_sample_count: Observed::Partial,
+            ..priced
+        },
+    ] {
+        let (rejected_finding, rejected_key) =
+            container_finding_for_memory_observation(source, evidence)?;
+        let rejected_view = container_view(&rejected_finding, &rejected_key, source)?;
+        let rejected_finding_view = rejected_view
+            .findings()
+            .next()
+            .ok_or("rejected evidence finding missing")?;
+        let selected = rejected_finding_view.finding().selected_provenance();
+        let observation = ContainerObservation::new(
+            &rejected_key,
+            CheckId::LowRequestedMemory,
+            evidence,
+            selected.source(),
+            selected.evidence_reference(),
+            rejected_finding_view.finding().period(),
+        );
+        let admitted = AdmittedContainerObservation::bind(rejected_finding_view, observation)?;
+        let mut output = String::from("prior-output");
+        let result =
+            assess_and_project_admitted(admitted, price, BillingPeriod::Monthly, &mut output);
+        ensure(
+            result.classification
+                == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+            "missing sample evidence was assessed at the consuming boundary",
+        )?;
+        ensure(
+            matches!(result.projection, Ok(None)),
+            "missing sample evidence produced a consumer recommendation",
+        )?;
+        ensure(
+            output == "prior-output",
+            "missing sample evidence published partial savings",
+        )?;
+    }
+
+    Ok(())
+}
+
+#[test]
+fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Box<dyn Error>> {
+    let source = b"cur://wcontainers02-memory";
+    let current_evidence = mem(1024, Observed::Known(256), Some(1));
+    let (finding, key) = container_finding_for_memory_observation(source, current_evidence)?;
+    let view = container_view(&finding, &key, source)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let price_index = container_price_index(
+        "us-east-1",
+        "1024",
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )?;
+    let price = priced_container(&price_index, "0.75")?;
+    let priced = current_evidence;
+    let classification = classify(CheckId::LowRequestedMemory, priced);
+    let selected = finding_view.finding().selected_provenance();
+    let valid_observation = ContainerObservation::new(
+        &key,
+        CheckId::LowRequestedMemory,
+        priced,
+        selected.source(),
+        selected.evidence_reference(),
+        finding_view.finding().period(),
+    );
+    let admitted = AdmittedContainerObservation::bind(finding_view, valid_observation)?;
+    let mut current_buffer = String::from("caller-prefix");
+    {
+        let initial_result = assess_and_project_admitted(
+            admitted,
+            price,
+            BillingPeriod::Monthly,
+            &mut current_buffer,
+        );
+        ensure(
+            initial_result.classification == classification,
+            "initial current memory observation changed its classification",
+        )?;
+        let initial_recommendation = initial_result
+            .projection
+            .map_err(|error| format!("initial memory recommendation failed: {error}"))?
+            .ok_or("initial current memory evidence did not project")?;
+        ensure(
+            initial_recommendation.finding_id() == finding_view.stable_id(),
+            "initial memory recommendation changed its finding ID",
+        )?;
+        ensure(
+            initial_recommendation.evidence_reference()
+                == finding_view
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference(),
+            "initial memory recommendation changed its evidence identity",
+        )?;
+        ensure(
+            initial_recommendation
+                .amount()
+                .map(|amount| amount.as_str())
+                == Some("768"),
+            "initial current memory observation published the wrong savings",
+        )?;
+    }
+    for evidence in [
+        ContainerEvidence {
+            memory_window_sample_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        ContainerEvidence {
+            memory_window_sample_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        ContainerEvidence {
+            p95_sample_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        ContainerEvidence {
+            p95_sample_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+    ] {
+        let rejected = assess_and_project_recommendation(
+            finding_view,
+            CheckId::LowRequestedMemory,
+            evidence,
+            price,
+            BillingPeriod::Monthly,
+            &mut current_buffer,
+        );
+        ensure(
+            rejected.classification
+                == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+            "missing or partial sample evidence retained a priced classification",
+        )?;
+        ensure(
+            matches!(rejected.projection, Ok(None)),
+            "unbound missing or partial sample evidence was accepted",
+        )?;
+        ensure(
+            current_buffer == "caller-prefix768",
+            "rejected sample evidence changed the publication buffer",
+        )?;
+    }
+    let changed_eligible = ContainerObservation::new(
+        &key,
+        CheckId::LowRequestedMemory,
+        mem(2048, Observed::Known(128), Some(1)),
+        selected.source(),
+        selected.evidence_reference(),
+        finding_view.finding().period(),
+    );
+    ensure(
+        matches!(
+            project_observation(
+                finding_view,
+                changed_eligible,
+                price,
+                BillingPeriod::Monthly,
+                &mut current_buffer,
+            ),
+            Err(RecommendationError::EvidenceMismatch)
+        ),
+        "changed but still-priced memory evidence passed after publication",
+    )?;
+    let changed_consumer_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        mem(896, Observed::Known(128), Some(1)),
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        matches!(
+            changed_consumer_result.projection,
+            Err(RecommendationError::EvidenceMismatch)
+        ),
+        "direct consumer projected changed savings against old finding provenance",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix768",
+        "rejected changed memory evidence altered prior caller output",
+    )?;
+    current_buffer.truncate("caller-prefix".len());
+    for incomplete_coverage in [
+        || ContainerEvidence {
+            memory_window_sample_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            memory_window_sample_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            memory_window_required_sample_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            memory_window_required_sample_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            p95_sample_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            p95_sample_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            p95_required_sample_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            p95_required_sample_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            memory_window_covered_day_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            memory_window_covered_day_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            p95_covered_day_count: Observed::Missing,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            memory_window_covered_day_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+        || ContainerEvidence {
+            p95_covered_day_count: Observed::Partial,
+            ..mem(1024, Observed::Known(256), Some(1))
+        },
+    ]
+    .into_iter()
+    .map(|make| make())
+    {
+        let incomplete_result = assess_and_project_recommendation(
+            finding_view,
+            CheckId::LowRequestedMemory,
+            incomplete_coverage,
+            price,
+            BillingPeriod::Monthly,
+            &mut current_buffer,
+        );
+        ensure(
+            incomplete_result.classification
+                == Classification::NotAssessed(NotAssessedReason::IncompleteWindow),
+            "incomplete sample coverage reused a priced memory classification",
+        )?;
+        ensure(
+            incomplete_result.eligibility
+                == ConsumerEligibility::Withheld(Withheld::NotAssessed(
+                    NotAssessedReason::IncompleteWindow,
+                )),
+            "incomplete sample coverage remained eligible for projection",
+        )?;
+        ensure(
+            matches!(incomplete_result.projection, Ok(None)),
+            "incomplete sample coverage was accepted against stale finding provenance",
+        )?;
+        ensure(
+            current_buffer == "caller-prefix",
+            "incomplete sample coverage changed prior caller output",
+        )?;
+    }
+    let missing_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        mem(1024, Observed::Missing, Some(1)),
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        missing_result.classification
+            == Classification::NotAssessed(NotAssessedReason::MissingP95Usage),
+        "missing current memory observation reused the previous classification",
+    )?;
+    ensure(
+        missing_result.eligibility
+            == ConsumerEligibility::Withheld(Withheld::NotAssessed(
+                NotAssessedReason::MissingP95Usage,
+            )),
+        "missing current memory observation remained eligible for projection",
+    )?;
+    ensure(
+        matches!(missing_result.projection, Ok(None)),
+        "missing current memory observation reached the savings consumer",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix",
+        "missing current memory observation changed prior caller output",
+    )?;
+    let recovered_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        priced,
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        recovered_result.classification == classification,
+        "valid current memory evidence failed to recover",
+    )?;
+    let recovered_recommendation = recovered_result
+        .projection
+        .map_err(|error| format!("recovered memory recommendation failed: {error}"))?
+        .ok_or("recovered memory evidence did not project")?;
+    ensure(
+        recovered_recommendation
+            .amount()
+            .map(|amount| amount.as_str())
+            == Some("768"),
+        "recovery emitted stale or duplicated memory savings",
+    )?;
+    ensure(
+        recovered_recommendation.finding_id() == finding_view.stable_id(),
+        "recovered memory recommendation changed its finding ID",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix768",
+        "recovered memory projection did not append exactly the current amount",
+    )?;
+
+    let overflow_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        mem(i128::MAX, Observed::Known(0), Some(2)),
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        overflow_result.classification
+            == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        "overflowing current memory price was not rejected",
+    )?;
+    ensure(
+        overflow_result.eligibility
+            == ConsumerEligibility::Withheld(Withheld::NotAssessed(
+                NotAssessedReason::ArithmeticOverflow,
+            )),
+        "overflowing current memory price remained eligible for projection",
+    )?;
+    ensure(
+        matches!(overflow_result.projection, Ok(None)),
+        "overflowing current memory price reached the savings consumer",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix768",
+        "overflowing current memory price changed prior caller output",
+    )?;
+
+    Ok(())
+}
+
+#[test]
+fn zero_rate_preserves_zero_savings_through_csv() -> Result<(), Box<dyn Error>> {
+    use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
+    let priced = mem(1024, Observed::Known(256), Some(1));
+    let zero_rate_index = container_price_index(
+        "us-east-1",
+        "0",
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )?;
+    let zero_rate_price = priced_container(&zero_rate_index, "0.75")?;
+    let zero_rate_evidence = ContainerEvidence {
+        memory_rate_per_mib_month: Some(0),
+        ..priced
+    };
+    let zero_rate_source = b"cur://wcontainers02-zero-rate";
+    let (zero_rate_finding, zero_rate_key) =
+        container_finding_for_memory_observation(zero_rate_source, zero_rate_evidence)?;
+    let zero_rate_view = container_view(&zero_rate_finding, &zero_rate_key, zero_rate_source)?;
+    let zero_rate_finding_view = zero_rate_view
+        .findings()
+        .next()
+        .ok_or("zero-rate finding missing")?;
+    let zero_rate_safe = container_safe_report(&zero_rate_view)?;
+    let zero_rate_classification = classify(CheckId::LowRequestedMemory, zero_rate_evidence);
+    ensure(
+        zero_rate_classification == Classification::Priced { monthly_savings: 0 },
+        "zero unit rate was not classified as exactly zero savings",
+    )?;
+    let mut zero_rate_buffer = String::new();
+    let zero_rate_result = assess_and_project_recommendation(
+        zero_rate_finding_view,
+        CheckId::LowRequestedMemory,
+        zero_rate_evidence,
+        zero_rate_price,
+        BillingPeriod::Monthly,
+        &mut zero_rate_buffer,
+    );
+    ensure(
+        zero_rate_result.classification == zero_rate_classification,
+        "current zero-rate evidence changed its classification",
+    )?;
+    ensure(
+        zero_rate_result.eligibility == ConsumerEligibility::EligibleForProjection,
+        "zero-rate priced evidence was withheld by the consumer",
+    )?;
+    let zero_recommendation = zero_rate_result
+        .projection
+        .map_err(|error| format!("zero-rate recommendation failed: {error}"))?
+        .ok_or("zero-rate priced evidence did not project")?;
+    ensure(
+        zero_recommendation.amount().map(|amount| amount.as_str()) == Some("0"),
+        "zero-rate recommendation did not preserve its zero amount",
+    )?;
+    let zero_batch = BatchRecommendation::new(
+        CheckId::LowRequestedMemory,
+        zero_rate_finding_view,
+        zero_rate_evidence,
+        zero_rate_classification,
+        zero_recommendation,
+        zero_rate_price,
+    )?;
+    let zero_deduplicated = deduplicate_batch(&[zero_batch])?;
+    ensure(
+        zero_deduplicated.len() == 1,
+        "zero recommendation was discarded",
+    )?;
+    let zero_csv = encode_savings_csv(&zero_rate_view, &zero_rate_safe, &zero_deduplicated)?;
+    ensure(
+        zero_csv == format!("{SAVINGS_CSV_HEADER}123456789012,0,USD,monthly,known\r\n"),
+        "zero savings recommendation changed at CSV boundary",
+    )?;
+
     Ok(())
 }
 

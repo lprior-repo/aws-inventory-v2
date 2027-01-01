@@ -45,8 +45,8 @@ fn selected_key(app: &App, cx: &mut Cx) -> Option<String> {
 
 fn snapshot(app: &App, cx: &mut Cx, ids: &[&str], has_more: bool) -> TestResult {
     let total = u64::try_from(ids.len()).map_err(|_| "page length does not fit")?;
-    with_table(app, cx, |table, cx| {
-        table.apply_snapshot(cx, Counts::default(), rows(ids), total, has_more, None)
+    with_table(app, cx, |table, item_cx| {
+        table.apply_snapshot(item_cx, Counts::default(), rows(ids), total, has_more, None)
     })
 }
 
@@ -71,13 +71,13 @@ fn given_a_selected_row_when_reselected_then_nothing_changes() -> TestResult {
         table.loaded_rows().get(1).cloned()
     })?
     .ok_or("the table has no second row")?;
-    let first = with_table(&app, &mut cx, |table, cx| {
-        table.apply_selection_result(cx, picked.clone(), Ok(()))
+    let first = with_table(&app, &mut cx, |table, inner_cx| {
+        table.apply_selection_result(inner_cx, picked.clone(), Ok(()))
     })?;
     assert!(first, "picking another row changes the selection");
     assert_eq!(selected_key(&app, &mut cx).as_deref(), Some("key-b"));
-    let again = with_table(&app, &mut cx, |table, cx| {
-        table.apply_selection_result(cx, picked, Ok(()))
+    let again = with_table(&app, &mut cx, |table, inner_cx| {
+        table.apply_selection_result(inner_cx, picked, Ok(()))
     })?;
     assert!(!again, "re-picking the selected row is not a change");
     assert_eq!(selected_key(&app, &mut cx).as_deref(), Some("key-b"));
@@ -104,8 +104,8 @@ fn given_a_selection_when_the_page_is_replaced_then_it_is_kept_only_while_presen
         table.loaded_rows().get(2).cloned()
     })?
     .ok_or("the table has no third row")?;
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_selection_result(cx, third, Ok(()))
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_selection_result(item_cx, third, Ok(()))
     })?);
 
     snapshot(&app, &mut cx, &["x", "c", "y"], false)?;
@@ -121,8 +121,8 @@ fn given_a_new_search_when_its_page_arrives_then_the_exact_match_is_selected() -
     let (mut cx, app) = app()?;
     let mut filter = with_table(&app, &mut cx, |table, _| table.filter())?;
     filter.query = "z".to_owned();
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_filter_result(cx, filter.clone(), Ok(()))
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_filter_result(item_cx, filter.clone(), Ok(()))
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.filter())?,
@@ -139,8 +139,8 @@ fn given_a_failed_filter_result_then_the_current_filter_and_page_stay() -> TestR
     let before = with_table(&app, &mut cx, |table, _| table.filter())?;
     let mut wanted = before.clone();
     wanted.region = Some("eu-west-1".to_owned());
-    assert!(!with_table(&app, &mut cx, |table, cx| {
-        table.apply_filter_result(cx, wanted.clone(), Err("database offline".to_owned()))
+    assert!(!with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_filter_result(item_cx, wanted.clone(), Err("database offline".to_owned()))
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| {
@@ -148,8 +148,8 @@ fn given_a_failed_filter_result_then_the_current_filter_and_page_stay() -> TestR
         })?,
         (before.clone(), Some("database offline".to_owned()))
     );
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_filter_result(cx, wanted.clone(), Ok(()))
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_filter_result(item_cx, wanted.clone(), Ok(()))
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.filter())?,
@@ -168,8 +168,8 @@ fn given_a_failed_filter_result_then_the_current_filter_and_page_stay() -> TestR
 fn given_nothing_selected_when_stepping_then_the_ends_are_reached() -> TestResult {
     let (mut cx, app) = app()?;
     snapshot(&app, &mut cx, &["a", "b", "c"], false)?;
-    with_table(&app, &mut cx, |table, cx| {
-        assert!(table.clear_selection(cx));
+    with_table(&app, &mut cx, |table, item_cx| {
+        assert!(table.clear_selection(item_cx));
         let down = table.adjacent_visible_row(1);
         assert_eq!(down.as_ref().map(|(index, _)| *index), Some(0));
         assert_eq!(down.map(|(_, row)| row.key), Some("key-a".to_owned()));
@@ -189,8 +189,8 @@ fn given_the_last_row_selected_when_stepping_then_it_stops_at_the_end() -> TestR
         table.loaded_rows().get(2).cloned()
     })?
     .ok_or("no third row")?;
-    with_table(&app, &mut cx, |table, cx| {
-        assert!(table.apply_selection_result(cx, last, Ok(())));
+    with_table(&app, &mut cx, |table, item_cx| {
+        assert!(table.apply_selection_result(item_cx, last, Ok(())));
         table.record_selected_visible_index(2);
         let up = table.adjacent_visible_row(-1);
         assert_eq!(up.as_ref().map(|(index, _)| *index), Some(1));
@@ -243,8 +243,8 @@ fn given_a_stale_selection_index_when_stepping_then_the_row_is_found_by_key() ->
 #[test]
 fn given_an_empty_table_when_stepping_then_nothing_is_offered() -> TestResult {
     let (mut cx, app) = app()?;
-    with_table(&app, &mut cx, |table, cx| {
-        table.apply_snapshot(cx, Counts::default(), Vec::new(), 0, false, None);
+    with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_snapshot(item_cx, Counts::default(), Vec::new(), 0, false, None);
         assert!(table.selected_row().is_none());
         assert!(table.adjacent_visible_row(1).is_none());
         assert!(table.adjacent_visible_row(-1).is_none());
@@ -256,9 +256,9 @@ fn given_an_empty_table_when_stepping_then_nothing_is_offered() -> TestResult {
 fn given_a_failed_snapshot_then_the_page_is_emptied_and_the_error_is_shown() -> TestResult {
     let (mut cx, app) = app()?;
     snapshot(&app, &mut cx, &["a", "b"], true)?;
-    with_table(&app, &mut cx, |table, cx| {
+    with_table(&app, &mut cx, |table, item_cx| {
         table.apply_snapshot(
-            cx,
+            item_cx,
             Counts::default(),
             rows(&["a", "b"]),
             2,
@@ -286,8 +286,8 @@ fn given_a_page_with_more_when_more_succeeds_then_it_is_appended() -> TestResult
     let filter = with_table(&app, &mut cx, |table, _| table.begin_more())?
         .ok_or("a page that has more should offer a next-page request")?;
     assert!(with_table(&app, &mut cx, |table, _| table.begin_more())?.is_none());
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_more(cx, &filter, rows(&["c"]), false, None)
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_more(item_cx, &filter, rows(&["c"]), false, None)
     })?);
     assert_eq!(keys(&app, &mut cx), Vec::from(["key-a", "key-b", "key-c"]));
     assert!(with_table(&app, &mut cx, |table, _| table.begin_more())?.is_none());
@@ -300,8 +300,14 @@ fn given_a_next_page_failure_then_the_loaded_rows_stay_and_the_error_is_shown() 
     snapshot(&app, &mut cx, &["a", "b"], true)?;
     let filter = with_table(&app, &mut cx, |table, _| table.begin_more())?
         .ok_or("a page that has more should offer a next-page request")?;
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_more(cx, &filter, Vec::new(), true, Some("timeout".to_owned()))
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_more(
+            item_cx,
+            &filter,
+            Vec::new(),
+            true,
+            Some("timeout".to_owned()),
+        )
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.visible_len())?,
@@ -321,8 +327,8 @@ fn given_a_next_page_failure_then_the_loaded_rows_stay_and_the_error_is_shown() 
 fn given_an_unrequested_or_stale_next_page_then_it_is_ignored() -> TestResult {
     let (mut cx, app) = app()?;
     snapshot(&app, &mut cx, &["a"], true)?;
-    assert!(!with_table(&app, &mut cx, |table, cx| {
-        table.apply_more(cx, &Filter::default(), rows(&["x"]), false, None)
+    assert!(!with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_more(item_cx, &Filter::default(), rows(&["x"]), false, None)
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.visible_len())?,
@@ -333,15 +339,15 @@ fn given_an_unrequested_or_stale_next_page_then_it_is_ignored() -> TestResult {
         .ok_or("a page that has more should offer a next-page request")?;
     let mut stale = filter.clone();
     stale.query = "old search".to_owned();
-    assert!(!with_table(&app, &mut cx, |table, cx| {
-        table.apply_more(cx, &stale, rows(&["x"]), false, None)
+    assert!(!with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_more(item_cx, &stale, rows(&["x"]), false, None)
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.visible_len())?,
         1
     );
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_more(cx, &filter, rows(&["b"]), false, None)
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_more(item_cx, &filter, rows(&["b"]), false, None)
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.visible_len())?,
@@ -360,8 +366,8 @@ fn given_loaded_rows_when_reading_facets_then_options_are_ranked_and_counted() -
     page.push(row("d", "AWS::EC2::Instance"));
     page.push(row("e", "AWS::Lambda::Function"));
     let total = u64::try_from(page.len()).map_err(|_| "page length does not fit")?;
-    with_table(&app, &mut cx, |table, cx| {
-        table.apply_snapshot(cx, Counts::default(), page, total, true, None)
+    with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_snapshot(item_cx, Counts::default(), page, total, true, None)
     })?;
     assert_eq!(
         with_table(&app, &mut cx, |table, _| table.options(Facet::Kind))?,
@@ -396,8 +402,8 @@ fn given_loaded_rows_when_reading_facets_then_options_are_ranked_and_counted() -
     next.push(row("f", "AWS::S3::Bucket"));
     next.push(row("g", "AWS::S3::Bucket"));
     next.push(row("h", "AWS::S3::Bucket"));
-    assert!(with_table(&app, &mut cx, |table, cx| {
-        table.apply_more(cx, &filter, next, false, None)
+    assert!(with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_more(item_cx, &filter, next, false, None)
     })?);
     assert_eq!(
         with_table(&app, &mut cx, |table, _| {
@@ -436,13 +442,15 @@ fn three_changes() -> Vec<Row> {
 
 fn snapshot_rows(app: &App, cx: &mut Cx, rows: Vec<Row>) -> TestResult {
     let total = u64::try_from(rows.len()).map_err(|_| "row count does not fit")?;
-    with_table(app, cx, |table, cx| {
-        table.apply_snapshot(cx, Counts::default(), rows, total, false, None)
+    with_table(app, cx, |table, item_cx| {
+        table.apply_snapshot(item_cx, Counts::default(), rows, total, false, None)
     })
 }
 
 fn set_window(app: &App, cx: &mut Cx, window: ChangedWithin) -> TestResult {
-    with_table(app, cx, |table, cx| table.set_changed_within(cx, window))
+    with_table(app, cx, |table, item_cx| {
+        table.set_changed_within(item_cx, window)
+    })
 }
 
 #[test]
@@ -457,8 +465,8 @@ fn given_a_changed_window_when_the_table_is_exported_then_the_copy_counts_the_ro
 
     set_window(&app, &mut cx, ChangedWithin::Any)?;
     app.export_table_csv(&mut cx);
-    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
-    assert_eq!(status, "Copied 3 rows as CSV");
+    let resolved_status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(resolved_status, "Copied 3 rows as CSV");
     Ok(())
 }
 
@@ -467,9 +475,9 @@ fn missing_catalog_is_not_a_zero_change_count_or_an_exportable_inventory() -> Te
     let (mut cx, app) = app()?;
     set_window(&app, &mut cx, ChangedWithin::Day)?;
     snapshot_rows(&app, &mut cx, Vec::new())?;
-    with_table(&app, &mut cx, |table, cx| {
+    with_table(&app, &mut cx, |table, item_cx| {
         table.apply_estate(
-            cx,
+            item_cx,
             crate::data::Estate::default(),
             Some("Catalog missing".into()),
         );
@@ -481,12 +489,12 @@ fn missing_catalog_is_not_a_zero_change_count_or_an_exportable_inventory() -> Te
         );
     })?;
     snapshot_rows(&app, &mut cx, three_changes())?;
-    with_table(&app, &mut cx, |table, cx| {
+    with_table(&app, &mut cx, |table, item_cx| {
         let estate = crate::data::Estate {
             nodes: three_changes().into(),
             ..Default::default()
         };
-        table.apply_estate(cx, estate, Some("Relationships unavailable".into()));
+        table.apply_estate(item_cx, estate, Some("Relationships unavailable".into()));
         assert!(
             table
                 .status_line()
@@ -509,9 +517,9 @@ fn changed_window_status_distinguishes_unavailable_empty_and_recovered_data() ->
         "{status}"
     );
 
-    with_table(&app, &mut cx, |table, cx| {
+    with_table(&app, &mut cx, |table, item_cx| {
         table.apply_snapshot(
-            cx,
+            item_cx,
             Counts::default(),
             three_changes(),
             3,
@@ -520,31 +528,37 @@ fn changed_window_status_distinguishes_unavailable_empty_and_recovered_data() ->
         );
         assert_eq!(table.visible_len(), 0);
         assert_eq!(table.changed_within(), ChangedWithin::Day);
-        let status = table.status_line();
+        let next_status = table.status_line();
         assert!(
-            status.contains("Database error · connection refused"),
-            "{status}"
+            next_status.contains("Database error · connection refused"),
+            "{next_status}"
         );
-        assert!(!status.contains("changed in the last"), "{status}");
+        assert!(
+            !next_status.contains("changed in the last"),
+            "{next_status}"
+        );
     })?;
 
     snapshot_rows(&app, &mut cx, three_changes())?;
-    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    let resolved_status = with_table(&app, &mut cx, |table, _| table.status_line())?;
     assert!(
-        status.ends_with("1 changed in the last 24 hours"),
-        "{status}"
+        resolved_status.ends_with("1 changed in the last 24 hours"),
+        "{resolved_status}"
     );
 
-    with_table(&app, &mut cx, |table, cx| {
-        table.apply_portable_error(cx, "refresh failed".to_owned(), true);
+    with_table(&app, &mut cx, |table, item_cx| {
+        table.apply_portable_error(item_cx, "refresh failed".to_owned(), true);
         assert_eq!(table.visible_len(), 1);
         assert_eq!(table.changed_within(), ChangedWithin::Day);
-        let status = table.status_line();
+        let next_status = table.status_line();
         assert!(
-            status.contains("Database error · refresh failed"),
-            "{status}"
+            next_status.contains("Database error · refresh failed"),
+            "{next_status}"
         );
-        assert!(!status.contains("changed in the last"), "{status}");
+        assert!(
+            !next_status.contains("changed in the last"),
+            "{next_status}"
+        );
     })?;
     Ok(())
 }
@@ -555,7 +569,11 @@ fn given_a_changed_window_when_facet_counts_are_read_then_they_count_only_the_ro
     let (mut cx, app) = app()?;
     snapshot_rows(&app, &mut cx, three_changes())?;
     let kind = "AWS::EC2::VPC";
-    let count = |cx: &mut Cx| with_table(&app, cx, |table, _| table.facet_count(Facet::Kind, kind));
+    let count = |next_cx: &mut Cx| {
+        with_table(&app, next_cx, |table, _| {
+            table.facet_count(Facet::Kind, kind)
+        })
+    };
     assert_eq!(count(&mut cx)?, Some(3));
     set_window(&app, &mut cx, ChangedWithin::Day)?;
     assert_eq!(count(&mut cx)?, Some(1));
@@ -588,8 +606,8 @@ fn given_a_changed_window_when_a_view_is_saved_then_the_file_has_no_trace_of_it_
     for trace in ["changed", "Day", "Week", "Month"] {
         assert!(!text.contains(trace), "saved view mentions {trace}: {text}");
     }
-    with_gated_worker(&mut app, |app| {
-        app.open_inventory_filter(&mut cx, filter.clone());
+    with_gated_worker(&mut app, |item_app| {
+        item_app.open_inventory_filter(&mut cx, filter.clone());
     });
     let window = with_table(&app, &mut cx, |table, _| table.changed_within())?;
     assert_eq!(window, ChangedWithin::Day);
@@ -626,13 +644,16 @@ fn given_a_table_still_loading_when_it_is_exported_then_nothing_is_copied() -> T
 
     snapshot(&app, &mut cx, &["first"], true)?;
     app.export_table_csv(&mut cx);
-    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
-    assert_eq!(status, "Nothing copied · inventory is still loading");
+    let resolved_status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(
+        resolved_status,
+        "Nothing copied · inventory is still loading"
+    );
 
     snapshot(&app, &mut cx, &["first", "second"], false)?;
     app.export_table_csv(&mut cx);
-    let status = with_table(&app, &mut cx, |table, _| table.status_line())?;
-    assert_eq!(status, "Copied 2 rows as CSV");
+    let resolved_status = with_table(&app, &mut cx, |table, _| table.status_line())?;
+    assert_eq!(resolved_status, "Copied 2 rows as CSV");
     Ok(())
 }
 
@@ -641,9 +662,15 @@ fn given_a_failed_next_page_when_the_table_is_exported_then_the_failure_is_repor
 {
     let (mut cx, mut app) = app()?;
     snapshot(&app, &mut cx, &["first"], true)?;
-    with_table(&app, &mut cx, |table, cx| {
+    with_table(&app, &mut cx, |table, item_cx| {
         let filter = table.begin_more().ok_or("no next page")?;
-        table.apply_more(cx, &filter, Vec::new(), false, Some("page lost".to_owned()));
+        table.apply_more(
+            item_cx,
+            &filter,
+            Vec::new(),
+            false,
+            Some("page lost".to_owned()),
+        );
         Ok::<_, &str>(())
     })??;
     app.export_table_csv(&mut cx);

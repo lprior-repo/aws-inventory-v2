@@ -65,6 +65,7 @@ pub struct DeclaredDiscountAllocations {
 }
 
 impl DeclaredDiscountAllocations {
+    #[must_use]
     pub fn outcomes(&self) -> &[DeclaredDiscountOutcome] {
         &self.outcomes
     }
@@ -194,8 +195,7 @@ fn allocate_discount_targets(
 ) -> Result<DiscountAllocation, DiscountAllocationError> {
     let targets = LinkageKey::from_line(discount)
         .and_then(|key| declared_rows.eligible_usage.get(&key))
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+        .map_or_else(Default::default, Vec::as_slice);
     validate_linked_usage_currency(discount, targets)?;
     allocate_linked_usage(discount, targets, capacities)
 }
@@ -306,11 +306,11 @@ fn plan_linked_usage(
     let mut has_remaining_capacity = false;
     for usage in targets {
         let capacity = match capacities {
-            Some(remaining) => remaining.get(&usage.row_number()).copied().ok_or(
+            Some(remaining) => remaining.get(&usage.row_number()).copied().ok_or_else(|| {
                 DiscountAllocationError::MissingUsageCapacity {
                     row_number: usage.row_number(),
-                },
-            )?,
+                }
+            })?,
             None => usage.amount().scaled_units(),
         };
         let eligible = decision::eligible_linked_usage(discount, usage);
@@ -382,11 +382,12 @@ fn update_usage_capacities(
         DiscountAllocationError::AllocationFailure,
     )?;
     for allocation in allocations {
-        let capacity = capacities.get(&allocation.row_number()).copied().ok_or(
-            DiscountAllocationError::MissingUsageCapacity {
+        let capacity = capacities
+            .get(&allocation.row_number())
+            .copied()
+            .ok_or_else(|| DiscountAllocationError::MissingUsageCapacity {
                 row_number: allocation.row_number(),
-            },
-        )?;
+            })?;
         let used = allocation
             .amount()
             .scaled_units()
@@ -718,10 +719,10 @@ mod tests {
             Err(DiscountAllocationError::InvalidSourceCategory { row_number: 30 }),
         );
 
-        let unrelated_usage = row(32, "Usage", "10.00", "USD", Some("i-other"));
-        let no_link = [discount, unrelated_usage];
+        let next_unrelated_usage = row(32, "Usage", "10.00", "USD", Some("i-other"));
+        let next_no_link = [discount, next_unrelated_usage];
         assert_eq!(
-            allocate_discount(30, &declared(&no_link).expect("valid rows")),
+            allocate_discount(30, &declared(&next_no_link).expect("valid rows")),
             Err(DiscountAllocationError::NoEligibleTarget {
                 row_number: 30,
                 remainder: crate::prices::p01::Money::new(-110_000_000_000, Currency::USD),

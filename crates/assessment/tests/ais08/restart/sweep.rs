@@ -144,10 +144,10 @@ fn resealed_aws_sweep_restricted_regions_cannot_replace_and_recover() -> TestRes
             expected.publish(&destination, &candidate, candidate_length),
             Err(PublishError::Invalid(FrameValidationError::InvalidPayload))
         ));
-        let reopened = fs::read(&destination)?;
-        assert_eq!(reopened, control);
+        let resolved_reopened = fs::read(&destination)?;
+        assert_eq!(resolved_reopened, control);
         verify_aws_snapshot(
-            &reopened,
+            &resolved_reopened,
             control_length,
             &digest,
             ["eu-central-1", "us-east-1"],
@@ -155,10 +155,10 @@ fn resealed_aws_sweep_restricted_regions_cannot_replace_and_recover() -> TestRes
 
         let (recovery, recovery_length) = aws_fixture(400, digest)?;
         expected.publish(&destination, &recovery, recovery_length)?;
-        let reopened = fs::read(&destination)?;
-        assert_eq!(reopened, recovery);
+        let recovery_outcome = fs::read(&destination)?;
+        assert_eq!(recovery_outcome, recovery);
         verify_aws_snapshot(
-            &reopened,
+            &recovery_outcome,
             recovery_length,
             &digest,
             ["us-east-1", "us-west-2"],

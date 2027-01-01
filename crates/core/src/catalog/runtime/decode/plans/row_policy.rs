@@ -29,16 +29,16 @@ pub(super) fn read_value(value: ValueRef<'_>) -> Result<RowPolicyPlan, RuntimeCa
         metadata::bounded(metadata::list(fields, 2)?, predicate, 8)?.into_boxed_slice();
     let child = fields
         .get_field(FieldId::new(3)?)?
-        .map(|value| {
-            let fields = super::map(value)?;
-            metadata::only_fields(fields, &[1, 2])?;
-            let operation = metadata::text(fields, 1)?;
+        .map(|item_value| {
+            let resolved_fields = super::map(item_value)?;
+            metadata::only_fields(resolved_fields, &[1, 2])?;
+            let operation = metadata::text(resolved_fields, 1)?;
             if operation.is_empty() || operation.len() > 256 {
                 return Err(RuntimeCatalogError::Capability);
             }
             Ok::<_, RuntimeCatalogError>(ChildEligibilityPlan {
                 operation: operation.into_boxed_str(),
-                predicate: predicate(metadata::field(fields, 2)?)?,
+                predicate: predicate(metadata::field(resolved_fields, 2)?)?,
             })
         })
         .transpose()?;
@@ -60,11 +60,14 @@ fn predicate(value: ValueRef<'_>) -> Result<RowPredicatePlan, RuntimeCatalogErro
         }
         1 => {
             metadata::only_fields(fields, &[1, 2, 3])?;
-            let ValueRef::Bool(value) = metadata::field(fields, 3)? else {
+            let ValueRef::Bool(bool_value) = metadata::field(fields, 3)? else {
                 return Err(RuntimeCatalogError::Capability);
             };
             let operand = operand_typed(fields, RowValueType::Boolean)?;
-            Ok(RowPredicatePlan::BooleanEquals { operand, value })
+            Ok(RowPredicatePlan::BooleanEquals {
+                operand,
+                value: bool_value,
+            })
         }
         2 => {
             metadata::only_fields(fields, &[1, 2, 3, 4, 5])?;
@@ -128,12 +131,12 @@ fn string_values(fields: crate::record::MapRef<'_>) -> Result<Vec<Box<str>>, Run
 
 fn string_predicate_value(value: ValueRef<'_>) -> Result<Box<str>, RuntimeCatalogError> {
     match value {
-        ValueRef::Text(value)
-            if !value.is_empty()
-                && value.len() <= 256
-                && value.bytes().all(|byte| byte.is_ascii_graphic()) =>
+        ValueRef::Text(text_value)
+            if !text_value.is_empty()
+                && text_value.len() <= 256
+                && text_value.bytes().all(|byte| byte.is_ascii_graphic()) =>
         {
-            Ok(value.into())
+            Ok(text_value.into())
         }
         _ => Err(RuntimeCatalogError::Capability),
     }
@@ -245,7 +248,7 @@ fn validate_type(
 
 pub(super) fn validate_parents(
     plans: &[CallablePlan<'_>],
-    indices: &std::collections::HashMap<(&str, &str), usize>,
+    indices: &super::dependencies::PlanIndex<'_>,
 ) -> Result<(), RuntimeCatalogError> {
     plans.iter().try_for_each(|plan| {
         std::iter::once((None, plan.row_policy()))
@@ -269,8 +272,8 @@ pub(super) fn validate_parents(
                     return Err(RuntimeCatalogError::Capability);
                 }
                 let source = indices
-                    .get(&(plan.service_name(), child.operation.as_ref()))
-                    .and_then(|&index| plans.get(index))
+                    .get(plan.service_name(), child.operation.as_ref())
+                    .and_then(|index| plans.get(index))
                     .ok_or(RuntimeCatalogError::Capability)?;
                 if !plan
                     .bindings()
@@ -283,7 +286,7 @@ pub(super) fn validate_parents(
                                     active.discriminator == candidate.discriminator
                                 })
                             })
-                            .flat_map(|branch| branch.bindings.iter()),
+                            .flat_map(|item_branch| item_branch.bindings.iter()),
                     )
                     .any(|binding| consumes(&binding.source, source))
                 {

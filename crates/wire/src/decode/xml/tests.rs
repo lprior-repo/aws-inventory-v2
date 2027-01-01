@@ -96,7 +96,9 @@ fn render_scalar(shape: &ShapeIr, value: &Value, out: &mut String) -> TestResult
         Value::Text(text) => write!(out, "{text:?}")?,
         Value::Bytes(bytes) => write!(out, "b{bytes:?}")?,
         Value::Time(time) => write!(out, "t{}.{}", time.seconds(), time.nanoseconds())?,
-        _ => return Err(format!("{} holds {value:?}", shape.name).into()),
+        Value::List(_) | Value::Map(_) => {
+            return Err(format!("{} holds {value:?}", shape.name).into());
+        }
     }
     Ok(())
 }
@@ -141,12 +143,12 @@ fn find_shape<'a>(service: &'a ServiceIr, name: &str) -> TestResult<&'a ShapeIr>
 }
 
 fn root(context: &DecodeContext<'_>, operation: &str, body: &str) -> TestResult<String> {
-    let operation = context
+    let inner_operation = context
         .service
         .operation(operation)
         .ok_or_else(|| format!("operation {operation} absent"))?;
-    let shape = context.service.shape(operation.output)?;
-    match decode_root(context, operation, body.as_bytes()) {
+    let shape = context.service.shape(inner_operation.output)?;
+    match decode_root(context, inner_operation, body.as_bytes()) {
         Ok(fields) => {
             let mut out = String::new();
             render_fields(context.service, shape, &fields, &mut out)?;
@@ -162,20 +164,22 @@ fn payload(
     member: &str,
     body: &str,
 ) -> TestResult<String> {
-    let holder = find_shape(context.service, holder)?;
-    let (_, member) = holder
+    let resolved_holder = find_shape(context.service, holder)?;
+    let (_, inner_member) = resolved_holder
         .member_by_name(member)
         .ok_or_else(|| format!("member {member} absent"))?;
-    let target = context.service.shape(member.target)?;
-    Ok(match decode_payload(context, member, body.as_bytes()) {
-        Ok(Some(value)) => {
-            let mut out = String::new();
-            render(context.service, target, &value, &mut out)?;
-            out
-        }
-        Ok(None) => "NONE".to_owned(),
-        Err(error) => format!("ERR {error}"),
-    })
+    let target = context.service.shape(inner_member.target)?;
+    Ok(
+        match decode_payload(context, inner_member, body.as_bytes()) {
+            Ok(Some(value)) => {
+                let mut out = String::new();
+                render(context.service, target, &value, &mut out)?;
+                out
+            }
+            Ok(None) => "NONE".to_owned(),
+            Err(error) => format!("ERR {error}"),
+        },
+    )
 }
 
 fn excluding(fields: &[u32]) -> TestResult<MemberExclusions> {
@@ -350,15 +354,18 @@ fn real_context<'a>(
     service: &str,
     excluded: &[(&str, &str)],
 ) -> TestResult<DecodeContext<'a>> {
-    let service = services.get(service)?;
+    let resolved_service = services.get(service)?;
     let mut fields = Vec::new();
     for (shape, member) in excluded {
-        let (_, member) = find_shape(service, shape)?
+        let (_, resolved_member) = find_shape(resolved_service, shape)?
             .member_by_name(member)
             .ok_or_else(|| format!("member {member} absent"))?;
-        fields.push(member.field);
+        fields.push(resolved_member.field);
     }
-    Ok(DecodeContext::new(service, MemberExclusions::new(fields)?))
+    Ok(DecodeContext::new(
+        resolved_service,
+        MemberExclusions::new(fields)?,
+    ))
 }
 
 #[test]

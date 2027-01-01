@@ -93,17 +93,17 @@ fn minimum_zero_is_no_finding_and_boundary_is_one() {
 
     let mut boundary = premium_evidence();
     boundary.p95_rcu = 79;
-    let result = evaluate(
+    let next_result = evaluate(
         CheckId::AutoscalingMinimumPremium,
         boundary,
         DynamoDbRates::unresolved(),
     );
     assert_eq!(
-        result.disposition,
+        next_result.disposition,
         Disposition::Finding(FindingClass::Waste)
     );
     assert_eq!(
-        result.economic_effect,
+        next_result.economic_effect,
         no_economic(NoEconomicClaimReason::MissingPriceQuote)
     );
 }
@@ -470,8 +470,8 @@ fn consumer_rejects_then_recovers_same_subject_without_stale_csv() {
             check,
             evidence: adverse,
         };
-        let request_for = |input| DynamoDbRequest {
-            inputs: vec![input],
+        let request_for = |next_input| DynamoDbRequest {
+            inputs: vec![next_input],
             rates: DynamoDbRates::resolved(1),
         };
 

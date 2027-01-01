@@ -207,14 +207,14 @@ fn ambiguous_outcome<'a>(
     )?;
     let pins = reference_records::census_digests(&directory)?;
     let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
-    let mut candidates = candidates;
-    candidates.sort_unstable();
+    let mut inner_candidates = candidates;
+    inner_candidates.sort_unstable();
     Ok(ReferenceOutcome::ambiguous_with_evidence(
         source,
         "attached-to",
         EdgeSource::Model,
         target_ref,
-        &candidates,
+        &inner_candidates,
         &evidence,
         EVIDENCE_KEYS,
     )?)
@@ -938,8 +938,8 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
     ];
     sort_keys(&mut nodes);
     let edges = [ambiguous, unrelated];
-    let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
-    let unrelated = edges.get(1).ok_or("missing unrelated test edge")?;
+    let resolved_ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
+    let resolved_unrelated = edges.get(1).ok_or("missing unrelated test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -976,18 +976,18 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
     );
     assert_eq!(
         report.ambiguous.first().map(|impact| impact.relationship),
-        Some(ambiguous)
+        Some(resolved_ambiguous)
     );
     assert_eq!(report.uncertain.len(), 1);
     assert!(
         report
             .uncertain
             .iter()
-            .all(|row| !std::ptr::eq(row.relationship, unrelated))
+            .all(|row| !std::ptr::eq(row.relationship, resolved_unrelated))
     );
     assert_eq!(
         report.uncertain.first().map(|row| row.relationship),
-        Some(ambiguous)
+        Some(resolved_ambiguous)
     );
     assert_eq!(
         report.uncertain.first().map(|row| row.scope_endpoint),
@@ -1014,8 +1014,8 @@ fn verified_ambiguity_and_unverified_claim_merge_to_unverified_scope() -> TestRe
     let mut nodes = [key(source)?, key(selected)?, key(candidate)?];
     sort_keys(&mut nodes);
     let edges = [verified, unverified];
-    let verified = edges.first().ok_or("missing verified ambiguous edge")?;
-    let unverified = edges.get(1).ok_or("missing unverified ambiguous edge")?;
+    let resolved_verified = edges.first().ok_or("missing verified ambiguous edge")?;
+    let resolved_unverified = edges.get(1).ok_or("missing unverified ambiguous edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -1045,12 +1045,12 @@ fn verified_ambiguity_and_unverified_claim_merge_to_unverified_scope() -> TestRe
         Some(selected)
     );
     assert!(report.uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, verified)
+        std::ptr::eq(row.relationship, resolved_verified)
             && row.reason == RelationshipUncertainty::AmbiguousClaim
             && row.scope_endpoint == Some(selected)
     }));
     assert!(report.uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, unverified)
+        std::ptr::eq(row.relationship, resolved_unverified)
             && row.reason == RelationshipUncertainty::UnverifiedClaim
             && row.scope_endpoint == Some(selected)
     }));
@@ -1069,7 +1069,7 @@ fn unverified_ambiguity_on_selected_target_is_not_verified() -> TestResult {
     let mut nodes = [key(source)?, key(selected)?, key(candidate)?];
     sort_keys(&mut nodes);
     let edges = [unverified_ambiguous];
-    let unverified_ambiguous = edges
+    let next_unverified_ambiguous = edges
         .first()
         .ok_or("missing unverified ambiguous test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
@@ -1104,7 +1104,7 @@ fn unverified_ambiguity_on_selected_target_is_not_verified() -> TestResult {
     assert_eq!(report.ambiguous.len(), 0);
     assert_eq!(report.uncertain.len(), 1);
     assert!(report.uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, unverified_ambiguous)
+        std::ptr::eq(row.relationship, next_unverified_ambiguous)
             && row.reason == RelationshipUncertainty::UnverifiedClaim
             && row.scope_endpoint == Some(selected)
     }));
@@ -1204,7 +1204,7 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult 
     let mut nodes = [key(source)?, key(selected)?];
     sort_keys(&mut nodes);
     let edges = [ambiguous];
-    let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
+    let resolved_ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -1230,12 +1230,12 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult 
     );
     assert_eq!(
         report.ambiguous.first().map(|impact| impact.relationship),
-        Some(ambiguous)
+        Some(resolved_ambiguous)
     );
     assert_eq!(report.uncertain.len(), 1);
     assert_eq!(
         report.uncertain.first().map(|row| row.relationship),
-        Some(ambiguous)
+        Some(resolved_ambiguous)
     );
     assert_eq!(
         report.uncertain.first().map(|row| row.scope_endpoint),

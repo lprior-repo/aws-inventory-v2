@@ -21,7 +21,9 @@ fn member_wire_names_flags_and_shape_wire_traits_survive_compilation() -> TestRe
     let member = input
         .members()?
         .find_map(|member| match member {
-            Ok(member) if member.name().ok() == Some("Name") => Some(Ok(member)),
+            Ok(resolved_member) if resolved_member.name().ok() == Some("Name") => {
+                Some(Ok(resolved_member))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })
@@ -49,8 +51,10 @@ fn member_wire_names_flags_and_shape_wire_traits_survive_compilation() -> TestRe
     assert!(member.wire()?.host_label()?);
     let date = input
         .members()?
-        .find_map(|member| match member {
-            Ok(member) if member.name().ok() == Some("Date") => Some(Ok(member)),
+        .find_map(|item_member| match item_member {
+            Ok(resolved_member) if resolved_member.name().ok() == Some("Date") => {
+                Some(Ok(resolved_member))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })
@@ -62,8 +66,10 @@ fn member_wire_names_flags_and_shape_wire_traits_survive_compilation() -> TestRe
     );
     let flat = input
         .members()?
-        .find_map(|member| match member {
-            Ok(member) if member.name().ok() == Some("Flat") => Some(Ok(member)),
+        .find_map(|item_member| match item_member {
+            Ok(resolved_member) if resolved_member.name().ok() == Some("Flat") => {
+                Some(Ok(resolved_member))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })
@@ -73,8 +79,10 @@ fn member_wire_names_flags_and_shape_wire_traits_survive_compilation() -> TestRe
     assert!(flat.wire()?.xml_attribute()?);
     let secret = input
         .members()?
-        .find_map(|member| match member {
-            Ok(member) if member.name().ok() == Some("Secret") => Some(Ok(member)),
+        .find_map(|item_member| match item_member {
+            Ok(resolved_member) if resolved_member.name().ok() == Some("Secret") => {
+                Some(Ok(resolved_member))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })

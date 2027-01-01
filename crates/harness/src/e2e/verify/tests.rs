@@ -296,8 +296,8 @@ fn given_seed_edge_endpoint_missing_or_ambiguous_when_resolved_then_oracle_fails
         "resource\tvpc\ta\tr-east\tvpc-1\n",
         "edge\tsubnet\tsubnet-1\tIN_VPC\tvpc\tvpc-1\n",
     );
-    let resources = oracle_keys(ambiguous)?;
-    let error = oracle_edges(ambiguous, &resources)
+    let resolved_resources = oracle_keys(ambiguous)?;
+    let error = oracle_edges(ambiguous, &resolved_resources)
         .err()
         .ok_or("ambiguous endpoint identity was accepted")?;
     assert!(error.to_string().contains("ambiguous"));
@@ -373,12 +373,12 @@ fn given_oracle_identity_already_present_before_seed_when_delta_is_verified_then
     let mut output = Vec::new();
     compare_against_baseline(expected.clone(), actual, &baseline, &mut output)?;
     assert_eq!(String::from_utf8(output)?, "preexisting kind a/r/seeded\n");
-    let mut output = Vec::new();
-    let error = compare_against_baseline(expected, Keys::new(), &baseline, &mut output)
+    let mut next_output = Vec::new();
+    let error = compare_against_baseline(expected, Keys::new(), &baseline, &mut next_output)
         .err()
         .ok_or("deleted baseline identity passed")?;
     assert!(error.to_string().contains("missing=[a/r/seeded]"));
-    assert!(output.is_empty());
+    assert!(next_output.is_empty());
     Ok(())
 }
 
@@ -453,11 +453,11 @@ impl crate::e2e::workflow::Session for ReportSession<'_> {
             async |_| {
                 coverage_status::publish(self.output, &plans, &evidence, Selection::default())
             },
-            async |expected| {
+            async |item_expected| {
                 if !self.output.is_file() {
                     return Err(HarnessError::invalid("counts started without report"));
                 }
-                compare_keys(&expected, &Keys::new())
+                compare_keys(&item_expected, &Keys::new())
             },
         )
         .await
@@ -721,11 +721,11 @@ async fn assert_extra_sweep_rejected(
             .to_string()
             .contains("exactly one matching completed sweep")
     );
-    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    let mut resolved_connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
     sqlx::query("DELETE FROM inventory.sweeps WHERE sweep_id='extra'")
-        .execute(&mut connection)
+        .execute(&mut resolved_connection)
         .await?;
-    connection.close().await?;
+    resolved_connection.close().await?;
     Ok(())
 }
 async fn assert_warm_edge_comparison_is_unverified(
@@ -741,11 +741,11 @@ async fn assert_warm_edge_comparison_is_unverified(
     .execute(&mut connection)
     .await?;
     connection.close().await?;
-    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    let mut resolved_connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
     sqlx::query("INSERT INTO inventory.resource_scopes VALUES('AWS::EC2::Subnet','a','east','unexpected','warm')")
-        .execute(&mut connection)
+        .execute(&mut resolved_connection)
         .await?;
-    connection.close().await?;
+    resolved_connection.close().await?;
     let identity_error = observed_sweep_parts(database.url(), oracle, coverage, "warm")
         .await
         .err()
@@ -755,13 +755,13 @@ async fn assert_warm_edge_comparison_is_unverified(
             .to_string()
             .contains("identities/counts differ")
     );
-    let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
+    let mut db_conn = sqlx::postgres::PgConnection::connect(database.url()).await?;
     sqlx::query(
         "DELETE FROM inventory.resource_scopes WHERE kind='AWS::EC2::Subnet' AND id='unexpected'",
     )
-    .execute(&mut connection)
+    .execute(&mut db_conn)
     .await?;
-    connection.close().await?;
+    db_conn.close().await?;
     let evidence = observed_sweep_parts(database.url(), oracle, coverage, "warm").await?;
     assert!(
         matches!(evidence, EdgeEvidence::Unavailable(message) if message.contains("no sweep provenance"))

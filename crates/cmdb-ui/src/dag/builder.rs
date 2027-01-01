@@ -5,18 +5,21 @@ use std::collections::BTreeSet;
 
 use super::graph::{DagGraph, NodeKind, truncate_label};
 
+#[must_use]
 pub fn from_data_graph(source: &DataGraph) -> DagGraph {
     let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), false);
     add_tag_affiliations(&mut dag, source);
     dag
 }
 
+#[must_use]
 pub fn from_relationship_graph(source: &DataGraph) -> DagGraph {
     let mut dag = project(source.nodes.iter().collect(), source.edges.iter(), true);
     add_tag_affiliations(&mut dag, source);
     dag
 }
 
+#[must_use]
 pub fn from_filtered(view: crate::data::FilteredGraph<'_>) -> (DagGraph, bool) {
     let relationships = has_relationship(view.nodes.iter().copied(), view.edges.iter().copied());
     (
@@ -73,10 +76,11 @@ fn resource_card_label(row: &Row) -> String {
     format!("{title}\n{}", kind_label(&row.kind))
 }
 
+#[must_use]
 pub fn kind_label(kind: &str) -> String {
-    let kind = kind.rsplit("::").next().unwrap_or(kind);
-    let kind = kind.replace(['\n', '\r'], " ");
-    let chars: Vec<char> = kind.chars().collect();
+    let inner_kind = kind.rsplit("::").next().unwrap_or(kind);
+    let inner_kind_2 = inner_kind.replace(['\n', '\r'], " ");
+    let chars: Vec<char> = inner_kind_2.chars().collect();
     let mut subtitle = String::new();
     for (index, ch) in chars.iter().copied().enumerate() {
         let previous = index.checked_sub(1).and_then(|i| chars.get(i)).copied();
@@ -95,6 +99,7 @@ pub fn kind_label(kind: &str) -> String {
     subtitle
 }
 
+#[must_use]
 pub fn relationship_first(source: &DataGraph) -> bool {
     has_relationship(source.nodes.iter(), source.edges.iter())
 }
@@ -121,8 +126,8 @@ fn add_row(dag: &mut DagGraph, row: &Row, recent: bool) {
 }
 
 fn mark_recent(dag: &mut DagGraph, node: Option<usize>, recent: bool) {
-    if let Some(node) = node.filter(|_| recent) {
-        dag.mark_recently_changed(node);
+    if let Some(present_node) = node.filter(|_| recent) {
+        dag.mark_recently_changed(present_node);
     }
 }
 

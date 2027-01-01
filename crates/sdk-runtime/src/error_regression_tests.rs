@@ -163,9 +163,9 @@ fn unmodeled_aws_route_rejections_are_unsupported_but_generic_not_found_is_not()
         );
         let mapped = map_sdk_error(&error);
         crate::check_eq(mapped.kind, kind)
-            .map_err(|error| std::io::Error::other(format!("{status} {body} {error}")))?;
+            .map_err(|item_error| std::io::Error::other(format!("{status} {body} {item_error}")))?;
         crate::check_eq(mapped.service_code.as_deref(), code)
-            .map_err(|error| std::io::Error::other(format!("{status} {body} {error}")))?;
+            .map_err(|item_error| std::io::Error::other(format!("{status} {body} {item_error}")))?;
     }
     Ok(())
 }

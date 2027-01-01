@@ -302,8 +302,8 @@ fn host_label(model: &Model, operation: &Shape) -> Option<HostLabel> {
         .as_ref()
         .map(|endpoint| endpoint.prefix.as_str());
     let prefixed = match prefix {
-        Some(prefix) if prefix.strip_suffix('.') == Some(own.as_str()) => true,
-        Some(prefix) if prefix.contains(&own) => return None,
+        Some(present_prefix) if present_prefix.strip_suffix('.') == Some(own.as_str()) => true,
+        Some(present_prefix) if present_prefix.contains(&own) => return None,
         _ => false,
     };
     Some(HostLabel {

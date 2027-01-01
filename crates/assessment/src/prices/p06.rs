@@ -119,6 +119,7 @@ pub enum ComponentCharge<'index> {
 }
 
 impl<'index> ComponentCharge<'index> {
+    #[must_use]
     pub const fn component(self) -> NetworkingComponent {
         match self {
             Self::Priced(charge) => charge.component(),
@@ -126,6 +127,7 @@ impl<'index> ComponentCharge<'index> {
         }
     }
 
+    #[must_use]
     pub const fn is_priced(self) -> bool {
         matches!(self, Self::Priced(_))
     }
@@ -141,6 +143,7 @@ pub enum VariableTraffic {
 }
 
 impl VariableTraffic {
+    #[must_use]
     pub const fn is_unknown(self) -> bool {
         matches!(self, Self::Unknown)
     }
@@ -157,14 +160,17 @@ record! {
 }
 
 impl<'index> NetworkingFixedPrice<'index> {
+    #[must_use]
     pub fn is_fixed_complete(&self) -> bool {
         self.charges.iter().all(|charge| charge.is_priced())
     }
 
+    #[must_use]
     pub fn is_complete(&self) -> bool {
         self.charges.iter().all(|charge| charge.is_priced()) && !self.variable.is_unknown()
     }
 
+    #[must_use]
     pub const fn variable(&self) -> VariableTraffic {
         self.variable
     }
@@ -306,8 +312,8 @@ fn price_component<'index>(
         let address = (component == NetworkingComponent::PublicIpv4)
             .then_some(resource.shared_address)
             .flatten();
-        if let Some(address) = address {
-            match shared_address_hours.get_mut(address) {
+        if let Some(present_address) = address {
+            match shared_address_hours.get_mut(present_address) {
                 Some(previous) => {
                     *previous = decision::billed_max(&[*previous, claim]);
                 }
@@ -315,7 +321,7 @@ fn price_component<'index>(
                     shared_address_hours
                         .try_reserve(1)
                         .map_err(|_| NetworkingPriceError::AllocationFailed)?;
-                    shared_address_hours.insert(address, claim);
+                    shared_address_hours.insert(present_address, claim);
                 }
             }
         } else {

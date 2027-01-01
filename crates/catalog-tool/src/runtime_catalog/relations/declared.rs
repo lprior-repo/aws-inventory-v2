@@ -90,7 +90,9 @@ fn compile(
         return Ok(());
     }
     let resource = context.resources.get(&declaration.resource);
-    if resource.is_none_or(|resource| resource.callable.is_empty() && resource.pending.is_empty()) {
+    if resource.is_none_or(|item_resource| {
+        item_resource.callable.is_empty() && item_resource.pending.is_empty()
+    }) {
         pending(
             output.result,
             source.kind,
@@ -99,10 +101,10 @@ fn compile(
             "target kind not callable",
         );
     }
-    let Some(resource) = resource else {
+    let Some(present_resource) = resource else {
         return Ok(());
     };
-    for kind in &resource.pending {
+    for kind in &present_resource.pending {
         if !output
             .reviewed
             .contains_key(&(source.kind, declaration.path.as_str(), *kind))
@@ -116,7 +118,7 @@ fn compile(
             );
         }
     }
-    resource.callable.iter().try_for_each(|index| {
+    present_resource.callable.iter().try_for_each(|index| {
         let target = context
             .sources
             .get(*index)
@@ -126,7 +128,7 @@ fn compile(
             source,
             target,
             declaration,
-            &resource.identifiers,
+            &present_resource.identifiers,
         )
     })
 }
@@ -152,12 +154,12 @@ impl Output<'_, '_> {
         let bindings = identity_bindings(declaration, target.identity, identifiers);
         let primary = bindings
             .as_ref()
-            .and_then(|bindings| bindings.first())
+            .and_then(|item_bindings| item_bindings.first())
             .map_or(declaration.path.as_str(), |(primary, _)| *primary);
         if self.reviewed.get(&(source.kind, primary, target.kind)) == Some(&true) {
             return Ok(());
         }
-        let Some(bindings) = bindings else {
+        let Some(present_bindings) = bindings else {
             pending(
                 self.result,
                 source.kind,
@@ -176,17 +178,22 @@ impl Output<'_, '_> {
         let key = (
             source.kind.to_owned(),
             target.kind.to_owned(),
-            bindings
+            present_bindings
                 .iter()
-                .map(|(source, target)| ((*source).to_owned(), (*target).to_owned()))
+                .map(|(item_source, item_target)| {
+                    ((*item_source).to_owned(), (*item_target).to_owned())
+                })
                 .collect(),
         );
         if !self.seen.insert(key) {
             return Ok(());
         }
-        self.result
-            .rows
-            .push(encode::relation(services, source.kind, target, &bindings)?);
+        self.result.rows.push(encode::relation(
+            services,
+            source.kind,
+            target,
+            &present_bindings,
+        )?);
         self.result.declared = self.result.declared.saturating_add(1);
         if THIN_SERVICES.contains(&source.service) {
             self.result.declared_thin = self.result.declared_thin.saturating_add(1);
@@ -204,7 +211,7 @@ fn identity_bindings<'a>(
     if members.is_none() && !matches!(identity, Some(Identity::Arn(_))) {
         return None;
     }
-    if matches!(members, Some(members) if members.is_empty()) {
+    if matches!(members, Some(present_members) if present_members.is_empty()) {
         return None;
     }
     let paths = match identity? {
@@ -224,7 +231,7 @@ fn identity_bindings<'a>(
         .map(|path| {
             let source = match members {
                 None if paths.len() == 1 => declaration.path.as_str(),
-                Some(members) => {
+                Some(present_members) => {
                     let name = path.as_str().rsplit('.').next()?;
                     let identifier = if identifiers.contains(name) {
                         name
@@ -233,7 +240,7 @@ fn identity_bindings<'a>(
                     } else {
                         return None;
                     };
-                    members.get(identifier)?.as_str()
+                    present_members.get(identifier)?.as_str()
                 }
                 None => return None,
             };
@@ -276,7 +283,7 @@ fn reviewed<'a>(context: &'a ValidationContext<'_, '_>) -> Reviewed<'a> {
                 _ => None,
             };
             targets.iter().filter_map(move |target| {
-                path.map(|path| ((kind.as_str(), path, target), callable))
+                path.map(|item_path| ((kind.as_str(), item_path, target), callable))
             })
         })
         .fold(BTreeMap::new(), |mut reviewed, (key, callable)| {
@@ -311,9 +318,9 @@ fn operation<'a>(
     service
         .operations()?
         .try_fold(None, |found, operation| {
-            let operation = operation?;
-            Ok::<_, RuntimeCatalogCompileError>(if operation.name()? == name {
-                Some(operation)
+            let resolved_operation = operation?;
+            Ok::<_, RuntimeCatalogCompileError>(if resolved_operation.name()? == name {
+                Some(resolved_operation)
             } else {
                 found
             })

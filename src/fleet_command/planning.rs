@@ -52,8 +52,8 @@ pub(super) fn build(options: FleetPlanArgs, host: &Host) -> Result<FleetPlan> {
     };
     let budget = match &options.budget {
         Some(path) => {
-            let bytes = super::read_bounded(path, 65_536)?;
-            let text = std::str::from_utf8(&bytes)?;
+            let resolved_bytes = super::read_bounded(path, 65_536)?;
+            let text = std::str::from_utf8(&resolved_bytes)?;
             toml::from_str(text)?
         }
         None => BudgetSpec::default(),

@@ -175,9 +175,11 @@ impl Reader {
 }
 
 impl Snapshot {
+    #[must_use]
     pub fn contract(&self) -> &str {
         &self.contract
     }
+    #[must_use]
     pub fn catalog_digest(&self) -> String {
         base16ct::lower::encode_string(&self.native.contract().catalog_digest)
     }
@@ -235,7 +237,7 @@ pub(crate) async fn native_page(
     let next = page
         .next
         .as_ref()
-        .map(|key| Cursor::new(query, &contract, nonce, key))
+        .map(|item_key| Cursor::new(query, &contract, nonce, item_key))
         .transpose()?;
     Ok(header_page(page.rows, next, page.retained_bytes, contract))
 }

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Binding, ContextSource, NameError, Scope, ServiceOverlay, child, correlated, insert, inventory,
+    name, path, request_context, token,
+};
 use crate::overlay::builtin::exclude_members;
 
 pub(super) fn apply(service: &mut ServiceOverlay) -> Result<(), NameError> {

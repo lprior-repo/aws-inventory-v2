@@ -89,11 +89,11 @@ fn valid_policy<'a>(
             .all(|predicate| valid_predicate(model, operation, selected, predicate))
         && policy.child.as_ref().is_none_or(|child| {
             let source = child.operation.as_str();
-            let selected =
+            let next_selected =
                 paths::selected_for_parent(model, source, overlays.get(source), vocabulary);
             model.operation_id(source).is_some()
                 && bindings.any(|binding| consumes(binding, source))
-                && valid_predicate(model, source, selected, &child.predicate)
+                && valid_predicate(model, source, next_selected, &child.predicate)
         })
 }
 
@@ -169,11 +169,11 @@ fn matches_type(
     path: &str,
     value_type: RowValueType,
 ) -> bool {
-    let target = root.and_then(|root| {
+    let target = root.and_then(|inner_root| {
         if path == "$" {
-            Some(root)
+            Some(inner_root)
         } else {
-            path.split('.').try_fold(root, |current, segment| {
+            path.split('.').try_fold(inner_root, |current, segment| {
                 if !matches!(shape_type(current.value), Some("structure" | "union")) {
                     return None;
                 }
@@ -190,7 +190,7 @@ fn matches_type(
     matches!(
         (
             value_type,
-            target.and_then(|target| shape_type(target.value))
+            target.and_then(|item_target| shape_type(item_target.value))
         ),
         (RowValueType::String, Some("string" | "enum"))
             | (RowValueType::Boolean, Some("boolean"))
@@ -199,11 +199,14 @@ fn matches_type(
 }
 
 fn consumes(binding: &Binding, operation: &str) -> bool {
-    let binding = match binding {
-        Binding::Transformed { binding, .. } => binding.as_ref(),
-        binding => binding,
+    let inner_binding = match binding {
+        Binding::Transformed {
+            binding: matched_binding,
+            ..
+        } => matched_binding.as_ref(),
+        matched_binding => matched_binding,
     };
-    match binding {
+    match inner_binding {
         Binding::From {
             operation: source, ..
         }

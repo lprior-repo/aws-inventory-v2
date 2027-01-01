@@ -38,6 +38,7 @@ pub enum PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnassociatedIpamAllocationCost => "network.unassociated_ipam_allocation_cost",
@@ -45,6 +46,7 @@ impl PolicyId {
         }
     }
 
+    #[must_use]
     pub const fn rank(self) -> u8 {
         match self {
             Self::UnassociatedIpamAllocationCost => 0,
@@ -119,6 +121,7 @@ pub enum Remediation {
 }
 
 impl Remediation {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ReviewAndReleaseIpamAllocation => {
@@ -182,6 +185,7 @@ pub const POLICIES: [PolicySpec; 2] = [IPAM_POLICY, ENDPOINT_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == policy_spec_spec(id),))]
+#[must_use]
 pub const fn policy_spec(id: PolicyId) -> &'static PolicySpec {
     match id {
         PolicyId::UnassociatedIpamAllocationCost => &IPAM_POLICY,
@@ -208,22 +212,27 @@ pub struct ProvenQuantity<'a> {
 }
 
 impl<'a> ProvenQuantity<'a> {
+    #[must_use]
     pub const fn subject(self) -> &'a str {
         self.subject
     }
 
+    #[must_use]
     pub const fn value(self) -> u64 {
         self.value
     }
 
+    #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
 
+    #[must_use]
     pub const fn source(self) -> AwsSource {
         self.source
     }
 
+    #[must_use]
     pub const fn provenance(self) -> Provenance {
         self.provenance
     }
@@ -251,6 +260,7 @@ pub struct EndpointPriceComponents {
 }
 
 impl EndpointPriceComponents {
+    #[must_use]
     pub const fn hourly(eni_hourly: Option<PriceQuote>) -> Self {
         Self {
             eni_hourly,
@@ -260,22 +270,27 @@ impl EndpointPriceComponents {
 }
 
 impl PriceQuote {
+    #[must_use]
     pub const fn unit(self) -> Unit {
         self.unit
     }
 
+    #[must_use]
     pub const fn micro_usd_per_unit_hour(self) -> u64 {
         self.micro_usd_per_unit_hour
     }
 
+    #[must_use]
     pub const fn queried_at_ms(self) -> u64 {
         self.queried_at_ms
     }
 
+    #[must_use]
     pub const fn effective_start_ms(self) -> u64 {
         self.effective_start_ms
     }
 
+    #[must_use]
     pub const fn effective_end_ms(self) -> Option<u64> {
         self.effective_end_ms
     }
@@ -410,17 +425,17 @@ fn price_instant_ms(instant: PriceInstant) -> Option<u64> {
     if second >= 86_400 {
         return None;
     }
-    let date = time::Date::from_calendar_date(
+    let inner_date = time::Date::from_calendar_date(
         i32::from(date.year()),
         time::Month::try_from(date.month()).ok()?,
         date.day(),
     )
     .ok()?;
-    let midnight = date.midnight().assume_utc().unix_timestamp();
-    let second = i64::from(second);
+    let midnight = inner_date.midnight().assume_utc().unix_timestamp();
+    let converted_second = i64::from(second);
     let milliseconds = midnight
         .checked_mul(1_000)?
-        .checked_add(second.checked_mul(1_000)?)?;
+        .checked_add(converted_second.checked_mul(1_000)?)?;
     u64::try_from(milliseconds).ok()
 }
 
@@ -483,20 +498,22 @@ fn allocation_addresses(cidr: &str) -> Result<u64, EvidenceError> {
     if prefix.is_empty() || !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(EvidenceError::InvalidCidr);
     }
-    let prefix = prefix
+    let inner_prefix = prefix
         .parse::<u8>()
         .map_err(|_| EvidenceError::InvalidCidr)?;
-    let address = address
+    let inner_address = address
         .parse::<std::net::IpAddr>()
         .map_err(|_| EvidenceError::InvalidCidr)?;
-    let (bits, network) = match address {
-        std::net::IpAddr::V4(address) => (32, u128::from(u32::from(address))),
-        std::net::IpAddr::V6(address) => (128, u128::from(address)),
+    let (bits, network) = match inner_address {
+        std::net::IpAddr::V4(v4_address) => (32, u128::from(u32::from(v4_address))),
+        std::net::IpAddr::V6(v6_address) => (128, u128::from(v6_address)),
     };
-    if prefix > bits {
+    if inner_prefix > bits {
         return Err(EvidenceError::InvalidCidr);
     }
-    let prefix_bits = bits.checked_sub(prefix).ok_or(EvidenceError::InvalidCidr)?;
+    let prefix_bits = bits
+        .checked_sub(inner_prefix)
+        .ok_or(EvidenceError::InvalidCidr)?;
     let host_bits = u32::from(prefix_bits);
     let mask_shift = 128_u32
         .checked_sub(host_bits)
@@ -1040,19 +1057,22 @@ pub enum Assessment<'a> {
 }
 
 impl<'a> Assessment<'a> {
+    #[must_use]
     pub const fn id(&self) -> PolicyId {
         match self {
             Self::Match { id, .. } | Self::Unknown { id, .. } | Self::NoMatch { id, .. } => *id,
         }
     }
 
+    #[must_use]
     pub fn subject(&self) -> Option<&'a str> {
         match self {
             Self::Match { evidence, .. } => Some(evidence.subject),
-            _ => None,
+            Self::Unknown { .. } | Self::NoMatch { .. } => None,
         }
     }
 
+    #[must_use]
     pub const fn amount_micro_usd(&self) -> Option<u64> {
         match self {
             Self::Match {
@@ -1063,10 +1083,11 @@ impl<'a> Assessment<'a> {
                 decision: CostDecision::CredibleZero,
                 ..
             } => Some(0),
-            _ => None,
+            Self::Match { .. } | Self::Unknown { .. } | Self::NoMatch { .. } => None,
         }
     }
 
+    #[must_use]
     pub fn is_priced(&self) -> bool {
         matches!(
             self,
@@ -2101,6 +2122,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(interval_hours_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_hours_spec(interval),))]
+#[must_use]
 pub fn interval_hours(interval: Interval) -> Option<u64> {
     interval_hours_detailed(interval).ok()
 }
@@ -2111,6 +2133,7 @@ pub fn interval_hours(interval: Interval) -> Option<u64> {
     verifier::when_used_as_spec(price_covers_interval_spec)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_covers_interval_spec(price, interval),))]
+#[must_use]
 pub fn price_covers_interval(price: PriceQuote, interval: Interval) -> bool {
     price.effective_start_ms <= price.queried_at_ms
         && price.queried_at_ms <= interval.start_ms
@@ -2259,6 +2282,7 @@ fn is_zero_digest(digest: [u8; 32]) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(priced_amount_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_amount_spec(quantity, hours, price),))]
+#[must_use]
 pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
     let unit_hours = quantity.checked_mul(hours)?;
     let amount = unit_hours.checked_mul(price)?;
@@ -2269,6 +2293,7 @@ pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_met_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(amount),))]
 #[cfg_attr(flux, flux::sig(fn(amount: u64) -> bool[amount >= 1000000]))]
+#[must_use]
 pub fn threshold_met(amount: u64) -> bool {
     amount >= MIN_SAVINGS_MICRO_USD
 }
@@ -2276,6 +2301,7 @@ pub fn threshold_met(amount: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(assess_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == assess_spec(observation),))]
+#[must_use]
 pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
     let id = observation.id;
     let spec = policy_spec(id);
@@ -2446,7 +2472,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                 network_interface_count,
             },
         ) => {
-            let (Some(endpoint_type), Some(state), Some(count)) =
+            let (Some(present_endpoint_type), Some(present_state), Some(count)) =
                 (endpoint_type, state, network_interface_count)
             else {
                 return Assessment::Unknown {
@@ -2454,13 +2480,13 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
                     reason: UnknownReason::MissingSignalField,
                 };
             };
-            if endpoint_type != EndpointType::Interface {
+            if present_endpoint_type != EndpointType::Interface {
                 return Assessment::NoMatch {
                     id,
                     reason: NoMatchReason::EndpointNotInterface,
                 };
             }
-            if state != EndpointState::Available {
+            if present_state != EndpointState::Available {
                 return Assessment::NoMatch {
                     id,
                     reason: NoMatchReason::EndpointNotAvailable,
@@ -2614,7 +2640,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         }
         None => None,
     };
-    let Some(hourly) = hourly else {
+    let Some(present_hourly) = hourly else {
         return Assessment::Match {
             id,
             evidence,
@@ -2625,11 +2651,11 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         };
     };
     let amount = match data {
-        Some(data) => hourly.checked_add(data),
-        None => Some(hourly),
+        Some(present_data) => present_hourly.checked_add(present_data),
+        None => Some(present_hourly),
     };
-    let amount = match amount {
-        Some(amount) => amount,
+    let inner_amount = match amount {
+        Some(present_amount) => present_amount,
         None => {
             return Assessment::Unknown {
                 id,
@@ -2637,7 +2663,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             };
         }
     };
-    if amount == 0 {
+    if inner_amount == 0 {
         return Assessment::Match {
             id,
             evidence,
@@ -2645,7 +2671,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
             remediation: None,
         };
     }
-    if !threshold_met(amount) {
+    if !threshold_met(inner_amount) {
         return Assessment::NoMatch {
             id,
             reason: NoMatchReason::BelowSavingsThreshold,
@@ -2655,7 +2681,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
         id,
         evidence,
         decision: CostDecision::Priced {
-            amount_micro_usd: amount,
+            amount_micro_usd: inner_amount,
         },
         remediation: Some(spec.remediation),
     }

@@ -124,8 +124,8 @@ pub(super) fn bind(
     field: &str,
 ) -> Result<(), NameError> {
     operation.class = Some(OverlayClass::Expand);
-    let (input, binding) = lowering::from_entry(path, path, input, parent, field)?;
-    operation.bind.insert(input, binding);
+    let (resolved_input, binding) = lowering::from_entry(path, path, input, parent, field)?;
+    operation.bind.insert(resolved_input, binding);
     Ok(())
 }
 

@@ -98,6 +98,7 @@ pub struct PublishedReport {
 }
 
 impl PublishedReport {
+    #[must_use]
     pub fn file_name(&self) -> &str {
         &self.file_name
     }
@@ -316,9 +317,10 @@ pub fn resolve_output_path(
     {
         let root = open_approved_root(&root_path)?;
         let (parent, file_name) = open_requested_parent(&root, requested)?;
-        let parent_path = requested
-            .rsplit_once(['/', '\\'])
-            .map_or_else(|| root_path.clone(), |(parent, _)| root_path.join(parent));
+        let parent_path = requested.rsplit_once(['/', '\\']).map_or_else(
+            || root_path.clone(),
+            |(item_parent, _)| root_path.join(item_parent),
+        );
         Ok(ApprovedOutputPath {
             parent_path,
             parent,
@@ -689,6 +691,7 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     Err(DeliveryError::Path(PathError::UnsupportedPlatform))
 }
+#[must_use]
 pub fn entry_name_valid(name: &str) -> bool {
     !is_absolute_path(name)
         && !name.contains(['/', '\\'])
@@ -823,7 +826,7 @@ fn remove_staged_bundle(
         for name in names {
             match unlinkat(&directory, *name, AtFlags::empty()) {
                 Ok(()) | Err(rustix::io::Errno::NOENT) => {}
-                Err(error) => return Err(error),
+                Err(failed_error) => return Err(failed_error),
             }
         }
         unlinkat(parent, staged, AtFlags::REMOVEDIR)

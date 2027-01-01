@@ -144,11 +144,11 @@ fn unknown_expiry_after_success_is_unknown_and_a_later_valid_assessment_recovers
     assert_eq!(accepted_flag.remaining_millis(), 125);
     assert_eq!(adverse.conclusion(), CertificateHorizonConclusion::Unknown);
     assert!(adverse.flagged().is_empty());
-    let unknown = adverse
+    let next_unknown = adverse
         .unknown()
         .first()
         .expect("unknown expiry is retained");
-    assert_eq!(unknown.certificate_id(), "cert-unknown");
+    assert_eq!(next_unknown.certificate_id(), "cert-unknown");
     assert_eq!(
         recovered.conclusion(),
         CertificateHorizonConclusion::Findings
@@ -209,11 +209,11 @@ fn mixed_expiry_list_preserves_findings_and_unknown_evidence() {
     assert_eq!(flag.certificate().certificate_id(), "cert-flagged");
     assert_eq!(flag.remaining_millis(), 125);
     assert_eq!(assessment.unknown().len(), 1);
-    let unknown = assessment
+    let next_unknown = assessment
         .unknown()
         .first()
         .expect("unknown expiry is retained");
-    assert_eq!(unknown.certificate_id(), "cert-unknown");
+    assert_eq!(next_unknown.certificate_id(), "cert-unknown");
 }
 
 #[test]

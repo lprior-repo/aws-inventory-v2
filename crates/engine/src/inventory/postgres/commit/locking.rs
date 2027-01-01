@@ -74,29 +74,11 @@ impl Plan {
                 .page()
                 .is_some_and(|page| !page.children.is_empty())
         });
-        let mut mode = if child_producing || held.len() > MAX_GROUPS {
+        let mode = if child_producing || held.len() > MAX_GROUPS {
             Mode::Exclusive
         } else {
-            Mode::Shared
+            reference_mode(prepared, &mut held)
         };
-        if mode == Mode::Shared {
-            'references: for reference in prepared.inputs.iter().flat_map(|input| {
-                input
-                    .item
-                    .page()
-                    .into_iter()
-                    .flat_map(|page| &page.unresolved)
-                    .chain(input.direct.iter().map(|(reference, _)| reference))
-            }) {
-                for group in Group::target(&reference.target) {
-                    held.insert(group);
-                    if held.len() > MAX_GROUPS {
-                        mode = Mode::Exclusive;
-                        break 'references;
-                    }
-                }
-            }
-        }
         Self { base, held, mode }
     }
 
@@ -201,19 +183,38 @@ impl Plan {
             return true;
         }
         let mut complete = true;
-        for state in states.values().filter_map(|state| state.prepared.as_ref()) {
-            for (reference, _, _) in &state.aggregate.references {
-                for group in Group::target(&reference.target) {
-                    if self.held.insert(group) {
-                        complete = false;
-                    }
-                    if self.held.len() > MAX_GROUPS {
-                        self.fallback();
-                        return false;
-                    }
-                }
+        let groups = states
+            .values()
+            .filter_map(|state| state.prepared.as_ref())
+            .flat_map(|state| &state.aggregate.references)
+            .flat_map(|(reference, _, _)| Group::target(&reference.target));
+        for group in groups {
+            if self.held.insert(group) {
+                complete = false;
+            }
+            if self.held.len() > MAX_GROUPS {
+                self.fallback();
+                return false;
             }
         }
         complete
     }
+}
+
+fn reference_mode(prepared: &Prepared<'_>, held: &mut BTreeSet<Group>) -> Mode {
+    let references = prepared.inputs.iter().flat_map(|input| {
+        input
+            .item
+            .page()
+            .into_iter()
+            .flat_map(|page| &page.unresolved)
+            .chain(input.direct.iter().map(|(reference, _)| reference))
+    });
+    for group in references.flat_map(|reference| Group::target(&reference.target)) {
+        held.insert(group);
+        if held.len() > MAX_GROUPS {
+            return Mode::Exclusive;
+        }
+    }
+    Mode::Shared
 }

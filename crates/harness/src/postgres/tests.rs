@@ -79,12 +79,15 @@ fn postgres_url_retarget_drops_dbname_overrides() -> Result<(), HarnessError> {
     assert_eq!(database::options(&url)?.get_database(), Some(FIXTURE));
 
     let without_path = "postgres://inv:p%40ss@localhost?dbname=postgres";
-    let url = database::database_url(without_path, FIXTURE)?;
+    let resolved_url = database::database_url(without_path, FIXTURE)?;
     assert_eq!(
-        url,
+        resolved_url,
         "postgres://inv:p%40ss@localhost/inv_t_00000000_1_deadbeef"
     );
-    assert_eq!(database::options(&url)?.get_database(), Some(FIXTURE));
+    assert_eq!(
+        database::options(&resolved_url)?.get_database(),
+        Some(FIXTURE)
+    );
     Ok(())
 }
 

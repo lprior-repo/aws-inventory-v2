@@ -63,6 +63,7 @@ impl Options {
 }
 
 impl WriterOptions {
+    #[must_use]
     pub fn standalone() -> Self {
         let options = Self::default();
         Self {

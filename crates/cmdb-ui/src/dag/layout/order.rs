@@ -182,12 +182,12 @@ fn sort_layer(
 }
 
 fn barycenter(node: usize, neighbors: &[Vec<usize>], positions: &[f32]) -> f32 {
-    let Some(neighbors) = neighbors.get(node).filter(|nodes| !nodes.is_empty()) else {
+    let Some(present_neighbors) = neighbors.get(node).filter(|nodes| !nodes.is_empty()) else {
         return positions.get(node).map_or(0.0, |&position| position);
     };
-    let sum: f32 = neighbors
+    let sum: f32 = present_neighbors
         .iter()
         .filter_map(|&neighbor| positions.get(neighbor).copied())
         .sum();
-    sum / f32_index(neighbors.len())
+    sum / f32_index(present_neighbors.len())
 }

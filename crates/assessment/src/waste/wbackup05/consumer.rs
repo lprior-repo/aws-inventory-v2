@@ -48,14 +48,18 @@ pub struct BackupBatchResult {
     pub savings_csv: String,
 }
 
+fn storage_class_name(storage_class: super::BackupStorageClass) -> &'static str {
+    match storage_class {
+        super::BackupStorageClass::Warm => "Warm",
+        super::BackupStorageClass::Cold => "Cold",
+    }
+}
+
 fn offer_matches_storage_class(
     dimensions: &[(String, String)],
     storage_class: super::BackupStorageClass,
 ) -> bool {
-    let expected = match storage_class {
-        super::BackupStorageClass::Warm => "Warm",
-        super::BackupStorageClass::Cold => "Cold",
-    };
+    let expected = storage_class_name(storage_class);
     dimensions
         .iter()
         .any(|(key, value)| key.as_str() == "storagetype" && value.as_str() == expected)
@@ -65,13 +69,13 @@ fn offer_matches_storage_class(
 }
 
 fn date_millis(date: PriceDate) -> Option<i64> {
-    let date = time::Date::from_calendar_date(
+    let inner_date = time::Date::from_calendar_date(
         i32::from(date.year()),
         time::Month::try_from(date.month()).ok()?,
         date.day(),
     )
     .ok()?;
-    let millis = date.midnight().assume_utc().unix_timestamp_nanos() / 1_000_000;
+    let millis = inner_date.midnight().assume_utc().unix_timestamp_nanos() / 1_000_000;
     i64::try_from(millis).ok()
 }
 
@@ -93,13 +97,7 @@ fn resolve_monthly_rate<'a>(
         ("regionCode", finding.resource().region.as_str()),
         ("servicecode", "AWSBackup"),
         ("operation", "Storage"),
-        (
-            "storagetype",
-            match evidence.storage_class? {
-                super::BackupStorageClass::Warm => "Warm",
-                super::BackupStorageClass::Cold => "Cold",
-            },
-        ),
+        ("storagetype", storage_class_name(evidence.storage_class?)),
     ];
     let candidates = [RateCandidate {
         sku: lookup.sku,
@@ -131,31 +129,7 @@ fn resolve_monthly_rate<'a>(
         return None;
     }
     let unit_amount = rate.amount().scaled_units();
-    let stored_gib = evidence.stored_gib?;
-
-    if stored_gib < 0 || unit_amount < 0 {
-        return None;
-    }
-    let scaled_quantity = stored_gib.checked_mul(10_737_418_240)?;
-    let quantity =
-        UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity)).ok()?;
-    let priced = price_item_tiered_quantity(index, query, quantity).ok()?;
-    if !std::ptr::eq(priced.source(), index) || priced.priced().total().currency() != Currency::USD
-    {
-        return None;
-    }
-    let scaled_total = priced.priced().total().scaled_units();
-    if scaled_total % 100_000_000 != 0 {
-        return None;
-    }
-    if priced.priced().charges().len() == 1 {
-        let unit_product = stored_gib.checked_mul(unit_amount)?;
-        if !super::flux_core::single_charge_product_is_exact(unit_product) {
-            return None;
-        }
-    } else if evidence.measured_monthly_charge_minor? != scaled_total / 100_000_000 {
-        return None;
-    }
+    validate_monthly_charge(index, &query, &evidence, unit_amount)?;
     let start = date_millis(rate.effective_interval().starts_on())?;
     let end = match rate.effective_interval().ends_before() {
         Some(date) => date_millis(date)?.checked_sub(1)?,
@@ -173,6 +147,40 @@ fn resolve_monthly_rate<'a>(
     })
 }
 
+fn validate_monthly_charge(
+    index: &PriceIndex,
+    query: &ItemRateQuery<'_>,
+    evidence: &BackupEvidence<'_>,
+    unit_amount: i128,
+) -> Option<()> {
+    let stored_gib = evidence.stored_gib?;
+
+    if stored_gib < 0 || unit_amount < 0 {
+        return None;
+    }
+    let scaled_quantity = stored_gib.checked_mul(10_737_418_240)?;
+    let quantity =
+        UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(scaled_quantity)).ok()?;
+    let priced = price_item_tiered_quantity(index, *query, quantity).ok()?;
+    if !std::ptr::eq(priced.source(), index) || priced.priced().total().currency() != Currency::USD
+    {
+        return None;
+    }
+    let scaled_total = priced.priced().total().scaled_units();
+    if scaled_total % 100_000_000 != 0 {
+        return None;
+    }
+    if priced.priced().charges().len() == 1 {
+        let unit_product = stored_gib.checked_mul(unit_amount)?;
+        if !super::flux_core::single_charge_product_is_exact(unit_product) {
+            return None;
+        }
+    } else if evidence.measured_monthly_charge_minor? != scaled_total / 100_000_000 {
+        return None;
+    }
+    Some(())
+}
+
 fn source_matches_evidence(
     check: CheckId,
     evidence: BackupEvidence<'_>,
@@ -186,13 +194,13 @@ fn source_matches_evidence(
         return false;
     }
     let resource_matches = |reference: Option<&str>, field: &str| {
-        reference.is_none_or(|reference| {
+        reference.is_none_or(|item_reference| {
             super::resource_evidence_reference_matches(
                 Some(scope),
                 Some(resource.id.as_str()),
                 resource.kind.as_str(),
                 field,
-                Some(reference),
+                Some(item_reference),
             )
         })
     };
@@ -398,14 +406,11 @@ fn record_scoped_findings(rows: &[BackupBatchRow<'_, '_>]) -> Result<(), BackupC
     for (check, finding, _, _, _, _) in rows {
         let resource = finding.resource();
         if *check == CheckId::OrphanedClusterSnapshot {
-            match orphan_scope {
-                Some((account, region)) => {
-                    if account != &resource.account || region != &resource.region {
-                        return Err(BackupConsumerError::MixedScope);
-                    }
-                }
-                None => orphan_scope = Some((&resource.account, &resource.region)),
+            let scope = (&resource.account, &resource.region);
+            if orphan_scope.is_some_and(|previous| previous != scope) {
+                return Err(BackupConsumerError::MixedScope);
             }
+            orphan_scope = Some(scope);
         }
         match findings.record(finding.finding())? {
             DedupOutcome::Added | DedupOutcome::Replaced { .. } => {}
@@ -423,6 +428,75 @@ type BackupBatchRow<'data, 'price> = (
     i128,
     i128,
 );
+
+fn assess_batch_row<'data>(
+    view: &AssessmentView<'data>,
+    safe_report: &ShareSafeReport<'data>,
+    row: &BackupBatchRow<'data, '_>,
+    savings_csv: &mut String,
+) -> Result<Assessment, BackupConsumerError> {
+    let (check, finding, evidence, price, threshold, _) = row;
+    let resource = finding.resource();
+    let mut current_evidence = *evidence;
+    current_evidence.rate =
+        price.and_then(|(index, lookup)| resolve_monthly_rate(index, lookup, *finding, *evidence));
+    let mut assessment = assess(current_evidence, *threshold, policy(*check).lookback_days);
+    assessment.resource = Some(resource.clone());
+    let finding_result = assessment
+        .findings
+        .iter_mut()
+        .find(|result| result.check_id == check.as_str())
+        .ok_or(BackupConsumerError::BoundExceeded)?;
+    if *check == CheckId::VaultLockExcludedCleanup
+        && (evidence.recovery_point_id != Some(resource.id.as_str())
+            || !evidence_source_matches(
+                *check,
+                *evidence,
+                resource.account.as_str(),
+                resource.region.as_str(),
+                resource.kind.as_str(),
+                resource.id.as_str(),
+                finding.finding().evidence_source(),
+            ))
+    {
+        finding_result.outcome =
+            Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
+        finding_result.recovery_point_id = None;
+        finding_result.unpriced_reason = super::unpriced_reason(*check, finding_result.outcome);
+    }
+    let outcome = finding_result.outcome;
+
+    if let Some(amount_to_publish) = priced_classification(outcome) {
+        let rate = current_evidence
+            .rate
+            .ok_or(BackupConsumerError::BoundExceeded)?;
+        let mut amount = String::new();
+        let recommendation = priced_recommendation_for_amount(
+            *check,
+            current_evidence,
+            *finding,
+            rate.currency,
+            BillingPeriod::Monthly,
+            amount_to_publish,
+            &mut amount,
+        )?
+        .ok_or(BackupConsumerError::ProjectionBinding)?;
+        let document = encode_savings_csv(view, safe_report, &[recommendation])?;
+        let body = document
+            .strip_prefix(SAVINGS_CSV_HEADER)
+            .ok_or(BackupConsumerError::ProjectionBinding)?;
+        let next_len = savings_csv
+            .len()
+            .checked_add(body.len())
+            .filter(|len| *len <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
+            .ok_or(BackupConsumerError::BoundExceeded)?;
+        savings_csv
+            .try_reserve(next_len.saturating_sub(savings_csv.len()))
+            .map_err(|_| BackupConsumerError::BoundExceeded)?;
+        savings_csv.push_str(body);
+    }
+    Ok(assessment)
+}
 
 pub fn assess_current_batch<'data>(
     view: &AssessmentView<'data>,
@@ -446,7 +520,8 @@ pub fn assess_current_batch<'data>(
         .map_err(|_| BackupConsumerError::BoundExceeded)?;
     savings_csv.push_str(SAVINGS_CSV_HEADER);
 
-    for (check, finding, evidence, price, threshold, lookback_days) in rows {
+    for row in rows {
+        let (check, finding, evidence, _, _, lookback_days) = row;
         if *lookback_days != policy(*check).lookback_days
             || !crate::waste::priced_consumer::is_current_finding(view, *finding)
             || !finding_matches(*check, *evidence, *finding)
@@ -464,64 +539,7 @@ pub fn assess_current_batch<'data>(
             .map_err(|_| BackupConsumerError::BoundExceeded)?;
         seen.push((*check, resource));
 
-        let mut current_evidence = *evidence;
-        current_evidence.rate = price
-            .and_then(|(index, lookup)| resolve_monthly_rate(index, lookup, *finding, *evidence));
-        let mut assessment = assess(current_evidence, *threshold, policy(*check).lookback_days);
-        assessment.resource = Some(resource.clone());
-        let finding_result = assessment
-            .findings
-            .iter_mut()
-            .find(|result| result.check_id == check.as_str())
-            .ok_or(BackupConsumerError::BoundExceeded)?;
-        if *check == CheckId::VaultLockExcludedCleanup
-            && (evidence.recovery_point_id != Some(resource.id.as_str())
-                || !evidence_source_matches(
-                    *check,
-                    *evidence,
-                    resource.account.as_str(),
-                    resource.region.as_str(),
-                    resource.kind.as_str(),
-                    resource.id.as_str(),
-                    finding.finding().evidence_source(),
-                ))
-        {
-            finding_result.outcome =
-                Classification::NotAssessed(EvidenceUnavailable::ProtectionStateUnknown);
-            finding_result.recovery_point_id = None;
-            finding_result.unpriced_reason = super::unpriced_reason(*check, finding_result.outcome);
-        }
-        let outcome = finding_result.outcome;
-
-        if let Some(amount_to_publish) = priced_classification(outcome) {
-            let rate = current_evidence
-                .rate
-                .ok_or(BackupConsumerError::BoundExceeded)?;
-            let mut amount = String::new();
-            let recommendation = priced_recommendation_for_amount(
-                *check,
-                current_evidence,
-                *finding,
-                rate.currency,
-                BillingPeriod::Monthly,
-                amount_to_publish,
-                &mut amount,
-            )?
-            .ok_or(BackupConsumerError::ProjectionBinding)?;
-            let document = encode_savings_csv(view, safe_report, &[recommendation])?;
-            let body = document
-                .strip_prefix(SAVINGS_CSV_HEADER)
-                .ok_or(BackupConsumerError::ProjectionBinding)?;
-            let next_len = savings_csv
-                .len()
-                .checked_add(body.len())
-                .filter(|len| *len <= MAX_SAVINGS_CSV_OUTPUT_BYTES)
-                .ok_or(BackupConsumerError::BoundExceeded)?;
-            savings_csv
-                .try_reserve(next_len.saturating_sub(savings_csv.len()))
-                .map_err(|_| BackupConsumerError::BoundExceeded)?;
-            savings_csv.push_str(body);
-        }
+        let assessment = assess_batch_row(view, safe_report, row, &mut savings_csv)?;
         assessments.push(assessment);
     }
     Ok(BackupBatchResult {

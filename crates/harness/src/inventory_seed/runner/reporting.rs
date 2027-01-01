@@ -41,8 +41,8 @@ pub async fn run_report_with_concurrency(
         models.steps.len(),
     );
     let batches = super::batches::ranges(&models.steps, scenario.steps(), concurrency)?;
-    let (state, outcomes) = execute_batches(state, batches, &context, concurrency).await?;
-    finish(state, outcomes, models.relationships)
+    let (resolved_state, outcomes) = execute_batches(state, batches, &context, concurrency).await?;
+    finish(resolved_state, outcomes, models.relationships)
 }
 
 async fn execute_batches(
@@ -53,18 +53,22 @@ async fn execute_batches(
 ) -> Result<(SeedState, Vec<StepOutcome>), SeedError> {
     let semaphore = Semaphore::new(concurrency);
     futures_util::stream::iter(batches.into_iter().map(Ok::<_, SeedError>))
-        .try_fold((state, Vec::new()), |(mut state, mut outcomes), range| {
-            let semaphore = &semaphore;
-            async move {
-                let outputs = batch(&state, range, context, semaphore, concurrency).await?;
-                outcomes.extend(
-                    outputs
-                        .into_iter()
-                        .map(|output| publish(&mut state, output)),
-                );
-                Ok((state, outcomes))
-            }
-        })
+        .try_fold(
+            (state, Vec::new()),
+            |(mut item_state, mut outcomes), range| {
+                let semaphore_ref = &semaphore;
+                async move {
+                    let outputs =
+                        batch(&item_state, range, context, semaphore_ref, concurrency).await?;
+                    outcomes.extend(
+                        outputs
+                            .into_iter()
+                            .map(|output| publish(&mut item_state, output)),
+                    );
+                    Ok((item_state, outcomes))
+                }
+            },
+        )
         .await
 }
 
@@ -92,14 +96,14 @@ fn finish(
     outcomes: Vec<StepOutcome>,
     relationships: Vec<PreparedRelationship>,
 ) -> Result<SeedRunReport, SeedError> {
-    let relationships: Vec<_> = relationships
+    let inner_relationships: Vec<_> = relationships
         .into_iter()
         .filter(|relationship| {
             state.output(relationship.source).is_ok() && state.output(relationship.target).is_ok()
         })
         .collect();
     Ok(SeedRunReport {
-        oracle: state.generic_oracle(&relationships)?,
+        oracle: state.generic_oracle(&inner_relationships)?,
         outcomes,
     })
 }

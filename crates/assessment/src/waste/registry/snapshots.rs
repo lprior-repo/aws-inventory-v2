@@ -31,8 +31,8 @@ pub(super) fn member<'a>(service: Service<'a>, target: Target, name: &str) -> Op
         .members()
         .ok()?
         .find_map(|candidate| {
-            let candidate = candidate.ok()?;
-            (candidate.name().ok()? == name).then_some(candidate)
+            let resolved_candidate = candidate.ok()?;
+            (resolved_candidate.name().ok()? == name).then_some(resolved_candidate)
         })
 }
 
@@ -54,13 +54,13 @@ pub(super) fn item_shape<'a>(
         .members()
         .ok()?
         .find_map(|entry| {
-            let entry = entry.ok()?;
-            (entry.id == *items).then_some(entry.target)
+            let resolved_entry = entry.ok()?;
+            (resolved_entry.id == *items).then_some(resolved_entry.target)
         })?;
-    let Target::Shape(list) = list else {
+    let Target::Shape(shape_list) = list else {
         return None;
     };
-    service.shape(list).ok()??.element().ok()?
+    service.shape(shape_list).ok()??.element().ok()?
 }
 
 impl<'a> Fields<'a> {

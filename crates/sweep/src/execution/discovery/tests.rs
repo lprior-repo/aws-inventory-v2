@@ -47,14 +47,41 @@ fn endpoint_leases_require_bounded_count_ttl_and_every_trusted_address()
         (format!("https://{valid}"), Duration::from_secs(3600))
     );
     for ttl in [-1, 0, 1441, i64::MAX] {
-        let record = response(vec![item(valid, ttl)])?;
-        assert!(lease(&record, &[endpoints], &[address], &[minutes], suffix).is_err());
+        let resolved_record = response(vec![item(valid, ttl)])?;
+        assert!(
+            lease(
+                &resolved_record,
+                &[endpoints],
+                &[address],
+                &[minutes],
+                suffix
+            )
+            .is_err()
+        );
     }
     for count in [0, 17] {
-        let record = response((0..count).map(|_| item(valid, 60)).collect())?;
-        assert!(lease(&record, &[endpoints], &[address], &[minutes], suffix).is_err());
+        let collected_record = response((0..count).map(|_| item(valid, 60)).collect())?;
+        assert!(
+            lease(
+                &collected_record,
+                &[endpoints],
+                &[address],
+                &[minutes],
+                suffix
+            )
+            .is_err()
+        );
     }
-    let record = response(vec![item(valid, 60), item("evil.example", 60)])?;
-    assert!(lease(&record, &[endpoints], &[address], &[minutes], suffix).is_err());
+    let resolved_record = response(vec![item(valid, 60), item("evil.example", 60)])?;
+    assert!(
+        lease(
+            &resolved_record,
+            &[endpoints],
+            &[address],
+            &[minutes],
+            suffix
+        )
+        .is_err()
+    );
     Ok(())
 }

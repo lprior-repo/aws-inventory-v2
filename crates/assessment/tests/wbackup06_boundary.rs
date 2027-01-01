@@ -133,11 +133,11 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
     ] {
         let expected_id = evidence.recovery_point_id.ok_or("fixture recovery point")?;
         let key = backup_resource_key(evidence, "us-east-1")?;
-        let evidence = BackupEvidence {
+        let inner_evidence = BackupEvidence {
             resource_key_digest: Some(*key.digest().as_bytes()),
             ..evidence
         };
-        let assessments = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
+        let assessments = consume_subjects(&[inner_evidence], THRESHOLD, LOOKBACK);
         assert_eq!(assessments.len(), 1);
         let finding = match check {
             CheckId::TemporaryMigrationBackup => {
@@ -177,7 +177,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         } if check_id == check.as_str() && id == expected_id && digest == *key.digest().as_bytes()));
         assert_eq!(priced_component(&finding), None);
         let bound_assessment = finding;
-        let bound_evidence = evidence;
+        let bound_evidence = inner_evidence;
         let projected = inventory_assessment::waste::wbackup06::project_unpriced_finding(
             inventory_assessment::waste::wbackup06::UnpricedFindingProjection {
                 check,
@@ -224,10 +224,10 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             report_finding.envelope().amount_basis(),
             inventory_assessment::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
         );
-        let other_region = backup_resource_key(evidence, "us-west-2")?;
+        let other_region = backup_resource_key(inner_evidence, "us-west-2")?;
         let west_evidence = BackupEvidence {
             resource_key_digest: Some(*other_region.digest().as_bytes()),
-            ..evidence
+            ..inner_evidence
         };
         let wrong_resource = inventory_assessment::waste::wbackup06::project_unpriced_finding(
             inventory_assessment::waste::wbackup06::UnpricedFindingProjection {
@@ -313,7 +313,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         let expiry_days = 30;
         let age_threshold = expiry_days + 1;
-        let mut below_threshold = evidence;
+        let mut below_threshold = inner_evidence;
         below_threshold.age_days = Some(age_threshold - 1);
         let below_assessment = consume_subjects(&[below_threshold], THRESHOLD, LOOKBACK);
         let below_finding = match check {
@@ -338,7 +338,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             consume_savings_csv(&[below_threshold], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,
         );
-        let mut at_threshold = evidence;
+        let mut at_threshold = inner_evidence;
         at_threshold.age_days = Some(age_threshold);
         let at_assessment = consume_subjects(&[at_threshold], THRESHOLD, LOOKBACK);
         let at_finding = match check {
@@ -439,22 +439,22 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             report_finding_view.amount_basis(),
             inventory_assessment::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 }
         );
-        let wrong_resource = ResourceKey {
+        let next_wrong_resource = ResourceKey {
             id: ResourceId::parse("different-recovery-point")?,
             ..key.clone()
         };
-        assert_ne!(key.id, wrong_resource.id);
+        assert_ne!(key.id, next_wrong_resource.id);
         let wrong_coverage = [ResourceCoverageEvidence::new(
-            &wrong_resource,
+            &next_wrong_resource,
             inventory_assessment::evidence::fact::Eligibility::Eligible,
             true,
             report_finding.evidence_source(),
         )];
-        let wrong_links = [(&wrong_resource, report_finding.evidence_source())];
+        let wrong_links = [(&next_wrong_resource, report_finding.evidence_source())];
         let wrong_bindings = [
             inventory_assessment::evidence::view::FindingResourceBinding::new(
                 &report_finding,
-                &wrong_resource,
+                &next_wrong_resource,
             ),
         ];
         let mut wrong_builder = ViewBuilder::new();
@@ -486,9 +486,9 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
 
         let other_scope_evidence = BackupEvidence {
             scope_id: Some(8),
-            ..evidence
+            ..inner_evidence
         };
-        let (other_finding, other_key) =
+        let (next_other_finding, other_key) =
             backup_report_finding_in_region(check, other_scope_evidence, "us-west-2")?;
         assert_eq!(
             key.id, other_key.id,
@@ -503,12 +503,12 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             &other_key,
             inventory_assessment::evidence::fact::Eligibility::Eligible,
             true,
-            other_finding.evidence_source(),
+            next_other_finding.evidence_source(),
         )];
-        let other_links = [(&other_key, other_finding.evidence_source())];
+        let other_links = [(&other_key, next_other_finding.evidence_source())];
         let other_bindings = [
             inventory_assessment::evidence::view::FindingResourceBinding::new(
-                &other_finding,
+                &next_other_finding,
                 &other_key,
             ),
         ];
@@ -517,7 +517,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             SectionInput {
                 id: "backup-waste-other-scope",
                 status: SectionStatus::Partial,
-                findings: &[&other_finding],
+                findings: &[&next_other_finding],
                 eligible_resources: ResourceDenominator::Known {
                     eligible: 1,
                     observed: 1,
@@ -552,7 +552,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         assert_eq!(
             consume_savings_csv(
-                &[evidence],
+                &[inner_evidence],
                 &other_report,
                 &other_report_safe,
                 THRESHOLD,
@@ -564,7 +564,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         assert_eq!(
             consume_savings_csv(
-                &[evidence],
+                &[inner_evidence],
                 &report,
                 &report_safe,
                 THRESHOLD,
@@ -574,7 +574,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             SAVINGS_CSV_HEADER,
             "deployed report fixture carries no authoritative Backup price",
         );
-        let mut missing_scope = evidence;
+        let mut missing_scope = inner_evidence;
         missing_scope.scope_id = None;
         let missing_scope_assessment = consume_subjects(&[missing_scope], THRESHOLD, LOOKBACK);
         let missing_scope_finding = match check {
@@ -614,7 +614,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         assert_eq!(
             consume_savings_csv(
-                &[evidence],
+                &[inner_evidence],
                 &report,
                 &report_safe,
                 THRESHOLD,
@@ -625,10 +625,10 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             "valid observation after missing-scope rejection remains unpriced; this consumer has no Backup price source",
         );
         let conflict = [
-            evidence,
+            inner_evidence,
             BackupEvidence {
                 stored_gib: Some(499),
-                ..evidence
+                ..inner_evidence
             },
         ];
         let conflict_assessment = consume_subjects(&conflict, THRESHOLD, LOOKBACK);
@@ -658,7 +658,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             SAVINGS_CSV_HEADER,
             "conflicting duplicate observations must not publish savings",
         );
-        let duplicate_rows = [evidence, evidence];
+        let duplicate_rows = [inner_evidence, inner_evidence];
         assert_eq!(
             consume_savings_csv(
                 &duplicate_rows,
@@ -672,14 +672,14 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             "duplicate deployed evidence cannot publish duplicate savings",
         );
         assert_eq!(
-            consume_savings_csv(&[evidence], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
+            consume_savings_csv(&[inner_evidence], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,
             "{} accepted evidence has no authoritative price and must not publish savings",
             check.as_str(),
         );
         assert_eq!(
             consume_savings_csv(
-                &[evidence, evidence],
+                &[inner_evidence, inner_evidence],
                 &view,
                 &safe,
                 THRESHOLD,
@@ -690,7 +690,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             "{} duplicate evidence must not publish duplicate or fabricated savings",
             check.as_str(),
         );
-        let duplicated_ids = [evidence, evidence];
+        let duplicated_ids = [inner_evidence, inner_evidence];
         let duplicate_assessments = consume_subjects(&duplicated_ids, THRESHOLD, LOOKBACK);
         assert_eq!(duplicate_assessments.len(), 1);
         let duplicate_finding = match check {
@@ -733,7 +733,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             } if check_id == check.as_str() && id == expected_id && digest == *key.digest().as_bytes()
         ));
 
-        let mut adverse = evidence;
+        let mut adverse = inner_evidence;
         adverse.dependent_resource_present = Some(true);
         let adverse_assessment = consume_subjects(&[adverse], THRESHOLD, LOOKBACK);
         let adverse_finding = match check {
@@ -777,12 +777,12 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             Finding::NoMatch { .. }
         ));
         let wrong_kind = BackupEvidence {
-            kind: Some(match evidence.kind {
+            kind: Some(match inner_evidence.kind {
                 Some(BackupKind::EbsSnapshot) => BackupKind::AmiArchive,
                 Some(BackupKind::AmiArchive) => BackupKind::EbsSnapshot,
                 None => unreachable!(),
             }),
-            ..evidence
+            ..inner_evidence
         };
         let wrong_kind_assessments = consume_subjects(&[wrong_kind], THRESHOLD, LOOKBACK);
         let wrong_kind_finding = match check {
@@ -808,17 +808,17 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         let missing_interval = BackupEvidence {
             observed_days: None,
-            ..evidence
+            ..inner_evidence
         };
-        let conflicting_rows = [evidence, missing_interval];
+        let conflicting_rows = [inner_evidence, missing_interval];
         let conflicting_assessments = consume_subjects(&conflicting_rows, THRESHOLD, LOOKBACK);
         assert_eq!(conflicting_assessments.len(), 1);
         let conflicting = conflicting_assessments
             .first()
             .ok_or("expected conflict assessment")?;
-        for finding in conflicting.all() {
+        for current_finding in conflicting.all() {
             assert!(matches!(
-                finding,
+                current_finding,
                 Finding::Unknown {
                     recovery_point_id: Some(id),
                     scope_id: Some(7),
@@ -826,14 +826,14 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
                     ..
                 } if id == expected_id
             ));
-            assert_eq!(priced_component(&finding), None);
+            assert_eq!(priced_component(&current_finding), None);
         }
         assert_eq!(
             consume_savings_csv(&conflicting_rows, &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,
             "conflicting interval evidence must fail closed and emit no savings",
         );
-        let after_conflict = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
+        let after_conflict = consume_subjects(&[inner_evidence], THRESHOLD, LOOKBACK);
         assert_eq!(after_conflict.len(), 1);
         let recovered_after_conflict = match check {
             CheckId::TemporaryMigrationBackup => {
@@ -858,7 +858,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         ));
         assert_eq!(
             consume_savings_csv(
-                &[evidence],
+                &[inner_evidence],
                 &report,
                 &report_safe,
                 THRESHOLD,
@@ -868,7 +868,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             SAVINGS_CSV_HEADER,
             "valid input after an adverse case remains unpriced because Backup has no typed price source",
         );
-        let recovered = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
+        let recovered = consume_subjects(&[inner_evidence], THRESHOLD, LOOKBACK);
         assert_eq!(recovered.len(), 1);
         let recovered_finding = match check {
             CheckId::TemporaryMigrationBackup => {
@@ -910,7 +910,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         ));
         assert_eq!(priced_component(&recovered_finding), None);
         assert!(matches!(recovered_other, Finding::NoMatch { .. }));
-        let recovery_rows = [evidence, evidence];
+        let recovery_rows = [inner_evidence, inner_evidence];
         assert_eq!(
             consume_savings_csv(&recovery_rows, &view, &safe, THRESHOLD, LOOKBACK, "USD",)?,
             SAVINGS_CSV_HEADER,
@@ -920,11 +920,11 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         let protected = [
             BackupEvidence {
                 protection_or_retention_active: Some(true),
-                ..evidence
+                ..inner_evidence
             },
             BackupEvidence {
                 protection_or_retention_active: Some(true),
-                ..evidence
+                ..inner_evidence
             },
         ];
         let protected_assessments = consume_subjects(&protected, THRESHOLD, LOOKBACK);
@@ -952,7 +952,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
                     inventory_assessment::waste::wbackup06::ExclusionReason::ProtectionOrRetentionActive
                 ),
                 ..
-            } if id == evidence.recovery_point_id.unwrap_or_default()
+            } if id == inner_evidence.recovery_point_id.unwrap_or_default()
         ));
         assert_eq!(priced_component(&protected_finding), None);
         assert_eq!(
@@ -969,7 +969,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         assert_eq!(
             consume_savings_csv(
-                &[evidence],
+                &[inner_evidence],
                 &report,
                 &report_safe,
                 THRESHOLD,
@@ -1054,29 +1054,29 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
         );
 
         let candidate = evidence_for(check, 81);
-        let findings = consume_subjects(&[candidate], THRESHOLD, LOOKBACK);
-        let finding = match check {
+        let next_findings = consume_subjects(&[candidate], THRESHOLD, LOOKBACK);
+        let next_finding = match check {
             CheckId::TemporaryMigrationBackup => {
-                findings
+                next_findings
                     .first()
                     .ok_or("expected finding")?
                     .temporary_migration_backup
             }
             CheckId::ExpiredAmiArchive => {
-                findings
+                next_findings
                     .first()
                     .ok_or("expected finding")?
                     .expired_ami_archive
             }
         };
         assert!(matches!(
-            finding,
+            next_finding,
             Finding::Unknown {
                 reason: NotAssessedReason::MissingPrice,
                 ..
             }
         ));
-        assert_eq!(priced_component(&finding), None);
+        assert_eq!(priced_component(&next_finding), None);
         assert_eq!(
             consume_savings_csv(&[candidate], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,

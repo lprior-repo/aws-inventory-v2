@@ -15,8 +15,9 @@ pub(super) fn validate(document: &Document<'_>) -> Result<(), SeedError> {
         },
     )?;
     let (relationships, relation_bytes) = relationships(document)?;
-    let bytes = add(bytes, relation_bytes, 1)?;
-    if steps > 4096 || nodes > 65_536 || relationships > 4096 || bytes > MAX_EXPANDED_BYTES {
+    let resolved_bytes = add(bytes, relation_bytes, 1)?;
+    if steps > 4096 || nodes > 65_536 || relationships > 4096 || resolved_bytes > MAX_EXPANDED_BYTES
+    {
         return Err(SeedError::Invalid(
             "seed expansion exceeds step, relationship, input or byte limits",
         ));
@@ -28,11 +29,11 @@ fn inputs(step: &RawStep<'_>, service: &str) -> Result<(usize, usize), SeedError
     let bytes = metadata(step, service)?;
     step.inputs
         .iter()
-        .try_fold((0, bytes), |(nodes, bytes), (name, value)| {
+        .try_fold((0, bytes), |(nodes, item_bytes), (name, value)| {
             let (count, size) = value::measure(value)?;
             Ok((
                 add(nodes, count, 1)?,
-                add(add(bytes, name.len(), 1)?, size, 1)?,
+                add(add(item_bytes, name.len(), 1)?, size, 1)?,
             ))
         })
 }
@@ -58,7 +59,7 @@ fn relationships(document: &Document<'_>) -> Result<(usize, usize), SeedError> {
 pub(super) fn add(total: usize, count: usize, repeat: u16) -> Result<usize, SeedError> {
     count
         .checked_mul(usize::from(repeat))
-        .and_then(|count| total.checked_add(count))
+        .and_then(|item_count| total.checked_add(item_count))
         .ok_or(SeedError::Invalid("seed expansion count overflow"))
 }
 
@@ -75,12 +76,14 @@ fn metadata(step: &RawStep<'_>, service: &str) -> Result<usize, SeedError> {
         .identity
         .map(value::measure)
         .transpose()?
-        .map_or(0, |(_, size)| size);
-    let size = add(size, identity_bytes, 1)?;
-    step.checks.iter().try_fold(size, |total, (name, value)| {
-        let text = value
-            .as_str()
-            .ok_or(SeedError::Invalid("seed check must name an input path"))?;
-        add(add(total, name.len(), 1)?, text.len(), 1)
-    })
+        .map_or(0, |(_, item_size)| item_size);
+    let resolved_size = add(size, identity_bytes, 1)?;
+    step.checks
+        .iter()
+        .try_fold(resolved_size, |total, (name, value)| {
+            let text = value
+                .as_str()
+                .ok_or(SeedError::Invalid("seed check must name an input path"))?;
+            add(add(total, name.len(), 1)?, text.len(), 1)
+        })
 }

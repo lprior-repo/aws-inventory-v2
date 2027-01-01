@@ -50,7 +50,9 @@ pub fn assess_report<'a>(
         } => total
             .checked_add(u128::from(*amount_micro_usd))
             .ok_or(NetworkReportError::SavingsOverflow),
-        _ => Ok(total),
+        Assessment::Match { .. } | Assessment::Unknown { .. } | Assessment::NoMatch { .. } => {
+            Ok(total)
+        }
     })?;
     Ok(NetworkReport {
         items,
@@ -201,7 +203,7 @@ fn publication_facts(
                         reason: NoMatchReason::ActiveCounterexample,
                         ..
                     } => (true, unknown),
-                    _ => (active, unknown),
+                    Assessment::Match { .. } | Assessment::NoMatch { .. } => (active, unknown),
                 }
             });
         active && !unknown
@@ -222,6 +224,7 @@ fn publication_facts(
     }
 }
 
+#[must_use]
 pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a>> {
     let mut published: Vec<(Assessment<'a>, IdentityKey<'a>)> = observations
         .iter()
@@ -258,12 +261,26 @@ fn variant_rank(item: &Assessment<'_>) -> u8 {
 
 fn compare_reasons(left: &Assessment<'_>, right: &Assessment<'_>) -> Ordering {
     match (left, right) {
-        (Assessment::Unknown { reason: left, .. }, Assessment::Unknown { reason: right, .. }) => {
-            left.cmp(right)
-        }
-        (Assessment::NoMatch { reason: left, .. }, Assessment::NoMatch { reason: right, .. }) => {
-            left.cmp(right)
-        }
+        (
+            Assessment::Unknown {
+                reason: matched_left,
+                ..
+            },
+            Assessment::Unknown {
+                reason: matched_right,
+                ..
+            },
+        ) => matched_left.cmp(matched_right),
+        (
+            Assessment::NoMatch {
+                reason: matched_left,
+                ..
+            },
+            Assessment::NoMatch {
+                reason: matched_right,
+                ..
+            },
+        ) => matched_left.cmp(matched_right),
         _ => Ordering::Equal,
     }
 }

@@ -84,18 +84,19 @@ fn validate_last_list_item(
         .and_then(|shape| shape.value.get("member"))
         .and_then(plans::model::target)
         .and_then(|target| model.shape(target));
-    let valid = request
-        .as_ref()
-        .zip(element.as_ref())
-        .is_some_and(|(request, element)| {
-            matches!(
-                plans::model::shape_type(request.value),
-                Some("string" | "enum")
-            ) && matches!(
-                plans::model::shape_type(element.value),
-                Some("string" | "enum")
-            ) && compatible(model, request, element)
-        });
+    let valid =
+        request
+            .as_ref()
+            .zip(element.as_ref())
+            .is_some_and(|(item_request, item_element)| {
+                matches!(
+                    plans::model::shape_type(item_request.value),
+                    Some("string" | "enum")
+                ) && matches!(
+                    plans::model::shape_type(item_element.value),
+                    Some("string" | "enum")
+                ) && compatible(model, item_request, item_element)
+            });
     if !valid {
         super::pagination_tokens::invalid_token(service, operation, input.as_str(), violations);
     }
@@ -112,7 +113,7 @@ fn resolve_request_path<'m>(
     path.split('.').try_fold(root, |shape, segment| {
         (plans::model::shape_type(shape.value) == Some("structure"))
             .then_some(shape)
-            .and_then(|shape| model.resolve_path_from(shape, segment).ok())
+            .and_then(|item_shape| model.resolve_path_from(item_shape, segment).ok())
     })
 }
 

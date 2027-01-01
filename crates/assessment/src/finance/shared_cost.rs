@@ -131,6 +131,7 @@ record! {
 }
 
 impl SharedCostTotals {
+    #[must_use]
     pub const fn currency(self) -> Currency {
         self.currency
     }
@@ -171,6 +172,7 @@ record! {
 }
 
 impl SharedCostReport {
+    #[must_use]
     pub fn totals(&self, currency: Currency) -> Option<&SharedCostTotals> {
         self.currencies
             .binary_search_by(|totals| totals.currency.code().cmp(&currency.code()))
@@ -237,6 +239,7 @@ impl std::error::Error for SharedCostError {
     result.amount.denomination() == amount.denomination(),
 ))]
 #[cfg_attr(flux, flux::sig(fn(state: OwnershipState[@state], amount: Money) -> ClassifiedCost{v: v.class == decision::SharedCostClass[if state == 0 { 0 } else if state == 1 { 1 } else if state == 2 { 2 } else { 3 }] && v.amount.units() == amount.units() && v.amount.denomination() == amount.denomination()}))]
+#[must_use]
 pub fn classify_cost(state: OwnershipState, amount: Money) -> ClassifiedCost {
     let input = decision::DecisionInput {
         ownership: state,
@@ -430,7 +433,7 @@ fn push_pending(
 
 fn exact_bucket(units: &[i128], currency: Currency) -> Result<Money, SharedCostError> {
     crate::finance::account_allocation::exact_signed_sum(units.iter().copied())
-        .map(|units| Money::new(units, currency))
+        .map(|item_units| Money::new(item_units, currency))
         .ok_or(SharedCostError::Amount(PriceError::Overflow))
 }
 

@@ -614,13 +614,13 @@ fn cloudwatch_partial_final_period_is_not_published_idle() -> Result<(), Box<dyn
             requested_start_ms: 10_000,
             requested_at_ms: recovered.watermark_ms,
         };
-        let rows = if encoded {
+        let next_rows = if encoded {
             publication.replace_bytes(&encode_meter(&recovered)?)?
         } else {
             publication.replace(&recovered)?
         };
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].evidence.status, SeriesStatus::IdleZero);
+        assert_eq!(next_rows.len(), 1);
+        assert_eq!(next_rows[0].evidence.status, SeriesStatus::IdleZero);
         assert_eq!(publication.current_rows(), publication.committed_rows());
         assert_eq!(publication.current_rows().len(), 1);
     }
@@ -993,14 +993,14 @@ fn cloudwatch_request_age_rounding_tiers_match_direct_and_wire_admission()
         ));
         let invalid_period_wire =
             independent_meter_wire(&invalid_period, invalid_period.series[0].provenance.origin)?;
-        let mut invalid_period_wire = invalid_period_wire;
+        let mut inner_invalid_period_wire = invalid_period_wire;
         if invalid_bucket_ms == 2_000 {
-            let period_position = first_bucket_wire_offset(&invalid_period_wire)?;
-            invalid_period_wire[period_position + 1] = 0x07;
-            invalid_period_wire[period_position + 2] = 0xd0;
+            let period_position = first_bucket_wire_offset(&inner_invalid_period_wire)?;
+            inner_invalid_period_wire[period_position + 1] = 0x07;
+            inner_invalid_period_wire[period_position + 2] = 0xd0;
         }
         assert!(matches!(
-            decode_meter(&invalid_period_wire),
+            decode_meter(&inner_invalid_period_wire),
             Err(MeterError::BucketMs(bucket)) if bucket == expected_invalid_bucket
         ));
         let mut direct_publication = IdlePublication::default();
@@ -1022,7 +1022,7 @@ fn cloudwatch_request_age_rounding_tiers_match_direct_and_wire_admission()
             1
         );
         assert!(matches!(
-            invalid_period_wire_publication.replace_bytes(&invalid_period_wire),
+            invalid_period_wire_publication.replace_bytes(&inner_invalid_period_wire),
             Err(PublicationError::Meter(MeterError::BucketMs(bucket)))
                 if bucket == expected_invalid_bucket
         ));
@@ -1112,10 +1112,10 @@ fn origin_tags_roundtrip_and_legacy_provenance_is_rejected() -> Result<(), Box<d
         }],
         ..frame.clone()
     };
-    let mut metric_frame = metric_frame;
-    metric_frame.series[0].provenance.origin = metric_origin;
-    let encoded_metric = encode_meter(&metric_frame)?;
-    assert_eq!(decode_meter(&encoded_metric)?, metric_frame);
+    let mut inner_metric_frame = metric_frame;
+    inner_metric_frame.series[0].provenance.origin = metric_origin;
+    let encoded_metric = encode_meter(&inner_metric_frame)?;
+    assert_eq!(decode_meter(&encoded_metric)?, inner_metric_frame);
     assert_eq!(encoded_metric, metric_wire);
 
     let (provenance_start, origin_start, tag_position, origin_end) =
@@ -1750,9 +1750,9 @@ fn half_open_window_excludes_request_end() -> Result<(), Box<dyn Error>> {
         timestamp_ms: 60_000,
         value: 0.0,
     });
-    let complete = classify_frame(&frame)?;
-    assert_eq!(complete[0].evidence.present_buckets, 3);
-    assert_eq!(complete[0].evidence.status, SeriesStatus::IdleZero);
+    let resolved_complete = classify_frame(&frame)?;
+    assert_eq!(resolved_complete[0].evidence.present_buckets, 3);
+    assert_eq!(resolved_complete[0].evidence.status, SeriesStatus::IdleZero);
     assert_eq!(decode_meter(&encode_meter(&frame)?)?, frame);
     frame.series[0].samples.push(Sample {
         timestamp_ms: 120_001,
@@ -1890,8 +1890,10 @@ proptest! {
         let bucket_ms = match bucket_choice { 0 => 60_000i64, 1 => 300_000, _ => 1_800_000 };
         let start = 1_735_689_600_000i64;
         let count = 4u32;
-        let offset_ms = (offset_steps % (bucket_ms / 1000) as u32) * 1000;
-        let ts = start + i64::from(bucket_idx) * bucket_ms + i64::from(offset_ms)
+        let offset_ms = offset_steps % u32::try_from(bucket_ms / 1000)
+            .map_err(|_| TestCaseError::fail("fixture bucket step does not fit u32"))?;
+        let inner_offset_ms = offset_ms * 1000;
+        let ts = start + i64::from(bucket_idx) * bucket_ms + i64::from(inner_offset_ms)
             + if seconds { 0 } else { subsecond_ms };
         let finite_value = if value.is_finite() && value.abs() <= 1.0e15 { value } else { 1.25 };
         let unit = if seconds { TimestampUnit::Seconds } else { TimestampUnit::Millis };

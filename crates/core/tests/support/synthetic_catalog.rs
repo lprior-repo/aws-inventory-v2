@@ -138,7 +138,7 @@ fn plan(item: Value, identity: Value, mut pagination: Value) -> TestResult<Value
     let tokens = fields(&mut pagination)?
         .remove(&key(1)?)
         .ok_or("missing fixture tokens")?;
-    let pagination = map([(1, item.clone()), (2, tokens)])?;
+    let pagination_copy = map([(1, item.clone()), (2, tokens)])?;
     map([
         (1, Value::Text("TestService".to_owned())),
         (2, Value::Text("ListThings".to_owned())),
@@ -147,7 +147,7 @@ fn plan(item: Value, identity: Value, mut pagination: Value) -> TestResult<Value
         (5, item),
         (6, identity),
         (7, Value::List(vec![])),
-        (8, pagination),
+        (8, pagination_copy),
         (9, Value::List(vec![])),
         (
             10,

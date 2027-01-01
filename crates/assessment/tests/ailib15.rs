@@ -607,14 +607,14 @@ fn conflicting_container_identity_repeat_is_rejected_by_public_projection() -> T
     );
     let mut resources = capture.resources().to_vec();
     resources.push(conflicting);
-    let capture = CapturedInventory::new(
+    let inner_capture = CapturedInventory::new(
         capture.contract().clone(),
         capture.schemas().to_vec(),
         capture.subject_fields().to_vec(),
         capture.scopes().to_vec(),
         resources,
     )?;
-    assert_conflicting_container_identity(&capture);
+    assert_conflicting_container_identity(&inner_capture);
     Ok(())
 }
 

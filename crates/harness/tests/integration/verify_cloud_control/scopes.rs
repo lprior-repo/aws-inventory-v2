@@ -52,12 +52,12 @@ async fn given_foreign_global_role_when_account_selected_then_cli_excludes_forei
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(output.stderr, Vec::<u8>::new());
     let text = std::str::from_utf8(&output.stdout)?;
-    let rows: Vec<_> = text
+    let next_rows: Vec<_> = text
         .lines()
         .filter(|line| line.split_once('\t').is_some_and(|(name, _)| name == kind))
         .collect();
     assert_eq!(
-        rows,
+        next_rows,
         ["AWS::IAM::Role\tmatched\t1\tmissing_from_sweep\t0\textra_in_sweep\t0"]
     );
     assert_eq!(std::fs::read(&fixture.report)?, output.stdout);
@@ -107,11 +107,11 @@ async fn default_output(
         .env("AWS_SECRET_ACCESS_KEY", "TEST")
         .env("AWS_EC2_METADATA_DISABLED", "true")
         .kill_on_drop(true);
-    if let Some(root) = root {
-        command.arg("--root").arg(root);
+    if let Some(present_root) = root {
+        command.arg("--root").arg(present_root);
     }
-    if let Some(oracle) = oracle {
-        command.arg("--oracle").arg(oracle);
+    if let Some(present_oracle) = oracle {
+        command.arg("--oracle").arg(present_oracle);
     }
     let (done, finished) = tokio::sync::oneshot::channel();
     let output = async {
@@ -119,17 +119,18 @@ async fn default_output(
         let _ = done.send(());
         Ok::<_, std::io::Error>(output)
     };
-    let (output, requests) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::try_join!(output, server.serve(replies, finished))
-    })
-    .await??;
+    let (inner_output, requests) =
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::try_join!(output, server.serve(replies, finished))
+        })
+        .await??;
     assert_eq!(requests.len(), replies.len());
     let path = cwd.path().join("default.report");
     let report = path
         .try_exists()?
         .then(|| std::fs::read(path))
         .transpose()?;
-    Ok((output, report))
+    Ok((inner_output, report))
 }
 
 #[tokio::test]

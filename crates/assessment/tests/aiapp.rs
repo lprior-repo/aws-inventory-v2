@@ -131,8 +131,8 @@ fn assert_service_conflict_evidence(
     for resource in resources {
         assert!(outcome.rejected().iter().any(|rejection| matches!(
             rejection,
-            ApplicationRejection::ConflictingServiceMembership { resources, candidates, .. }
-                if resources.iter().any(|rejected| rejected == resource)
+            ApplicationRejection::ConflictingServiceMembership { resources: next_resources, candidates, .. }
+                if next_resources.iter().any(|rejected| rejected == resource)
                     && candidates.len() == 3
                     && ["mapping:left", "mapping:right", "mapping:right-alt"].iter().all(|id| {
                         candidates.iter().any(|candidate| matches!(
@@ -182,9 +182,9 @@ fn catalog_and_approved_mapping_group_deployed_members_across_regions() -> TestR
         .ok_or("missing payments application")?;
     assert_eq!(group.service_id().as_str(), "payments");
     assert_eq!(group.members().len(), 2);
-    let east = resource(ACCOUNT, "us-east-1", "payments-api")?;
+    let resolved_east = resource(ACCOUNT, "us-east-1", "payments-api")?;
     assert!(matches!(
-        grouped.classify_members(&east, &west_key),
+        grouped.classify_members(&resolved_east, &west_key),
         ApplicationMatch::ProvenanceBackedGroup(found) if found.application_id().as_str() == "app:payments"
     ));
     assert_eq!(
@@ -609,10 +609,10 @@ fn same_rank_approved_mapping_conflict_stays_unresolved() -> TestResult {
     assert_eq!(result, forward);
     assert!(result.groups().is_empty());
     assert_eq!(result.unknown().len(), 1);
-    let left = resource(ACCOUNT, "us-east-1", "payments-api")?;
-    let right = resource(ACCOUNT, "us-east-1", "payments-api-copy")?;
+    let resolved_left = resource(ACCOUNT, "us-east-1", "payments-api")?;
+    let resolved_right = resource(ACCOUNT, "us-east-1", "payments-api-copy")?;
     assert!(matches!(
-        result.classify_members(&left, &right),
+        result.classify_members(&resolved_left, &resolved_right),
         ApplicationMatch::Unresolved {
             left: true,
             right: true
@@ -620,7 +620,7 @@ fn same_rank_approved_mapping_conflict_stays_unresolved() -> TestResult {
     ));
     let similarly_named = resource(OTHER_ACCOUNT, "eu-west-1", "payments-api-copy")?;
     assert!(matches!(
-        result.classify_members(&left, &similarly_named),
+        result.classify_members(&resolved_left, &similarly_named),
         ApplicationMatch::Unresolved {
             left: true,
             right: true
@@ -975,7 +975,7 @@ fn valid_typed_stack_relationship_supports_membership() -> TestResult {
         Some("prod")
     );
     assert!(matches!(
-        group.members().first().map(|member| member.provenance()),
+        group.members().first().map(|item_member| item_member.provenance()),
         Some(ApplicationProvenance::StackRelation { stack_id, .. }) if stack_id == "stack:payments"
     ));
     Ok(())

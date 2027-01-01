@@ -140,10 +140,12 @@ fn given_invalid_tokens_when_compiled_then_exact_token_path_is_reported() -> Tes
         let error = compile_fixture(MODEL, &pairs)
             .err()
             .ok_or("accepted invalid token")?;
-        let error = error
+        let inner_error = error
             .downcast_ref::<RuntimeCatalogCompileError>()
             .ok_or("wrong error type")?;
-        assert!(matches!(error, RuntimeCatalogCompileError::Path { path } if path == expected));
+        assert!(
+            matches!(inner_error, RuntimeCatalogCompileError::Path { path } if path == expected)
+        );
     }
     Ok(())
 }

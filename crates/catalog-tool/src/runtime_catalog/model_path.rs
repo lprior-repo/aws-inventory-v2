@@ -18,7 +18,7 @@ pub(super) fn map_path_error<T>(
         RuntimeCatalogCompileError::Capability | RuntimeCatalogCompileError::Path { .. } => {
             RuntimeCatalogCompileError::path(path)
         }
-        error => error,
+        matched_error => matched_error,
     })
 }
 
@@ -133,9 +133,9 @@ fn optional_member(
     shape_for(service, target)?
         .members()?
         .try_fold(None, |found, candidate| {
-            let candidate = candidate?;
-            if candidate.name()? == segment {
-                Ok(Some(candidate.target))
+            let resolved_candidate = candidate?;
+            if resolved_candidate.name()? == segment {
+                Ok(Some(resolved_candidate.target))
             } else {
                 Ok(found)
             }
@@ -205,14 +205,14 @@ fn member<'a>(
     shape
         .members()?
         .try_fold(None, |found, candidate| {
-            let candidate = candidate?;
-            if candidate.name()? != name {
+            let resolved_candidate = candidate?;
+            if resolved_candidate.name()? != name {
                 return Ok(found);
             }
             if found.is_some() {
                 return Err(inventory_core::catalog::CatalogError::Reference);
             }
-            Ok(Some(candidate))
+            Ok(Some(resolved_candidate))
         })?
         .ok_or_else(|| RuntimeCatalogCompileError::path("member name"))
 }

@@ -48,6 +48,7 @@ pub fn median(values: &[f64]) -> Option<f64> {
     Some(lower / 2.0 + upper / 2.0)
 }
 
+#[must_use]
 pub fn common_kinds(samples: &[Sample], names: &[String]) -> BTreeSet<String> {
     let mut runs = BTreeMap::<_, BTreeSet<_>>::new();
     for sample in samples {
@@ -81,8 +82,8 @@ pub fn common_kinds(samples: &[Sample], names: &[String]) -> BTreeSet<String> {
     let Some(first) = kinds.next() else {
         return BTreeSet::new();
     };
-    kinds.fold(first, |common, kinds| {
-        common.intersection(&kinds).cloned().collect()
+    kinds.fold(first, |common, item_kinds| {
+        common.intersection(&item_kinds).cloned().collect()
     })
 }
 
@@ -119,6 +120,7 @@ fn scopes_agree(names: &[String], evidence: &Evidence) -> bool {
         })
 }
 
+#[must_use]
 pub fn build(names: &[String], samples: &[Sample], evidence: &Evidence) -> Value {
     let checked: Vec<_> = samples
         .iter()
@@ -157,7 +159,7 @@ pub fn build(names: &[String], samples: &[Sample], evidence: &Evidence) -> Value
                 .all(|(sample, failure)| failure.is_none() && matches!(sample.outcome, Outcome::Success { .. }));
             let timing = if valid && comparison_ready {
                 json!({ "median_seconds": median(&times), "min_seconds": min, "max_seconds": max,
-                "spread_seconds": min.zip(max).map(|(min, max)| max - min) })
+                "spread_seconds": min.zip(max).map(|(item_min, item_max)| item_max - item_min) })
             } else {
                 Value::Null
             };
@@ -184,6 +186,7 @@ fn sample_seed_failure(sample: &Sample, seeded: &Counts) -> Option<String> {
     }
 }
 
+#[must_use]
 pub fn seeded_count_failure(counts: &Counts, seeded: &Counts) -> Option<String> {
     seeded.iter().find_map(|(kind, expected)| {
         let extras_allowed = matches!(kind.as_str(), "AWS::EC2::VPC" | "AWS::EC2::Subnet");
@@ -203,10 +206,10 @@ pub fn seeded_count_failure(counts: &Counts, seeded: &Counts) -> Option<String> 
         if valid {
             return None;
         }
-        let observed =
+        let inner_observed =
             observed.map_or_else(|| "missing".into(), |count| format!("observed {count}"));
         Some(format!(
-            "seeded kind {kind}: {observed}, requires {relation} {expected}"
+            "seeded kind {kind}: {inner_observed}, requires {relation} {expected}"
         ))
     })
 }

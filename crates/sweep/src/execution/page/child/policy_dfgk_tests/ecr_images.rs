@@ -39,15 +39,15 @@ async fn given_many_unrelated_plans_when_indexed_repository_pages_resume_then_on
         .await?;
     let mut requested = BTreeSet::new();
     for _ in 0..12 {
-        let lease = scenario
+        let next_lease = scenario
             .store
             .claim(&scenario.sweep, 1001, 10_000)
             .await?
             .ok_or("repository/status pagination chain was lost")?;
-        assert_eq!(lease.scope().operation().as_str(), "DescribeImages");
-        assert_eq!(lease.scope().service().as_str(), "ecr");
+        assert_eq!(next_lease.scope().operation().as_str(), "DescribeImages");
+        assert_eq!(next_lease.scope().service().as_str(), "ecr");
         let plan = fixture::plan(&catalog, "ecr", "DescribeImages")?;
-        let (request, wire) = scenario.request(plan, &lease).await?;
+        let (resolved_request, wire) = scenario.request(plan, &next_lease).await?;
         let repository = text(&wire, "repositoryName")?.to_owned();
         let status = wire
             .get("filter")
@@ -55,14 +55,14 @@ async fn given_many_unrelated_plans_when_indexed_repository_pages_resume_then_on
             .and_then(Json::as_str)
             .ok_or("image lifecycle filter absent")?
             .to_owned();
-        let second_page = lease.token().is_some();
-        assert_eq!(lease.scope().branch(), Some(status.as_str()));
+        let second_page = next_lease.token().is_some();
+        assert_eq!(next_lease.scope().branch(), Some(status.as_str()));
         assert_eq!(
             wire.get("nextToken").and_then(Json::as_str),
             second_page.then_some("same-next-token")
         );
         assert_eq!(
-            lease
+            next_lease
                 .scope()
                 .parent()
                 .ok_or("image work lost repository")?
@@ -81,7 +81,7 @@ async fn given_many_unrelated_plans_when_indexed_repository_pages_resume_then_on
                 .insert("nextToken".to_owned(), json!("same-next-token"));
         }
         scenario
-            .apply(&catalog, plan, lease, &request, response)
+            .apply(&catalog, plan, next_lease, &resolved_request, response)
             .await?;
     }
     let expected = ["alpha", "beta"]
@@ -112,12 +112,12 @@ async fn given_many_unrelated_plans_when_indexed_repository_pages_resume_then_on
     .await?;
     assert_eq!(images.len(), 12);
     assert_eq!(images.iter().collect::<BTreeSet<_>>().len(), 12);
-    let repositories: i64 = sqlx::query_scalar(
+    let next_repositories: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM resource_facets WHERE kind='AWS::ECR::Repository'",
     )
     .fetch_one(&reader)
     .await?;
-    assert_eq!(repositories, 2);
+    assert_eq!(next_repositories, 2);
     reader.close().await;
     Ok(())
 }

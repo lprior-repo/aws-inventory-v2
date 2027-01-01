@@ -259,9 +259,9 @@ mod loopback {
         for _ in 0..3 {
             let mut tasks = Vec::new();
             for _ in 0..8 {
-                let connector = Arc::clone(&connector);
+                let connector_copy = Arc::clone(&connector);
                 tasks.push(tokio::spawn(async move {
-                    send(&connector, address, "/ok")
+                    send(&connector_copy, address, "/ok")
                         .await
                         .map_err(|error| error.to_string())
                 }));

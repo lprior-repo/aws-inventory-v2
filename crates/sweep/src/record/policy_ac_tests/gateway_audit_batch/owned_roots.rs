@@ -149,8 +149,11 @@ pub(super) async fn filtered_roots(
         let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         assert_eq!(next.is_some(), !resumed);
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {

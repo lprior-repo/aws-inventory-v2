@@ -41,7 +41,7 @@ fn destination(path: &Path) -> Result<PathBuf, HarnessError> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .map_or(Path::new("."), |parent| parent);
+        .unwrap_or_else(|| Path::new("."));
     let name = path
         .file_name()
         .ok_or_else(|| HarnessError::invalid("Cloud Control output needs a file name"))?;
@@ -65,7 +65,7 @@ fn stage(path: &Path, text: &str) -> Result<tempfile::NamedTempFile, HarnessErro
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-        .map_or(Path::new("."), |parent| parent);
+        .unwrap_or_else(|| Path::new("."));
     let mut temporary = temporary_file(parent)?;
     temporary.write_all(text.as_bytes())?;
     temporary.flush()?;

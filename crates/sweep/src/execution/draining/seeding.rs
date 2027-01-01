@@ -75,10 +75,10 @@ fn add_endpoint_host(
         .strip_prefix("https://")
         .and_then(|rest| rest.split(['/', ':']).next())
         .filter(|host| !host.is_empty());
-    if let Some(host) = host
-        && !hosts.contains(host)
+    if let Some(present_host) = host
+        && !hosts.contains(present_host)
     {
-        hosts.insert(host.to_owned());
+        hosts.insert(present_host.to_owned());
     }
 }
 
@@ -296,17 +296,27 @@ fn append_branch(
     if input::requires_parent_branch(plan, branch) {
         return Ok(());
     }
-    let scope = branch.map_or(plan.scope(), |branch| branch.scope);
+    let scope = match branch {
+        Some(present_branch) => present_branch.scope,
+        None => plan.scope(),
+    };
     for region in plan_regions(scope, regions, home) {
         if work.len() >= MAX_ROOT_SCOPES {
             return Err(SweepError::Operation(
                 "root enumeration scope count exceeds bound",
             ));
         }
-        let (scope, bindings) =
-            root_input(account, home, plan, service, operation, branch, region.scope)?;
+        let (next_scope, bindings) = root_input(
+            account,
+            home,
+            plan,
+            service,
+            operation,
+            branch,
+            region.scope,
+        )?;
         work.try_reserve(1)?;
-        work.push(WorkSpec::new(sweep.clone(), scope, None, bindings)?);
+        work.push(WorkSpec::new(sweep.clone(), next_scope, None, bindings)?);
     }
     Ok(())
 }
@@ -349,7 +359,7 @@ fn prioritize_roots(
     if dispatch_leads {
         leads.try_reserve(priorities.len())?;
     }
-    for candidate in priorities.drain(..) {
+    for candidate in priorities {
         let root = work
             .get_mut(candidate.root_index)
             .ok_or(SweepError::Operation(
@@ -414,14 +424,15 @@ fn root_input(
         None,
     )
     .map_err(SweepError::from)?;
-    if let Some(branch) = branch {
-        scope = scope.with_branch(branch.discriminator.clone())?;
+    if let Some(present_branch) = branch {
+        scope = scope.with_branch(present_branch.discriminator.clone())?;
     }
     let request_region =
         super::super::routing::request_region(plan, scope.region(), home, scope.branch())?;
-    let request_region = Region::Regional(request_region);
-    let bindings = input::root_bindings_branch(plan, branch, Some(account), Some(&request_region))?
-        .into_bytes();
+    let regional_request_region = Region::Regional(request_region);
+    let bindings =
+        input::root_bindings_branch(plan, branch, Some(account), Some(&regional_request_region))?
+            .into_bytes();
     Ok((scope, bindings))
 }
 
@@ -456,10 +467,10 @@ fn single_planned_region(scope: PlanScope, home: &RegionId) -> Option<PlannedReg
             request: Region::Regional(home.clone()),
         }),
         PlanScope::HomeRegion => {
-            let home = Region::Regional(home.clone());
+            let regional_home = Region::Regional(home.clone());
             Some(PlannedRegion {
-                scope: home.clone(),
-                request: home,
+                scope: regional_home.clone(),
+                request: regional_home,
             })
         }
     }

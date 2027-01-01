@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    AssessmentView, CURRENT_PARQUET_SCHEMA_VERSION, MAX_SCHEMA_COLUMNS, ParquetBatch,
+    ParquetCoverageRow, ParquetFindingRow, ParquetFindingSummaryRow, ParquetResourceMetadata,
+    ParquetResourceRow, ParquetSchemaVersion, Schema, SchemaError, SchemaFamily,
+    project_view_for_version, project_view_with_resource_metadata_for_version,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColumnStatistics {
@@ -35,6 +40,7 @@ impl ParquetFamilyStatistics {
         const_value row_count: usize;
     }
 
+    #[must_use]
     pub fn columns(&self) -> &[ColumnStatistics] {
         match self.columns.get(..self.column_count) {
             Some(columns) => columns,
@@ -53,10 +59,12 @@ pub struct ParquetReportPlan {
 }
 
 impl ParquetReportPlan {
+    #[must_use]
     pub const fn schema_version(&self) -> ParquetSchemaVersion {
         self.schema_version
     }
 
+    #[must_use]
     pub const fn statistics(&self, family: SchemaFamily) -> &ParquetFamilyStatistics {
         match family {
             SchemaFamily::Resource => &self.resource,
@@ -66,6 +74,7 @@ impl ParquetReportPlan {
         }
     }
 
+    #[must_use]
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         self.schema_version.spec().schema(family)
     }
@@ -168,19 +177,22 @@ fn collect_statistics<T>(
                     column: column.name(),
                 });
             };
-            let known = is_known(&row, column.name()).ok_or(SchemaError::UnmappedColumn {
-                family,
-                column: column.name(),
-            })?;
+            let known =
+                is_known(&row, column.name()).ok_or_else(|| SchemaError::UnmappedColumn {
+                    family,
+                    column: column.name(),
+                })?;
             let count = if known {
                 &mut statistic.known_rows
             } else {
                 &mut statistic.null_rows
             };
-            *count = count.checked_add(1).ok_or(SchemaError::CountOverflow {
-                family,
-                column: column.name(),
-            })?;
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| SchemaError::CountOverflow {
+                    family,
+                    column: column.name(),
+                })?;
         }
     }
     Ok(ParquetFamilyStatistics {

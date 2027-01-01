@@ -40,22 +40,26 @@ pub struct RiRegionId<'a>(&'a str);
 pub struct RiAccountId<'a>(&'a str);
 
 impl<'a> RiRegionId<'a> {
+    #[must_use]
     pub const fn as_str(self) -> &'a str {
         self.0
     }
 }
 
 impl<'a> RiAccountId<'a> {
+    #[must_use]
     pub const fn as_str(self) -> &'a str {
         self.0
     }
 }
 
 impl<'a> RiIdentity<'a> {
+    #[must_use]
     pub fn parse(value: &'a str) -> Option<Self> {
         parse_ri_identity(value)
     }
 
+    #[must_use]
     pub fn from_cur2_line(line: &Cur2Line<'a>) -> Option<Self> {
         Self::parse(line.reservation_arn()?)
     }
@@ -81,6 +85,7 @@ pub struct UtilizationWindow<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'a> UtilizationWindow<'a> {
+    #[must_use]
     pub fn new(
         identity: &'a str,
         interval_start: &'a str,
@@ -135,10 +140,12 @@ record! {
 }
 
 impl<'a> CommitmentUtilization<'a> {
+    #[must_use]
     pub const fn coverage_qualified_amount(self) -> Money {
         self.utilized
     }
 
+    #[must_use]
     pub const fn cur_reconciled_amount(self) -> Money {
         self.commitment_charge
     }
@@ -173,10 +180,12 @@ impl<'a> PartialCommitmentUtilization<'a> {
         const_take observed_utilized: Money;
     }
 
+    #[must_use]
     pub const fn coverage(self) -> WindowCoverage {
         WindowCoverage::Partial
     }
 
+    #[must_use]
     pub const fn coverage_qualified_amount(self) -> Money {
         self.observed_utilized
     }
@@ -253,6 +262,7 @@ pub enum CommitmentUtilizationOutcome<'a> {
         UnknownUtilizationReason::MissingWindow,
     ),
 ))]
+#[must_use]
 pub fn assess_commitment_utilization<'a>(
     charge: &Cur2Line<'a>,
     windows: &[UtilizationWindow<'_>],
@@ -585,16 +595,16 @@ fn valid_interval_text(value: &str) -> bool {
     let Some(second) = decimal_component(bytes, 17, 19) else {
         return false;
     };
-    let Ok(month) = u8::try_from(month) else {
+    let Ok(converted_month) = u8::try_from(month) else {
         return false;
     };
-    let Ok(month) = time::Month::try_from(month) else {
+    let Ok(converted_month_2) = time::Month::try_from(converted_month) else {
         return false;
     };
-    let Ok(day) = u8::try_from(day) else {
+    let Ok(converted_day) = u8::try_from(day) else {
         return false;
     };
-    time::Date::from_calendar_date(i32::from(year), month, day).is_ok()
+    time::Date::from_calendar_date(i32::from(year), converted_month_2, converted_day).is_ok()
         && hour <= 23
         && minute <= 59
         && second <= 59
@@ -635,11 +645,11 @@ fn parse_ri_identity(value: &str) -> Option<RiIdentity<'_>> {
     {
         return None;
     }
-    let (service, resource_id) = parse_reservation_resource(service, resource)?;
+    let (parsed_service, resource_id) = parse_reservation_resource(service, resource)?;
     Some(RiIdentity {
         region: RiRegionId(region),
         account: RiAccountId(account),
-        service,
+        service: parsed_service,
         resource_id,
     })
 }
@@ -648,7 +658,7 @@ fn parse_reservation_resource<'a>(
     service: &str,
     resource: &'a str,
 ) -> Option<(RiService, &'a str)> {
-    let (service, identifier) = match service {
+    let (inner_service, identifier) = match service {
         "ec2" => {
             let (kind, identifier) = resource.split_once('/')?;
             let valid = (kind == "reserved-instances" && valid_ec2_reservation_id(identifier))
@@ -673,7 +683,7 @@ fn parse_reservation_resource<'a>(
         ),
         _ => return None,
     };
-    let valid = match service {
+    let valid = match inner_service {
         RiService::Ec2 => {
             valid_ec2_reservation_id(identifier)
                 || identifier
@@ -683,7 +693,7 @@ fn parse_reservation_resource<'a>(
         RiService::Rds | RiService::ElastiCache => valid_named_id(identifier),
         RiService::Redshift | RiService::OpenSearch => valid_uuid(identifier),
     };
-    valid.then_some((service, identifier))
+    valid.then_some((inner_service, identifier))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

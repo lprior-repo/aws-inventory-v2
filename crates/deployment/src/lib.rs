@@ -85,13 +85,20 @@ pub fn classify(
     match rule(stored.kind) {
         None => Ok(Deployment::Unclassified),
         Some(Rule::Always(Deployment::Excluded)) => Ok(Deployment::Excluded),
-        Some(rule) => decide(
-            MapRef::from_bytes(stored.record)?,
-            rule,
-            catalog,
-            stored,
-            evidence,
-        ),
+        Some(rule) => {
+            let root = MapRef::from_bytes(stored.record)?;
+            if matches!(
+                stored.kind,
+                "AWS::IAM::Role"
+                    | "AWS::IAM::User"
+                    | "AWS::IAM::ManagedPolicy"
+                    | "AWS::IAM::InstanceProfile"
+            ) && !identity::consistent(stored, root, catalog)?
+            {
+                return Ok(Deployment::Unclassified);
+            }
+            decide(root, rule, catalog, stored, evidence)
+        }
     }
 }
 
@@ -103,16 +110,6 @@ fn decide(
     evidence: &Evidence,
 ) -> Result<Deployment, ClassifyError> {
     let account = stored.account;
-    if matches!(
-        stored.kind,
-        "AWS::IAM::Role"
-            | "AWS::IAM::User"
-            | "AWS::IAM::ManagedPolicy"
-            | "AWS::IAM::InstanceProfile"
-    ) && !identity::consistent(stored, root, catalog)?
-    {
-        return Ok(Deployment::Unclassified);
-    }
     let scope = evidence.scope(stored);
     Ok(match rule {
         Rule::Always(deployment) => deployment,
@@ -148,72 +145,94 @@ fn decide(
             terminal,
             owner_path,
         } => {
-            if let Some(owner_path) = owner_path {
-                match text(root, owner_path, catalog)? {
-                    Some(owner)
-                        if AccountId::parse(owner).is_ok() && AccountId::parse(account).is_ok() =>
-                    {
-                        if owner != account {
-                            return Ok(Deployment::Excluded);
-                        }
-                    }
-                    _ => return Ok(Deployment::Unclassified),
-                }
+            if let Some(path) = owner_path
+                && let Some(decision) = lifecycle_owner(text(root, path, catalog)?, account)
+            {
+                return Ok(decision);
             }
-            match text(root, path, catalog)? {
-                Some(value)
-                    if present
-                        .iter()
-                        .any(|state| state.eq_ignore_ascii_case(value)) =>
-                {
-                    Deployment::Deployed
-                }
-                Some(value)
-                    if terminal
-                        .iter()
-                        .any(|state| state.eq_ignore_ascii_case(value)) =>
-                {
-                    Deployment::Excluded
-                }
-                _ => Deployment::Unclassified,
-            }
+            lifecycle_state(text(root, path, catalog)?, present, terminal)
         }
         Rule::DhcpOptions => dhcp_options(root, catalog, stored.region)?,
         Rule::Present {
             field: name,
             present,
             absent,
-        } => match field(root, name, catalog)? {
+        } => match field(root, name, &catalog)? {
             None | Some(ValueRef::Null) => absent,
             Some(_) => present,
         },
-        Rule::OrganizationAccount => organization_account(root, catalog, stored)?,
-        Rule::LambdaAlias => match (
-            text(root, &["AliasArn"], catalog)?,
-            text(root, &["Name"], catalog)?,
-        ) {
-            (Some(arn), Some(name))
-                if arn == stored.id
-                    && lambda_alias_parent(arn, name, account, stored.region).is_some() =>
-            {
-                Deployment::Deployed
-            }
-            _ => Deployment::Unclassified,
-        },
+        Rule::OrganizationAccount => organization_account(root, catalog, &stored)?,
+        Rule::LambdaAlias => lambda_alias(root, catalog, stored)?,
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
-        Rule::Role => {
-            let name = role_name(root, catalog)?;
-            match text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) {
-                Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
-                Some(_) => Deployment::Deployed,
-                None => Deployment::Unclassified,
-            }
-        }
+        Rule::Role => role(root, &catalog)?,
         Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,
         Rule::KmsKey => evidence::kms_key(root, catalog, scope)?,
     })
 }
 
+fn lifecycle_owner(owner: Option<&str>, account: &str) -> Option<Deployment> {
+    let Some(owner) = owner else {
+        return Some(Deployment::Unclassified);
+    };
+    if AccountId::parse(owner).is_err() || AccountId::parse(account).is_err() {
+        return Some(Deployment::Unclassified);
+    }
+    (owner != account).then_some(Deployment::Excluded)
+}
+
+fn lifecycle_state(state: Option<&str>, present: &[&str], terminal: &[&str]) -> Deployment {
+    match state {
+        Some(value)
+            if present
+                .iter()
+                .any(|state| state.eq_ignore_ascii_case(value)) =>
+        {
+            Deployment::Deployed
+        }
+        Some(value)
+            if terminal
+                .iter()
+                .any(|state| state.eq_ignore_ascii_case(value)) =>
+        {
+            Deployment::Excluded
+        }
+        _ => Deployment::Unclassified,
+    }
+}
+
+fn lambda_alias(
+    root: MapRef<'_>,
+    catalog: Catalog<'_>,
+    stored: Stored<'_>,
+) -> Result<Deployment, ClassifyError> {
+    Ok(
+        match (
+            text(root, &["AliasArn"], catalog)?,
+            text(root, &["Name"], catalog)?,
+        ) {
+            (Some(arn), Some(name))
+                if arn == stored.id
+                    && lambda_alias_parent(arn, name, stored.account, stored.region).is_some() =>
+            {
+                Deployment::Deployed
+            }
+            _ => Deployment::Unclassified,
+        },
+    )
+}
+
+fn role(root: MapRef<'_>, catalog: &Catalog<'_>) -> Result<Deployment, ClassifyError> {
+    let name = role_name(root, *catalog)?;
+    Ok(
+        match text(root, &["Path"], *catalog)?.filter(|path| !path.is_empty()) {
+            Some(path) if evidence::aws_role(name, path) => Deployment::Excluded,
+            Some(_) => Deployment::Deployed,
+            None => Deployment::Unclassified,
+        },
+    )
+}
+
+#[must_use]
 pub fn lambda_alias_parent<'a>(
     arn: &'a str,
     name: &str,
@@ -258,7 +277,7 @@ fn role_name<'a>(root: MapRef<'a>, catalog: Catalog<'_>) -> Result<&'a str, Clas
 fn organization_account(
     root: MapRef<'_>,
     catalog: Catalog<'_>,
-    stored: Stored<'_>,
+    stored: &Stored<'_>,
 ) -> Result<Deployment, ClassifyError> {
     let Some(member) = text(root, &["Id"], catalog)?.filter(|id| AccountId::is_valid(id)) else {
         return Ok(Deployment::Unclassified);
@@ -266,7 +285,7 @@ fn organization_account(
     if !AccountId::is_valid(stored.account) {
         return Ok(Deployment::Unclassified);
     }
-    match field(root, "Arn", catalog)? {
+    match field(root, "Arn", &catalog)? {
         Some(ValueRef::Text(arn))
             if arn == stored.id && organization_partition(arn, member).is_some() => {}
         None if !stored.id.starts_with("arn:")
@@ -329,7 +348,7 @@ fn dhcp_options(
     catalog: Catalog<'_>,
     region: &str,
 ) -> Result<Deployment, ClassifyError> {
-    let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", catalog)? else {
+    let Some(ValueRef::List(configurations)) = field(root, "DhcpConfigurations", &catalog)? else {
         return Ok(Deployment::Unclassified);
     };
     let mut domain_seen = false;
@@ -337,23 +356,23 @@ fn dhcp_options(
     let mut amazon_dns = false;
     let mut other = false;
     for configuration in configurations.iter()? {
-        let ValueRef::Map(configuration) = configuration? else {
+        let ValueRef::Map(map_configuration) = configuration? else {
             return Ok(Deployment::Unclassified);
         };
-        let Some(key) = text(configuration, &["Key"], catalog)? else {
+        let Some(key) = text(map_configuration, &["Key"], catalog)? else {
             return Ok(Deployment::Unclassified);
         };
         if key != "domain-name" && key != "domain-name-servers" {
             other = true;
         }
-        let Some(ValueRef::List(values)) = field(configuration, "Values", catalog)? else {
+        let Some(ValueRef::List(values)) = field(map_configuration, "Values", &catalog)? else {
             return Ok(Deployment::Unclassified);
         };
         for entry in values.iter()? {
-            let ValueRef::Map(entry) = entry? else {
+            let ValueRef::Map(map_entry) = entry? else {
                 return Ok(Deployment::Unclassified);
             };
-            let Some(value) = text(entry, &["Value"], catalog)? else {
+            let Some(value) = text(map_entry, &["Value"], catalog)? else {
                 return Ok(Deployment::Unclassified);
             };
             match key {
@@ -377,7 +396,7 @@ fn dhcp_options(
 }
 
 fn flag(root: MapRef<'_>, name: &str, catalog: Catalog<'_>) -> Result<Option<bool>, ClassifyError> {
-    Ok(match field(root, name, catalog)? {
+    Ok(match field(root, name, &catalog)? {
         Some(ValueRef::Bool(value)) => Some(value),
         _ => None,
     })
@@ -392,12 +411,12 @@ fn text<'a>(
         return Ok(None);
     };
     for parent in parents {
-        let Some(ValueRef::Map(child)) = field(root, parent, catalog)? else {
+        let Some(ValueRef::Map(child)) = field(root, parent, &catalog)? else {
             return Ok(None);
         };
         root = child;
     }
-    Ok(match field(root, name, catalog)? {
+    Ok(match field(root, name, &catalog)? {
         Some(ValueRef::Text(text)) => Some(text),
         _ => None,
     })
@@ -406,7 +425,7 @@ fn text<'a>(
 fn field<'a>(
     root: MapRef<'a>,
     name: &str,
-    catalog: Catalog<'_>,
+    catalog: &Catalog<'_>,
 ) -> Result<Option<ValueRef<'a>>, ClassifyError> {
     root.iter()?
         .find_map(|entry| {
@@ -414,14 +433,14 @@ fn field<'a>(
                 Ok(pair) => pair,
                 Err(error) => return Some(Err(error.into())),
             };
-            let key = match key {
-                KeyRef::Name(key) => key,
+            let inner_key = match key {
+                KeyRef::Name(name_key) => name_key,
                 KeyRef::Field(id) => match catalog.field_name(id) {
-                    Ok(key) => key,
+                    Ok(resolved_key) => resolved_key,
                     Err(error) => return Some(Err(error.into())),
                 },
             };
-            (key == name).then_some(Ok(value))
+            (inner_key == name).then_some(Ok(value))
         })
         .transpose()
 }

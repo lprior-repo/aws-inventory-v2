@@ -16,9 +16,9 @@ fn given_required_typed_operands_when_exact_limits_or_type_mismatches_arrive_the
     use inventory_core::catalog::runtime::{IdentityFieldPlan, IdentityPlan};
     let field = FieldId::new(1)?;
     let row = |value| Record::encode(&Value::Map(BTreeMap::from([(Key::Field(field), value)])));
-    let id = |row: &Record, operand| {
+    let id = |next_row: &Record, operand| {
         record::resource_id(
-            row,
+            next_row,
             &IdentityPlan::CorrelatedKey(vec![operand].into_boxed_slice()),
             None,
         )

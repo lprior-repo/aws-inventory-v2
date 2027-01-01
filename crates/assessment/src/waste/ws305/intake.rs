@@ -19,6 +19,7 @@ use crate::prices::rate::{RateQuery, resolve_rate};
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
 use crate::waste::priced_consumer::priced_amount_micros;
 
+#[must_use]
 pub fn bucket_subject_key(resource: &ResourceKey) -> Vec<u8> {
     let mut key = Vec::new();
     for part in [
@@ -304,17 +305,18 @@ impl<'a> RateProvenance<'a> {
                     .ok_or(BucketIntakeError::IncompletePriceComponents)?;
                 gib_charge(rate.scaled_units, gib)?.floor_cents()?
             }
-            (CheckId::SmallObjectTransitionOverhead, BucketPriceQuote::Transition(quote)) => {
-                transition_monthly_cents(
-                    index,
-                    resource,
-                    observed_at_ms,
-                    evidence,
-                    measurement,
-                    quote,
-                    &mut hasher,
-                )?
-            }
+            (
+                CheckId::SmallObjectTransitionOverhead,
+                BucketPriceQuote::Transition(transition_quote),
+            ) => transition_monthly_cents(
+                index,
+                resource,
+                observed_at_ms,
+                evidence,
+                measurement,
+                transition_quote,
+                &mut hasher,
+            )?,
             (CheckId::SmallObjectTransitionOverhead, BucketPriceQuote::DestinationStorage(_)) => {
                 return Err(BucketIntakeError::IncompletePriceComponents);
             }
@@ -441,7 +443,7 @@ fn usage_type_matches(value: &str, expected: &str) -> bool {
     }
     let Some(prefix) = value
         .strip_suffix(expected)
-        .and_then(|value| value.strip_suffix('-'))
+        .and_then(|item_value| item_value.strip_suffix('-'))
     else {
         return false;
     };
@@ -688,16 +690,17 @@ impl ChargeFraction {
             numerator.unsigned_abs(),
             u128::try_from(denominator).map_err(|_| BucketIntakeError::InvalidPriceQuote)?,
         );
-        let divisor = i128::try_from(divisor).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
-        let numerator = numerator
-            .checked_div(divisor)
+        let converted_divisor =
+            i128::try_from(divisor).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
+        let inner_numerator = numerator
+            .checked_div(converted_divisor)
             .ok_or(BucketIntakeError::InvalidPriceQuote)?;
-        let denominator = denominator
-            .checked_div(divisor)
+        let inner_denominator = denominator
+            .checked_div(converted_divisor)
             .ok_or(BucketIntakeError::InvalidPriceQuote)?;
         Ok(Self {
-            numerator,
-            denominator,
+            numerator: inner_numerator,
+            denominator: inner_denominator,
         })
     }
 
@@ -842,6 +845,7 @@ enum BucketSectionState {
 }
 
 impl BucketSections {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -1050,16 +1054,16 @@ fn price_instant_from_unix_millis(value: u64) -> Option<PriceInstant> {
     if month <= 2 {
         year = year.checked_add(1)?;
     }
-    let year = u16::try_from(year).ok()?;
-    if year > 9_999 {
+    let converted_year = u16::try_from(year).ok()?;
+    if converted_year > 9_999 {
         return None;
     }
-    let month = u8::try_from(month).ok()?;
-    let day = u8::try_from(day).ok()?;
+    let converted_month = u8::try_from(month).ok()?;
+    let converted_day = u8::try_from(day).ok()?;
 
     let hour = u8::try_from(second / 3_600).ok()?;
     let minute = u8::try_from((second % 3_600) / 60).ok()?;
-    let second = u8::try_from(second % 60).ok()?;
+    let converted_second = u8::try_from(second % 60).ok()?;
     let mut timestamp = [b'0'; 20];
     *timestamp.get_mut(4)? = b'-';
     *timestamp.get_mut(7)? = b'-';
@@ -1067,15 +1071,15 @@ fn price_instant_from_unix_millis(value: u64) -> Option<PriceInstant> {
     *timestamp.get_mut(13)? = b':';
     *timestamp.get_mut(16)? = b':';
     *timestamp.get_mut(19)? = b'Z';
-    *timestamp.get_mut(0)? = b'0'.checked_add(u8::try_from(year / 1_000).ok()?)?;
-    *timestamp.get_mut(1)? = b'0'.checked_add(u8::try_from(year / 100 % 10).ok()?)?;
-    *timestamp.get_mut(2)? = b'0'.checked_add(u8::try_from(year / 10 % 10).ok()?)?;
-    *timestamp.get_mut(3)? = b'0'.checked_add(u8::try_from(year % 10).ok()?)?;
-    write_two_digits(&mut timestamp, 5, month)?;
-    write_two_digits(&mut timestamp, 8, day)?;
+    *timestamp.get_mut(0)? = b'0'.checked_add(u8::try_from(converted_year / 1_000).ok()?)?;
+    *timestamp.get_mut(1)? = b'0'.checked_add(u8::try_from(converted_year / 100 % 10).ok()?)?;
+    *timestamp.get_mut(2)? = b'0'.checked_add(u8::try_from(converted_year / 10 % 10).ok()?)?;
+    *timestamp.get_mut(3)? = b'0'.checked_add(u8::try_from(converted_year % 10).ok()?)?;
+    write_two_digits(&mut timestamp, 5, converted_month)?;
+    write_two_digits(&mut timestamp, 8, converted_day)?;
     write_two_digits(&mut timestamp, 11, hour)?;
     write_two_digits(&mut timestamp, 14, minute)?;
-    write_two_digits(&mut timestamp, 17, second)?;
+    write_two_digits(&mut timestamp, 17, converted_second)?;
     PriceInstant::parse(core::str::from_utf8(&timestamp).ok()?).ok()
 }
 
@@ -1089,12 +1093,12 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
         month.checked_add(9)?
     };
     let day_of_year = adjusted_month.checked_mul(153)?.checked_add(2)? / 5;
-    let day_of_year = day_of_year.checked_add(day)?.checked_sub(1)?;
+    let resolved_day_of_year = day_of_year.checked_add(day)?.checked_sub(1)?;
     let day_of_era = year_of_era
         .checked_mul(365)?
         .checked_add(year_of_era / 4)?
         .checked_sub(year_of_era / 100)?
-        .checked_add(day_of_year)?;
+        .checked_add(resolved_day_of_year)?;
     era.checked_mul(146_097)?
         .checked_add(day_of_era)?
         .checked_sub(719_468)
@@ -1162,9 +1166,9 @@ fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
 
 fn hash_optional_amount(hasher: &mut Sha256, value: Option<i128>) {
     match value {
-        Some(value) => {
+        Some(present_value) => {
             hasher.update([1]);
-            hasher.update(value.to_le_bytes());
+            hasher.update(present_value.to_le_bytes());
         }
         None => hasher.update([0]),
     }
@@ -1300,38 +1304,39 @@ fn classify_bound_evidence(
     if period == 0 || observed_at_ms == 0 || i64::try_from(observed_at_ms).is_err() {
         return Err(BucketIntakeError::InvalidObservationWindow);
     }
-    let (Some(evidence_provenance), Some(rate_provenance)) = (evidence_provenance, rate_provenance)
+    let (Some(present_evidence_provenance), Some(present_rate_provenance)) =
+        (evidence_provenance, rate_provenance)
     else {
         return Err(BucketIntakeError::InvalidProvenance);
     };
-    if evidence_provenance.source.check() != check
-        || rate_provenance.check != check
-        || evidence_provenance.resource != resource
-        || rate_provenance.resource != resource
-        || evidence_provenance.period != period
-        || rate_provenance.period != period
-        || evidence_provenance.observed_at_ms != observed_at_ms
-        || rate_provenance.observed_at_ms != observed_at_ms
-        || evidence_provenance.evidence != evidence
-        || rate_provenance.evidence != evidence
-        || evidence_provenance.price_quote_digest != rate_provenance.quote_digest
+    if present_evidence_provenance.source.check() != check
+        || present_rate_provenance.check != check
+        || present_evidence_provenance.resource != resource
+        || present_rate_provenance.resource != resource
+        || present_evidence_provenance.period != period
+        || present_rate_provenance.period != period
+        || present_evidence_provenance.observed_at_ms != observed_at_ms
+        || present_rate_provenance.observed_at_ms != observed_at_ms
+        || present_evidence_provenance.evidence != evidence
+        || present_rate_provenance.evidence != evidence
+        || present_evidence_provenance.price_quote_digest != present_rate_provenance.quote_digest
     {
         return Err(BucketIntakeError::ProvenanceBindingMismatch);
     }
-    if evidence_provenance.coverage != BucketEvidenceCoverage::Complete {
+    if present_evidence_provenance.coverage != BucketEvidenceCoverage::Complete {
         return Err(BucketIntakeError::IncompleteEvidenceScope);
     }
     Ok(AssessedBucket {
-        classification: classify(check, evidence, rate_provenance.monthly_cents),
+        classification: classify(check, evidence, present_rate_provenance.monthly_cents),
         evidence_reference: bucket_evidence_reference(
             check,
             evidence,
-            rate_provenance.quote_digest,
+            present_rate_provenance.quote_digest,
             resource,
             period,
             observed_at_ms,
-            evidence_provenance.reference,
-            &rate_provenance.source_sha256,
+            present_evidence_provenance.reference,
+            &present_rate_provenance.source_sha256,
         ),
     })
 }
@@ -1370,7 +1375,7 @@ fn publish_assessment(
         }
     };
     let (publication, state) = match amount_basis {
-        Some(amount_basis) => {
+        Some(present_amount_basis) => {
             let dedup = log.record_observation(ObservationInput {
                 rule_id,
                 rule_version: RULE_VERSION,
@@ -1383,7 +1388,7 @@ fn publish_assessment(
                 reason_code: ReasonCode::None,
                 observed_at_ms,
                 confidence_permille: 1000,
-                amount_basis,
+                amount_basis: present_amount_basis,
             })?;
             let publication = match dedup {
                 DedupOutcome::Added => BucketIntakeOutcome::Published,
@@ -1500,9 +1505,9 @@ fn write_dollars(text: &mut String, micros: u64) -> Result<(), BucketProjectionE
     text.push('.');
     let fraction = cents % 100;
     for digit in [fraction / 10, fraction % 10] {
-        let digit = u8::try_from(digit).map_err(|_| BucketProjectionError::Allocation)?;
+        let converted_digit = u8::try_from(digit).map_err(|_| BucketProjectionError::Allocation)?;
         let byte = b'0'
-            .checked_add(digit)
+            .checked_add(converted_digit)
             .ok_or(BucketProjectionError::Allocation)?;
         text.push(char::from(byte));
     }

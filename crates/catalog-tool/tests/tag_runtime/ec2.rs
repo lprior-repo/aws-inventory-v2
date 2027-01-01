@@ -79,7 +79,7 @@ fn is_tag_list(model: &serde_json::Value, target: &str) -> bool {
 
 fn tag_members<'a>(model: &'a serde_json::Value, item: &str) -> Vec<&'a str> {
     let Some(members) = shape(model, item)
-        .and_then(|item| item.get("members"))
+        .and_then(|item_item| item_item.get("members"))
         .and_then(serde_json::Value::as_object)
     else {
         return Vec::new();

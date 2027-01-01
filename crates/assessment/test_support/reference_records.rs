@@ -69,9 +69,10 @@ pub(crate) fn observation_for_endpoint(
     target: &Reference<'_>,
 ) -> Result<Observation, Box<dyn std::error::Error>> {
     let term = target.components().first();
-    let (mode, path, value) = term.map_or((target.mode(), target.path(), target.value()), |term| {
-        (term.mode(), term.path(), term.value())
-    });
+    let (mode, path, value) = term.map_or(
+        (target.mode(), target.path(), target.value()),
+        |inner_term| (inner_term.mode(), inner_term.path(), inner_term.value()),
+    );
     let record = record_for_term(mode, path, value)?;
     Ok(Observation::new(
         endpoint.resource_key()?,
@@ -102,15 +103,15 @@ pub(crate) fn authority_with_blank_baseline(
 }
 
 fn census_baseline_sweep(generation: Option<u64>, sequence: u64) -> s06::SweepOutcome<'static> {
-    let generation = generation.unwrap_or(7);
+    let inner_generation = generation.unwrap_or(7);
     s06::SweepOutcome {
         sweep_id: BASELINE_SWEEP_ID,
         sequence,
         outcome: s06::RecordOutcome::Complete,
         authority_complete: true,
         selected_prefixes: vec!["arn:aws:"],
-        generation,
-        authority_generation: generation,
+        generation: inner_generation,
+        authority_generation: inner_generation,
     }
 }
 
@@ -127,9 +128,9 @@ pub(crate) fn ensure_decode_survivable(authority: &mut AuthoritySnapshot<'_>) ->
             .sweeps
             .iter_mut()
             .find(|sweep| sweep.sweep_id == BASELINE_SWEEP_ID);
-        if let Some(baseline) = baseline {
-            if baseline.sequence <= highest_other {
-                baseline.sequence = highest_other
+        if let Some(present_baseline) = baseline {
+            if present_baseline.sequence <= highest_other {
+                present_baseline.sequence = highest_other
                     .checked_add(1)
                     .ok_or("authority sweep sequence overflow")?;
             }
@@ -247,8 +248,13 @@ pub(crate) fn committed_file(
     const AUTHORITY_REQUIRED: u8 = 1 << 5;
     let mut file = vec![0; SECTION_OFFSET];
     let mut encoder = minicbor::Encoder::new(&mut file);
-    if let Some(grants) = grants {
-        EndpointEvidenceSet::encode_records_with_grants(entries, coverage, grants, &mut encoder)?;
+    if let Some(present_grants) = grants {
+        EndpointEvidenceSet::encode_records_with_grants(
+            entries,
+            coverage,
+            present_grants,
+            &mut encoder,
+        )?;
     } else {
         EndpointEvidenceSet::encode_records(entries, coverage, &mut encoder)?;
     }
@@ -261,17 +267,23 @@ pub(crate) fn committed_file(
         &file,
     )?);
     let mut required = RECORDS_REQUIRED;
-    if let Some((count, bytes)) = edges {
-        frames.push(append_section(&mut file, SectionKind::Edges, count, bytes)?);
+    if let Some((present_count, bytes)) = edges {
+        frames.push(append_section(
+            &mut file,
+            SectionKind::Edges,
+            present_count,
+            bytes,
+        )?);
         required |= EDGES_REQUIRED;
     }
-    if let Some(authority) = authority {
-        let count = u32::try_from(authority.scopes.len()).map_err(|_| CodecError::Bound)?;
-        let bytes = authority.encode().map_err(|_| CodecError::Encode)?;
+    if let Some(present_authority) = authority {
+        let converted_count =
+            u32::try_from(present_authority.scopes.len()).map_err(|_| CodecError::Bound)?;
+        let bytes = present_authority.encode().map_err(|_| CodecError::Encode)?;
         frames.push(append_section(
             &mut file,
             SectionKind::Authority,
-            count,
+            converted_count,
             &bytes,
         )?);
         required |= AUTHORITY_REQUIRED;

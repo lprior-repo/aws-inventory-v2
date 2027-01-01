@@ -186,14 +186,14 @@ proptest! {
             let duplicated = evaluate(&[input.clone(), input.clone()]).map_err(|error| TestCaseError::fail(format!("duplicate policy fixture failed: {error}")))?;
             prop_assert_eq!(singleton.items().len(), 1);
             prop_assert_eq!(duplicated.items().len(), 1);
-            let singleton = singleton.items().first().ok_or_else(|| TestCaseError::fail("singleton item missing"))?;
-            let duplicated = duplicated.items().first().ok_or_else(|| TestCaseError::fail("duplicate item missing"))?;
-            prop_assert_eq!(singleton.check(), input.check);
-            prop_assert_eq!(singleton.evidence(), input.evidence);
-            prop_assert_eq!(singleton.classification(), oracle);
-            prop_assert_eq!(duplicated.check(), input.check);
-            prop_assert_eq!(duplicated.evidence(), input.evidence);
-            prop_assert_eq!(duplicated.classification(), oracle);
+            let resolved_singleton = singleton.items().first().ok_or_else(|| TestCaseError::fail("singleton item missing"))?;
+            let resolved_duplicated = duplicated.items().first().ok_or_else(|| TestCaseError::fail("duplicate item missing"))?;
+            prop_assert_eq!(resolved_singleton.check(), input.check);
+            prop_assert_eq!(resolved_singleton.evidence(), input.evidence);
+            prop_assert_eq!(resolved_singleton.classification(), oracle);
+            prop_assert_eq!(resolved_duplicated.check(), input.check);
+            prop_assert_eq!(resolved_duplicated.evidence(), input.evidence);
+            prop_assert_eq!(resolved_duplicated.classification(), oracle);
         }
     }
 }

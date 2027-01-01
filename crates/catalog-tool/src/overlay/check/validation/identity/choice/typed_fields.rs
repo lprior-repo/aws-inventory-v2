@@ -1,10 +1,10 @@
 use super::{Model, ShapeRef, shape_type, text};
 
 pub(super) fn integer(shape: Option<ShapeRef<'_>>, minimum: i64, maximum: i64) -> bool {
-    let Some(shape) = shape else {
+    let Some(present_shape) = shape else {
         return false;
     };
-    let (low, high) = match shape_type(shape.value) {
+    let (low, high) = match shape_type(present_shape.value) {
         Some("byte") => (i64::from(i8::MIN), i64::from(i8::MAX)),
         Some("short") => (i64::from(i16::MIN), i64::from(i16::MAX)),
         Some("integer") => (i64::from(i32::MIN), i64::from(i32::MAX)),
@@ -23,10 +23,10 @@ pub(super) fn string_list(
     if !(1..=64).contains(&max_items) || !(1..=4096).contains(&max_item_bytes) {
         return false;
     }
-    shape.is_some_and(|shape| {
-        shape_type(shape.value) == Some("list")
+    shape.is_some_and(|item_shape| {
+        shape_type(item_shape.value) == Some("list")
             && text(
-                shape
+                item_shape
                     .value
                     .get("member")
                     .and_then(crate::plans::model::target)
@@ -36,9 +36,9 @@ pub(super) fn string_list(
 }
 
 pub(super) fn digest(shape: Option<ShapeRef<'_>>) -> bool {
-    shape.is_some_and(|shape| {
+    shape.is_some_and(|item_shape| {
         matches!(
-            shape_type(shape.value),
+            shape_type(item_shape.value),
             Some(
                 "string"
                     | "enum"

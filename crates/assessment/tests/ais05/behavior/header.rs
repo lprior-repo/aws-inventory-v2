@@ -115,12 +115,12 @@ fn reload_accepts_nonminimal_padded_header_and_rejects_detached_directory()
         [&source, &target].map(|observation| endpoint_evidence(observation, &[]));
     let entries: [EndpointEvidence<'_>; 2] = [source_entry, target_entry];
     let from = endpoint("i-source")?;
-    let target = reference()?;
+    let resolved_target = reference()?;
     let grants = [wildcard_grant(
         from,
         "attached-to",
         EdgeSource::ReviewedRule,
-        &target,
+        &resolved_target,
     )?];
     let records = committed(&entries, &grants)?;
     let evidence = records.evidence(&entries)?;
@@ -128,7 +128,7 @@ fn reload_accepts_nonminimal_padded_header_and_rejects_detached_directory()
         from,
         "attached-to",
         EdgeSource::ReviewedRule,
-        target,
+        resolved_target,
         endpoint("i-target")?,
         &evidence,
         &["evidence-a", "evidence-b"],
@@ -254,15 +254,15 @@ fn reload_accepts_nonminimal_padded_header_and_rejects_detached_directory()
         pins.reload(&wrong_count_directory, &wrong_count_file, &entries),
         Err(CodecError::Resolution)
     );
-    let recovered = pins.reload(&directory, &canonical_file, &entries)?;
-    assert_traceable_edges(&recovered)?;
+    let resolved_recovered = pins.reload(&directory, &canonical_file, &entries)?;
+    assert_traceable_edges(&resolved_recovered)?;
 
     let detached = detached_directory(&directory, padded_file.len())?;
     assert_eq!(
         pins.reload(&detached, &padded_file, &entries),
         Err(CodecError::Resolution)
     );
-    let recovered = pins.reload(&directory, &padded_file, &entries)?;
-    assert_traceable_edges(&recovered)?;
+    let reloaded_pins = pins.reload(&directory, &padded_file, &entries)?;
+    assert_traceable_edges(&reloaded_pins)?;
     Ok(())
 }

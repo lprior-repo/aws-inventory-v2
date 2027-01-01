@@ -392,7 +392,7 @@ pub(super) async fn reserve(
             "page admission requires a positive count",
         ));
     }
-    let Some(slots) = slots else {
+    let Some(present_slots) = slots else {
         if executor.is_cancelled() {
             return Err(inventory_engine::limiter::ApiError::Cancelled.into());
         }
@@ -401,7 +401,7 @@ pub(super) async fn reserve(
             count: requested,
         });
     };
-    reserve_batch(slots, requested, executor, CLAIM_COALESCE, true).await
+    reserve_batch(present_slots, requested, executor, CLAIM_COALESCE, true).await
 }
 
 struct Waiting<'a>(&'a AtomicUsize);
@@ -437,21 +437,21 @@ async fn reserve_batch(
             || slots.waiting.load(Ordering::Relaxed) != 0))
         .then(|| Waiting::register(slots));
     let waiting = &slots.waiting;
-    let slots = slots.primary();
+    let inner_slots = slots.primary();
     let mut permit = tokio::select! {
         biased;
         () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
-        permit = Arc::clone(slots).acquire_owned() => permit.map_err(|_| SweepError::Operation("fleet page admission closed"))?,
+        permit = Arc::clone(inner_slots).acquire_owned() => permit.map_err(|_| SweepError::Operation("fleet page admission closed"))?,
     };
-    let available = slots.available_permits();
+    let available = inner_slots.available_permits();
     let extra = queued
         .as_ref()
         .map_or(available, |waiter| waiter.share(available))
         .min(usize::from(requested.saturating_sub(1)));
-    let extra = u32::try_from(extra)
+    let converted_extra = u32::try_from(extra)
         .map_err(|_| SweepError::Operation("fleet admission count overflow"))?;
-    if extra != 0
-        && let Ok(more) = Arc::clone(slots).try_acquire_many_owned(extra)
+    if converted_extra != 0
+        && let Ok(more) = Arc::clone(inner_slots).try_acquire_many_owned(converted_extra)
     {
         permit.merge(more);
     }
@@ -462,15 +462,15 @@ async fn reserve_batch(
         let result = tokio::select! {
             biased;
             () = executor.cancelled() => return Err(inventory_engine::limiter::ApiError::Cancelled.into()),
-            more = tokio::time::timeout(coalesce, Arc::clone(slots).acquire_many_owned(needed)) => more,
+            more = tokio::time::timeout(coalesce, Arc::clone(inner_slots).acquire_many_owned(needed)) => more,
         };
         if let Ok(Ok(more)) = result {
             permit.merge(more);
         } else if result.is_err() && waiting.load(Ordering::Relaxed) == 0 {
-            let available = slots.available_permits().min(missing);
-            if available != 0
-                && let Ok(count) = u32::try_from(available)
-                && let Ok(more) = Arc::clone(slots).try_acquire_many_owned(count)
+            let next_available = inner_slots.available_permits().min(missing);
+            if next_available != 0
+                && let Ok(count) = u32::try_from(next_available)
+                && let Ok(more) = Arc::clone(inner_slots).try_acquire_many_owned(count)
             {
                 permit.merge(more);
             }
@@ -673,10 +673,10 @@ mod tests {
                     tokio::time::sleep(Duration::from_millis(2)).await;
                     drop(held);
                 });
-            let reservation = reservation?;
+            let resolved_reservation = reservation?;
             assert_eq!(start.elapsed(), Duration::from_millis(2));
-            assert_eq!(usize::from(reservation.count), primary_capacity);
-            drop(reservation);
+            assert_eq!(usize::from(resolved_reservation.count), primary_capacity);
+            drop(resolved_reservation);
             assert_eq!(slots.available_permits(), capacity);
         }
         Ok(())
@@ -694,11 +694,11 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(2)).await;
             drop(released);
         });
-        let reservation = reservation?;
+        let resolved_reservation = reservation?;
         assert_eq!(start.elapsed(), CLAIM_COALESCE);
-        assert_eq!(reservation.count, 4);
+        assert_eq!(resolved_reservation.count, 4);
         assert_eq!(slots.available_permits(), 0);
-        drop((reservation, held));
+        drop((resolved_reservation, held));
         assert_eq!(slots.available_permits(), 8);
         Ok(())
     }

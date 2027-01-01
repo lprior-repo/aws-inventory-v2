@@ -9,12 +9,12 @@ fn table_resource(id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let kind = Kind::parse("AWS::DynamoDB::Table")?;
-    let id = ResourceId::parse(id)?;
+    let parsed_id = ResourceId::parse(id)?;
     Ok(ResourceKey {
         account,
         region,
         kind,
-        id,
+        id: parsed_id,
     })
 }
 
@@ -106,14 +106,14 @@ fn input(check: CheckId, subject: &str, evidence: DynamoDbEvidence) -> DynamoDbI
         CheckId::ExcessWriteUnits => (37, 18),
     };
     let binding = binding(check, subject, evidence_byte, period);
-    let evidence = DynamoDbEvidence {
+    let inner_evidence = DynamoDbEvidence {
         deployed_resource_digest: Some(*binding.resource.digest().as_bytes()),
         ..evidence
     };
     DynamoDbInput {
         binding,
         check,
-        evidence,
+        evidence: inner_evidence,
         deletion_protected: false,
         point_in_time_recovery_enabled: false,
     }

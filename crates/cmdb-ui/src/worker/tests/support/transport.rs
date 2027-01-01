@@ -81,11 +81,11 @@ async fn serve(
     online: Arc<AtomicBool>,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
 ) -> TestResult {
-    let listener = tokio::net::TcpListener::from_std(listener)?;
+    let resolved_listener = tokio::net::TcpListener::from_std(listener)?;
     for _ in 0..256 {
         let (mut stream, _) = tokio::select! {
             _ = &mut stopped => return Ok(()),
-            accepted = listener.accept() => accepted?,
+            accepted = resolved_listener.accept() => accepted?,
         };
         let exchange = async {
             if online.load(Ordering::Acquire) {

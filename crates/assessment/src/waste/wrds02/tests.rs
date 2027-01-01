@@ -536,9 +536,9 @@ fn negative_quantities_are_invalid() {
         classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
-    let e = reader(Some(0), Some(-720));
+    let next_e = reader(Some(0), Some(-720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, next_e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -660,12 +660,12 @@ fn protection_blocks_cleanup_guidance() {
         classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     );
-    let e = RdsEvidence {
+    let next_e = RdsEvidence {
         protection: Some(Protection::BackupRetention),
         ..proxy(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::UnusedProxy, e, resolved(), THRESHOLD),
+        classify(CheckId::UnusedProxy, next_e, resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     );
     let active = RdsEvidence {

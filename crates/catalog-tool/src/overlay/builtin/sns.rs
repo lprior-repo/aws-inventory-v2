@@ -121,12 +121,12 @@ fn subscriptions(parent: Option<&str>) -> Result<OperationOverlay, NameError> {
         })),
         ..empty()
     };
-    if let Some(parent) = parent {
+    if let Some(present_parent) = parent {
         operation.class = Some(OverlayClass::Expand);
         operation.bind.insert(
             path("TopicArn")?,
             Binding::From {
-                operation: name(parent)?,
+                operation: name(present_parent)?,
                 path: path("TopicArn")?,
             },
         );

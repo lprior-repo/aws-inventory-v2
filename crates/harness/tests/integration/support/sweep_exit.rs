@@ -7,7 +7,7 @@ pub(super) fn exit_violation(code: Option<i32>, stdout: &[u8]) -> TestResult<Opt
         .into_iter()
         .flat_map(str::split_whitespace)
         .filter_map(|token| token.split_once('='))
-        .filter_map(|(name, value)| value.parse().ok().map(|value| (name, value)))
+        .filter_map(|(name, value)| value.parse().ok().map(|item_value| (name, item_value)))
         .collect();
     let count = |name: &str| {
         counts

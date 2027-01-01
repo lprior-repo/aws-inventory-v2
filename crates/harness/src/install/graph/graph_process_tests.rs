@@ -18,7 +18,7 @@ pub(crate) fn download_program(default: &str) -> OsString {
     CONFIGURATION.with(|configuration| {
         configuration.borrow().as_ref().map_or_else(
             || OsString::from(default),
-            |configuration| configuration.program.clone().into_os_string(),
+            |item_configuration| item_configuration.program.clone().into_os_string(),
         )
     })
 }
@@ -32,7 +32,7 @@ pub(crate) fn download_timeout(default: Duration) -> Duration {
         configuration
             .borrow()
             .as_ref()
-            .map_or(default, |configuration| configuration.timeout)
+            .map_or(default, |item_configuration| item_configuration.timeout)
     })
 }
 

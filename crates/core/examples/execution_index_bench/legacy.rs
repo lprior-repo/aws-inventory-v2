@@ -109,9 +109,9 @@ impl<'a, 'catalog> ConsumerIndex<'a, 'catalog> {
             .copied();
         self.binding_candidates_for_branch(service, operation, branch)
             .filter(move |child| {
-                !parent.is_some_and(|parent| {
-                    child.service_name() == parent.service_name()
-                        && parent
+                !parent.is_some_and(|item_parent| {
+                    child.service_name() == item_parent.service_name()
+                        && item_parent
                             .skips()
                             .iter()
                             .any(|name| name.as_ref() == child.operation_name())
@@ -126,8 +126,8 @@ impl<'a, 'catalog> ConsumerIndex<'a, 'catalog> {
         branch: Option<&str>,
     ) -> impl Iterator<Item = &'a CallablePlan<'catalog>> + '_ {
         let exact = self.entries_for(service, operation, None);
-        let staged = branch.map_or(&[][..], |branch| {
-            self.entries_for(service, operation, Some(branch))
+        let staged = branch.map_or(&[][..], |inner_branch| {
+            self.entries_for(service, operation, Some(inner_branch))
         });
         Candidates {
             exact: exact.iter(),
@@ -152,7 +152,9 @@ impl<'a, 'catalog> ConsumerIndex<'a, 'catalog> {
             .partition_point(|entry| entry.producer < producer);
         let entries = self.entries.get(start..).map_or(&[][..], |entries| entries);
         let end = entries.partition_point(|entry| entry.producer == producer);
-        entries.get(..end).map_or(&[][..], |entries| entries)
+        entries
+            .get(..end)
+            .map_or(&[][..], |item_entries| item_entries)
     }
 
     fn add_plan(&mut self, consumer: Consumer<'a, 'catalog>) -> Result<(), ConsumerIndexError> {

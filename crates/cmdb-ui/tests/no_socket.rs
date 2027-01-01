@@ -104,10 +104,10 @@ fn tcp_rows(table: &str) -> TestResult<Vec<(u64, bool, &str)>> {
         let [_, _, _, state, _, _, _, _, _, inode, ..] = fields.as_slice() else {
             return Err(format!("malformed TCP row: {line}").into());
         };
-        let inode = inode
+        let inner_inode = inode
             .parse::<u64>()
             .map_err(|error| format!("malformed TCP inode in `{line}`: {error}"))?;
-        rows.push((inode, *state == TCP_LISTEN, line));
+        rows.push((inner_inode, *state == TCP_LISTEN, line));
     }
     Ok(rows)
 }

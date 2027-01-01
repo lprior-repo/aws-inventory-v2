@@ -17,14 +17,14 @@ fn encoded_relation(source: Option<Value>) -> Result<Record, Box<dyn std::error:
         (6, Value::Int(0)),
         (7, Value::Int(1)),
     ];
-    let mut fields = fields
+    let mut inner_fields = fields
         .into_iter()
         .map(|(id, value)| Ok((Key::Field(FieldId::new(id)?), value)))
         .collect::<Result<BTreeMap<_, _>, crate::record::RecordError>>()?;
-    if let Some(source) = source {
-        fields.insert(Key::Field(FieldId::new(10)?), source);
+    if let Some(present_source) = source {
+        inner_fields.insert(Key::Field(FieldId::new(10)?), present_source);
     }
-    Ok(Record::encode(&Value::Map(fields))?)
+    Ok(Record::encode(&Value::Map(inner_fields))?)
 }
 
 #[test]
@@ -95,12 +95,12 @@ fn typed_relation_modes_guard_parent_and_compound_survive_decode() -> TestResult
     let decoded = relation(ValueRef::Map(encoded.root()))?;
     assert_eq!(decoded.source_path_mode, RelationPathMode::RootText);
     assert_eq!(decoded.target_mode, RelationTargetMode::CanonicalId);
-    let guard = decoded.guard.ok_or("typed guard was dropped")?;
-    assert_eq!(guard.source, RelationSource::Request);
-    assert_eq!(guard.path.as_ref(), &[FieldId::new(3)?]);
-    assert_eq!(guard.equals, "active");
+    let resolved_guard = decoded.guard.ok_or("typed guard was dropped")?;
+    assert_eq!(resolved_guard.source, RelationSource::Request);
+    assert_eq!(resolved_guard.path.as_ref(), &[FieldId::new(3)?]);
+    assert_eq!(resolved_guard.equals, "active");
 
-    let encoded = typed_relation([
+    let next_encoded = typed_relation([
         (2, Value::List(Vec::new())),
         (4, Value::List(Vec::new())),
         (10, Value::Int(2)),
@@ -108,7 +108,7 @@ fn typed_relation_modes_guard_parent_and_compound_survive_decode() -> TestResult
         (12, Value::Int(4)),
     ])?;
     assert_eq!(
-        relation(ValueRef::Map(encoded.root()))?.source,
+        relation(ValueRef::Map(next_encoded.root()))?.source,
         RelationSource::Parent
     );
 
@@ -125,9 +125,12 @@ fn typed_relation_modes_guard_parent_and_compound_survive_decode() -> TestResult
         ),
         (Key::Field(FieldId::new(5)?), Value::Int(2)),
     ]));
-    let encoded = typed_relation([(14, Value::List(vec![component.clone()]))])?;
-    let decoded = relation(ValueRef::Map(encoded.root()))?;
-    let term = decoded.components.first().ok_or("AND term was dropped")?;
+    let encoded_copy = typed_relation([(14, Value::List(vec![component.clone()]))])?;
+    let resolved_decoded = relation(ValueRef::Map(encoded_copy.root()))?;
+    let term = resolved_decoded
+        .components
+        .first()
+        .ok_or("AND term was dropped")?;
     assert_eq!(term.source, RelationSource::Request);
     assert_eq!(term.target_mode, RelationTargetMode::BoundContextFields);
     assert_eq!(term.target_path.as_ref(), &[FieldId::new(4)?]);
@@ -206,8 +209,8 @@ fn given_missing_relation_provenance_when_decoded_then_reader_rejects_it() -> Te
         return Err("relation fixture is not a map".into());
     };
     fields.remove(&Key::Field(FieldId::new(7)?));
-    let encoded = Record::encode(&Value::Map(fields))?;
-    let error = relation(ValueRef::Map(encoded.root()))
+    let resolved_encoded = Record::encode(&Value::Map(fields))?;
+    let error = relation(ValueRef::Map(resolved_encoded.root()))
         .err()
         .ok_or("expected missing relation provenance")?;
     assert_eq!(

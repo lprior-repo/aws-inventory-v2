@@ -332,16 +332,16 @@ pub(super) fn validate(value: &str, expected_region: &str) -> bool {
     if !prefix.is("arn") {
         return false;
     }
-    let Some((partition, rest)) = rest.cut(b':') else {
+    let Some((partition, present_rest)) = rest.cut(b':') else {
         return false;
     };
-    let Some((service, rest)) = rest.cut(b':') else {
+    let Some((service, present_rest_2)) = present_rest.cut(b':') else {
         return false;
     };
     if !service.is("cloudformation") {
         return false;
     }
-    let Some((region, rest)) = rest.cut(b':') else {
+    let Some((region, remaining_text)) = present_rest_2.cut(b':') else {
         return false;
     };
     if !valid_region(partition, region)
@@ -349,7 +349,7 @@ pub(super) fn validate(value: &str, expected_region: &str) -> bool {
     {
         return false;
     }
-    let Some((account, resource)) = rest.cut(b':') else {
+    let Some((account, resource)) = remaining_text.cut(b':') else {
         return false;
     };
     account.len() == 12 && account.all(Alphabet::Digit) && valid_resource(resource)

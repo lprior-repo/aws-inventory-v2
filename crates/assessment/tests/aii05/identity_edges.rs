@@ -39,7 +39,7 @@ fn zero_instance_resources_are_valid_and_do_not_hide_sibling_resources() {
             "provider": "hashicorp/aws", "instances": []
         }]
     }"#;
-    assert!(parse_tf_state(empty_only).is_ok_and(|state| state.resources().is_empty()));
+    assert!(parse_tf_state(empty_only).is_ok_and(|item_state| item_state.resources().is_empty()));
 
     let captured = TfCapturedState::parse(bytes).expect("state capture succeeds");
     assert_eq!(

@@ -15,13 +15,12 @@ pub(super) fn properties(schema: &Value) -> BTreeMap<String, Value> {
     schema
         .get("properties")
         .and_then(Value::as_object)
-        .map(|object| {
+        .map_or_else(BTreeMap::default, |object| {
             object
                 .iter()
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn handler_schema<'a>(schema: &'a Value, operation: &str) -> Option<&'a Value> {
@@ -49,7 +48,9 @@ pub(super) fn truthy(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(flag) => *flag,
-        Value::Number(number) => number.as_f64().is_some_and(|value| value != 0.0),
+        Value::Number(number) => number
+            .as_f64()
+            .is_some_and(|matched_value| matched_value != 0.0),
         Value::String(text) => !text.is_empty(),
         Value::Array(items) => !items.is_empty(),
         Value::Object(object) => !object.is_empty(),

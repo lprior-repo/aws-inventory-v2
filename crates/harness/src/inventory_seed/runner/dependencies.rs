@@ -33,7 +33,7 @@ fn append<'a>(
         }
         PreparedInputValue::List(items) => pending.extend(items),
         PreparedInputValue::Structure(fields) => {
-            pending.extend(fields.iter().map(|(_, value)| value))
+            pending.extend(fields.iter().map(|(_, item_value)| item_value))
         }
         _ => {}
     }

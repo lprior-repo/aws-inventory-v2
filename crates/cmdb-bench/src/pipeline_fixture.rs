@@ -88,16 +88,16 @@ pub(super) fn decode(
             let ValueRef::Text(name) = item? else {
                 return Err("decoded table name is not text".into());
             };
-            let record = scalar_record(ValueRef::Text(name))?;
+            let resolved_record = scalar_record(ValueRef::Text(name))?;
             let key = ResourceKey {
                 account: scope.account().clone(),
                 region: scope.region().clone(),
                 kind: plan.kind().clone(),
-                id: identity(&record, plan.identity(), scope)?,
+                id: identity(&resolved_record, plan.identity(), scope)?,
             };
             Ok(Observation::new(
                 key,
-                record,
+                resolved_record,
                 plan.hash_exclusions(),
                 Some(name.into()),
             )?)

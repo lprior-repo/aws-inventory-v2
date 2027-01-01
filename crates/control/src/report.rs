@@ -11,6 +11,7 @@ pub enum ReportFormat {
 }
 
 impl ReportFormat {
+    #[must_use]
     pub fn code(self) -> i16 {
         match self {
             Self::Json => 1,
@@ -49,7 +50,7 @@ impl Report {
     pub fn encode(value: &impl serde::Serialize, maximum: u32) -> Result<Self> {
         let mut writer = BoundedWriter::new(maximum)?;
         let encoded = ciborium::ser::into_writer(value, &mut writer).map_err(|error| match error {
-            CborError::Io(error) => Error::Io(error),
+            CborError::Io(io_error) => Error::Io(io_error),
             CborError::Value(message) => Error::Cbor(message),
         });
         writer.finish(ReportFormat::Cbor, encoded)
@@ -59,15 +60,19 @@ impl Report {
         let encoded = serde_json::to_writer(&mut writer, value).map_err(Error::from);
         writer.finish(ReportFormat::Json, encoded)
     }
+    #[must_use]
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+    #[must_use]
     pub fn sha256(&self) -> &[u8; 32] {
         &self.sha256
     }
+    #[must_use]
     pub fn format(&self) -> ReportFormat {
         self.format
     }
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
@@ -104,7 +109,7 @@ impl BoundedWriter {
 impl Write for BoundedWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let length = self.bytes.len().checked_add(bytes.len());
-        if length.is_none_or(|length| length > self.maximum) {
+        if length.is_none_or(|item_length| item_length > self.maximum) {
             self.exceeded = true;
             return Err(std::io::Error::other("report byte limit"));
         }

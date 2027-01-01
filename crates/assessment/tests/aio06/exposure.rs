@@ -962,21 +962,21 @@ fn input_over_limit_does_not_publish_a_partial_result() -> Result<(), Box<dyn st
     assert!(!report.absence_asserted);
 
     let oversized_deployments = vec![deployments[0]; MAX_CALENDAR_ENTRIES + 1];
-    let report = assess_rds_exposure(
+    let next_report = assess_rds_exposure(
         &oversized_deployments,
         std::slice::from_ref(first),
         date(2026, Month::December, 17),
         365,
         ScopeOutcome::Complete,
     );
-    assert_eq!(report.status, RdsExposureStatus::Unknown);
-    assert_eq!(report.coverage, ScopeOutcome::Complete);
-    assert!(report.exposures.is_empty());
-    assert!(report.unknowns.is_empty());
+    assert_eq!(next_report.status, RdsExposureStatus::Unknown);
+    assert_eq!(next_report.coverage, ScopeOutcome::Complete);
+    assert!(next_report.exposures.is_empty());
+    assert!(next_report.unknowns.is_empty());
     assert_eq!(
-        report.issue,
+        next_report.issue,
         Some(RdsExposureReportIssue::InputLimitExceeded)
     );
-    assert!(!report.absence_asserted);
+    assert!(!next_report.absence_asserted);
     Ok(())
 }

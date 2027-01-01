@@ -253,6 +253,7 @@ balancing_core! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_spec(id)))]
+#[must_use]
 pub fn policy(id: CheckId) -> Policy {
     #[cfg(inventory_verus)]
     proof! {
@@ -267,6 +268,7 @@ pub fn policy(id: CheckId) -> Policy {
 #[cfg_attr(flux, flux::sig(fn(value: u64, threshold: u64) -> bool[value == threshold]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value == threshold)))]
+#[must_use]
 pub fn threshold_matches(value: u64, threshold: u64) -> bool {
     value == threshold
 }
@@ -277,6 +279,7 @@ pub fn threshold_matches(value: u64, threshold: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(interval_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_spec(start, end, lookback)))]
+#[must_use]
 pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
     flux_core::interval_matches(start, end, lookback)
 }
@@ -284,6 +287,7 @@ pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(expected_hours_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == expected_hours_spec(id)))]
+#[must_use]
 pub fn expected_hours_scaled(id: CheckId) -> i128 {
     #[cfg(inventory_verus)]
     proof! {
@@ -328,6 +332,7 @@ fn price_amount(id: CheckId, price: PriceEvidence) -> Amount {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(id, observation, price)))]
+#[must_use]
 pub fn classify(id: CheckId, observation: Observation, price: PriceEvidence) -> Classification {
     let policy = policy(id);
     #[cfg(inventory_verus)]
@@ -622,7 +627,11 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 mod public {
-    use super::*;
+    use super::{
+        Amount, AwsSource, BalancingLog, BalancingPrice, CheckId, Classification, Component,
+        MatchedFinding, Observation, PriceEvidence, Provenance, Scope, Unit, UnknownReason,
+        classify, expected_hours_scaled, generation, policy,
+    };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
         FactError, Finding, ReasonCode, ResourceScope,
@@ -642,13 +651,14 @@ mod public {
     const MONEY_UNITS_PER_MICRO: i128 = 10_000;
 
     impl Classification {
+        #[must_use]
         pub const fn priced_micros(self) -> Option<i128> {
             match self {
                 Self::Matched(MatchedFinding {
                     amount: Amount::Priced { usd_micros },
                     ..
                 }) => Some(usd_micros),
-                _ => None,
+                Self::Matched(_) | Self::NotMatched | Self::Unknown(_) | Self::Excluded(_) => None,
             }
         }
     }
@@ -734,6 +744,7 @@ mod public {
         ReportAllocation,
     }
 
+    #[must_use]
     pub fn project_price(price: &NetworkingFixedPrice<'_>) -> PriceProjection {
         let charge = price
             .charges()
@@ -868,12 +879,12 @@ mod public {
         };
         let (version, version_len) =
             generation::resource_bound_version(RULE_VERSION, input.resource)?;
-        let version = version
+        let inner_version = version
             .get(..version_len)
             .ok_or(BalanceError::EvidenceBindingMismatch)?;
         let finding = Finding::new(
             input.check.rule_id(),
-            version,
+            inner_version,
             input.resource.id.as_str().as_bytes(),
             evidence_source(input.check, &input.observation),
             input.evidence_reference,
@@ -910,12 +921,12 @@ mod public {
         ) {
             (
                 AmountBasis::Gross {
-                    usd_micros: existing,
+                    usd_micros: inner_existing,
                 },
                 AmountBasis::Gross {
-                    usd_micros: incoming,
+                    usd_micros: inner_incoming,
                 },
-            ) => existing != incoming,
+            ) => inner_existing != inner_incoming,
             _ => false,
         }
     }
@@ -1040,10 +1051,10 @@ mod public {
         }
         let (version, version_len) =
             generation::resource_bound_version(RULE_VERSION, finding.resource())?;
-        let version = version
+        let inner_version = version
             .get(..version_len)
             .ok_or(BalanceError::EvidenceBindingMismatch)?;
-        if finding.finding().rule_version() != version {
+        if finding.finding().rule_version() != inner_version {
             return Err(BalanceError::ResourceMismatch);
         }
         let check_source = match check {

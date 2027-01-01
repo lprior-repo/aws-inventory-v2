@@ -20,6 +20,7 @@ pub struct Webs06Identity<'a> {
 }
 
 impl<'a> Webs06Identity<'a> {
+    #[must_use]
     pub fn new(
         check: CheckId,
         _rule_version: &'a [u8],
@@ -34,13 +35,14 @@ impl<'a> Webs06Identity<'a> {
         }
     }
 
+    #[must_use]
     pub fn matches(&self, finding: &FindingView<'_>) -> bool {
-        let finding = finding.finding();
-        finding.rule_id() == self.rule_id
+        let inner_finding = finding.finding();
+        inner_finding.rule_id() == self.rule_id
             && self.rule_version == RULE_VERSION
-            && finding.rule_version() == RULE_VERSION
-            && finding.subject_key() == self.subject_key
-            && finding.period() == self.period
+            && inner_finding.rule_version() == RULE_VERSION
+            && inner_finding.subject_key() == self.subject_key
+            && inner_finding.period() == self.period
     }
 }
 
@@ -118,6 +120,7 @@ pub fn write_amount_text(micros: u64, out: &mut String) -> Option<()> {
     Some(())
 }
 
+#[must_use]
 pub fn amount_text(micros: u64) -> Option<String> {
     let mut out = String::with_capacity(MAX_AMOUNT_TEXT_BYTES);
     write_amount_text(micros, &mut out)?;
@@ -184,7 +187,7 @@ fn price_source_matches(authority: &PricingAuthority<'_>, finding: &FindingView<
         && fields.next() == Some(authority.check.as_str().as_bytes())
         && fields
             .next()
-            .is_some_and(|source| source.starts_with(b"cur://"))
+            .is_some_and(|item_source| item_source.starts_with(b"cur://"))
 }
 
 fn price_date_matches(text: &[u8], date: PriceDate) -> bool {

@@ -75,7 +75,10 @@ impl Coverage {
                     HarnessError::invalid("rejected seed matrix row is malformed")
                 })?;
                 if !kind.is_empty() {
-                    evidence.reject(kind, error_code(code).map_or("unknown", |code| code));
+                    evidence.reject(
+                        kind,
+                        error_code(code).map_or("unknown", |item_code| item_code),
+                    );
                 }
                 Ok(())
             })
@@ -454,20 +457,20 @@ fn check_limit(rows: usize) -> Result<(), HarnessError> {
 }
 
 fn failed_code(detail: Option<&str>) -> &str {
-    let Some(detail) = detail else {
+    let Some(present_detail) = detail else {
         return "unknown";
     };
-    if let Some(failure) = detail.strip_prefix("scope-failure:v1:") {
+    if let Some(failure) = present_detail.strip_prefix("scope-failure:v1:") {
         return scope_failure_code(failure);
     }
-    if let Some((_, failure)) = detail.split_once("AWS service failure: ") {
+    if let Some((_, failure)) = present_detail.split_once("AWS service failure: ") {
         let code = failure
             .split_once(" (")
             .and_then(|(_, tail)| tail.strip_suffix(')'))
             .map_or(failure, |code| code);
-        return error_code(code).map_or("unknown", |code| code);
+        return error_code(code).map_or("unknown", |item_code| item_code);
     }
-    detail
+    present_detail
         .split_once(':')
         .and_then(|(category, _)| error_code(category))
         .map_or("unknown", |code| code)
@@ -478,9 +481,9 @@ fn scope_failure_code(failure: &str) -> &str {
         .split_once(':')
         .map_or((failure, None), |(reason, code)| (reason, Some(code)));
     match (reason, code) {
-        ("disabled", Some(code))
+        ("disabled", Some(present_code))
             if matches!(
-                code,
+                present_code,
                 "OptInRequired"
                     | "OptInRequiredException"
                     | "AWSServiceNotEnabledException"
@@ -488,11 +491,11 @@ fn scope_failure_code(failure: &str) -> &str {
                     | "SubscriptionRequiredException"
             ) =>
         {
-            code
+            present_code
         }
-        ("denied", Some(code))
+        ("denied", Some(present_code))
             if matches!(
-                code,
+                present_code,
                 "AccessDenied"
                     | "AccessDeniedException"
                     | "Unauthorized"
@@ -503,11 +506,11 @@ fn scope_failure_code(failure: &str) -> &str {
                     | "InvalidClientTokenId"
             ) =>
         {
-            code
+            present_code
         }
-        ("input_shape", Some(code))
+        ("input_shape", Some(present_code))
             if matches!(
-                code,
+                present_code,
                 "ValidationException"
                     | "InvalidParameter"
                     | "InvalidParameterException"
@@ -515,11 +518,11 @@ fn scope_failure_code(failure: &str) -> &str {
                     | "MalformedQueryString"
             ) =>
         {
-            code
+            present_code
         }
-        (reason, None)
+        (inner_reason, None)
             if matches!(
-                reason,
+                inner_reason,
                 "prerequisite"
                     | "denied"
                     | "absent"
@@ -533,7 +536,7 @@ fn scope_failure_code(failure: &str) -> &str {
                     | "unknown"
             ) =>
         {
-            reason
+            inner_reason
         }
         _ => "unknown",
     }

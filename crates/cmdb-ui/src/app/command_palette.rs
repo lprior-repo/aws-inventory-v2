@@ -211,11 +211,11 @@ impl App {
             let index = start.saturating_add(slot);
             let item = self.palette_items.get(index);
             self.ui.widget(cx, ids.slot).set_visible(cx, item.is_some());
-            if let Some(item) = item {
+            if let Some(present_item) = item {
                 let button = self.ui.button(cx, ids.row);
-                button.set_text(cx, &item.label());
+                button.set_text(cx, &present_item.label());
                 paint_row(cx, button, index == self.palette_cursor);
-                let count = if let PaletteItem::Filter { facet, value, .. } = item {
+                let count = if let PaletteItem::Filter { facet, value, .. } = present_item {
                     self.table(cx).borrow::<ResourceTable>().and_then(|table| {
                         let filter = table.filter();
                         let active = match facet {
@@ -233,10 +233,11 @@ impl App {
                 } else {
                     None
                 };
-                self.ui
-                    .label(cx, ids.category)
-                    .set_text(cx, count.as_deref().unwrap_or_else(|| item.category()));
-                let is_action = matches!(item, PaletteItem::Action(_));
+                self.ui.label(cx, ids.category).set_text(
+                    cx,
+                    count.as_deref().unwrap_or_else(|| present_item.category()),
+                );
+                let is_action = matches!(present_item, PaletteItem::Action(_));
                 let action_icon = self.ui.widget(cx, ids.action_icon);
                 let resource_icon = self.ui.widget(cx, ids.resource_icon);
                 action_icon.set_visible(cx, is_action);
@@ -384,16 +385,16 @@ impl App {
                 .find(|row| row.key == key)
                 .cloned()
         });
-        let Some(row) = row else {
+        let Some(present_row) = row else {
             return;
         };
         self.set_view_mode(cx, ViewMode::Table);
-        let key = row.key.clone();
-        if self.display_position(cx, &key).is_none() {
+        let key_copy = present_row.key.clone();
+        if self.display_position(cx, &key_copy).is_none() {
             self.set_changed_within(cx, ChangedWithin::Any);
         }
-        self.request_selection(cx, row);
-        if let Some(position) = self.display_position(cx, &key)
+        self.request_selection(cx, present_row);
+        if let Some(position) = self.display_position(cx, &key_copy)
             && let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>()
         {
             table.record_selected_visible_index(position);
@@ -471,7 +472,7 @@ fn paint_row(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
 }
 
 fn facet_matches(facet: Facet, options: Vec<String>, query: &str) -> Vec<PaletteItem> {
-    let query = query.trim().to_lowercase();
+    let trimmed_query = query.trim().to_lowercase();
     options
         .into_iter()
         .filter_map(|value| {
@@ -479,9 +480,9 @@ fn facet_matches(facet: Facet, options: Vec<String>, query: &str) -> Vec<Palette
             if facet == Facet::Kind {
                 cmdb_ui::naming::write_friendly_kind(&value, &mut caption);
             }
-            if !query.is_empty()
-                && !caption.to_lowercase().contains(&query)
-                && !value.to_lowercase().contains(&query)
+            if !trimmed_query.is_empty()
+                && !caption.to_lowercase().contains(&trimmed_query)
+                && !value.to_lowercase().contains(&trimmed_query)
             {
                 return None;
             }

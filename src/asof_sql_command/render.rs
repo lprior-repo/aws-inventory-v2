@@ -6,13 +6,13 @@ pub(super) fn render_local_result(
     result: q06::AsOfQueryResult,
 ) -> anyhow::Result<(String, ExitCode)> {
     let q06::AsOfQueryResult { outcome, source } = result;
-    let source = source.ok_or_else(|| match &outcome {
+    let inner_source = source.ok_or_else(|| match &outcome {
         q03::QueryOutcome::Unavailable(_) => anyhow::anyhow!(
             "no revision at or before the requested time in the caller-selected local file set; this does not establish previous absence, system-wide absence, or retention completeness"
         ),
         q03::QueryOutcome::Cancelled => anyhow::anyhow!("local as-of SQL was cancelled"),
         q03::QueryOutcome::Rejected(error) => anyhow::anyhow!("local as-of SQL rejected: {error}"),
-        _ => anyhow::anyhow!("local as-of SQL returned no source provenance"),
+        q03::QueryOutcome::Complete { .. } | q03::QueryOutcome::Truncated { .. } => anyhow::anyhow!("local as-of SQL returned no source provenance"),
     })?;
     let (columns, rows, status) = match outcome {
         q03::QueryOutcome::Complete { columns, rows, .. } => (columns, rows, "complete"),
@@ -26,9 +26,9 @@ pub(super) fn render_local_result(
             return Ok((
                 format!(
                     "source_set=caller-selected-local-files complete_generation_roster=false\nlocal_file_id={} snapshot_time_ms={} coverage={:?} query=truncated:{reason:?}\n{}",
-                    source.provenance.revision_id,
-                    source.provenance.revision_time_ms,
-                    source.coverage,
+                    inner_source.provenance.revision_id,
+                    inner_source.provenance.revision_time_ms,
+                    inner_source.coverage,
                     table
                 ),
                 ExitCode::from(2),
@@ -48,9 +48,9 @@ pub(super) fn render_local_result(
     Ok((
         format!(
             "source_set=caller-selected-local-files complete_generation_roster=false\nlocal_file_id={} snapshot_time_ms={} coverage={:?} query={status}\n{}",
-            source.provenance.revision_id,
-            source.provenance.revision_time_ms,
-            source.coverage,
+            inner_source.provenance.revision_id,
+            inner_source.provenance.revision_time_ms,
+            inner_source.coverage,
             table
         ),
         ExitCode::SUCCESS,
@@ -72,10 +72,10 @@ fn render_rows(columns: Vec<q03::ColumnSchema>, rows: Vec<q03::EvalRow>) -> anyh
         }
         rendered_rows.push(cells);
     }
-    let columns = columns.into_iter().map(|column| column.name).collect();
+    let columns_iter = columns.into_iter().map(|column| column.name).collect();
     crate::sql_command::table::render(
         &inventory_engine::sql::SqlResult {
-            columns,
+            columns: columns_iter,
             rows: rendered_rows,
         },
         inventory_engine::sql::Bounds::default().bytes,
@@ -86,18 +86,20 @@ fn render_rows(columns: Vec<q03::ColumnSchema>, rows: Vec<q03::EvalRow>) -> anyh
 fn render_scalar(value: q03::Scalar) -> anyhow::Result<inventory_engine::sql::SqlValue> {
     Ok(match value {
         q03::Scalar::Null => inventory_engine::sql::SqlValue::Null,
-        q03::Scalar::Boolean(value) => inventory_engine::sql::SqlValue::Bool(value),
-        q03::Scalar::Integer(value) => inventory_engine::sql::SqlValue::Int(value),
-        q03::Scalar::Text(value) => inventory_engine::sql::SqlValue::Text(value.to_string()),
-        q03::Scalar::TimestampMillis(value) => {
+        q03::Scalar::Boolean(boolean_value) => inventory_engine::sql::SqlValue::Bool(boolean_value),
+        q03::Scalar::Integer(integer_value) => inventory_engine::sql::SqlValue::Int(integer_value),
+        q03::Scalar::Text(text_value) => {
+            inventory_engine::sql::SqlValue::Text(text_value.to_string())
+        }
+        q03::Scalar::TimestampMillis(timestamp_millis_value) => {
             let micros = u32::try_from(
-                value
+                timestamp_millis_value
                     .rem_euclid(1_000)
                     .checked_mul(1_000)
                     .ok_or_else(|| anyhow::anyhow!("timestamp conversion overflow"))?,
             )?;
             inventory_engine::sql::SqlValue::Timestamp {
-                seconds: value.div_euclid(1_000),
+                seconds: timestamp_millis_value.div_euclid(1_000),
                 micros,
             }
         }

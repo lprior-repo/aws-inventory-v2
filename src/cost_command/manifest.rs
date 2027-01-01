@@ -20,6 +20,7 @@ pub struct ManifestPlan {
 }
 
 /// `metadata/BILLING_PERIOD=P`: where the manifest of period `period` lives.
+#[must_use]
 pub fn metadata_dir(period: &str) -> String {
     format!("metadata/BILLING_PERIOD={period}")
 }
@@ -30,6 +31,7 @@ pub struct DirectoryEntry {
     pub is_file: Option<bool>,
 }
 
+#[must_use]
 pub fn filter_manifest_candidates(entries: &[DirectoryEntry]) -> Vec<String> {
     let mut names: Vec<String> = entries
         .iter()
@@ -40,6 +42,7 @@ pub fn filter_manifest_candidates(entries: &[DirectoryEntry]) -> Vec<String> {
     names
 }
 
+#[must_use]
 pub const fn manifest_read_limit() -> u64 {
     MAX_MANIFEST_BYTES.saturating_add(1)
 }
@@ -57,6 +60,7 @@ pub fn validate_manifest_size(byte_len: usize, path_label: &str) -> Result<(), R
     Ok(())
 }
 
+#[must_use]
 pub fn is_manifest_name(name: &std::ffi::OsStr) -> bool {
     name.as_encoded_bytes()
         .ends_with(MANIFEST_SUFFIX.as_bytes())

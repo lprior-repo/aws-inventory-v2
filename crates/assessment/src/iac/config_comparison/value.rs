@@ -49,7 +49,7 @@ fn compare_known(
     observed: Option<ValueRef<'_>>,
     depth: usize,
 ) -> Result<PropertyResult, RecordError> {
-    let Some(observed) = observed else {
+    let Some(present_observed) = observed else {
         let status = decision::decide(true, false, false, false, false);
         return Ok(publish(
             status,
@@ -63,7 +63,7 @@ fn compare_known(
             ComparisonUnknownReason::UnsupportedValueShape,
         ));
     }
-    match (declared, observed) {
+    match (declared, present_observed) {
         (DeclaredValue::Boolean(expected), ValueRef::Bool(actual)) => {
             let status = decision::decide_boolean(Some(*expected), Some(actual), false);
             Ok(publish(status, ComparisonUnknownReason::IncomparableType))
@@ -109,26 +109,26 @@ fn compare_known(
 }
 
 fn compare_number_to_integer(expected: &serde_json::Number, actual: i64) -> Option<bool> {
-    if let Some(expected) = expected.as_i64() {
-        return Some(expected == actual);
+    if let Some(present_expected) = expected.as_i64() {
+        return Some(present_expected == actual);
     }
-    if let Some(expected) = expected.as_u64() {
-        return Some(u64::try_from(actual).ok() == Some(expected));
+    if let Some(present_expected) = expected.as_u64() {
+        return Some(u64::try_from(actual).ok() == Some(present_expected));
     }
     expected
         .as_f64()
-        .map(|expected| decimal::float_matches_i64(expected, actual))
+        .map(|item_expected| decimal::float_matches_i64(item_expected, actual))
 }
 
 fn compare_number_to_float(expected: &serde_json::Number, actual: f64) -> Option<bool> {
     if !actual.is_finite() {
         return None;
     }
-    if let Some(expected) = expected.as_i64() {
-        return Some(decimal::float_matches_i64(actual, expected));
+    if let Some(present_expected) = expected.as_i64() {
+        return Some(decimal::float_matches_i64(actual, present_expected));
     }
-    if let Some(expected) = expected.as_u64() {
-        return Some(decimal::float_matches_u64(actual, expected));
+    if let Some(present_expected) = expected.as_u64() {
+        return Some(decimal::float_matches_u64(actual, present_expected));
     }
     decimal::equal_display(expected, &actual)
 }
@@ -167,19 +167,19 @@ fn compare_object(
     let mut declared = expected.iter().peekable();
     for entry in actual.iter()? {
         let (key, observed) = entry?;
-        let KeyRef::Name(key) = key else {
+        let KeyRef::Name(name_key) = key else {
             incomparable_key = true;
             continue;
         };
         while declared
             .peek()
-            .is_some_and(|(declared_key, _)| declared_key.as_str() < key)
+            .is_some_and(|(declared_key, _)| declared_key.as_str() < name_key)
         {
             unknown = Some(ComparisonUnknownReason::MissingInventoryFact);
             declared.next();
         }
         match declared.peek() {
-            Some((declared_key, declared_value)) if declared_key.as_str() == key => {
+            Some((declared_key, declared_value)) if declared_key.as_str() == name_key => {
                 match compare_configured(declared_value, observed, depth)? {
                     PropertyResult::Mismatch => return Ok(PropertyResult::Mismatch),
                     PropertyResult::Unknown(reason) => unknown = Some(reason),
@@ -275,14 +275,14 @@ mod tests {
         );
 
         let (over_limit, observed_over_limit) = nested_values(9);
-        let record = Record::encode(&Value::Map(BTreeMap::from([(
+        let converted_record = Record::encode(&Value::Map(BTreeMap::from([(
             Key::Name("value".to_owned()),
             observed_over_limit,
         )])))?;
         assert_eq!(
             compare_values(
                 DeclaredPropertyValue::Known(&over_limit),
-                record.root().get_name("value")?,
+                converted_record.root().get_name("value")?,
                 0,
             )?,
             PropertyResult::Unknown(ComparisonUnknownReason::UnsupportedValueShape),

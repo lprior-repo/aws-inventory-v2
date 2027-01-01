@@ -19,7 +19,7 @@ Accounts = [{ Id = "111111111111", State = "ACTIVE" }]
         )
         .is_err()
     );
-    let ids = planning::account_ids(
+    let next_ids = planning::account_ids(
         br#"Accounts = [
   { Id = "111111111111", State = "ACTIVE" },
   { Id = "222222222222", State = "SUSPENDED" },
@@ -27,7 +27,7 @@ Accounts = [{ Id = "111111111111", State = "ACTIVE" }]
 ]
 "#,
     )?;
-    assert_eq!(ids, vec!["111111111111", "333333333333"]);
+    assert_eq!(next_ids, vec!["111111111111", "333333333333"]);
     assert!(
         planning::account_ids(
             br#"accounts = ["111111111111"]
@@ -55,7 +55,7 @@ JoinedTimestamp = "2024-01-01T00:00:00Z"
 "#,
     );
     assert!(
-        matches!(&ids, Ok(ids) if ids == &["111111111111"]),
+        matches!(&ids, Ok(resolved_ids) if resolved_ids == &["111111111111"]),
         "{ids:?}"
     );
 }

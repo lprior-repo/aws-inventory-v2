@@ -655,9 +655,10 @@ where
 {
     let admitted = admit_key(account, region, service, resource_id);
     let generation = match &admitted {
-        Ok(AdmittedKey::Shared { resource_id, .. }) => {
-            (boundaries.generation)(account, region, resource_id)
-        }
+        Ok(AdmittedKey::Shared {
+            resource_id: resolved_resource_id,
+            ..
+        }) => (boundaries.generation)(account, region, resolved_resource_id),
         _ => None,
     };
     let (fields, explicit) = resolve_key(admitted, generation)?;
@@ -1483,7 +1484,7 @@ fn rds_resource_has_name(kind: &str, path: &str) -> bool {
         }
         _ => Some(path),
     };
-    name.is_some_and(|name| native_name_segment(CanonicalService::Rds, name))
+    name.is_some_and(|item_name| native_name_segment(CanonicalService::Rds, item_name))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

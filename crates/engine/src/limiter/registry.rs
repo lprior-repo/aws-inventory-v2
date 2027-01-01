@@ -96,9 +96,9 @@ impl Registry {
                 .and_modify(|retired| merge_observation(retired, &current))
                 .or_insert(current);
         });
-        let mut observations = observations.into_values().collect::<Vec<_>>();
-        observations.sort_by(|left, right| left.bucket.cmp(&right.bucket));
-        observations
+        let mut collected_observations = observations.into_values().collect::<Vec<_>>();
+        collected_observations.sort_by(|left, right| left.bucket.cmp(&right.bucket));
+        collected_observations
     }
 
     fn create(&mut self, key: &str) -> Result<Arc<Bucket>, ApiError> {
@@ -149,12 +149,12 @@ impl Registry {
     }
 
     fn remove(&mut self, evicted: Evicted, key: &str) -> Result<Evicted, ApiError> {
-        let Some((key, bucket)) = self.buckets.remove_entry(key) else {
+        let Some((present_key, bucket)) = self.buckets.remove_entry(key) else {
             return Ok(evicted);
         };
-        let observation = bucket.observation(&key);
+        let observation = bucket.observation(&present_key);
         let target = bucket.concurrency.target();
-        let service_key = service_key(&key);
+        let service_key = service_key(&present_key);
         drop(bucket);
         if let Some(service) = service_key
             && self
@@ -164,9 +164,9 @@ impl Registry {
         {
             self.service_windows.remove(service);
         }
-        self.retired.insert(&key, observation);
-        if let Some(target) = target {
-            self.learned.insert(key, target);
+        self.retired.insert(&present_key, observation);
+        if let Some(present_target) = target {
+            self.learned.insert(present_key, present_target);
         } else {
             self.release_key()?;
         }

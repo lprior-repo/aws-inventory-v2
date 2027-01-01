@@ -1,4 +1,4 @@
-use super::*;
+use super::{GraphError, PathResult, ViewError, graph_edge, graph_error};
 
 pub(super) fn convert(
     result: Result<inventory_graph::PathResult, GraphError>,

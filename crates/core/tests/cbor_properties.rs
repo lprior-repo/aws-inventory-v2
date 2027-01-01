@@ -143,7 +143,7 @@ proptest! {
         prop_assert_ne!(*byte, before);
 
         let recovered = match decode_and_read(bytes) {
-            Ok(value) => value,
+            Ok(resolved_value) => resolved_value,
             Err(_) => return Ok(()),
         };
 

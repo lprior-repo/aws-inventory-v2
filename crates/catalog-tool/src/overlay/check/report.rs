@@ -29,7 +29,7 @@ pub(super) fn plan_sources(
 ) -> String {
     let modeled = modeled_sources(effective == "expand", model, operation_id, deny, vocabulary);
     let class_source = plan
-        .filter(|plan| plan.class.is_some())
+        .filter(|item_plan| item_plan.class.is_some())
         .map_or_else(|| class_source(class), |_| "overlay");
     format_sources(class_source, source_fields(plan, modeled))
 }
@@ -54,22 +54,34 @@ fn source_fields(
     modeled: ModeledSources,
 ) -> [&'static str; 7] {
     [
-        source(plan.is_some_and(|plan| plan.items.is_some()), modeled.items),
         source(
-            plan.is_some_and(|plan| plan.page_size.is_some()),
+            plan.is_some_and(|item_plan| item_plan.items.is_some()),
+            modeled.items,
+        ),
+        source(
+            plan.is_some_and(|item_plan| item_plan.page_size.is_some()),
             modeled.page_size,
         ),
         source(
-            plan.is_some_and(|plan| plan.paginator.is_some()),
+            plan.is_some_and(|item_plan| item_plan.paginator.is_some()),
             modeled.paginator,
         ),
-        source(plan.is_some_and(|plan| plan.identity.is_some()), false),
         source(
-            plan.is_some_and(|plan| !plan.bind.is_empty()),
+            plan.is_some_and(|item_plan| item_plan.identity.is_some()),
+            false,
+        ),
+        source(
+            plan.is_some_and(|item_plan| !item_plan.bind.is_empty()),
             modeled.bindings,
         ),
-        source(plan.is_some_and(|plan| plan.scope.is_some()), false),
-        source(plan.is_some_and(|plan| plan.batch.is_some()), false),
+        source(
+            plan.is_some_and(|item_plan| item_plan.scope.is_some()),
+            false,
+        ),
+        source(
+            plan.is_some_and(|item_plan| item_plan.batch.is_some()),
+            false,
+        ),
     ]
 }
 

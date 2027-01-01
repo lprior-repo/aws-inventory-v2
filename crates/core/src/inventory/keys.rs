@@ -18,12 +18,14 @@ pub struct ResourceKey {
 pub struct ResourceKeyHash([u8; 32]);
 
 impl ResourceKeyHash {
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 }
 
 impl ResourceKey {
+    #[must_use]
     pub fn digest(&self) -> ResourceKeyHash {
         let mut hash = blake3::Hasher::new();
         hash.update(b"aws-inventory/resource-key/v1\0");
@@ -73,21 +75,27 @@ impl ScopeKey {
         })
     }
 
+    #[must_use]
     pub fn account(&self) -> &AccountId {
         &self.account
     }
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
+    #[must_use]
     pub fn service(&self) -> &ServiceId {
         &self.service
     }
+    #[must_use]
     pub fn operation(&self) -> &OperationId {
         &self.operation
     }
+    #[must_use]
     pub fn parent(&self) -> Option<&ResourceKey> {
         self.parent.as_ref()
     }
+    #[must_use]
     pub fn branch(&self) -> Option<&str> {
         self.branch.as_deref()
     }
@@ -106,6 +114,7 @@ impl ScopeKey {
     pub fn context(&self) -> Option<crate::record::ContentHash> {
         self.context.map(crate::record::ContentHash::from_bytes)
     }
+    #[must_use]
     pub fn with_context(mut self, context: crate::record::ContentHash) -> Self {
         self.context = Some(*context.as_bytes());
         self
@@ -113,7 +122,7 @@ impl ScopeKey {
 }
 
 fn check_parent(account: &AccountId, parent: Option<&ResourceKey>) -> Result<(), InventoryError> {
-    if parent.is_some_and(|parent| &parent.account != account) {
+    if parent.is_some_and(|item_parent| &item_parent.account != account) {
         return Err(InventoryError::ParentAccount);
     }
     Ok(())
@@ -156,6 +165,7 @@ impl EpochMillis {
     #[cfg_attr(flux, flux::sig(fn(EpochMillis[@millis]) -> i64[millis]))]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(millis => ensures millis as int == self@,))]
+    #[must_use]
     pub fn value(self) -> i64 {
         self.0
     }

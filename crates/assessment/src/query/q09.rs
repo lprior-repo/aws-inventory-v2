@@ -16,6 +16,7 @@ pub use stdio::{McpError, McpFrameError, decode_request_frame, serve_stdio};
 pub const MAX_REQUEST_FRAME_BYTES: usize = 1_048_576;
 pub const MAX_RESPONSE_BYTES: usize = decision::MAX_RESPONSE_BYTES;
 
+#[must_use]
 pub fn is_response_size_bounded(bytes: usize) -> bool {
     decision::response_size_is_bounded(bytes)
 }
@@ -31,6 +32,7 @@ pub enum ToolMethod {
 impl ToolMethod {
     pub const ALL: [Self; 4] = [Self::Search, Self::Path, Self::History, Self::NamedQuery];
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Search => "inventory_search",
@@ -67,15 +69,19 @@ pub struct ToolBudget {
 impl ToolBudget {
     new_from_fields!(const (max_rows: usize, max_bytes: usize, deadline_ms: u64));
 
+    #[must_use]
     pub const fn search_default() -> Self {
         Self::new(100, 65_536, 1_000)
     }
+    #[must_use]
     pub const fn path_default() -> Self {
         Self::new(64, 65_536, 1_000)
     }
+    #[must_use]
     pub const fn history_default() -> Self {
         Self::new(100, 65_536, 1_000)
     }
+    #[must_use]
     pub const fn named_query_default() -> Self {
         Self::new(1_000, 1_048_576, 5_000)
     }
@@ -94,10 +100,12 @@ pub struct AuthorizedToolCall<'a> {
 }
 
 impl AuthorizedToolCall<'_> {
+    #[must_use]
     pub const fn method(&self) -> ToolMethod {
         self.method
     }
 
+    #[must_use]
     pub const fn budget(&self) -> ToolBudget {
         ToolBudget::new(
             self.budget.max_rows,
@@ -106,6 +114,7 @@ impl AuthorizedToolCall<'_> {
         )
     }
 
+    #[must_use]
     pub const fn request(&self) -> &ToolRequest<'_> {
         self.request
     }
@@ -188,7 +197,7 @@ mod tests {
             authorize_tool_call(&request, &ToolMethod::ALL, ToolBudget::search_default()),
             Err(ToolReject::MethodNotAllowed),
         );
-        let request = ToolRequest {
+        let next_request = ToolRequest {
             method: "inventory_search",
         };
         let over = ToolBudget {
@@ -196,7 +205,7 @@ mod tests {
             ..ToolBudget::search_default()
         };
         assert_eq!(
-            authorize_tool_call(&request, &ToolMethod::ALL, over),
+            authorize_tool_call(&next_request, &ToolMethod::ALL, over),
             Err(ToolReject::InvalidBudget),
         );
     }

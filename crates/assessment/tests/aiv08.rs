@@ -81,9 +81,10 @@ fn source_observation_for_reference(
     target: &Reference<'_>,
 ) -> Result<inventory_core::inventory::Observation, Box<dyn Error>> {
     let term = target.components().first();
-    let (mode, path) = term.map_or((target.mode(), target.path()), |term| {
-        (term.mode(), term.path())
-    });
+    let (mode, path) = match term {
+        Some(present_term) => (present_term.mode(), present_term.path()),
+        None => (target.mode(), target.path()),
+    };
     let record = reference_records::record_for_term(mode, path, "unrelated-source-value")?;
     Ok(inventory_core::inventory::Observation::new(
         from.resource_key()?,

@@ -7,6 +7,7 @@ pub struct ProjectionIdentity {
 }
 
 impl ProjectionIdentity {
+    #[must_use]
     pub fn differs(&self, endpoint: &str, graph: &str) -> bool {
         self.endpoint != endpoint || self.graph != graph
     }

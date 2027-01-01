@@ -21,13 +21,13 @@ pub(super) fn checked_backend(
     if !reader {
         return Err(SqlError::ReaderRequired);
     }
-    let started = started.ok_or(SqlError::SettingRequired {
+    let inner_started = started.ok_or(SqlError::SettingRequired {
         name: "track_activities",
         required: "on",
     })?;
     Ok(Backend {
         pid,
-        started_us: started,
+        started_us: inner_started,
     })
 }
 

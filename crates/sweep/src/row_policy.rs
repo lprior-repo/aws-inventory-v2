@@ -34,7 +34,8 @@ fn policies<'a, 'catalog>(
     plan: &'a CallablePlan<'catalog>,
     branch: Option<&'a ExecutionBranch>,
 ) -> impl Iterator<Item = &'a RowPolicyPlan> + Clone {
-    std::iter::once(plan.row_policy()).chain(branch.and_then(|branch| branch.row_policy.as_ref()))
+    std::iter::once(plan.row_policy())
+        .chain(branch.and_then(|item_branch| item_branch.row_policy.as_ref()))
 }
 
 fn select<'policy, 'value>(
@@ -96,10 +97,10 @@ fn ancestry_value<'a>(
     path: &[FieldId],
 ) -> Result<Option<ValueRef<'a>>, SweepError> {
     let value = match branch {
-        Some(branch) => ancestry.value_from_branch(
+        Some(present_branch) => ancestry.value_from_branch(
             parent.service_name(),
             parent.operation_name(),
-            branch,
+            present_branch,
             source,
             path,
         ),
@@ -142,7 +143,9 @@ fn string_not_in<'a>(
     };
     typed(actual, RowValueType::String)?;
     match actual {
-        ValueRef::Text(actual) => Ok(!values.iter().any(|value| value.as_ref() == actual)),
+        ValueRef::Text(text_actual) => {
+            Ok(!values.iter().any(|value| value.as_ref() == text_actual))
+        }
         _ => Err(SweepError::Operation("row policy string has invalid type")),
     }
 }
@@ -157,7 +160,7 @@ fn string_in<'a>(
     };
     typed(actual, RowValueType::String)?;
     match actual {
-        ValueRef::Text(actual) => Ok(values.iter().any(|value| value.as_ref() == actual)),
+        ValueRef::Text(text_actual) => Ok(values.iter().any(|value| value.as_ref() == text_actual)),
         _ => Err(SweepError::Operation("row policy string has invalid type")),
     }
 }
@@ -171,7 +174,7 @@ fn boolean<'a>(
         .ok_or(SweepError::Operation("row policy boolean is absent"))?;
     typed(actual, RowValueType::Boolean)?;
     match actual {
-        ValueRef::Bool(actual) => Ok(actual == expected),
+        ValueRef::Bool(bool_actual) => Ok(bool_actual == expected),
         _ => Err(SweepError::Operation("row policy boolean has invalid type")),
     }
 }
@@ -183,17 +186,17 @@ fn selected_equals<'a>(
     missing: MissingSelected,
     read: &impl Fn(ContextSource, &[FieldId]) -> Result<Option<ValueRef<'a>>, SweepError>,
 ) -> Result<bool, SweepError> {
-    let request = read(ContextSource::Request, request)?
+    let resolved_request = read(ContextSource::Request, request)?
         .ok_or(SweepError::Operation("row policy request parent is absent"))?;
-    typed(request, value_type)?;
+    typed(resolved_request, value_type)?;
     match read(ContextSource::SelectedItem, selected)? {
         None if missing == MissingSelected::AllowAbsent => Ok(true),
         None => Err(SweepError::Operation(
             "row policy returned parent is absent",
         )),
-        Some(selected) => {
-            typed(selected, value_type)?;
-            equal(selected, request)
+        Some(present_selected) => {
+            typed(present_selected, value_type)?;
+            equal(present_selected, resolved_request)
         }
     }
 }
@@ -240,14 +243,14 @@ fn lookup<'a>(
     let parent = parents
         .iter()
         .try_fold(Some(root), |current, id| descend(current, *id))?;
-    parent.map_or(Ok(None), |parent| {
-        parent.get_field(*leaf).map_err(SweepError::from)
+    parent.map_or(Ok(None), |item_parent| {
+        item_parent.get_field(*leaf).map_err(SweepError::from)
     })
 }
 
 fn descend(current: Option<MapRef<'_>>, id: FieldId) -> Result<Option<MapRef<'_>>, SweepError> {
     match current
-        .map(|current| current.get_field(id))
+        .map(|item_current| item_current.get_field(id))
         .transpose()?
         .flatten()
     {

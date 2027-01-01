@@ -244,7 +244,7 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
 
     let mut invalid_usd = document("0.201", "not-a-decimal");
     invalid_usd["publicationDate"] = json!("2026-03-02T12:30:45Z");
-    let invalid_usd = bytes(&invalid_usd);
+    let inner_invalid_usd = bytes(&invalid_usd);
 
     let fresh_publication = "2026-03-03T12:30:45Z";
     let mut fresh = document("0.302", "0.403");
@@ -266,7 +266,7 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
         ),
         (
             "invalid late USD",
-            invalid_usd.as_slice(),
+            inner_invalid_usd.as_slice(),
             OfferListError::InvalidPrice(PriceError::InvalidDecimal),
         ),
     ] {
@@ -299,12 +299,12 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
     let historical_publication = "2026-02-28T12:30:45Z";
     let mut historical = document("0.502", "0.603");
     historical["publicationDate"] = json!(historical_publication);
-    let historical = bytes(&historical);
+    let inner_historical = bytes(&historical);
     activate_offer_file(
         &mut active,
         Partition::Aws,
         region("us-east-1"),
-        &historical,
+        &inner_historical,
     )
     .expect("an explicitly selected historical file replaces the active index");
     let restored = active.as_ref().expect("historical index is active");
@@ -313,7 +313,7 @@ fn corrupt_offer_activation_preserves_the_index_and_allows_replacement() {
         restored.source_date(),
         PriceDate::parse("2026-02-28").expect("valid historical date")
     );
-    let expected_historical_digest: [u8; 32] = Sha256::digest(&historical).into();
+    let expected_historical_digest: [u8; 32] = Sha256::digest(&inner_historical).into();
     assert_eq!(restored.source_sha256(), &expected_historical_digest);
     assert_dated_rate_amounts(restored, early, &[(Currency::USD, 5_020_000_000)]);
     assert_dated_rate_amounts(restored, late, &[(Currency::USD, 6_030_000_000)]);
@@ -451,11 +451,11 @@ fn china_and_govcloud_activation_preserves_partition_and_dated_lookup() {
     ] {
         let mut source = document("0.096", "0.104");
         source["products"][SKU]["attributes"]["regionCode"] = json!(region_code);
-        let source = bytes(&source);
-        assert!(source.len() <= MAX_OFFER_FILE_BYTES);
+        let inner_source = bytes(&source);
+        assert!(inner_source.len() <= MAX_OFFER_FILE_BYTES);
 
         let mut active = None;
-        activate_offer_file(&mut active, partition, region(region_code), &source)
+        activate_offer_file(&mut active, partition, region(region_code), &inner_source)
             .expect("partition-local offer activates");
         let index = active.as_ref().expect("offer index is active");
         assert_eq!(index.partition(), partition);

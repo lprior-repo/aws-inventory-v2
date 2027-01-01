@@ -23,6 +23,7 @@ record! {
 }
 
 impl<'a> ObservationWindow<'a> {
+    #[must_use]
     pub const fn new(start: BillingPeriod<'a>, end: BillingPeriod<'a>) -> Self {
         Self {
             start,
@@ -31,6 +32,7 @@ impl<'a> ObservationWindow<'a> {
         }
     }
 
+    #[must_use]
     pub const fn zero_duration(at: BillingPeriod<'a>) -> Self {
         Self {
             start: at,
@@ -39,14 +41,17 @@ impl<'a> ObservationWindow<'a> {
         }
     }
 
+    #[must_use]
     pub const fn is_zero_duration(self) -> bool {
         self.zero_duration
     }
 
+    #[must_use]
     pub const fn is_empty(self) -> bool {
         self.zero_duration
     }
 
+    #[must_use]
     pub fn months(self) -> Option<u8> {
         if !self.start.is_canonical(PeriodLabel::Required)
             || !self.end.is_canonical(PeriodLabel::Required)
@@ -130,6 +135,7 @@ impl<'a> RegionalFxRate<'a> {
 pub struct FxRateVerifier([u8; 32]);
 
 impl FxRateVerifier {
+    #[must_use]
     pub const fn new(key: [u8; 32]) -> Self {
         Self(key)
     }
@@ -159,8 +165,8 @@ impl FxRateVerifier {
     fn verify(&self, rate: &RegionalFxRate<'_>) -> Result<(), FxRateError> {
         let expected = self.authentication_tag(rate);
         let mut difference = 0u8;
-        for (actual, expected) in rate.authenticator.iter().zip(expected.iter()) {
-            difference |= *actual ^ *expected;
+        for (actual, current_expected) in rate.authenticator.iter().zip(expected.iter()) {
+            difference |= *actual ^ *current_expected;
         }
         if difference == 0 {
             Ok(())
@@ -208,12 +214,15 @@ pub enum FxRate<'a> {
 }
 
 impl<'a> FxRate<'a> {
+    #[must_use]
     pub const fn not_required() -> Self {
         Self::NotRequired
     }
+    #[must_use]
     pub const fn missing(destination: Currency) -> Self {
         Self::Missing { destination }
     }
+    #[must_use]
     pub const fn verified(rates: &'a [RegionalFxRate<'a>], verifier: &'a FxRateVerifier) -> Self {
         Self::Verified { rates, verifier }
     }
@@ -287,11 +296,13 @@ pub enum Annualization<'a> {
 }
 
 impl<'a> CostTrend<'a> {
+    #[must_use]
     pub fn annualize(&self, window: &ObservationWindow<'a>, fx: &FxRate<'_>) -> Annualization<'a> {
         annualize(self, window, fx)
     }
 }
 
+#[must_use]
 pub fn annualize<'a>(
     trend: &CostTrend<'a>,
     window: &ObservationWindow<'a>,
@@ -312,7 +323,7 @@ pub fn annualize<'a>(
         FxRate::Verified { rates, verifier } => {
             rates.iter().all(|rate| verifier.verify(rate).is_ok())
         }
-        _ => true,
+        FxRate::NotRequired | FxRate::Missing { .. } => true,
     };
     let mut results = Vec::new();
     if results.try_reserve_exact(trend.series().len()).is_err() {
@@ -460,7 +471,7 @@ fn collect_window<'a>(
     let source_total = Money::new(source_units, scope.currency());
     Ok(WindowData {
         source_total,
-        destination: destination.unwrap_or(scope.currency()),
+        destination: destination.unwrap_or_else(|| scope.currency()),
         periods,
         complete_months,
     })
@@ -497,13 +508,13 @@ fn annualized_scale(
         numerator
     };
     let (quotient, remainder) = num_integer::Integer::div_rem(&magnitude, &denominator);
-    let quotient = u128::try_from(quotient).ok()?;
-    let remainder = u128::try_from(remainder).ok()?;
-    let denominator = u128::try_from(denominator).ok()?;
+    let converted_quotient = u128::try_from(quotient).ok()?;
+    let converted_remainder = u128::try_from(remainder).ok()?;
+    let converted_denominator = u128::try_from(denominator).ok()?;
     Some(decision::ScaleBasis {
-        quotient,
-        remainder,
-        denominator,
+        quotient: converted_quotient,
+        remainder: converted_remainder,
+        denominator: converted_denominator,
         negative,
     })
 }
@@ -568,11 +579,11 @@ fn period_rate(
     }
 }
 
-fn supported_currency(currency: Currency) -> bool {
+const fn supported_currency(currency: Currency) -> bool {
     matches!(currency, Currency::USD | Currency::EUR)
 }
 
-fn identity_rate(currency: Currency) -> PeriodRate {
+const fn identity_rate(currency: Currency) -> PeriodRate {
     PeriodRate {
         destination: currency,
         factor: FX_SCALE,
@@ -627,7 +638,7 @@ fn period_at(start: BillingPeriod<'_>, offset: u8) -> Option<(u16, u8)> {
         .and_then(month_from_ordinal)
 }
 
-fn classify_unavailability<'a>(
+const fn classify_unavailability<'a>(
     scope: TrendScope<'a>,
     reason: SeriesUnavailable,
 ) -> SeriesAnnualization<'a> {

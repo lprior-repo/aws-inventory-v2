@@ -307,6 +307,7 @@ impl CheckId {
     ];
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::LoadBalancerNoTargets => "balancing.lb_no_targets",
@@ -315,6 +316,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn policy(self) -> Policy {
         match self {
             Self::LoadBalancerNoTargets => POLICIES[0],
@@ -324,6 +326,7 @@ impl CheckId {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_core_spec(self)))]
+    #[must_use]
     pub const fn core(self) -> PolicyCore {
         match self {
             Self::LoadBalancerNoTargets => PolicyCore {
@@ -580,7 +583,7 @@ fn same_source(left: AwsSource, right: AwsSource) -> bool {
 fn same_optional_source(left: &Option<AwsSource>, right: &Option<AwsSource>) -> bool {
     match (*left, *right) {
         (None, None) => true,
-        (Some(left), Some(right)) => same_source(left, right),
+        (Some(present_left), Some(present_right)) => same_source(present_left, present_right),
         _ => false,
     }
 }
@@ -608,10 +611,10 @@ fn same_interval(left: Interval, right: Interval) -> bool {
 fn same_provenance(left: &Option<Provenance>, right: &Option<Provenance>) -> bool {
     match (*left, *right) {
         (None, None) => true,
-        (Some(left), Some(right)) => {
-            left.evidence_id == right.evidence_id
-                && left.scope_digest == right.scope_digest
-                && left.observation_digest == right.observation_digest
+        (Some(present_left), Some(present_right)) => {
+            present_left.evidence_id == present_right.evidence_id
+                && present_left.scope_digest == present_right.scope_digest
+                && present_left.observation_digest == present_right.observation_digest
         }
         _ => false,
     }
@@ -777,7 +780,7 @@ pub fn classify<S: Copy + SubjectIdentity>(
     price: Option<Price<S>>,
 ) -> Classification<S> {
     let selection = match price {
-        Some(price) => PriceSelection::One(price),
+        Some(present_price) => PriceSelection::One(present_price),
         None => PriceSelection::Missing,
     };
     let result = classify_selection(observation, selection);

@@ -34,7 +34,7 @@ fn trust_rows(
         .iter()
         .map(|row| resource_projection::project(plan, row))
         .collect::<Result<Vec<_>, _>>()?;
-    let account = AccountId::parse(account)?;
+    let parsed_account = AccountId::parse(account)?;
     let home = RegionId::parse("us-east-1")?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     let observations = rows
@@ -43,7 +43,7 @@ fn trust_rows(
             observation(
                 catalog,
                 record::IdentityContext {
-                    account: &account,
+                    account: &parsed_account,
                     region: &home,
                 },
                 plan,

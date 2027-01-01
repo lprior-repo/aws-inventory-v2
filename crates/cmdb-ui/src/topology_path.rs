@@ -224,10 +224,28 @@ pub(crate) async fn trace(
         return Err("The start or target no longer exists in this inventory snapshot".to_owned());
     }
     let mut discovered = HashMap::from([(source.clone(), None)]);
+    let limited = search_path(&mut snapshot, from, &target, scope, &mut discovered).await?;
+    if discovered.contains_key(&target) {
+        let edges = path_edges(target, &discovered)?;
+        let result = path_result(&mut snapshot, from, edges, limited, scope.restricted()).await?;
+        snapshot.finish().await.map_err(|error| error.to_string())?;
+        return Ok(result);
+    }
+    snapshot.finish().await.map_err(|error| error.to_string())?;
+    Ok(no_path(limited, scope.restricted()))
+}
+
+async fn search_path(
+    snapshot: &mut DatabaseSnapshot,
+    from: &GraphNode,
+    target: &ResourceKey,
+    scope: &TraceScope<'_>,
+    discovered: &mut HashMap<ResourceKey, Option<GraphEdge>>,
+) -> Result<bool, String> {
     let mut frontier = vec![from.clone()];
     let mut limited = false;
-    'traversal: for _ in 0..MAX_HOPS {
-        if frontier.is_empty() || discovered.contains_key(&target) {
+    for _ in 0..MAX_HOPS {
+        if frontier.is_empty() || discovered.contains_key(target) {
             break;
         }
         let mut next = Vec::new();
@@ -238,37 +256,41 @@ pub(crate) async fn trace(
                 .map_err(|error| error.to_string())?;
             for (edges, more) in pages {
                 limited |= more;
-                for edge in edges.into_iter().filter(|edge| scope.permits(edge)) {
-                    let neighbor = edge.to.resource_key().map_err(|error| error.to_string())?;
-                    if discovered.contains_key(&neighbor) {
-                        continue;
-                    }
-                    if discovered.len() >= MAX_RESOURCES {
-                        limited = true;
-                        break;
-                    }
-                    let found = neighbor == target;
-                    next.push(edge.to.clone());
-                    discovered.insert(neighbor, Some(edge));
-                    if found {
-                        break 'traversal;
-                    }
+                let permitted = edges.into_iter().filter(|edge| scope.permits(edge));
+                if visit_page(permitted, target, discovered, &mut next, &mut limited)? {
+                    return Ok(limited);
                 }
             }
         }
         frontier = next;
     }
-    if !frontier.is_empty() && !discovered.contains_key(&target) {
-        limited = true;
+    Ok(limited || (!frontier.is_empty() && !discovered.contains_key(target)))
+}
+
+fn visit_page(
+    edges: impl Iterator<Item = GraphEdge>,
+    target: &ResourceKey,
+    discovered: &mut HashMap<ResourceKey, Option<GraphEdge>>,
+    next: &mut Vec<GraphNode>,
+    limited: &mut bool,
+) -> Result<bool, String> {
+    for edge in edges {
+        let neighbor = edge.to.resource_key().map_err(|error| error.to_string())?;
+        if discovered.contains_key(&neighbor) {
+            continue;
+        }
+        if discovered.len() >= MAX_RESOURCES {
+            *limited = true;
+            break;
+        }
+        let found = &neighbor == target;
+        next.push(edge.to.clone());
+        discovered.insert(neighbor, Some(edge));
+        if found {
+            return Ok(true);
+        }
     }
-    if discovered.contains_key(&target) {
-        let edges = path_edges(target, &discovered)?;
-        let result = path_result(&mut snapshot, from, edges, limited, scope.restricted()).await?;
-        snapshot.finish().await.map_err(|error| error.to_string())?;
-        return Ok(result);
-    }
-    snapshot.finish().await.map_err(|error| error.to_string())?;
-    Ok(no_path(limited, scope.restricted()))
+    Ok(false)
 }
 
 fn no_path(limited: bool, restricted: bool) -> PathResult {
@@ -359,12 +381,10 @@ fn describe_path(
                 "{} → {}  ·  {} [{}]",
                 identities
                     .get(edge.from.as_str())
-                    .map(String::as_str)
-                    .unwrap_or(edge.from.as_str()),
+                    .map_or(edge.from.as_str(), String::as_str),
                 identities
                     .get(edge.to.as_str())
-                    .map(String::as_str)
-                    .unwrap_or(edge.to.as_str()),
+                    .map_or(edge.to.as_str(), String::as_str),
                 edge.label,
                 edge.provenance,
             )

@@ -25,11 +25,11 @@ fn evaluate_from(
     request: &Record,
 ) -> Result<bool, SweepError> {
     let borrowed = inventory_core::record::RecordView::from(selected);
-    let evaluate_row = |selected: &dyn RecordRead| {
+    let evaluate_row = |next_selected: &dyn RecordRead| {
         evaluate(predicate, &|source, path| {
             lookup(
                 if source == ContextSource::SelectedItem {
-                    selected
+                    next_selected
                 } else {
                     request
                 },
@@ -181,9 +181,9 @@ fn given_nested_optional_operand_when_parent_is_absent_then_missing_is_not_confu
         Key::Field(leaf),
         Value::Text("owner".to_owned()),
     )]));
-    let nested = record(&[(parent, nested)])?;
+    let resolved_nested = record(&[(parent, nested)])?;
     assert!(matches!(
-        lookup(&nested, &path)?,
+        lookup(&resolved_nested, &path)?,
         Some(ValueRef::Text("owner"))
     ));
     for invalid in [

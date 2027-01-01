@@ -283,6 +283,7 @@ pub const POLICIES: [Policy; 2] = [
 ];
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnattachedTargetGroup => "balancing.unattached_target_group",
@@ -292,6 +293,7 @@ impl CheckId {
 }
 
 impl AwsSource {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Elbv2DescribeTargetGroups => {
@@ -306,6 +308,7 @@ impl AwsSource {
 }
 
 impl Unit {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::TargetGroupHours => "target-group-hours",
@@ -316,6 +319,7 @@ impl Unit {
 }
 
 impl Signal {
+    #[must_use]
     pub const fn kind(self) -> ResourceKind {
         match self {
             Self::TargetGroup { .. } => ResourceKind::TargetGroup,
@@ -325,6 +329,7 @@ impl Signal {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[must_use]
 pub const fn policy(check: CheckId) -> Policy {
     let [target_group, load_balancer] = POLICIES;
     match check {
@@ -409,13 +414,19 @@ fn admitted_quantity(request: Request, signal: Signal) -> Result<Option<i128>, A
             rules,
             asgs,
         } => {
-            let (Some(listeners), Some(rules), Some(asgs)) = (listeners, rules, asgs) else {
+            let (Some(present_listeners), Some(present_rules), Some(present_asgs)) =
+                (listeners, rules, asgs)
+            else {
                 return Err(unknown(request, UnknownReason::MissingSignal));
             };
-            if !listeners.complete || !rules.complete || !asgs.complete {
+            if !present_listeners.complete || !present_rules.complete || !present_asgs.complete {
                 return Err(unknown(request, UnknownReason::IncompleteReferenceClosure));
             }
-            if !target_group_unreferenced(listeners.count, rules.count, asgs.count) {
+            if !target_group_unreferenced(
+                present_listeners.count,
+                present_rules.count,
+                present_asgs.count,
+            ) {
                 return Err(no_match(request, NoMatchReason::ActiveCounterexample));
             }
             Ok(None)
@@ -541,30 +552,30 @@ fn decide(validated: Validated, quote: Result<Quote, UnpricedReason>) -> Assessm
     if validated.request.check == CheckId::UnattachedTargetGroup {
         return unpriced(&validated, UnpricedReason::FreeResource);
     }
-    let quote = match quote {
-        Ok(quote) => quote,
+    let inner_quote = match quote {
+        Ok(resolved_quote) => resolved_quote,
         Err(reason) => return unpriced(&validated, reason),
     };
-    if !price_provenance_valid(quote.price_provenance) {
+    if !price_provenance_valid(inner_quote.price_provenance) {
         return unpriced(&validated, UnpricedReason::MissingPriceProvenance);
     }
-    if !quote_bindings_match(&validated, quote) {
+    if !quote_bindings_match(&validated, inner_quote) {
         return unpriced(&validated, UnpricedReason::PriceEvidenceMismatch);
     }
-    if quote.amount_minor < 0 {
+    if inner_quote.amount_minor < 0 {
         return unpriced(&validated, UnpricedReason::InvalidAmount);
     }
-    if quote.amount_minor == 0 {
+    if inner_quote.amount_minor == 0 {
         return unpriced(&validated, UnpricedReason::CredibleZeroAmount);
     }
     assessed(
         &validated,
         Decision::Priced(PricedComponent {
-            quantity: quote.quantity,
-            amount_minor: quote.amount_minor,
-            currency: quote.currency,
-            rate_date: quote.rate_date,
-            price_provenance: quote.price_provenance,
+            quantity: inner_quote.quantity,
+            amount_minor: inner_quote.amount_minor,
+            currency: inner_quote.currency,
+            rate_date: inner_quote.rate_date,
+            price_provenance: inner_quote.price_provenance,
         }),
     )
 }

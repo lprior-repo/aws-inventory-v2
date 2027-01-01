@@ -99,8 +99,8 @@ fn product(sku: &str, os: &str, license: &str, family: Option<&str>) -> Value {
         "regionCode": "us-east-1", "tenancy": "Shared",
         "licenseModel": license, "servicecode": "AmazonEC2"
     }});
-    if let Some(family) = family {
-        value["productFamily"] = json!(family);
+    if let Some(present_family) = family {
+        value["productFamily"] = json!(present_family);
     }
     value
 }

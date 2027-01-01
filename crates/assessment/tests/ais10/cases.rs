@@ -84,8 +84,8 @@ async fn expect_incomplete(items: &[Item<'_>], sql: Option<&'static str>) -> Tes
     fixture
         .commit("alpha", "111111111111", "global", 0, items, AT)
         .await?;
-    if let Some(sql) = sql {
-        sqlx::query(sql).execute(&fixture.pool).await?;
+    if let Some(present_sql) = sql {
+        sqlx::query(present_sql).execute(&fixture.pool).await?;
     }
     let reader = open(&fixture).await?;
     let mut snapshot = reader.snapshot().await?;
@@ -377,16 +377,16 @@ async fn tag_count_limit_admits_100_and_rejects_101() -> TestResult {
     snapshot.finish().await?;
     reader.close().await;
 
-    add_tags(&fixture, "counted", MAX_RESOURCE_TAGS as i64, 1).await?;
-    let reader = open(&fixture).await?;
-    let mut snapshot = reader.snapshot().await?;
-    let over = page(&mut snapshot, None, 10, BUDGET).await;
+    add_tags(&fixture, "counted", i64::try_from(MAX_RESOURCE_TAGS)?, 1).await?;
+    let resolved_reader = open(&fixture).await?;
+    let mut resolved_snapshot = resolved_reader.snapshot().await?;
+    let over = page(&mut resolved_snapshot, None, 10, BUDGET).await;
     assert!(
         matches!(over, Err(NativePageError::Budget { budget }) if budget == BUDGET),
         "101 tags must be a budget failure: {over:?}"
     );
-    snapshot.finish().await?;
-    reader.close().await;
+    resolved_snapshot.finish().await?;
+    resolved_reader.close().await;
     fixture.finish().await
 }
 
@@ -672,11 +672,11 @@ async fn reopened_reader_returns_identical_scoped_tagged_resources() -> TestResu
     snapshot.finish().await?;
     reader.close().await;
 
-    let reader = open(&fixture).await?;
-    let mut snapshot = reader.snapshot().await?;
-    let after = walk_scoped(&mut snapshot, &scope, 1, BUDGET).await?;
-    snapshot.finish().await?;
-    reader.close().await;
+    let resolved_reader = open(&fixture).await?;
+    let mut resolved_snapshot = resolved_reader.snapshot().await?;
+    let after = walk_scoped(&mut resolved_snapshot, &scope, 1, BUDGET).await?;
+    resolved_snapshot.finish().await?;
+    resolved_reader.close().await;
 
     assert_eq!(after.len(), 2);
     assert_eq!(

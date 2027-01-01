@@ -281,10 +281,10 @@ fn lookup_stops_before_unsupported_values_after_the_requested_sorted_position() 
     let record = Record::from_bytes(vec![0xA2, 2, 0xFA, 0, 0, 0, 0, 3, 0xFA, 0, 0, 0, 0])?;
 
     assert!(record.root().get_field(FieldId::new(1)?)?.is_none());
-    let record = Record::from_bytes(vec![
+    let next_record = Record::from_bytes(vec![
         0xA2, 0x61, b'y', 0xFA, 0, 0, 0, 0, 0x61, b'z', 0xFA, 0, 0, 0, 0,
     ])?;
-    assert!(record.root().get_name("a")?.is_none());
+    assert!(next_record.root().get_name("a")?.is_none());
     Ok(())
 }
 #[test]

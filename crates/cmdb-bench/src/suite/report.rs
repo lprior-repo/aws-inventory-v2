@@ -142,13 +142,16 @@ pub(super) fn read_bounded(path: &Path, limit: u64) -> SuiteResult<Vec<u8>> {
 }
 
 pub(super) fn fingerprint(path: &Path) -> SuiteResult<String> {
+    const BUFFER_SIZE: usize = 65_536;
     let file = std::fs::File::open(path)?;
     if file.metadata()?.len() > 1_073_741_824 {
         return Err("fingerprint input exceeds 1 GiB".into());
     }
     let mut reader = std::io::BufReader::new(file);
     let mut hash = Sha256::new();
-    let mut buffer = [0_u8; 65_536];
+    let mut buffer = Vec::new();
+    buffer.try_reserve_exact(BUFFER_SIZE)?;
+    buffer.resize(BUFFER_SIZE, 0_u8);
     let mut remaining = 1_073_741_824usize;
     loop {
         let count = reader.read(&mut buffer)?;
@@ -399,20 +402,21 @@ pub(super) fn finish(report: &Report) -> SuiteResult {
         let median = result
             .summary
             .as_ref()
-            .map(|value| value.batch_wall_time.median_ns.to_string())
-            .unwrap_or_default();
+            .map_or_else(Default::default, |value| {
+                value.batch_wall_time.median_ns.to_string()
+            });
         let rate = result
             .summary
             .as_ref()
-            .map(|value| value.operations_per_second.to_string())
-            .unwrap_or_default();
+            .map_or_else(Default::default, |value| {
+                value.operations_per_second.to_string()
+            });
         let p99 = result
             .summary
             .as_ref()
             .and_then(|value| value.operation_latency.as_ref())
             .and_then(|value| value.p99_ns)
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "unavailable".into());
+            .map_or_else(|| "unavailable".into(), |value| value.to_string());
         writeln!(
             output,
             "| {} | {:?} | {median} | {rate} | {p99} |",

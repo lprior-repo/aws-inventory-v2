@@ -121,7 +121,7 @@ fn parse_with_refusal(
             assert_eq!(count, 2, "{refusal:?}");
             match refusal {
                 ReservationRefusal::Batch => usize::MAX,
-                _ => count,
+                ReservationRefusal::FirstIdentity | ReservationRefusal::SecondIdentity => count,
             }
         },
         |bytes| {
@@ -168,16 +168,16 @@ fn assert_certificate_projections(
             target: CalendarTarget::Certificate(certificate_id),
         }],
     );
-    let (source_id, certificate_id) = undated;
+    let (next_source_id, next_certificate_id) = undated;
     assert_eq!(
         published.undated(),
         &[UndatedSignal {
             instant: None,
             end_instant: None,
             kind: CalendarSignalKind::CertificateExpiry,
-            source_id,
+            source_id: next_source_id,
             cause: UndatedCause::UnknownExpiry,
-            target: CalendarTarget::Certificate(certificate_id),
+            target: CalendarTarget::Certificate(next_certificate_id),
         }],
     );
     Ok(())

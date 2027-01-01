@@ -50,6 +50,7 @@ pub struct EstateModel {
     fingerprint: u64,
 }
 
+#[must_use]
 pub fn service_of(kind: &str) -> &str {
     let mut parts = short_kind(kind).split("::");
     match (parts.next(), parts.next()) {
@@ -91,6 +92,7 @@ pub fn fingerprint(estate: &Estate) -> u64 {
 }
 
 impl EstateModel {
+    #[must_use]
     pub fn build(estate: &Estate) -> Self {
         Self::build_with_fingerprint(estate, fingerprint(estate))
     }
@@ -203,10 +205,12 @@ impl EstateModel {
         }
     }
 
+    #[must_use]
     pub fn layout(&self) -> &EstateLayout {
         &self.layout
     }
 
+    #[must_use]
     pub fn fingerprint(&self) -> u64 {
         self.fingerprint
     }
@@ -229,14 +233,17 @@ impl EstateModel {
         self.kinds.get(node).map_or("", String::as_str)
     }
 
+    #[must_use]
     pub fn color(&self, node: usize) -> u32 {
         self.colors.get(node).copied().unwrap_or(OTHER)
     }
 
+    #[must_use]
     pub fn recently_changed(&self, node: usize) -> bool {
         self.recent.get(node).copied().unwrap_or(false)
     }
 
+    #[must_use]
     pub fn index_of(&self, key: &str) -> Option<usize> {
         self.index.get(key).copied()
     }
@@ -245,20 +252,24 @@ impl EstateModel {
         self.tips.get(node).map_or("", String::as_str)
     }
 
+    #[must_use]
     pub fn rank(&self, node: usize) -> usize {
         self.ranks.get(node).copied().unwrap_or(usize::MAX)
     }
 
+    #[must_use]
     pub fn services(&self) -> &[ServiceEntry] {
         &self.services
     }
 
+    #[must_use]
     pub fn rank_of_service(&self, name: &str) -> Option<usize> {
         self.services
             .iter()
             .position(|service| service.name == name)
     }
 
+    #[must_use]
     pub fn captions(&self) -> &[Caption] {
         &self.captions
     }
@@ -400,8 +411,8 @@ fn rank_services<'a>(
         .collect();
     let mut totals: HashMap<&str, ServiceTotals> = HashMap::new();
     for service in &services {
-        let service = totals.entry(service).or_default();
-        service.deployed = service.deployed.saturating_add(1);
+        let inner_service = totals.entry(service).or_default();
+        inner_service.deployed = inner_service.deployed.saturating_add(1);
     }
     for record in records {
         let service = totals
@@ -421,7 +432,7 @@ fn rank_services<'a>(
     }
     let mut ranked: Vec<(String, ServiceTotals)> = totals
         .into_iter()
-        .map(|(name, totals)| (name.to_owned(), totals))
+        .map(|(name, item_totals)| (name.to_owned(), item_totals))
         .collect();
     ranked.sort_by(|a, b| b.1.deployed.cmp(&a.1.deployed).then_with(|| a.0.cmp(&b.0)));
     let rank: HashMap<&str, usize> = ranked

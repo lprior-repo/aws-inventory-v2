@@ -77,8 +77,8 @@ async fn check_write_transaction(url: &str, pool: &PgPool) -> TestResult {
     .await;
     let result = match opened {
         Ok(Err(error)) => match error.downcast_ref::<StoreError>() {
-            Some(StoreError::Postgres(sqlx::Error::Database(error))) => {
-                error.code().as_deref() == Some("55P03")
+            Some(StoreError::Postgres(sqlx::Error::Database(database_error))) => {
+                database_error.code().as_deref() == Some("55P03")
             }
             _ => false,
         },
@@ -152,10 +152,10 @@ async fn upgrade(url: &str, pool: &PgPool) -> TestResult {
         crate::postgres_claim_index::catalog_store::open_store(url, PgWriteConfig::default()),
         release_after_both_wait(pool, blocker),
     );
-    let left = left?;
-    let right = right?;
-    left.close().await;
-    right.close().await;
+    let resolved_left = left?;
+    let resolved_right = right?;
+    resolved_left.close().await;
+    resolved_right.close().await;
     released?;
     ordered_index(pool).await?;
     assert_eq!(snapshot(pool).await?, before);
@@ -167,9 +167,13 @@ async fn upgrade(url: &str, pool: &PgPool) -> TestResult {
         .claim_batch(&SweepId::new("upgrade".to_owned())?, 1000, 1000, 10)
         .await;
     store.close().await;
-    let claimed = claimed?;
-    assert_eq!(claimed.len(), 2, "live, complete, or unknown work claimed");
-    assert!(claimed.iter().all(|lease| lease.generation() == 1));
+    let resolved_claimed = claimed?;
+    assert_eq!(
+        resolved_claimed.len(),
+        2,
+        "live, complete, or unknown work claimed"
+    );
+    assert!(resolved_claimed.iter().all(|lease| lease.generation() == 1));
     Ok(())
 }
 

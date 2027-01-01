@@ -656,15 +656,15 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         },
     ));
     assert!(!rejected.overflowed());
-    let items = rejected.items();
-    let publication = rejected.publication();
-    let total = rejected
+    let next_items = rejected.items();
+    let next_publication = rejected.publication();
+    let next_total = rejected
         .priced_total_monthly_savings()
         .expect("valid total");
-    assert_eq!(total, 0);
-    assert!(publication.is_empty());
+    assert_eq!(next_total, 0);
+    assert!(next_publication.is_empty());
     assert!(
-        items.iter().all(
+        next_items.iter().all(
             |r| r.classification == Classification::NotAssessed(NotAssessedReason::MissingRate)
         )
     );
@@ -683,14 +683,14 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         ],
         ContainersRates::resolved(1, 10),
     ));
-    let publication = mixed.publication();
-    let total = mixed.priced_total_monthly_savings().expect("valid total");
+    let mixed_publication = mixed.publication();
+    let publication_total = mixed.priced_total_monthly_savings().expect("valid total");
     assert!(
-        publication
+        mixed_publication
             .first()
             .is_some_and(|item| item.subject_id == "svc-1")
     );
-    assert_eq!(total, 10);
+    assert_eq!(publication_total, 10);
 
     let large_quantity = i128::MAX / 2 + 1;
     let overflow_inputs = vec![
@@ -1594,14 +1594,14 @@ mod bridge_tests {
             );
         }
         let finding = container_finding(RULE_DESIRED, 18);
-        let key = resource_key();
+        let next_key = resource_key();
         assert_eq!(
             project_finding(&assessment, &finding, Some("0.20")),
             SAVINGS_CSV_HEADER
         );
         let view = view_for(
             &finding,
-            &key,
+            &next_key,
             finding.evidence_source(),
             SectionStatus::Complete,
         );
@@ -1973,7 +1973,7 @@ mod bridge_tests {
             project_finding(&assessment, &recovered, Some("0.10")),
             format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
-        let wrong_binding = wrong_view
+        let next_wrong_binding = wrong_view
             .findings()
             .next()
             .expect("section exposes its finding");
@@ -2034,7 +2034,7 @@ mod bridge_tests {
         ));
         assert!(matches!(
             recommendation_input(
-                wrong_binding,
+                next_wrong_binding,
                 &subject,
                 Some("0.10"),
                 "USD",
@@ -2042,18 +2042,20 @@ mod bridge_tests {
             ),
             Err(ProjectionError::RuleIdMismatch)
         ));
-        let wrong_scope_finding = wrong_resource_scope_finding(RULE_MEMORY, 17);
-        let wrong_scope_view = view_for(
-            &wrong_scope_finding,
+        let next_wrong_scope_finding = wrong_resource_scope_finding(RULE_MEMORY, 17);
+        let next_wrong_scope_view = view_for(
+            &next_wrong_scope_finding,
             &key,
-            wrong_scope_finding.evidence_source(),
+            next_wrong_scope_finding.evidence_source(),
             SectionStatus::Complete,
         );
-        let wrong_scope_binding = wrong_scope_view
+        let next_wrong_scope_binding = next_wrong_scope_view
             .findings()
             .next()
             .expect("view binds finding");
-        assert!(ClassifiedSubject::from_publication(&assessment, wrong_scope_binding).is_none());
+        assert!(
+            ClassifiedSubject::from_publication(&assessment, next_wrong_scope_binding).is_none()
+        );
         let wrong_scope_recovery = recommendation_input(
             binding,
             &subject,
@@ -2070,15 +2072,15 @@ mod bridge_tests {
             format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
 
-        let wrong_finding = container_finding(RULE_MEMORY, 18);
-        let wrong_view = view_for(&wrong_finding, &key, source, SectionStatus::Complete);
-        let wrong_binding = wrong_view
+        let next_wrong_finding = container_finding(RULE_MEMORY, 18);
+        let next_wrong_view = view_for(&next_wrong_finding, &key, source, SectionStatus::Complete);
+        let invalid_binding = next_wrong_view
             .findings()
             .next()
             .expect("section exposes its finding");
         assert!(matches!(
             recommendation_input(
-                wrong_binding,
+                invalid_binding,
                 &subject,
                 Some("0.10"),
                 "USD",
@@ -2087,21 +2089,21 @@ mod bridge_tests {
             Err(ProjectionError::PeriodMismatch)
         ));
 
-        let wrong_finding = container_finding_for(RULE_MEMORY, 17, WRONG_SUBJECT);
+        let wrong_key_finding = container_finding_for(RULE_MEMORY, 17, WRONG_SUBJECT);
         let wrong_key = resource_key_for("123456789012", "us-east-1", "svc-other");
-        let wrong_view = view_for(
-            &wrong_finding,
+        let wrong_key_view = view_for(
+            &wrong_key_finding,
             &wrong_key,
-            wrong_finding.evidence_source(),
+            wrong_key_finding.evidence_source(),
             SectionStatus::Complete,
         );
-        let wrong_binding = wrong_view
+        let findings_binding = wrong_key_view
             .findings()
             .next()
             .expect("section exposes its finding");
         assert!(matches!(
             recommendation_input(
-                wrong_binding,
+                findings_binding,
                 &subject,
                 Some("0.10"),
                 "USD",
@@ -2130,7 +2132,7 @@ mod bridge_tests {
             ),
             Err(ProjectionError::CurrencyMismatch)
         ));
-        let recovered = recommendation_input(
+        let next_recovered = recommendation_input(
             binding,
             &subject,
             Some("0.10"),
@@ -2139,10 +2141,10 @@ mod bridge_tests {
         )
         .expect("USD projection recovers after rejecting a foreign currency")
         .expect("published savings has an amount");
-        let recommendations = [recovered];
-        let safe = safe_report(&view);
+        let next_recommendations = [next_recovered];
+        let next_safe = safe_report(&view);
         assert_eq!(
-            encode_savings_csv(&view, &safe, &recommendations).expect("csv encodes"),
+            encode_savings_csv(&view, &next_safe, &next_recommendations).expect("csv encodes"),
             format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
         );
         assert!(matches!(

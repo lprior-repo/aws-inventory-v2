@@ -259,9 +259,9 @@ fn parse_request_validates_sources_formats_and_queries() -> TestResult {
 
     let mut invalid_query = sample_args(ReportFormat::Json, "out/report.json");
     invalid_query.queries = vec!["Q15".to_owned()];
-    let refused = parse_request(&invalid_query)?;
+    let parsed_refused = parse_request(&invalid_query)?;
     check_eq(
-        refused.err().map(|refusal| refusal.reason),
+        parsed_refused.err().map(|refusal| refusal.reason),
         Some(Reason::InvalidQuery),
     )?;
 

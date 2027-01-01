@@ -57,13 +57,13 @@ async fn mixed_work_has_one_durable_batch_ordered_typed_acks_and_separate_counte
     check!(futures_util::poll!(waiting.as_mut()).is_pending());
     check!(backend.durable()?.is_empty());
     backend.release(1);
-    let (first, second, third, fourth) = waiting.await?;
+    let (resolved_first, resolved_second, resolved_third, resolved_fourth) = waiting.await?;
     check_eq!(
         [
-            first.0.stats.resources_inserted,
-            second.resources_inserted,
-            third.resources_inserted,
-            fourth.0.stats.resources_inserted
+            resolved_first.0.stats.resources_inserted,
+            resolved_second.resources_inserted,
+            resolved_third.resources_inserted,
+            resolved_fourth.0.stats.resources_inserted
         ],
         [1, 2, 3, 4]
     );
@@ -102,10 +102,10 @@ async fn page_and_finish_split_at_the_batch_byte_limit() -> TestResult {
             ..options(4)
         },
     )?;
-    let page = owner.producer.enqueue(page).await?;
-    let terminal = owner.producer.enqueue_finish(terminal).await?;
-    check_eq!(page.wait().await?.0.stats.resources_inserted, 1);
-    check_eq!(terminal.wait().await?.resources_inserted, 2);
+    let resolved_page = owner.producer.enqueue(page).await?;
+    let resolved_terminal = owner.producer.enqueue_finish(terminal).await?;
+    check_eq!(resolved_page.wait().await?.0.stats.resources_inserted, 1);
+    check_eq!(resolved_terminal.wait().await?.resources_inserted, 2);
     check_eq!(
         backend
             .calls()?
@@ -327,10 +327,15 @@ async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission(
         ))
     ));
     check_eq!(counts, before);
-    let WorkCommit::Finish(valid) = item else {
+    let WorkCommit::Finish(finish_valid) = item else {
         return Err("fixture kind changed".into());
     };
-    owner.producer.enqueue_finish(valid).await?.wait().await?;
+    owner
+        .producer
+        .enqueue_finish(finish_valid)
+        .await?
+        .wait()
+        .await?;
     let stats = owner.drain(GRACE).await?;
     check_eq!((stats.accepted_finishes, stats.accepted_pages), (1, 0));
     Ok(())

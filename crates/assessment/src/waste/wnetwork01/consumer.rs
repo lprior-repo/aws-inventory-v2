@@ -96,6 +96,7 @@ fn instant_epoch_millis(instant: PriceInstant) -> Option<i64> {
         .checked_add(second.checked_mul(1_000)?)
 }
 
+#[must_use]
 pub fn stable_resource_subject_id(resource: &ResourceKey) -> u64 {
     resource
         .digest()
@@ -186,7 +187,7 @@ pub fn assess_deployed_with_inventory(
         };
         return Ok(classify(input.check, evidence, PriceEvidence::Missing));
     };
-    let input = DeployedNetwork {
+    let inner_input = DeployedNetwork {
         evidence: Evidence {
             route_references: Some(route_references),
             dependency_scope: Some(super::decision::DependencyScope::Complete),
@@ -194,7 +195,7 @@ pub fn assess_deployed_with_inventory(
         },
         ..input
     };
-    assess_deployed_inner(index, input, true)
+    assess_deployed_inner(index, inner_input, true)
 }
 
 fn complete_nat_route_references(
@@ -222,10 +223,14 @@ fn complete_nat_route_references(
         if routes != RouteCollection::Present {
             return None;
         }
-        let RouteFactStatus::Observed { routes, .. } = status else {
+        let RouteFactStatus::Observed {
+            routes: next_routes,
+            ..
+        } = status
+        else {
             return None;
         };
-        for route in routes.iter() {
+        for route in next_routes.iter() {
             if route.target_kind == "nat-gateway" && route.target_id == nat.id.as_str() {
                 references = references.checked_add(1)?;
             }
@@ -385,10 +390,10 @@ fn encode_prepared<'a, 'data: 'a>(
     };
     for (check, subject, interval, amount) in prepared {
         let input = match &index {
-            Some(index) => {
-                let at = index
+            Some(present_index) => {
+                let at = present_index
                     .partition_point(|entry| (entry.0, entry.1) < (*subject, check_rank(*check)));
-                index
+                present_index
                     .get(at)
                     .filter(|entry| entry.0 == *subject && entry.1 == check_rank(*check))
                     .and_then(|entry| inputs.get(entry.2))

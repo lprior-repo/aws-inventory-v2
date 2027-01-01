@@ -101,6 +101,7 @@ pub struct PreparedSubject {
     pub classification: Classification,
 }
 
+#[must_use]
 pub fn finding_rule_id(check: CheckId) -> &'static [u8] {
     check.as_str().as_bytes()
 }

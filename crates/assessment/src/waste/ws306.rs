@@ -23,6 +23,7 @@ impl CheckId {
         Self::TemporaryExportExpiry,
     ];
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DuplicateReplicaTierPremium => "s3.duplicate_replica_tier_premium",

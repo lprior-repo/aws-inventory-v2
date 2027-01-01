@@ -66,7 +66,9 @@ async fn close_body<R: AsyncRead + Unpin>(
 async fn line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Result<Vec<u8>, ProxyError> {
     let mut line = Vec::new();
     super::reserve(&mut line, MAX_CHUNK_LINE)?;
-    let end = tokio::time::Instant::now() + super::IDLE_TIMEOUT;
+    let end = tokio::time::Instant::now()
+        .checked_add(super::IDLE_TIMEOUT)
+        .ok_or(ProxyError::Timeout)?;
     for _ in 0..MAX_CHUNK_LINE {
         let byte = tokio::time::timeout_at(end, reader.read_u8())
             .await

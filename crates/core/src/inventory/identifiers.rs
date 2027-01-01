@@ -54,10 +54,12 @@ impl Region {
         RegionId::parse(value).map(Self::Regional)
     }
 
+    #[must_use]
     pub fn is_valid(value: &str) -> bool {
         value == "global" || regional(value)
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         match self {
             Self::Global => "global",

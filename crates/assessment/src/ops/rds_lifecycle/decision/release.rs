@@ -140,13 +140,13 @@ pub(crate) fn canonical_shape(bytes: &[u8]) -> (usize, bool) {
         let Some(byte) = bytes.get(index) else {
             return (0, false);
         };
-        let byte = *byte;
+        let inner_byte = *byte;
         #[cfg(inventory_verus)]
         proof! {
             assert(byte == bytes@[index as int]);
             count_next(bytes@, index as int);
         }
-        if byte == b'.' {
+        if inner_byte == b'.' {
             if part_empty || dots == 2 {
                 #[cfg(inventory_verus)]
                 proof! {
@@ -163,14 +163,14 @@ pub(crate) fn canonical_shape(bytes: &[u8]) -> (usize, bool) {
             part_empty = true;
             zero_part = false;
         } else {
-            if zero_part || !decimal_byte(byte) {
+            if zero_part || !decimal_byte(inner_byte) {
                 #[cfg(inventory_verus)]
                 proof! {
                     reject_byte(bytes@, index as int);
                 }
                 return (0, false);
             }
-            zero_part = part_empty && byte == b'0';
+            zero_part = part_empty && inner_byte == b'0';
             part_empty = false;
         }
         #[cfg(inventory_verus)]

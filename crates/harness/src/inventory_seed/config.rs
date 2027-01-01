@@ -49,29 +49,32 @@ pub(super) struct MutationPermit {
 impl SeedConfig {
     pub fn new(endpoint: &str, ca_bundle: &Path, region: &str) -> Result<Self, SeedError> {
         validate_endpoint(endpoint)?;
-        let ca_bundle = validate_ca(ca_bundle)?;
-        let region = inventory_core::inventory::Region::parse(region)
+        let resolved_ca_bundle = validate_ca(ca_bundle)?;
+        let parsed_region = inventory_core::inventory::Region::parse(region)
             .map_err(|_| SeedError::Invalid("region is invalid"))?;
-        if matches!(region, inventory_core::inventory::Region::Global) {
+        if matches!(parsed_region, inventory_core::inventory::Region::Global) {
             return Err(SeedError::Invalid("seed region must be regional"));
         }
         Ok(Self {
             endpoint: endpoint.to_owned(),
-            ca_bundle,
-            region,
+            ca_bundle: resolved_ca_bundle,
+            region: parsed_region,
             permit: MutationPermit { _private: () },
         })
     }
 
+    #[must_use]
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
 
+    #[must_use]
     pub fn ca_bundle(&self) -> &[u8] {
         &self.ca_bundle
     }
 }
 impl SeedConfig {
+    #[must_use]
     pub fn region(&self) -> &inventory_core::inventory::Region {
         &self.region
     }

@@ -151,12 +151,12 @@ async fn run_native_fixture(
     tagged: &[ResourceKey],
     retired: &ResourceKey,
 ) -> TestResult {
-    let database = database.url();
-    let collector =
-        FixtureCollector::new(emulator, database, scenarios, tagged).in_phase("fixture scopes")?;
+    let inner_database = database.url();
+    let collector = FixtureCollector::new(emulator, inner_database, scenarios, tagged)
+        .in_phase("fixture scopes")?;
 
     assert_sweeps_and_rebuild(&collector, graph, expected, tagged, retired).await?;
-    evidence::retain(database, emulator, expected, graph)
+    evidence::retain(inner_database, emulator, expected, graph)
         .await
         .in_phase("retain evidence")?;
     collisions::assert_scoped_fixture(graph, emulator.work())

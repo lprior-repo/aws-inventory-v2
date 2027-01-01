@@ -7,9 +7,9 @@ fn validate(samples: &[Sample]) -> Result<(), String> {
         return Err("invalid proxy recording origin".into());
     }
     samples.windows(2).try_for_each(|pair| {
-        let mut pair = pair.iter();
-        let a = pair.next().ok_or("missing sample")?;
-        let b = pair.next().ok_or("missing sample")?;
+        let mut pair_iter = pair.iter();
+        let a = pair_iter.next().ok_or("missing sample")?;
+        let b = pair_iter.next().ok_or("missing sample")?;
         if b.0 <= a.0
             || b.1 < a.1
             || b.2 < a.2
@@ -22,17 +22,17 @@ fn validate(samples: &[Sample]) -> Result<(), String> {
     })
 }
 fn scale(value: u64, multiplier: u64, divisor: u64) -> Result<u64, String> {
-    let value = u128::from(value)
+    let converted_value = u128::from(value)
         .checked_mul(u128::from(multiplier))
-        .and_then(|value| value.checked_div(u128::from(divisor)))
+        .and_then(|item_value| item_value.checked_div(u128::from(divisor)))
         .ok_or("undefined proxy ratio")?;
-    u64::try_from(value).map_err(|error| error.to_string())
+    u64::try_from(converted_value).map_err(|error| error.to_string())
 }
 fn at(samples: &[Sample], elapsed: u64) -> Result<Sample, String> {
     let index = samples.partition_point(|sample| sample.0 <= elapsed);
     let left = index
         .checked_sub(1)
-        .and_then(|index| samples.get(index))
+        .and_then(|item_index| samples.get(item_index))
         .ok_or("missing proxy origin")?;
     if left.0 == elapsed {
         return Ok(*left);
@@ -78,18 +78,19 @@ pub(super) fn measurements(
     } else {
         None
     };
-    let ramp = samples
-        .iter()
-        .filter(|sample| sample.0 >= 1000)
-        .try_fold(None, |found, end| {
-            if found.is_some() {
-                return Ok::<_, String>(found);
-            }
-            let start = at(samples, end.0.saturating_sub(1000))?;
-            Ok((u128::from(admitted(*end, start)).saturating_mul(10)
-                >= u128::from(rps).saturating_mul(9))
-            .then_some(end.0))
-        })?;
+    let ramp =
+        samples
+            .iter()
+            .filter(|sample| sample.0 >= 1000)
+            .try_fold(None, |found, item_end| {
+                if found.is_some() {
+                    return Ok::<_, String>(found);
+                }
+                let start = at(samples, item_end.0.saturating_sub(1000))?;
+                Ok((u128::from(admitted(*item_end, start)).saturating_mul(10)
+                    >= u128::from(rps).saturating_mul(9))
+                .then_some(item_end.0))
+            })?;
     Ok(vec![
         ("proxy.peak_admissions_10s", peak_admissions(samples)),
         ("proxy.steady_requests_per_second", steady),
@@ -144,17 +145,21 @@ mod tests {
             rows.get(2),
             Some(&("proxy.throttle_ppm_after_30s", Some(333_333)))
         );
-        let rows = measurements(&[(0, 0, 0), (100, 1, 0), (1000, 17, 0), (1100, 19, 0)], 20)?;
+        let resolved_rows =
+            measurements(&[(0, 0, 0), (100, 1, 0), (1000, 17, 0), (1100, 19, 0)], 20)?;
         assert_eq!(
-            rows.last(),
+            resolved_rows.last(),
             Some(&("proxy.ms_to_90_percent_of_limit", Some(1100)))
         );
-        let rows = measurements(&[(0, 100, 4), (1000, 140, 4), (2000, 150, 4)], 20)?;
+        let measurement_rows = measurements(&[(0, 100, 4), (1000, 140, 4), (2000, 150, 4)], 20)?;
         assert_eq!(
-            rows.get(1),
+            measurement_rows.get(1),
             Some(&("proxy.steady_requests_per_second", Some(10)))
         );
-        assert_eq!(rows.get(2), Some(&("proxy.throttle_ppm_after_30s", None)));
+        assert_eq!(
+            measurement_rows.get(2),
+            Some(&("proxy.throttle_ppm_after_30s", None))
+        );
         assert!(measurements(&[(0, 0, 0), (100, 5, 0), (50, 6, 0)], 20).is_err());
         Ok(())
     }

@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, Error, ExceptionFault, Mappings, Operation, RuntimeCatalog, reference,
+};
 use inventory_core::catalog::runtime::ReviewDisposition;
 use std::fmt::Write as _;
 
@@ -18,9 +20,9 @@ pub(super) fn parse(
     text.lines()
         .filter(|line| !line.starts_with('#'))
         .try_fold(BTreeSet::new(), |mut ids, line| {
-            let invalid = |reason| Error::BadException {
+            let invalid = |next_reason| Error::BadException {
                 row: line.to_owned(),
-                reason,
+                reason: next_reason,
             };
             let mut fields = line.split('\t');
             let row = (
@@ -83,8 +85,8 @@ pub(super) fn shared(
     }
     let mut prefixes = BTreeMap::new();
     for service in catalog.catalog().services()? {
-        let service = service?;
-        prefixes.insert(service.name()?, service.signing_name()?);
+        let resolved_service = service?;
+        prefixes.insert(resolved_service.name()?, resolved_service.signing_name()?);
     }
     let (mut denied, mut deferred, mut unclassified) =
         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());

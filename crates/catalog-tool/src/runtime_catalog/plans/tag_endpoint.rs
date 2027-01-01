@@ -161,16 +161,16 @@ fn list_selector(
     let item = shape
         .element()?
         .ok_or_else(|| RuntimeCatalogCompileError::path(path))?;
-    let (key, key_target) = model_path::resolve(service, item, key)?;
-    let (value, value_target) = model_path::resolve(service, item, value)?;
+    let (resolved_key, key_target) = model_path::resolve(service, item, key)?;
+    let (resolved_value, value_target) = model_path::resolve(service, item, value)?;
     model_path::string_target(service, key_target)?;
     model_path::string_target(service, value_target)?;
-    match (key.as_slice(), value.as_slice()) {
-        ([key], [value]) if key != value => encode::map([
+    match (resolved_key.as_slice(), resolved_value.as_slice()) {
+        ([matched_key], [matched_value]) if matched_key != matched_value => encode::map([
             (1, Value::Int(0)),
             (2, encode::field_path(&ids)),
-            (3, Value::Int(i64::from(key.value()))),
-            (4, Value::Int(i64::from(value.value()))),
+            (3, Value::Int(i64::from(matched_key.value()))),
+            (4, Value::Int(i64::from(matched_value.value()))),
         ]),
         _ => Err(RuntimeCatalogCompileError::path(path)),
     }

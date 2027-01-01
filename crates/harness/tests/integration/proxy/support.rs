@@ -25,9 +25,9 @@ impl Server {
     pub async fn start(response: &[u8]) -> Result<Self, Box<dyn Error>> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
-        let response = response.to_vec();
+        let inner_response = response.to_vec();
         let (sender, captured) = mpsc::channel(TEST_REQUESTS);
-        let owner = tokio::spawn(accept(listener, response, sender));
+        let owner = tokio::spawn(accept(listener, inner_response, sender));
         Ok(Self {
             address,
             captured,

@@ -8,8 +8,8 @@ fn map(owner: Option<&str>) -> TestResult<Record> {
     let owner_id = FieldId::new(1)?;
     let value_id = FieldId::new(2)?;
     let mut fields = BTreeMap::from([(Key::Field(value_id), Value::Text("member".to_owned()))]);
-    if let Some(owner) = owner {
-        fields.insert(Key::Field(owner_id), Value::Text(owner.to_owned()));
+    if let Some(present_owner) = owner {
+        fields.insert(Key::Field(owner_id), Value::Text(present_owner.to_owned()));
     }
     Ok(Record::encode(&Value::Map(fields))?)
 }
@@ -71,9 +71,9 @@ fn canonical_selectors_borrow_only_the_selected_map() -> TestResult {
             ),
         ])))?;
         let plan = match kind {
-            Some(kind) => ItemPlan::Select {
+            Some(present_kind) => ItemPlan::Select {
                 path: Box::new([field]),
-                kind,
+                kind: present_kind,
             },
             None => ItemPlan::Path(Box::new([field])),
         };
@@ -88,9 +88,9 @@ fn canonical_selectors_borrow_only_the_selected_map() -> TestResult {
         );
         assert!(selected.next().is_none());
         let (_, mut root) = items(&page, &ItemPlan::Root)?;
-        let root = root.next().ok_or("missing root")??;
-        assert_eq!(root.as_bytes().as_ptr(), page.as_bytes().as_ptr());
-        assert_eq!(root.as_bytes(), page.as_bytes());
+        let resolved_root = root.next().ok_or("missing root")??;
+        assert_eq!(resolved_root.as_bytes().as_ptr(), page.as_bytes().as_ptr());
+        assert_eq!(resolved_root.as_bytes(), page.as_bytes());
     }
     Ok(())
 }
@@ -107,9 +107,9 @@ fn selected_maps_preserve_canonicalization_and_reject_invalid_unread_fields() ->
     for tail in [vec![0xd8, 99, 0], vec![0xfa, 0, 0, 0, 0]] {
         let mut page = vec![0xa1, 1, 0x81, 0xa2, 1, 0xf4, 2];
         page.extend(tail);
-        let page = Record::from_bytes(page)?;
-        let (_, mut selected) = items(&page, &plan)?;
-        assert!(selected.next().ok_or("missing bad row")?.is_err());
+        let resolved_page = Record::from_bytes(page)?;
+        let (_, mut resolved_selected) = items(&resolved_page, &plan)?;
+        assert!(resolved_selected.next().ok_or("missing bad row")?.is_err());
     }
     Ok(())
 }

@@ -35,19 +35,19 @@ fn replace_handoff_completions(
     previous: (&str, &str),
     replacement: (&str, &str),
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    let previous = encoded_completions(previous.0, previous.1)?;
-    let replacement = encoded_completions(replacement.0, replacement.1)?;
+    let resolved_previous = encoded_completions(previous.0, previous.1)?;
+    let resolved_replacement = encoded_completions(replacement.0, replacement.1)?;
     let mut matches = bytes
-        .windows(previous.len())
+        .windows(resolved_previous.len())
         .enumerate()
-        .filter_map(|(offset, window)| (window == previous).then_some(offset));
+        .filter_map(|(offset, window)| (window == resolved_previous).then_some(offset));
     let offset = matches.next().ok_or("handoff evidence not found")?;
     require(matches.next().is_none(), "handoff evidence is ambiguous")?;
     let end = offset
-        .checked_add(previous.len())
+        .checked_add(resolved_previous.len())
         .ok_or("handoff evidence range overflow")?;
     let mut changed = bytes.to_vec();
-    changed.splice(offset..end, replacement);
+    changed.splice(offset..end, resolved_replacement);
     Ok(changed)
 }
 

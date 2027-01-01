@@ -84,9 +84,9 @@ fn facet(
         },
         tags: tags
             .into_iter()
-            .map(|(key, value)| NativeTag {
+            .map(|(item_key, value)| NativeTag {
                 provider,
-                key: key.to_owned(),
+                key: item_key.to_owned(),
                 value: value.to_owned(),
             })
             .collect(),
@@ -1062,7 +1062,7 @@ fn invalid_tag_key_lengths_and_control_chars_are_rejected() -> Result<(), Box<dy
     );
     assert!(matches!(result, Err(ProjectionError::InvalidTags(_))));
 
-    let result = group_application_facets(
+    let next_result = group_application_facets(
         complete_snapshot_with(
             vec![facet(
                 aws,
@@ -1074,7 +1074,7 @@ fn invalid_tag_key_lengths_and_control_chars_are_rejected() -> Result<(), Box<dy
         ),
         "Application",
     );
-    assert!(matches!(result, Err(ProjectionError::InvalidTags(_))));
+    assert!(matches!(next_result, Err(ProjectionError::InvalidTags(_))));
     Ok(())
 }
 
@@ -1127,7 +1127,7 @@ fn tag_and_native_field_limits_are_enforced_before_projection() -> Result<(), Bo
     assert!(matches!(result, Err(ProjectionError::InvalidTags(_))));
 
     let too_many_fields = facet_with_counts(aws, 1, 33);
-    let result = group_application_facets(
+    let next_result = group_application_facets(
         complete_snapshot_with(
             vec![too_many_fields],
             complete_scopes(&[(CloudProvider::Aws, "123456789012")]),
@@ -1135,7 +1135,7 @@ fn tag_and_native_field_limits_are_enforced_before_projection() -> Result<(), Bo
         "Application",
     );
     assert!(matches!(
-        result,
+        next_result,
         Err(ProjectionError::InvalidNativeFields(_))
     ));
     Ok(())
@@ -1320,7 +1320,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         tags: Vec::new(),
         native_fields: Vec::new(),
     };
-    let result = group_application_facets(
+    let next_result = group_application_facets(
         CloudFacetSnapshot {
             resources: vec![wrong_source],
             scopes: complete_scopes(&[(CloudProvider::Aws, "123456789012")]),
@@ -1328,7 +1328,10 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         },
         "Application",
     );
-    assert!(matches!(result, Err(ProjectionError::TagSourceMismatch(_))));
+    assert!(matches!(
+        next_result,
+        Err(ProjectionError::TagSourceMismatch(_))
+    ));
 
     let duplicate_tags = NativeResourceFacet {
         key: aws.clone(),
@@ -1348,7 +1351,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         ],
         native_fields: Vec::new(),
     };
-    let result = group_application_facets(
+    let trailing_result = group_application_facets(
         CloudFacetSnapshot {
             resources: vec![duplicate_tags],
             scopes: complete_scopes(&[(CloudProvider::Aws, "123456789012")]),
@@ -1357,7 +1360,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         "Application",
     );
     assert!(matches!(
-        result,
+        trailing_result,
         Err(ProjectionError::DuplicateTagKey { .. })
     ));
 
@@ -1367,7 +1370,7 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         TagCoverage::Complete,
         Vec::new(),
     );
-    let result = group_application_facets(
+    let deduped_result = group_application_facets(
         CloudFacetSnapshot {
             resources: vec![duplicate.clone(), duplicate],
             scopes: complete_scopes(&[(CloudProvider::Aws, "123456789012")]),
@@ -1375,7 +1378,10 @@ fn provider_mismatches_and_duplicate_resources_are_rejected_without_partial_outp
         },
         "Application",
     );
-    assert!(matches!(result, Err(ProjectionError::DuplicateResource(_))));
+    assert!(matches!(
+        deduped_result,
+        Err(ProjectionError::DuplicateResource(_))
+    ));
     Ok(())
 }
 
@@ -1577,13 +1583,13 @@ fn public_azure_consumer_preserves_tags_and_extended_location() -> Result<(), Bo
         .map(|row| row.resource.native_fields.as_slice());
     assert_eq!(
         fields
-            .and_then(|fields| fields.first())
+            .and_then(|item_fields| item_fields.first())
             .map(|field| field.key.as_str()),
         Some("extendedLocation")
     );
     assert_eq!(
         fields
-            .and_then(|fields| fields.first())
+            .and_then(|item_fields| item_fields.first())
             .map(|field| &field.value),
         Some(&json!({"name":"zone-1"}))
     );

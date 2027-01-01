@@ -107,7 +107,7 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
             }
         }
     }
-    let expected_resources = expected_resources
+    let inner_expected_resources = expected_resources
         .into_iter()
         .map(|(kind, id)| resource_key(&account, &region, &kind, &id))
         .collect::<TestResult<BTreeSet<_>>>()?;
@@ -243,8 +243,11 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
         };
         let next = cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;
         let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |next| {
-            (Some(next.cursor.into_bytes()), next.continuation_digest)
+        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+            (
+                Some(inner_next.cursor.into_bytes()),
+                inner_next.continuation_digest,
+            )
         });
         store
             .commit_page(PageCommit {
@@ -266,12 +269,12 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
     assert_eq!(child_pages, 12);
     assert!(store.claim(&sweep, 17, 10_000).await?.is_none());
     let resources = crate::test_store::projection_resources(&store, None, 100).await?;
-    assert_eq!(resources.len(), expected_resources.len());
+    assert_eq!(resources.len(), inner_expected_resources.len());
     let actual_resources = resources
         .into_iter()
         .map(|resource| resource.key)
         .collect::<BTreeSet<_>>();
-    assert_eq!(actual_resources, expected_resources);
+    assert_eq!(actual_resources, inner_expected_resources);
     let edges = crate::test_store::projection_edges(&store, None, 100).await?;
     assert_eq!(edges.edges.len(), expected_edges.len());
     let actual_edges = edges

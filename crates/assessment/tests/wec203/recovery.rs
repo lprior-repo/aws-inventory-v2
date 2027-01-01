@@ -63,9 +63,9 @@ fn assert_valid_adverse_counterexample_and_recovery(
     );
     ensure!(accepted_csv.ends_with(expected_suffix.as_str()));
 
-    let (rejected, rejected_csv) = publish(check, rejected, key, source)?;
+    let (resolved_rejected, rejected_csv) = publish(check, rejected, key, source)?;
     ensure_eq!(
-        rejected,
+        resolved_rejected,
         Classification::NotAssessed(NotAssessedReason::MissingObservation),
     );
     ensure!(
@@ -73,8 +73,9 @@ fn assert_valid_adverse_counterexample_and_recovery(
         "rejected input retained a prior amount: {rejected_csv}",
     );
 
-    let (counterexample, counterexample_csv) = publish(check, counterexample, key, source)?;
-    ensure_eq!(counterexample, Classification::NotEligible);
+    let (resolved_counterexample, counterexample_csv) =
+        publish(check, counterexample, key, source)?;
+    ensure_eq!(resolved_counterexample, Classification::NotEligible);
     ensure_eq!(
         counterexample_csv,
         "account,amount,currency,period,coverage\r\n"

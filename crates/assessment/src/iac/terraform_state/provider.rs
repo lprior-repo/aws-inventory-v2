@@ -137,8 +137,8 @@ fn render_provider(
         alias.map_or(0, str::len),
         index.map_or(0, Index::rendered_len),
     ])?;
-    if let Some(scope) = scope {
-        address.push_str(scope);
+    if let Some(present_scope) = scope {
+        address.push_str(present_scope);
         address.push('.');
         address.push_str(PROVIDER_PREFIX);
     }
@@ -146,12 +146,12 @@ fn render_provider(
     if scope.is_some() {
         address.push_str(PROVIDER_SUFFIX);
     }
-    if let Some(alias) = alias {
+    if let Some(present_alias) = alias {
         address.push('.');
-        address.push_str(alias);
+        address.push_str(present_alias);
     }
-    if let Some(index) = index {
-        index.append_to(&mut address)?;
+    if let Some(present_index) = index {
+        present_index.append_to(&mut address)?;
     }
     Ok(address)
 }
@@ -187,8 +187,8 @@ fn provider_parts(source: &str) -> Result<(Cow<'_, str>, Option<&str>), TfStateE
     if host.is_none() && first.contains('.') {
         return Err(TfStateError::InvalidIdentity);
     }
-    let (provider, alias) = match provider.split_once('.') {
-        Some((provider, alias)) if valid_alias(alias) => (provider, Some(alias)),
+    let (inner_provider, alias) = match provider.split_once('.') {
+        Some((matched_provider, alias)) if valid_alias(alias) => (matched_provider, Some(alias)),
         Some(_) => return Err(TfStateError::InvalidIdentity),
         None => (provider, None),
     };
@@ -199,13 +199,13 @@ fn provider_parts(source: &str) -> Result<(Cow<'_, str>, Option<&str>), TfStateE
             .ok_or(TfStateError::InvalidIdentity)?,
         None => source,
     };
-    let body = normalize_provider_source(body, host, namespace, provider)?;
-    if body.starts_with("terraform.io/builtin/")
-        && (body != "terraform.io/builtin/terraform" || alias.is_some())
+    let resolved_body = normalize_provider_source(body, host, namespace, inner_provider)?;
+    if resolved_body.starts_with("terraform.io/builtin/")
+        && (resolved_body != "terraform.io/builtin/terraform" || alias.is_some())
     {
         return Err(TfStateError::InvalidIdentity);
     }
-    Ok((body, alias))
+    Ok((resolved_body, alias))
 }
 
 fn normalize_provider_source<'a>(
@@ -214,7 +214,7 @@ fn normalize_provider_source<'a>(
     namespace: &str,
     provider: &str,
 ) -> Result<Cow<'a, str>, TfStateError> {
-    let namespace = if namespace == "-"
+    let inner_namespace = if namespace == "-"
         && matches!(
             host,
             Some("registry.terraform.io" | "registry.opentofu.org")
@@ -223,15 +223,21 @@ fn normalize_provider_source<'a>(
     } else {
         normalize_provider_segment(namespace)?
     };
-    let provider = normalize_provider_segment(provider)?;
+    let resolved_provider = normalize_provider_segment(provider)?;
     if matches!(
-        (&namespace, &provider),
+        (&inner_namespace, &resolved_provider),
         (Cow::Borrowed(_), Cow::Borrowed(_))
     ) {
         return Ok(Cow::Borrowed(body));
     }
-    let (host, separator) = host.map_or(("", ""), |host| (host, "/"));
-    let parts = [host, separator, namespace.as_ref(), "/", provider.as_ref()];
+    let (inner_host, separator) = host.map_or(("", ""), |inner_host_2| (inner_host_2, "/"));
+    let parts = [
+        inner_host,
+        separator,
+        inner_namespace.as_ref(),
+        "/",
+        resolved_provider.as_ref(),
+    ];
     let mut normalized = reserve_provider(parts.into_iter().map(str::len))?;
     for part in parts {
         normalized.push_str(part);
@@ -247,10 +253,10 @@ fn valid_provider_host(host: &str) -> bool {
         Some((hostname, port))
             if !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit()) =>
         {
-            let Ok(port) = port.parse::<u16>() else {
+            let Ok(resolved_port) = port.parse::<u16>() else {
                 return false;
             };
-            if port == 0 {
+            if resolved_port == 0 {
                 return false;
             }
             hostname
@@ -528,8 +534,8 @@ fn append_module_text(
         .try_reserve(extra)
         .map_err(|_| TfStateError::InvalidIdentity)?;
     output.push_str(unchanged);
-    if let Some(index) = index {
-        index.append_to(output)?;
+    if let Some(present_index) = index {
+        present_index.append_to(output)?;
     }
     Ok(())
 }
@@ -748,7 +754,7 @@ fn literal_key_character(raw: &str, character: char) -> Result<(char, &str), TfS
     }
     if let Some(brace) = tail
         .strip_prefix(character)
-        .filter(|tail| tail.starts_with('{'))
+        .filter(|item_tail| item_tail.starts_with('{'))
     {
         return Ok((character, brace));
     }
@@ -916,14 +922,14 @@ mod tests {
         }"#;
         let captured = TfCapturedState::parse(state);
         assert!(matches!(
-            captured.as_ref().map(|state| state.lookup_resource("aws_item.regional")),
+            captured.as_ref().map(|item_state| item_state.lookup_resource("aws_item.regional")),
             Ok(TfResourceLookup::Managed(resource))
                 if resource.id.as_deref() == Some("regional-id")
                     && resource.provider
                         == r#"registry.opentofu.org/hashicorp/aws.regional[0]"#
         ));
 
-        let state = br#"{
+        let next_state = br#"{
             "version": 4, "serial": 2, "lineage": "L", "resources": [{
                 "mode": "managed", "type": "aws_item", "name": "regional",
                 "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
@@ -935,7 +941,7 @@ mod tests {
             }]
         }"#;
         assert_eq!(
-            TfCapturedState::parse(state),
+            TfCapturedState::parse(next_state),
             Err(TfStateError::InvalidIdentity)
         );
     }
@@ -1041,9 +1047,9 @@ mod tests {
             .map(|state| state.lookup_resource(r#"module.Net["X"].aws_item.Bucket["Key"]"#));
         assert!(matches!(
             resource,
-            Ok(TfResourceLookup::Managed(resource))
-                if resource.id.as_deref() == Some("bucket-id")
-                    && resource.provider
+            Ok(TfResourceLookup::Managed(managed_resource))
+                if managed_resource.id.as_deref() == Some("bucket-id")
+                    && managed_resource.provider
                         == r#"module.Net["X"].provider["registry.opentofu.org/Acme/Widget"].West["Key"]"#
         ));
     }

@@ -9,20 +9,20 @@ async fn given_empty_and_valid_sources_when_fake_transport_sweeps_then_only_vali
     let compiled = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&compiled)?;
     let scenario = seeded(&catalog).await?;
-    let (scenario, seen) = scenario
+    let (seeded_plan, seen) = scenario
         .drain(&catalog, "timestream-influxdb", |plan, _, wire, _| {
             respond(plan, wire, ARN)
         })
         .await?;
     assert_eq!(seen.get("ListDbParameterGroups"), Some(&1));
     assert_eq!(seen.get("ListTagsForResource"), Some(&1));
-    scenario
+    seeded_plan
         .assert_ids(
             "AWS::ApiOnly::TimestreamInfluxDBParameterGroup",
             vec!["InfluxDBV3Core".into(), "abc123".into()],
         )
         .await?;
-    let summary = scenario.store.sweep_summary(&scenario.sweep).await?;
+    let summary = seeded_plan.store.sweep_summary(&seeded_plan.sweep).await?;
     assert_eq!((summary.complete_scopes, summary.failed_scopes), (2, 0));
     Ok(())
 }

@@ -86,6 +86,7 @@ impl<'a> Line<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(line),))]
+#[must_use]
 pub fn classify(line: &Line<'_>) -> Disposition {
     let (owner, team, unowned, unknown, conflicting) = match line.ownership {
         OwnerResolution::Resolved { owner, team } => (owner, team, false, false, false),
@@ -125,6 +126,7 @@ pub struct ApplicationTotal<'a> {
     result.total_cents == line.amount_cents,
     result.line_count == 1,
 ))]
+#[must_use]
 pub fn total_for_line<'a>(line: &Line<'a>) -> ApplicationTotal<'a> {
     let disposition = classify(line);
     let (application, team) = match (disposition, line.ownership) {
@@ -200,7 +202,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             }
         }
     }
-    let mut totals = totals
+    let mut inner_totals = totals
         .into_iter()
         .map(|total| {
             Ok(ApplicationTotal {
@@ -213,7 +215,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
             })
         })
         .collect::<Result<Vec<_>, AllocationError<'a>>>()?;
-    totals.sort_by(|left, right| {
+    inner_totals.sort_by(|left, right| {
         left.application
             .cmp(&right.application)
             .then_with(|| left.team.cmp(&right.team))
@@ -221,7 +223,7 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
                 disposition_rank(left.disposition).cmp(&disposition_rank(right.disposition))
             })
     });
-    Ok(totals)
+    Ok(inner_totals)
 }
 
 fn disposition_rank(disposition: Disposition) -> u8 {

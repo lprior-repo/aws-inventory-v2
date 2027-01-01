@@ -245,21 +245,30 @@ fn section_preserves_resolved_ambiguous_and_unresolved_outcomes()
     for key in ["evidence-a", "evidence-b"] {
         assert!(decoded.edges_for_evidence(key).next().is_none());
     }
-    let decoded = ReferenceSection::decode_with_evidence(&bytes, &evidence)?;
-    assert_eq!(decoded, section);
-    let [resolved, ambiguous, unresolved] = decoded.entries() else {
+    let resolved_decoded = ReferenceSection::decode_with_evidence(&bytes, &evidence)?;
+    assert_eq!(resolved_decoded, section);
+    let [next_resolved, next_ambiguous, next_unresolved] = resolved_decoded.entries() else {
         return Err("expected three reference outcomes".into());
     };
-    assert_eq!(resolved.resolution(), ResolutionStatus::VerifiedResolved);
-    assert_eq!(ambiguous.resolution(), ResolutionStatus::VerifiedAmbiguous);
-    assert_eq!(resolved.claimed_resolution(), &Resolution::Resolved(target));
-    assert!(
-        matches!(ambiguous.claimed_resolution(), Resolution::Ambiguous(candidates)
-        if candidates.as_ref() == [a, b].as_slice())
+    assert_eq!(
+        next_resolved.resolution(),
+        ResolutionStatus::VerifiedResolved
     );
-    assert_eq!(unresolved.resolution(), ResolutionStatus::Unresolved);
+    assert_eq!(
+        next_ambiguous.resolution(),
+        ResolutionStatus::VerifiedAmbiguous
+    );
+    assert_eq!(
+        next_resolved.claimed_resolution(),
+        &Resolution::Resolved(target)
+    );
+    assert!(
+        matches!(next_ambiguous.claimed_resolution(), Resolution::Ambiguous(ambiguous_candidates)
+        if ambiguous_candidates.as_ref() == [a, b].as_slice())
+    );
+    assert_eq!(next_unresolved.resolution(), ResolutionStatus::Unresolved);
     for key in ["evidence-a", "evidence-b"] {
-        let mut matches = decoded.edges_for_evidence(key);
+        let mut matches = resolved_decoded.edges_for_evidence(key);
         let edge = matches.next().ok_or("expected evidence-backed edge")?;
         assert_eq!(edge.from().id(), "i-source");
         assert_eq!(edge.to().id(), "i-target");
@@ -267,7 +276,12 @@ fn section_preserves_resolved_ambiguous_and_unresolved_outcomes()
         assert_eq!(edge.evidence_keys(), &["evidence-a", "evidence-b"]);
         assert!(matches.next().is_none());
     }
-    assert!(decoded.edges_for_evidence("evidence-c").next().is_none());
+    assert!(
+        resolved_decoded
+            .edges_for_evidence("evidence-c")
+            .next()
+            .is_none()
+    );
 
     let empty = ReferenceSection::new(Vec::new())?;
     let empty_bytes = empty.encode_to_vec()?;
@@ -320,20 +334,20 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
             .map(ReferenceTerm::path),
         Some([11, 12].as_slice())
     );
-    let build = |target| {
+    let build = |next_target| {
         ReferenceOutcome::resolved(
             endpoint("i-source")?,
             "uses",
             EdgeSource::Model,
-            target,
+            next_target,
             endpoint("i-other")?,
             &["one"],
         )
     };
     let accepted = build(target)?;
-    let bytes = accepted.encode_to_vec()?;
-    assert_eq!(ReferenceOutcome::decode(&bytes)?, accepted);
-    let damaged = crate::support::replace_occurrence(&bytes, b"i-other", b"i-wrong", 0)?;
+    let resolved_bytes = accepted.encode_to_vec()?;
+    assert_eq!(ReferenceOutcome::decode(&resolved_bytes)?, accepted);
+    let damaged = crate::support::replace_occurrence(&resolved_bytes, b"i-other", b"i-wrong", 0)?;
     assert_eq!(
         ReferenceOutcome::decode(&damaged),
         Err(CodecError::Resolution)
@@ -345,10 +359,10 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
     );
     assert!(build(reference()?.with_components(vec![bound.clone()])?).is_ok());
     let maximum = build(reference()?.with_components(vec![bound.clone(); MAX_COMPONENTS])?)?;
-    let bytes = maximum.encode_to_vec()?;
-    assert_eq!(ReferenceOutcome::decode(&bytes)?, maximum);
-    let (_, _, component_header, component_end) = compound_reference_wire_slots(&bytes)?;
-    let mut eight_component_wire = bytes.clone();
+    let max_encoded_len = maximum.encode_to_vec()?;
+    assert_eq!(ReferenceOutcome::decode(&max_encoded_len)?, maximum);
+    let (_, _, component_header, component_end) = compound_reference_wire_slots(&max_encoded_len)?;
+    let mut eight_component_wire = max_encoded_len.clone();
     *eight_component_wire
         .get_mut(component_header)
         .ok_or("component count missing")? = 0x88;
@@ -367,7 +381,7 @@ fn compound_targets_keep_every_constraint_and_reject_contradictions()
         ReferenceOutcome::decode(&eight_component_wire),
         Err(CodecError::Target)
     );
-    assert_eq!(ReferenceOutcome::decode(&bytes)?, maximum);
+    assert_eq!(ReferenceOutcome::decode(&max_encoded_len)?, maximum);
     assert_eq!(
         reference()?.with_components(vec![bound; MAX_COMPONENTS.saturating_add(1)]),
         Err(CodecError::Target)
@@ -410,12 +424,12 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
         let path: Vec<u32> = (101..end).collect();
         let value = format!("i-path-{length}");
         let term = ReferenceTerm::new(RelationTargetMode::BoundContextFields, &path, &value)?;
-        let target = reference()?.with_components(vec![term])?;
+        let resolved_target = reference()?.with_components(vec![term])?;
         let outcome = ReferenceOutcome::unresolved(
             endpoint("i-source")?,
             "attached-to",
             EdgeSource::ReviewedRule,
-            target,
+            resolved_target,
             &["evidence-a", "evidence-b"],
         )?;
         let bytes = outcome.encode_to_vec()?;
@@ -499,9 +513,9 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     let evidence = records.evidence(&entries)?;
     let section = ReferenceSection::new(vec![neighbor_decoded])?;
     let section_bytes = section.encode_to_vec()?;
-    let section = ReferenceSection::decode_with_evidence(&section_bytes, &evidence)?;
+    let resolved_section = ReferenceSection::decode_with_evidence(&section_bytes, &evidence)?;
     for key in ["evidence-a", "evidence-b"] {
-        let edge = section
+        let edge = resolved_section
             .edges_for_evidence(key)
             .next()
             .ok_or("consistent two-key resolution did not project")?;
@@ -510,11 +524,11 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
     }
     let missing_field = observation("i-target", "i-field-value")?;
     let incomplete_entries = [source_entry, endpoint_evidence(&missing_field, &[])];
-    let records = committed(&incomplete_entries, &grant)?;
+    let resolved_records = committed(&incomplete_entries, &grant)?;
     assert_eq!(
         ReferenceSection::decode_with_evidence(
             &section_bytes,
-            &records.evidence(&incomplete_entries)?,
+            &resolved_records.evidence(&incomplete_entries)?,
         ),
         Err(CodecError::Resolution)
     );
@@ -530,9 +544,9 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
         &["evidence-a", "evidence-b"],
     )?;
     let bytes = outcome.encode_to_vec()?;
-    let decoded = ReferenceOutcome::decode(&bytes)?;
-    assert_eq!(decoded, outcome);
-    assert!(decoded.edge().is_none());
+    let resolved_decoded = ReferenceOutcome::decode(&bytes)?;
+    assert_eq!(resolved_decoded, outcome);
+    assert!(resolved_decoded.edge().is_none());
     let wrong = record_for_term(RelationTargetMode::BoundContextFields, &[101], "wrong")?;
     let right = record_for_term(RelationTargetMode::BoundContextFields, &[101], "i-other")?;
     let wrong_facet = Observation::new(
@@ -557,15 +571,19 @@ fn contradictory_same_path_terms_cannot_resolve_but_remain_unresolved()
         source_entry,
         endpoint_evidence(&missing_field, &right_context),
     ];
-    let grant = [wildcard_for(&outcome)?];
-    let wrong = committed(&wrong_entries, &grant)?;
+    let resolved_grant = [wildcard_for(&outcome)?];
+    let resolved_wrong = committed(&wrong_entries, &resolved_grant)?;
     assert_eq!(
-        ReferenceOutcome::decode_with_evidence(&bytes, &wrong.evidence(&wrong_entries)?),
+        ReferenceOutcome::decode_with_evidence(&bytes, &resolved_wrong.evidence(&wrong_entries)?),
         Err(CodecError::Resolution)
     );
-    let right = committed(&right_entries, &grant)?;
-    let decoded = ReferenceOutcome::decode_with_evidence(&bytes, &right.evidence(&right_entries)?)?;
-    assert_eq!(decoded.edge().map(|edge| edge.to().id()), Some("i-target"));
+    let resolved_right = committed(&right_entries, &resolved_grant)?;
+    let decoded_bytes =
+        ReferenceOutcome::decode_with_evidence(&bytes, &resolved_right.evidence(&right_entries)?)?;
+    assert_eq!(
+        decoded_bytes.edge().map(|edge| edge.to().id()),
+        Some("i-target")
+    );
     Ok(())
 }
 
@@ -761,12 +779,12 @@ fn exact_grants_separate_unique_ids_from_same_id_cross_kind_ambiguity()
         assert!(outcome.evidence_traceable());
         assert!(outcome.edge().is_none());
     }
-    for key in ["evidence-a", "evidence-b"] {
-        let mut edges = verified.edges_for_evidence(key);
-        for expected in [first_target, second_target] {
+    for current_key in ["evidence-a", "evidence-b"] {
+        let mut edges = verified.edges_for_evidence(current_key);
+        for current_expected in [first_target, second_target] {
             let edge = edges.next().ok_or("independently pinned edge missing")?;
             assert_eq!(edge.from(), from);
-            assert_eq!(edge.to(), expected);
+            assert_eq!(edge.to(), current_expected);
             assert_eq!(edge.relation(), "attached-to");
             assert_eq!(edge.provenance(), EdgeSource::ReviewedRule);
             assert_eq!(edge.evidence_keys(), &["evidence-a", "evidence-b"]);

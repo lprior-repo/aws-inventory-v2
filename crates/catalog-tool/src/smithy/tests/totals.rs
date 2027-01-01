@@ -144,9 +144,9 @@ fn every_protocol_class_and_custom_protocol_trait_is_exact()
     CLASSIFICATION_CASES
         .iter()
         .try_for_each(|(traits, expected, ids)| {
-            let traits: serde_json::Value = serde_json::from_str(traits)?;
+            let resolved_traits: serde_json::Value = serde_json::from_str(traits)?;
             let document =
-                serde_json::json!({"shapes":{"n#Svc":{"type":"service","traits":traits}}});
+                serde_json::json!({"shapes":{"n#Svc":{"type":"service","traits":resolved_traits}}});
             let mut totals = Totals::default();
 
             totals.add_model(

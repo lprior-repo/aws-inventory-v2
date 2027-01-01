@@ -58,6 +58,7 @@ impl CheckId {
             CheckId::IdleAsyncEndpoint => "wml04.idle_async_endpoint"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::GpuInferenceHeadroom => "wml04.gpu_inference_headroom",
@@ -65,6 +66,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         self.as_str().as_bytes()
     }
@@ -110,6 +112,7 @@ impl OnDemandRate {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         result == unbound_rate_spec(usd_scaled_per_hour),
     ))]
+    #[must_use]
     pub const fn unbound(usd_scaled_per_hour: Option<i128>) -> Self {
         OnDemandRate {
             usd_scaled_per_hour,
@@ -374,6 +377,7 @@ fn quantities_are_invalid(e: WorkloadEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
     match SavingsDelta(delta).priced(SavingsThreshold(threshold)) {
         Some(amount) => Classification::Priced {
@@ -387,6 +391,7 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rate, threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     e: WorkloadEvidence,

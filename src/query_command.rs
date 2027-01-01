@@ -82,9 +82,9 @@ async fn execute_with_cancel(
                 )
                 .await?;
                 match answer {
-                    Ok(answer) => {
+                    Ok(resolved_answer) => {
                         let query = library_query(&library, &schema, subject, question)?;
-                        render::render_library_answer(&query, &answer, &request)
+                        render::render_library_answer(&query, &resolved_answer, &request)
                             .map_err(anyhow::Error::from)
                     }
                     Err(reason) => Ok(refused(reason)),
@@ -128,7 +128,7 @@ pub(crate) async fn execute_library(
     let read = read_capture(&reader, catalog, request, &plan, cancel).await;
     reader.close().await;
     let (contract, observed, resources) = match read? {
-        Ok(read) => read,
+        Ok(resolved_read) => resolved_read,
         Err(reason) => return Ok(Err(reason)),
     };
     let capture = match capture::build_capture(

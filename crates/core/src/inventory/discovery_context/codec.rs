@@ -74,27 +74,33 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DiscoveryContext, ContextError> {
             let ValueRef::Map(map) = entry? else {
                 return Err(ContextError::Invalid);
             };
-            only(map, &[1, 2, 3, 4, 5, 6, 7])?;
-            let ValueRef::Int(ordinal) = field(map, 3)? else {
-                return Err(ContextError::Invalid);
-            };
-            context.push(
-                DiscoveryFrame {
-                    service: ServiceId::parse(text(map, 1)?)?,
-                    operation: OperationId::parse(text(map, 2)?)?,
-                    ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
-                    branch: None,
-                    selected: nested(map, 4)?,
-                    response: nested(map, 5)?.into(),
-                    request: nested(map, 6)?.into(),
-                }
-                .with_branch(match map.get_field(FieldId::new(7)?)? {
-                    None => None,
-                    Some(ValueRef::Text(branch)) => Some(branch),
-                    _ => return Err(ContextError::Invalid),
-                })?,
-            )
+            context.push(decode_frame(map)?)
         })
+}
+
+fn decode_frame(map: MapRef<'_>) -> Result<DiscoveryFrame, ContextError> {
+    only(map, &[1, 2, 3, 4, 5, 6, 7])?;
+    let ValueRef::Int(ordinal) = field(map, 3)? else {
+        return Err(ContextError::Invalid);
+    };
+    DiscoveryFrame {
+        service: ServiceId::parse(text(map, 1)?)?,
+        operation: OperationId::parse(text(map, 2)?)?,
+        ordinal: u32::try_from(ordinal).map_err(|_| ContextError::Invalid)?,
+        branch: None,
+        selected: nested(map, 4)?,
+        response: nested(map, 5)?.into(),
+        request: nested(map, 6)?.into(),
+    }
+    .with_branch(decode_branch(map)?)
+}
+
+fn decode_branch(map: MapRef<'_>) -> Result<Option<&str>, ContextError> {
+    match map.get_field(FieldId::new(7)?)? {
+        None => Ok(None),
+        Some(ValueRef::Text(branch)) => Ok(Some(branch)),
+        _ => Err(ContextError::Invalid),
+    }
 }
 
 fn field(map: MapRef<'_>, id: u32) -> Result<ValueRef<'_>, ContextError> {
@@ -102,16 +108,11 @@ fn field(map: MapRef<'_>, id: u32) -> Result<ValueRef<'_>, ContextError> {
         .ok_or(ContextError::Invalid)
 }
 fn text(map: MapRef<'_>, id: u32) -> Result<&str, ContextError> {
-    match field(map, id)? {
-        ValueRef::Text(text) => Ok(text),
-        _ => Err(ContextError::Invalid),
-    }
+    field(map, id)?.as_text().ok_or(ContextError::Invalid)
 }
 fn nested(map: MapRef<'_>, id: u32) -> Result<Record, ContextError> {
-    match field(map, id)? {
-        ValueRef::Bytes(bytes) => Record::from_bytes(bytes.to_vec()).map_err(ContextError::from),
-        _ => Err(ContextError::Invalid),
-    }
+    let bytes = field(map, id)?.as_bytes().ok_or(ContextError::Invalid)?;
+    Record::from_bytes(bytes.to_vec()).map_err(ContextError::from)
 }
 fn only(map: MapRef<'_>, ids: &[u32]) -> Result<(), ContextError> {
     map.iter()?.try_for_each(|entry| match entry? {
@@ -170,10 +171,10 @@ fn frame_encoded_len(frame: &DiscoveryFrame) -> Result<usize, ContextError> {
     ]
     .into_iter()
     .try_fold(total, |size, length| {
-        let length = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
-        size.checked_add(argument_len(length))
-            .and_then(|size| size.checked_add(usize::try_from(length).ok()?))
-            .filter(|size| *size <= MAX_DISCOVERY_CONTEXT_BYTES)
+        let converted_length = u64::try_from(length).map_err(|_| ContextError::Bounds)?;
+        size.checked_add(argument_len(converted_length))
+            .and_then(|item_size| item_size.checked_add(usize::try_from(converted_length).ok()?))
+            .filter(|item_size| *item_size <= MAX_DISCOVERY_CONTEXT_BYTES)
             .ok_or(ContextError::Bounds)
     })
 }

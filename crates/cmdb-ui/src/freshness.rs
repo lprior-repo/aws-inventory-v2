@@ -39,6 +39,7 @@ pub struct FreshnessPanel {
     pub truncated: bool,
 }
 
+#[must_use]
 pub fn format_age(age_ms: u64) -> String {
     let seconds = Duration::from_millis(age_ms).as_secs();
     if seconds < SECONDS_PER_MINUTE {
@@ -117,7 +118,7 @@ fn failure_copy(reason: ScopeFailureReason, code: Option<ScopeProviderCode>) -> 
         ScopeFailureReason::Unknown => "Unknown scope failure",
     };
     match code {
-        Some(code) => format!("{label} ({})", provider_code_copy(code)),
+        Some(present_code) => format!("{label} ({})", provider_code_copy(present_code)),
         None => label.to_owned(),
     }
 }
@@ -454,8 +455,8 @@ mod tests {
             report.scopes.push(scope(outcome, 0, Some(0)));
             let panel = FreshnessPanel::from_report(&report);
             let row = panel.rows.last();
-            assert_eq!(row.map(|row| row.outcome), Some(label));
-            assert_eq!(row.map(|row| row.age.as_str()), Some("0s"));
+            assert_eq!(row.map(|item_row| item_row.outcome), Some(label));
+            assert_eq!(row.map(|item_row| item_row.age.as_str()), Some("0s"));
             let summary_count = panel.summary.rsplit_once(':').and_then(|(_, counts)| {
                 counts.split(", ").find_map(|entry| {
                     entry

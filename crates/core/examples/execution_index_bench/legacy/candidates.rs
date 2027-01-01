@@ -1,4 +1,4 @@
-use super::*;
+use super::{CallablePlan, Consumer, Entry};
 use std::slice;
 
 pub(super) struct Candidates<'index, 'a, 'catalog> {

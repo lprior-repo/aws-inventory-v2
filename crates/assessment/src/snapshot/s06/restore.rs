@@ -12,12 +12,14 @@ pub struct NativeAuthoritySlot<'a> {
 }
 
 impl<'a> AuthoritySlot<'a> {
+    #[must_use]
     pub fn as_ref(&self) -> Option<&AuthoritySnapshot<'a>> {
         self.verified.as_ref()
     }
 }
 
 impl<'a> NativeAuthoritySlot<'a> {
+    #[must_use]
     pub fn as_ref(&self) -> Option<&AuthoritySnapshot<'a>> {
         self.verified.as_ref()
     }

@@ -106,16 +106,20 @@ mod tests {
     }
 
     #[test]
-    fn passing_time_requires_exact_oracle_and_coverage_evidence() {
-        let valid = Report::new(BUDGET - Duration::from_nanos(1), BUDGET, 1, 1, 1, 1, true);
-        let no_oracles = Report::new(BUDGET - Duration::from_nanos(1), BUDGET, 0, 1, 1, 1, true);
-        let no_resources = Report::new(BUDGET - Duration::from_nanos(1), BUDGET, 1, 0, 1, 1, true);
-        let no_edges = Report::new(BUDGET - Duration::from_nanos(1), BUDGET, 1, 1, 0, 1, true);
-        let no_coverage = Report::new(BUDGET - Duration::from_nanos(1), BUDGET, 1, 1, 1, 0, true);
+    fn passing_time_requires_exact_oracle_and_coverage_evidence() -> TestResult {
+        let elapsed = BUDGET.checked_sub(Duration::from_nanos(1)).ok_or_else(|| {
+            std::io::Error::other("seed inventory benchmark budget underflow: cannot subtract 1 ns")
+        })?;
+        let valid = Report::new(elapsed, BUDGET, 1, 1, 1, 1, true);
+        let no_oracles = Report::new(elapsed, BUDGET, 0, 1, 1, 1, true);
+        let no_resources = Report::new(elapsed, BUDGET, 1, 0, 1, 1, true);
+        let no_edges = Report::new(elapsed, BUDGET, 1, 1, 0, 1, true);
+        let no_coverage = Report::new(elapsed, BUDGET, 1, 1, 1, 0, true);
         assert!(valid.passed);
         assert!(!no_oracles.passed);
         assert!(!no_resources.passed);
         assert!(!no_edges.passed);
         assert!(!no_coverage.passed);
+        Ok(())
     }
 }

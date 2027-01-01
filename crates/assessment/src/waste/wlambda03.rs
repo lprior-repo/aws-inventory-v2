@@ -44,6 +44,7 @@ const METRIC_PERIOD_SECONDS: i128 = 3_600;
 impl CheckId {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == 2_592_000i128))]
+    #[must_use]
     pub const fn lookback_seconds(&self) -> i128 {
         match self {
             CheckId::LowMeasuredMemory | CheckId::OverallocatedEphemeralStorage => 2_592_000,
@@ -57,6 +58,7 @@ impl CheckId {
             CheckId::OverallocatedEphemeralStorage => "lambda.overallocated_ephemeral_storage"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::LowMeasuredMemory => "lambda.low_measured_memory",
@@ -72,6 +74,7 @@ impl CheckId {
         },
         result.1@ == "GB-second"@,
     ))]
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::LowMeasuredMemory => (
@@ -112,10 +115,11 @@ pub enum Classification {
     NotEligible,
 }
 impl Classification {
+    #[must_use]
     pub const fn monthly_savings(self) -> Option<i128> {
         match self {
             Classification::Priced { monthly_savings } => Some(monthly_savings),
-            _ => None,
+            Classification::NotAssessed(_) | Classification::NotEligible => None,
         }
     }
 }
@@ -192,6 +196,7 @@ pub(super) fn positive_supplied_rate(rate: i128) -> Option<i128> {
 
 impl LambdaRates {
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub fn unpriced() -> Self {
         Self {
             quote: None,
@@ -214,6 +219,7 @@ impl LambdaRates {
 
 #[cfg(not(inventory_verus))]
 impl LambdaRates {
+    #[must_use]
     pub fn resolve(index: &PriceIndex, check: CheckId, query: RateQuery<'_>) -> Self {
         let product = index.sku(query.sku, query.dimensions);
         let product_is_lambda = product.is_some_and(|offer| {
@@ -292,6 +298,7 @@ impl LambdaRates {
         }
     }
 
+    #[must_use]
     pub fn quote(&self) -> Option<&LambdaRateQuote> {
         self.quote.as_ref()
     }
@@ -366,6 +373,7 @@ impl LambdaRateQuote {
         borrow term_type: &str;
         const_value tier: u64;
     }
+    #[must_use]
     pub const fn effective_interval(&self) -> crate::prices::p02::EffectiveInterval {
         self.effective
     }
@@ -407,6 +415,7 @@ impl LambdaRateQuote {
         && e.observed_metric_samples == 719
         ==> result == Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
 ))]
+#[must_use]
 pub fn classify_with_policy_lookback(
     check: CheckId,
     e: LambdaEvidence,
@@ -463,6 +472,7 @@ pub fn classify_with_policy_lookback(
         && e.observed_metric_samples == 719
         ==> result == Classification::NotAssessed(NotAssessedReason::IncompleteMetricCoverage),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: LambdaEvidence, rates: LambdaRates) -> Classification {
     let (allocated, measured) = match check {
         CheckId::LowMeasuredMemory => (e.allocated_memory_mb, e.measured_memory_mb),
@@ -733,6 +743,7 @@ pub const LAMBDA_POLICIES: [LambdaPolicy; 2] = [
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn policy(&self) -> &'static LambdaPolicy {
         match self {
             CheckId::LowMeasuredMemory => &LOW_MEASURED_MEMORY_POLICY,
@@ -798,6 +809,7 @@ impl LambdaResult {
         value classification: Classification;
     }
 
+    #[must_use]
     pub fn monthly_savings(&self) -> Option<i128> {
         self.classification.monthly_savings()
     }
@@ -816,6 +828,7 @@ fn cleanup_excluded(input: &LambdaInput, _policy: &LambdaPolicy) -> bool {
 
 #[cfg(not(inventory_verus))]
 impl LambdaAssessment {
+    #[must_use]
     pub fn items(&self) -> &[LambdaResult] {
         &self.items
     }
@@ -876,8 +889,8 @@ fn complete_evidence(
     if !required_evidence_present {
         return Err(NotAssessedReason::MissingEvidence);
     }
-    let allocated = allocated.ok_or(NotAssessedReason::MissingEvidence)?;
-    let measured = measured.ok_or(NotAssessedReason::MissingEvidence)?;
+    let resolved_allocated = allocated.ok_or(NotAssessedReason::MissingEvidence)?;
+    let resolved_measured = measured.ok_or(NotAssessedReason::MissingEvidence)?;
     let billed_gb_seconds = observation
         .billed_gb_seconds
         .ok_or(NotAssessedReason::MissingEvidence)?;
@@ -909,24 +922,24 @@ fn complete_evidence(
         .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
     Ok(LambdaEvidence {
         allocated_memory_mb: match check {
-            CheckId::LowMeasuredMemory => allocated,
+            CheckId::LowMeasuredMemory => resolved_allocated,
             CheckId::OverallocatedEphemeralStorage => {
                 unused_dimension(observation.allocated_memory_mb)
             }
         },
         measured_memory_mb: match check {
-            CheckId::LowMeasuredMemory => measured,
+            CheckId::LowMeasuredMemory => resolved_measured,
             CheckId::OverallocatedEphemeralStorage => {
                 unused_dimension(observation.measured_memory_mb)
             }
         },
         allocated_storage_mb: match check {
             CheckId::LowMeasuredMemory => unused_dimension(observation.allocated_storage_mb),
-            CheckId::OverallocatedEphemeralStorage => allocated,
+            CheckId::OverallocatedEphemeralStorage => resolved_allocated,
         },
         measured_storage_mb: match check {
             CheckId::LowMeasuredMemory => unused_dimension(observation.measured_storage_mb),
-            CheckId::OverallocatedEphemeralStorage => measured,
+            CheckId::OverallocatedEphemeralStorage => resolved_measured,
         },
         billed_gb_seconds,
         observation_seconds,
@@ -978,8 +991,9 @@ fn same_assessment_subject(left: &LambdaInput, right: &LambdaInput) -> bool {
         return false;
     }
     match (&left.binding, &right.binding) {
-        (Some(left), Some(right)) => {
-            left.resource == right.resource && left.resource.account == right.resource.account
+        (Some(present_left), Some(present_right)) => {
+            present_left.resource == present_right.resource
+                && present_left.resource.account == present_right.resource.account
         }
         (None, None) => true,
         _ => false,
@@ -1025,7 +1039,7 @@ fn adverse_reason_priority(reason: NotAssessedReason) -> Option<u8> {
         NotAssessedReason::MissingRate => Some(8),
         NotAssessedReason::MissingDurationArchitectureQuote => Some(9),
         NotAssessedReason::ArithmeticOverflow => Some(10),
-        _ => None,
+        NotAssessedReason::MissingSubject | NotAssessedReason::ConflictingEvidence => None,
     }
 }
 
@@ -1158,14 +1172,14 @@ where
                 }
             }
         };
-        if let Some(existing) = existing.and_then(|index| items.get_mut(index)) {
-            merge_input(existing, input, classification);
+        if let Some(present_existing) = existing.and_then(|index| items.get_mut(index)) {
+            merge_input(present_existing, input, classification);
             continue;
         }
         let blocked = classification == Classification::NotEligible;
         let not_assessed = match classification {
             Classification::NotAssessed(reason) => Some(reason),
-            _ => None,
+            Classification::Priced { .. } | Classification::NotEligible => None,
         };
         items.push(LambdaResult {
             input,
@@ -1201,10 +1215,12 @@ live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 #[cfg(not(inventory_verus))]
 impl SavingsRecommendation<'_> {
+    #[must_use]
     pub fn resource_key(&self) -> &ResourceKey {
         self.finding.resource()
     }
 
+    #[must_use]
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         if self.check == CheckId::LowMeasuredMemory {
             return None;
@@ -1251,6 +1267,7 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,

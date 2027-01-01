@@ -131,10 +131,10 @@ fn instance(state: Option<&str>) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(1024, 16, 4)?;
     builder.begin_map(None)?;
     builder.begin_map(Some(KeyRef::Field(FieldId::new(26_130)?)))?;
-    if let Some(state) = state {
+    if let Some(present_state) = state {
         builder.scalar(
             Some(KeyRef::Field(FieldId::new(17_136)?)),
-            ValueRef::Text(state),
+            ValueRef::Text(present_state),
         )?;
     }
     builder.end()?;
@@ -161,15 +161,15 @@ fn fixture(swept: &[(&str, &str)], stored: &[Stored]) -> TestResult<CapturedInve
             .collect::<TestResult<Vec<_>>>()?;
     let resources = stored
         .iter()
-        .map(|stored| {
+        .map(|item_stored| {
             Ok((
                 ResourceKey {
-                    account: AccountId::parse(stored.account)?,
-                    region: Region::parse(stored.region)?,
+                    account: AccountId::parse(item_stored.account)?,
+                    region: Region::parse(item_stored.region)?,
                     kind: kind.clone(),
-                    id: ResourceId::parse(&stored.id)?,
+                    id: ResourceId::parse(&item_stored.id)?,
                 },
-                instance(stored.state)?,
+                instance(item_stored.state)?,
             ))
         })
         .collect::<TestResult<Vec<_>>>()?;
@@ -190,14 +190,14 @@ async fn run(
     region: Option<&str>,
     budget: QueryBudget,
 ) -> TestResult<Result<LibraryAnswer, Reason>> {
-    let account = account.map(AccountId::parse).transpose()?;
-    let region = region.map(Region::parse).transpose()?;
+    let parsed_account = account.map(AccountId::parse).transpose()?;
+    let parsed_region = region.map(Region::parse).transpose()?;
     Ok(run_library(
         capture,
         Subject::Instances,
         question,
-        account.as_ref(),
-        region.as_ref(),
+        parsed_account.as_ref(),
+        parsed_region.as_ref(),
         budget,
         &CancellationToken::new(),
     )
@@ -213,7 +213,7 @@ fn texts(answer: &LibraryAnswer) -> Vec<Vec<String>> {
                 .iter()
                 .map(|value| match value {
                     Scalar::Text(text) => text.to_string(),
-                    Scalar::Integer(value) => value.to_string(),
+                    Scalar::Integer(integer_value) => integer_value.to_string(),
                     Scalar::Null => "NULL".to_owned(),
                     other => format!("{other:?}"),
                 })
@@ -448,10 +448,14 @@ fn show_notes_say_detail_is_not_stored() {
         let note = notes.get("note").and_then(Value::as_str);
         match question {
             Question::MissingDetails => {
-                assert!(note.is_some_and(|note| note.contains("not_captured")))
+                assert!(note.is_some_and(|item_note| item_note.contains("not_captured")))
             }
-            Question::ByState => assert!(note.is_some_and(|note| note.contains("not observed"))),
-            _ => assert!(note.is_none()),
+            Question::ByState => {
+                assert!(note.is_some_and(|matched_note| matched_note.contains("not observed")))
+            }
+            Question::Identifiers | Question::CountByAccount | Question::CountByRegion => {
+                assert!(note.is_none())
+            }
         }
         assert!(notes.get("inputs").is_some());
     }
@@ -490,9 +494,9 @@ proptest! {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().map_err(|e| TestCaseError::fail(e.to_string()))?;
         let swept = [(A, "us-east-1"), (A, "eu-west-1"), (A, "global"), (B, "us-east-1"), (B, "eu-west-1"), (B, "global")];
         let capture = fixture(&swept, &stored).map_err(|e| TestCaseError::fail(e.to_string()))?;
-        let account = account.and_then(|index| [A, B].get(index).copied());
-        let region = region.and_then(|index| ["us-east-1", "eu-west-1", "global"].get(index).copied());
-        let selected = stored.iter().filter(|row| account.is_none_or(|a| a == row.account) && region.is_none_or(|r| r == row.region)).collect::<Vec<_>>();
+        let inner_account = account.and_then(|index| [A, B].get(index).copied());
+        let inner_region = region.and_then(|index| ["us-east-1", "eu-west-1", "global"].get(index).copied());
+        let selected = stored.iter().filter(|row| inner_account.is_none_or(|a| a == row.account) && inner_region.is_none_or(|r| r == row.region)).collect::<Vec<_>>();
         let mut identifiers = selected.iter().map(|row| vec![row.account.to_owned(), row.region.to_owned(), row.id.clone()]).collect::<Vec<_>>();
         identifiers.sort();
         let mut by_account = BTreeMap::<String, usize>::new();
@@ -513,12 +517,12 @@ proptest! {
             (Question::MissingDetails, identifiers.into_iter().map(|mut row| { row.push("not_captured".to_owned()); row }).collect()),
         ];
         let scopes = swept.iter()
-            .filter(|(a, r)| account.is_none_or(|x| x == *a) && region.is_none_or(|x| x == *r))
+            .filter(|(a, r)| inner_account.is_none_or(|x| x == *a) && inner_region.is_none_or(|x| x == *r))
             .map(|(a, r)| Ok((AccountId::parse(a)?, Region::parse(r)?)))
             .collect::<TestResult<BTreeSet<_>>>().map_err(|e| TestCaseError::fail(e.to_string()))?
             .into_iter().collect::<Vec<_>>();
         for (question, rows) in expect {
-            let answer = runtime.block_on(run(&capture, question, account, region, QueryBudget::default()))
+            let answer = runtime.block_on(run(&capture, question, inner_account, inner_region, QueryBudget::default()))
                 .map_err(|e| TestCaseError::fail(e.to_string()))?
                 .map_err(|reason| TestCaseError::fail(reason.as_str()))?;
             prop_assert_eq!(texts(&answer), rows, "{:?}", question);

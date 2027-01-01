@@ -20,12 +20,14 @@ pub struct Export {
 }
 
 impl Export {
+    #[must_use]
     pub fn row_count(&self) -> usize {
         self.parts
             .iter()
             .fold(0usize, |total, part| total.saturating_add(part.rows.len()))
     }
 
+    #[must_use]
     pub fn rounded_rows(&self) -> BTreeSet<usize> {
         self.parts
             .iter()
@@ -53,6 +55,7 @@ impl Default for ExportBudget {
 }
 
 impl ExportBudget {
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             rows_read: 0,
@@ -61,6 +64,7 @@ impl ExportBudget {
         }
     }
 
+    #[must_use]
     pub const fn with_limit(max_rows: usize) -> Self {
         Self {
             rows_read: 0,
@@ -69,6 +73,7 @@ impl ExportBudget {
         }
     }
 
+    #[must_use]
     pub const fn from_count(rows_read: usize) -> Self {
         Self {
             rows_read,
@@ -77,6 +82,7 @@ impl ExportBudget {
         }
     }
 
+    #[must_use]
     pub const fn from_count_with_limit(rows_read: usize, max_rows: usize) -> Self {
         Self {
             rows_read,
@@ -103,14 +109,17 @@ impl ExportBudget {
         Ok(())
     }
 
+    #[must_use]
     pub const fn rows_read(self) -> usize {
         self.rows_read
     }
 
+    #[must_use]
     pub const fn max_rows(self) -> usize {
         self.max_rows
     }
 
+    #[must_use]
     pub const fn remaining(self) -> usize {
         self.max_rows.saturating_sub(self.rows_read)
     }
@@ -143,10 +152,12 @@ pub struct ExportAssembly {
 }
 
 impl ExportAssembly {
+    #[must_use]
     pub fn from_plan(plan: &ManifestPlan) -> Self {
         Self::with_budget(plan.parts.len(), plan.row_count, ExportBudget::new())
     }
 
+    #[must_use]
     pub fn with_budget(part_capacity: usize, claimed_rows: usize, budget: ExportBudget) -> Self {
         Self {
             parts: Vec::with_capacity(
@@ -157,6 +168,7 @@ impl ExportAssembly {
         }
     }
 
+    #[must_use]
     pub const fn budget(&self) -> ExportBudget {
         self.budget
     }
@@ -169,6 +181,7 @@ impl ExportAssembly {
         self.parts.push(Part { file_id, rows });
     }
 
+    #[must_use]
     pub fn finish(self) -> Export {
         Export {
             parts: self.parts,
@@ -177,6 +190,7 @@ impl ExportAssembly {
     }
 }
 
+#[must_use]
 pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
     let overhead = u64::try_from(size_of::<OwnedRow>()).unwrap_or(u64::MAX);
     let text = [
@@ -201,6 +215,7 @@ pub fn owned_row_bytes(row: &super::projection::OwnedRow) -> u64 {
     text.saturating_add(overhead)
 }
 
+#[must_use]
 pub fn part_open_refusal(file_id: &str, kind: ErrorKind, detail: &str) -> Refusal {
     match kind {
         ErrorKind::NotFound => refuse(
@@ -211,6 +226,7 @@ pub fn part_open_refusal(file_id: &str, kind: ErrorKind, detail: &str) -> Refusa
     }
 }
 
+#[must_use]
 pub fn unreadable_part_panic(file_id: &str) -> Refusal {
     refuse(
         Reason::UnreadablePart,
@@ -218,10 +234,12 @@ pub fn unreadable_part_panic(file_id: &str) -> Refusal {
     )
 }
 
+#[must_use]
 pub fn scope_part_refusal(file_id: &str, refusal: Refusal) -> Refusal {
     refuse(refusal.reason, format!("{file_id}: {}", refusal.detail))
 }
 
+#[must_use]
 pub fn part_views(export: &Export) -> Vec<Vec<Cur2ExportRow<'_>>> {
     export
         .parts
@@ -230,6 +248,7 @@ pub fn part_views(export: &Export) -> Vec<Vec<Cur2ExportRow<'_>>> {
         .collect()
 }
 
+#[must_use]
 pub fn bill_exports<'id, 'rows, 'data>(
     parts: &'id [Part],
     views: &'rows [Vec<Cur2ExportRow<'data>>],

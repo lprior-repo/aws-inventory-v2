@@ -15,6 +15,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::IdleOpenSearchDomain => "other.idle_opensearch_domain",
@@ -233,6 +234,7 @@ pub enum QuoteUsageUnit {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(quote_rate_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quote_rate_view(dependency, subject, unit, usage_unit, scaled_quantity, currency, scaled_usd_amount)))]
+#[must_use]
 pub fn scoped_rate_from_quote_amount(
     dependency: DependencyScope,
     subject: u64,
@@ -301,6 +303,7 @@ pub enum PriceService {
 }
 
 impl PriceService {
+    #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
             Self::AmazonEs => "AmazonES",
@@ -367,6 +370,7 @@ const UNUSED_EFS_SPEC: PolicySpecification = PolicySpecification {
     verifier::when_used_as_spec(policy_specification_view)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_specification_view(check)))]
+#[must_use]
 pub const fn policy_specification(check: CheckId) -> PolicySpecification {
     match check {
         CheckId::IdleOpenSearchDomain => IDLE_OPENSEARCH_SPEC,
@@ -896,6 +900,7 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(scope_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_failure_view(check, scope)))]
+#[must_use]
 pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessedReason> {
     let dependency_valid = match scope.dependency {
         Some(dependency) => {
@@ -941,6 +946,7 @@ pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessed
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(rate_failure_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == rate_failure_view(check, scope, rate, threshold)))]
+#[must_use]
 pub fn rate_failure(
     check: CheckId,
     scope: EvidenceScope,
@@ -1006,6 +1012,7 @@ pub fn rate_failure(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_scoped_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_view(check, ev, scope, rate, threshold)))]
+#[must_use]
 pub fn classify_scoped_optional(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1019,13 +1026,13 @@ pub fn classify_scoped_optional(
     if let Some(reason) = scope_failure(check, scope) {
         return Classification::NotAssessed(reason);
     }
-    let rate = match rate {
-        Some(rate) => rate,
+    let inner_rate = match rate {
+        Some(present_rate) => present_rate,
         None => {
             return Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote);
         }
     };
-    if let Some(failure) = rate_failure(check, scope, rate, threshold) {
+    if let Some(failure) = rate_failure(check, scope, inner_rate, threshold) {
         return failure;
     }
     let threshold_is_valid = match policy_specification(check).threshold_rule {
@@ -1038,7 +1045,7 @@ pub fn classify_scoped_optional(
         Some(unused) => unused,
         None => return Classification::NotAssessed(NotAssessedReason::MissingMeasurement),
     };
-    match unused_cost(unused, rate.amount_micros) {
+    match unused_cost(unused, inner_rate.amount_micros) {
         Ok(cost) => threshold_classification(cost, threshold.amount_micros),
         Err(reason) => Classification::NotAssessed(reason),
     }
@@ -1050,6 +1057,7 @@ pub fn classify_scoped_optional(
     verifier::when_used_as_spec(classify_scoped_full_rate_view)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_scoped_full_rate_view(check, ev, scope, rate, threshold)))]
+#[must_use]
 pub fn classify_scoped(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1065,6 +1073,7 @@ pub fn classify_scoped(
     result.classification == classify_scoped_view(check, ev, scope, rate, threshold)
     && result.guidance == guidance_view(ev.control, result.classification),
 ))]
+#[must_use]
 pub fn assess_scoped_optional(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1084,6 +1093,7 @@ pub fn assess_scoped_optional(
     result.classification == classify_scoped_view(check, ev, scope, Some(rate), threshold)
     && result.guidance == guidance_view(ev.control, result.classification),
 ))]
+#[must_use]
 pub fn assess_scoped(
     check: CheckId,
     ev: ResourceEvidence,
@@ -1096,6 +1106,7 @@ pub fn assess_scoped(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
+#[must_use]
 pub fn guidance_for(control: ControlScope, classification: Classification) -> Guidance {
     match (control, classification) {
         (ControlScope::Protected, Classification::Priced { .. }) => Guidance::BlockedByProtection,
@@ -1107,6 +1118,7 @@ pub fn guidance_for(control: ControlScope, classification: Classification) -> Gu
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == guidance_view(control, classification)))]
+#[must_use]
 pub fn policy_guidance_for(
     check: CheckId,
     control: ControlScope,
@@ -1120,6 +1132,7 @@ pub fn policy_guidance_for(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_view))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_view(cost, threshold)))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {
@@ -1173,7 +1186,7 @@ mod fixture {
             CheckId::IdleOpenSearchDomain => rates.per_node_month,
             CheckId::UnusedEfsThroughput => rates.per_mbps_month,
         };
-        amount_micros.map(|amount_micros| ScopedRate {
+        amount_micros.map(|item_amount_micros| ScopedRate {
             dependency: Some(DependencyScope {
                 account_id: 123456789012,
                 region: Region::UsEast1,
@@ -1184,7 +1197,7 @@ mod fixture {
                 CheckId::IdleOpenSearchDomain => RateUnit::NodeMonth,
                 CheckId::UnusedEfsThroughput => RateUnit::MbpsMonth,
             },
-            amount_micros,
+            amount_micros: item_amount_micros,
         })
     }
 
@@ -1545,7 +1558,7 @@ mod tests {
             ),
             Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
         );
-        let r = KindRates {
+        let next_r = KindRates {
             per_node_month: Some(58_400_000),
             per_mbps_month: None,
         };
@@ -1553,7 +1566,7 @@ mod tests {
             classify(
                 CheckId::UnusedEfsThroughput,
                 efs(Some(40), Some(64)),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NoEconomicClaim(NoEconomicClaimReason::MissingPriceQuote)
@@ -1719,18 +1732,18 @@ mod tests {
             }
         );
         assert_eq!(a.guidance, Guidance::BlockedByProtection);
-        let ev = ResourceEvidence {
+        let next_ev = ResourceEvidence {
             control: ControlScope::Protected,
             ..efs(Some(40), Some(64))
         };
-        let a = assess(CheckId::UnusedEfsThroughput, ev, rates(), THRESHOLD);
+        let next_a = assess(CheckId::UnusedEfsThroughput, next_ev, rates(), THRESHOLD);
         assert_eq!(
-            a.classification,
+            next_a.classification,
             Classification::Priced {
                 monthly_savings: 120_000_000
             }
         );
-        assert_eq!(a.guidance, Guidance::BlockedByProtection);
+        assert_eq!(next_a.guidance, Guidance::BlockedByProtection);
     }
 
     #[test]
@@ -1745,14 +1758,14 @@ mod tests {
             c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let c = classify(
+        let next_c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(-5), Some(64)),
             rates(),
             THRESHOLD,
         );
         assert_eq!(
-            c,
+            next_c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }
@@ -1769,14 +1782,14 @@ mod tests {
             c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let c = classify(
+        let next_c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(80), Some(64)),
             rates(),
             THRESHOLD,
         );
         assert_eq!(
-            c,
+            next_c,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }
@@ -1796,7 +1809,7 @@ mod tests {
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidPrice)
         );
-        let r = KindRates {
+        let next_r = KindRates {
             per_node_month: Some(58_400_000),
             per_mbps_month: Some(-3_000_001),
         };
@@ -1804,7 +1817,7 @@ mod tests {
             classify(
                 CheckId::UnusedEfsThroughput,
                 efs(Some(40), Some(64)),
-                r,
+                next_r,
                 THRESHOLD
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidPrice)

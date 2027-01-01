@@ -70,9 +70,11 @@ record! {
 }
 
 impl Cur2ReadResult {
+    #[must_use]
     pub const fn ledger(&self) -> Option<&Cur2Ledger> {
         self.ledger.as_ref()
     }
+    #[must_use]
     pub const fn cost_evidence(&self) -> Option<&Cur2CostEvidence> {
         self.cost_evidence.as_ref()
     }
@@ -124,12 +126,15 @@ record! {
 }
 
 impl Cur2Total {
+    #[must_use]
     pub fn payer_account(&self) -> &str {
         &self.payer_account
     }
+    #[must_use]
     pub fn usage_account(&self) -> Option<&str> {
         self.usage_account.as_deref()
     }
+    #[must_use]
     pub fn resource_id(&self) -> Option<&str> {
         self.resource_id.as_deref()
     }
@@ -166,6 +171,7 @@ pub struct ReadBounds {
 }
 
 impl ReadBounds {
+    #[must_use]
     pub const fn standard() -> Self {
         Self {
             max_shards: MAX_CUR2_SHARDS,
@@ -249,9 +255,11 @@ impl CurManifest {
         Ok(manifest)
     }
 
+    #[must_use]
     pub fn billing_period(&self) -> &str {
         &self.period
     }
+    #[must_use]
     pub fn shard_count(&self) -> usize {
         self.shards.len()
     }
@@ -431,6 +439,7 @@ impl ReadPlan {
     pub fn selected_partitions(&self) -> impl Iterator<Item = &str> {
         self.shards.iter().map(|shard| shard.partition.as_str())
     }
+    #[must_use]
     pub fn billing_period(&self) -> &str {
         &self.period
     }
@@ -461,8 +470,8 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
     if !safe_relative_path(manifest_path.to_str().ok_or(ReadPlanError::InvalidPath)?) {
         return Err(ReadPlanError::InvalidPath);
     }
-    let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
-    let full_path = root.join(manifest_path);
+    let resolved_root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
+    let full_path = resolved_root.join(manifest_path);
     let metadata = fs::symlink_metadata(&full_path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
             ReadPlanError::MissingShard
@@ -479,12 +488,12 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
         return Err(ReadPlanError::ManifestTooLarge);
     }
     let canonical = fs::canonicalize(&full_path).map_err(|_| ReadPlanError::Io)?;
-    if !canonical.starts_with(&root) {
+    if !canonical.starts_with(&resolved_root) {
         return Err(ReadPlanError::InvalidPath);
     }
     let bytes = read_bounded_file(&canonical, &metadata, MAX_CUR2_MANIFEST_BYTES)?;
     let manifest = CurManifest::parse(&bytes)?;
-    read_cur2_manifest_with(&root, &manifest, period, bounds, consume)
+    read_cur2_manifest_with(&resolved_root, &manifest, period, bounds, consume)
 }
 
 fn read_bounded_file(
@@ -528,7 +537,7 @@ pub fn read_cur2_manifest_with<T, E>(
     ) -> Result<T, E>,
 ) -> Result<(Cur2ReadResult, Option<Result<T, E>>), ReadPlanError> {
     let plan = plan_cur2_read(manifest, period, bounds)?;
-    let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
+    let resolved_root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
     let mut rows = Vec::<OwnedCur2Row>::new();
     let mut loaded = crate::try_vec_exact(plan.shards.len(), ReadPlanError::AllocationFailure)?;
     let mut verified_checksums =
@@ -537,7 +546,7 @@ pub fn read_cur2_manifest_with<T, E>(
     let mut observed_bytes = 0_u64;
     let mut observed_row_groups = 0_usize;
     for shard in &plan.shards {
-        let canonical = match resolve_shard_path(&root, &shard.path) {
+        let canonical = match resolve_shard_path(&resolved_root, &shard.path) {
             Ok(path) => path,
             Err(ReadPlanError::MissingShard) => return Ok((incomplete(loaded), None)),
             Err(error) => return Err(error),
@@ -725,13 +734,13 @@ fn read_shard(
         .get_row_iter(None)
         .map_err(|_| ReadPlanError::Parquet)?;
     for record in iterator {
-        let record = record.map_err(|_| ReadPlanError::Parquet)?;
+        let resolved_record = record.map_err(|_| ReadPlanError::Parquet)?;
         let row_number = rows
             .len()
             .checked_sub(start)
             .and_then(|n| n.checked_add(1))
             .ok_or(ReadPlanError::Arithmetic)?;
-        rows.push(owned_row(row_number, &record, &plan.period)?);
+        rows.push(owned_row(row_number, &resolved_record, &plan.period)?);
     }
     let row_count = rows
         .len()
@@ -793,7 +802,7 @@ fn snapshot_and_hash_file(
     let mut hasher = Sha256::new();
     hasher.update(MANIFEST_DOMAIN);
     hasher.update(expected_len.to_le_bytes());
-    let mut buffer = [0_u8; 64 * 1024];
+    let mut buffer = vec![0_u8; 64 * 1024];
     let buffer_len = u64::try_from(buffer.len()).map_err(|_| ReadPlanError::Arithmetic)?;
     let mut consumed = 0_u64;
     while consumed < expected_len {
@@ -1061,112 +1070,11 @@ fn money_units(money: Money) -> Result<i128, ReadPlanError> {
 
 fn map_ledger_error(error: BillError<'_>) -> ReadPlanError {
     match error {
-        BillError::Cur2Adapter(error) => ReadPlanError::Cur2Adapter(error),
+        BillError::Cur2Adapter(cur2adapter_error) => ReadPlanError::Cur2Adapter(cur2adapter_error),
         BillError::Amount(crate::prices::p01::PriceError::Overflow) => ReadPlanError::Arithmetic,
         _ => ReadPlanError::LedgerValidation,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{MANIFEST_DOMAIN, verified_snapshot_reader};
-    use parquet::basic::Compression;
-    use parquet::data_type::{ByteArray, ByteArrayType};
-    use parquet::file::properties::WriterProperties;
-    use parquet::file::reader::FileReader;
-    use parquet::file::writer::SerializedFileWriter;
-    use parquet::record::Field;
-    use parquet::schema::parser::parse_message_type;
-    use sha2::{Digest, Sha256};
-    use std::error::Error;
-    use std::io::{Seek, SeekFrom, Write};
-    use std::sync::Arc;
-
-    #[test]
-    fn standard_zone_fallback_uses_region_and_never_returns_a_zone() {
-        for (zone, expected) in [
-            ("us-east-1a", "us-east-1"),
-            ("eu-central-12z", "eu-central-12"),
-            ("us-gov-west-1a", "us-gov-west-1"),
-            ("us-iso-east-1a", "us-iso-east-1"),
-            ("us-isob-east-1a", "us-isob-east-1"),
-            ("eu-isoe-west-1a", "eu-isoe-west-1"),
-            ("us-isof-south-1a", "us-isof-south-1"),
-            ("eusc-de-east-1a", "eusc-de-east-1"),
-        ] {
-            assert_eq!(
-                super::region_from_zone(zone.to_owned()).as_deref(),
-                Some(expected)
-            );
-        }
-        for zone in [
-            "",
-            "us-east-1",
-            "us-east-1aa",
-            "us-west-2-lax-1a",
-            "use1-az1",
-            "us-east-a",
-            "us-east-1é",
-        ] {
-            assert_eq!(super::region_from_zone(zone.to_owned()), None);
-        }
-    }
-
-    fn fixture(value: &str) -> Result<Vec<u8>, Box<dyn Error>> {
-        let schema = Arc::new(parse_message_type(
-            "message cur { REQUIRED BYTE_ARRAY value (UTF8); }",
-        )?);
-        let properties = Arc::new(
-            WriterProperties::builder()
-                .set_compression(Compression::UNCOMPRESSED)
-                .build(),
-        );
-        let mut bytes = Vec::new();
-        let mut writer = SerializedFileWriter::new(&mut bytes, schema, properties)?;
-        let mut group = writer.next_row_group()?;
-        let mut column = group.next_column()?.ok_or("missing fixture column")?;
-        column
-            .typed::<ByteArrayType>()
-            .write_batch(&[ByteArray::from(value)], Some(&[1]), None)?;
-        column.close()?;
-        group.close()?;
-        writer.close()?;
-        Ok(bytes)
-    }
-
-    #[test]
-    fn decoded_parquet_bytes_are_the_hashed_immutable_snapshot() -> Result<(), Box<dyn Error>> {
-        let accepted_bytes = fixture("accepted")?;
-        let replacement_bytes = fixture("rejected")?;
-        if accepted_bytes.len() != replacement_bytes.len() {
-            return Err("fixture length mismatch".into());
-        }
-        let expected_len = u64::try_from(accepted_bytes.len())?;
-        let mut source = tempfile::tempfile()?;
-        source.write_all(&accepted_bytes)?;
-        let mut hasher = Sha256::new();
-        hasher.update(MANIFEST_DOMAIN);
-        hasher.update(expected_len.to_le_bytes());
-        hasher.update(&accepted_bytes);
-        let expected_digest: [u8; 32] = hasher.finalize().into();
-        let (reader, actual_digest) =
-            verified_snapshot_reader(&source, expected_len, &expected_digest)?;
-        if actual_digest != expected_digest {
-            return Err("digest mismatch".into());
-        }
-
-        source.seek(SeekFrom::Start(0))?;
-        source.write_all(&replacement_bytes)?;
-        source.set_len(expected_len)?;
-        let mut rows = reader.get_row_iter(None)?;
-        let row = rows.next().ok_or("snapshot contained no row")??;
-        let (_, value) = row
-            .get_column_iter()
-            .next()
-            .ok_or("snapshot contained no column")?;
-        if !matches!(value, Field::Str(value) if value == "accepted") {
-            return Err("snapshot row value mismatch".into());
-        }
-        Ok(())
-    }
-}
+mod tests;

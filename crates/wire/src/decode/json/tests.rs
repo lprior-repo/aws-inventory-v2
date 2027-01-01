@@ -72,15 +72,21 @@ fn member<'a>(service: &'a ServiceIr, owner: &str, name: &str) -> TestResult<&'a
 fn render(service: &ServiceIr, shape: Option<&ShapeIr>, value: &Value) -> TestResult<Json> {
     Ok(match value {
         Value::Null => Json::Null,
-        Value::Bool(value) => json!(value),
-        Value::Int(value) => json!(value),
-        Value::Float(value) if value.to_f64().is_finite() => json!(value.to_f64()),
-        Value::Float(value) => json!(value.to_f64().to_string()),
-        Value::Text(value) => json!(value),
-        Value::Bytes(value) => json!({ "$bytes": value }),
-        Value::Time(value) => json!(format!("{}:{}", value.seconds(), value.nanoseconds())),
+        Value::Bool(bool_value) => json!(bool_value),
+        Value::Int(int_value) => json!(int_value),
+        Value::Float(float_value) if float_value.to_f64().is_finite() => {
+            json!(float_value.to_f64())
+        }
+        Value::Float(float_value) => json!(float_value.to_f64().to_string()),
+        Value::Text(text_value) => json!(text_value),
+        Value::Bytes(bytes_value) => json!({ "$bytes": bytes_value }),
+        Value::Time(time_value) => json!(format!(
+            "{}:{}",
+            time_value.seconds(),
+            time_value.nanoseconds()
+        )),
         Value::List(items) => {
-            let element = match shape.map(|shape| &shape.kind) {
+            let element = match shape.map(|inner_shape| &inner_shape.kind) {
                 Some(ShapeKind::List(list)) => Some(service.shape(list.element.target)?),
                 _ => None,
             };
@@ -103,11 +109,13 @@ fn render_map(
     let mut object = serde_json::Map::new();
     for (key, value) in entries {
         let (name, target) = match (key, shape) {
-            (Key::Field(field), Some(shape)) => {
-                let (_, member) = shape.member_by_field(*field).ok_or("unknown field")?;
+            (Key::Field(field), Some(present_shape)) => {
+                let (_, member) = present_shape
+                    .member_by_field(*field)
+                    .ok_or("unknown field")?;
                 (member.name.to_string(), Some(service.shape(member.target)?))
             }
-            (Key::Name(name), Some(shape)) => match &shape.kind {
+            (Key::Name(name), Some(present_shape)) => match &present_shape.kind {
                 ShapeKind::Map(map) => (name.clone(), Some(service.shape(map.value.target)?)),
                 _ => (name.clone(), None),
             },
@@ -125,12 +133,12 @@ fn root_with(
     exclusions: MemberExclusions,
     body: &str,
 ) -> TestResult<Result<Json, DecodeError>> {
-    let operation = service.operation(operation).ok_or("operation absent")?;
+    let resolved_operation = service.operation(operation).ok_or("operation absent")?;
     let context = DecodeContext::new(service, exclusions);
-    match decode_root(&context, operation, body.as_bytes()) {
+    match decode_root(&context, resolved_operation, body.as_bytes()) {
         Ok(fields) => Ok(Ok(render_map(
             service,
-            Some(service.shape(operation.output)?),
+            Some(service.shape(resolved_operation.output)?),
             &fields,
         )?)),
         Err(error) => Ok(Err(error)),
@@ -609,15 +617,15 @@ fn excluded_members_are_skipped_at_root_and_nested() -> TestResult<()> {
     same!(decoded, json!({"TableNames": ["a"]}));
     let arn = member(dynamodb, "TableDescription", "TableArn")?.field;
     let schema = member(dynamodb, "TableDescription", "KeySchema")?.field;
-    let decoded = root_with(
+    let next_decoded = root_with(
         dynamodb,
         "DescribeTable",
         MemberExclusions::new([arn, schema])?,
         DESCRIBE_TABLE,
     )??;
-    holds!(decoded.pointer("/Table/TableArn").is_none());
-    holds!(decoded.pointer("/Table/KeySchema").is_none());
-    same!(at(&decoded, "/Table/TableName")?, &json!("orders"));
+    holds!(next_decoded.pointer("/Table/TableArn").is_none());
+    holds!(next_decoded.pointer("/Table/KeySchema").is_none());
+    same!(at(&next_decoded, "/Table/TableName")?, &json!("orders"));
     Ok(())
 }
 
@@ -659,14 +667,22 @@ fn nesting_beyond_the_limits_is_rejected() -> TestResult<()> {
     let prefix = r#"{"variants":[{"templateConfiguration":{"text":{"text":"t"}},"additionalModelRequestFields":"#;
     let document = nested_arrays(prefix, 8, "}]}");
     holds!(root(bedrock, "GetPrompt", &document).is_ok());
-    let document = nested_arrays(prefix, 40, "}]}");
-    let deep = root_with(bedrock, "GetPrompt", MemberExclusions::default(), &document)?;
-    holds!(matches!(deep, Err(DecodeError::DocumentDepth)), "{deep:?}");
+    let next_document = nested_arrays(prefix, 40, "}]}");
+    let resolved_deep = root_with(
+        bedrock,
+        "GetPrompt",
+        MemberExclusions::default(),
+        &next_document,
+    )?;
+    holds!(
+        matches!(resolved_deep, Err(DecodeError::DocumentDepth)),
+        "{resolved_deep:?}"
+    );
     let unknown = nested_arrays(r#"{"Future":"#, 127, "}");
     same!(root(dynamodb, "ListTables", &unknown)?, json!({}));
-    let unknown = nested_arrays(r#"{"Future":"#, 128, "}");
+    let next_unknown = nested_arrays(r#"{"Future":"#, 128, "}");
     same!(
-        root_error(dynamodb, "ListTables", &unknown)?,
+        root_error(dynamodb, "ListTables", &next_unknown)?,
         "maximum nesting depth exceeded"
     );
     Ok(())
@@ -915,13 +931,21 @@ fn scalar_values_and_error_texts_follow_the_reference() -> TestResult<()> {
     for (service, owner, name, body, expected) in cases {
         let decoded = payload(services.get(service)?, owner, name, body)?;
         match (decoded, expected) {
-            (Ok(Some(value)), Ok(expected)) => same!(value, expected, "{owner}.{name} {body}"),
-            (Err(error), Err(expected)) => {
-                let text = error.to_string();
-                holds!(text.starts_with(expected), "{owner}.{name} {body}: {text}");
+            (Ok(Some(value)), Ok(resolved_expected)) => {
+                same!(value, resolved_expected, "{owner}.{name} {body}")
             }
-            (decoded, expected) => {
-                return Err(format!("{owner}.{name} {body}: {decoded:?} vs {expected:?}").into());
+            (Err(error), Err(failed_expected)) => {
+                let text = error.to_string();
+                holds!(
+                    text.starts_with(failed_expected),
+                    "{owner}.{name} {body}: {text}"
+                );
+            }
+            (matched_decoded, matched_expected) => {
+                return Err(format!(
+                    "{owner}.{name} {body}: {matched_decoded:?} vs {matched_expected:?}"
+                )
+                .into());
             }
         }
     }
@@ -972,13 +996,13 @@ fn payload_decodes_structures_unions_and_documents() -> TestResult<()> {
         "null",
     )??;
     same!(document, Some(Json::Null));
-    let document = payload(
+    let next_document = payload(
         bedrock,
         "PromptVariant",
         "additionalModelRequestFields",
         "[1,{\"a\":2.5}]",
     )??;
-    same!(document, Some(json!([1, {"a": 2.5}])));
+    same!(next_document, Some(json!([1, {"a": 2.5}])));
     Ok(())
 }
 
@@ -987,10 +1011,10 @@ fn decode_payload_value(ecs: &ServiceIr, body: &str) -> TestResult<Json> {
     let (_, list) = clusters
         .member_by_name("clusters")
         .ok_or("clusters absent")?;
-    let ShapeKind::List(list) = &ecs.shape(list.target)?.kind else {
+    let ShapeKind::List(list_ref) = &ecs.shape(list.target)?.kind else {
         return Err("clusters is not a list".into());
     };
-    let cluster = ecs.shape(list.element.target)?;
+    let cluster = ecs.shape(list_ref.element.target)?;
     let context = DecodeContext::new(ecs, MemberExclusions::default());
     let mut decoder = super::Decoder::new(&context, body.as_bytes(), 0);
     let first = decoder.next()?;
@@ -1053,14 +1077,17 @@ fn check(service: &ServiceIr, cases: &[Case]) -> TestResult<()> {
     for (owner, name, body, expected) in cases {
         let decoded = payload(service, owner, name, body)?;
         match (decoded, expected) {
-            (Ok(Some(value)), Ok(expected)) => {
-                same!(&value, expected, "{owner}.{name} {body}");
+            (Ok(Some(value)), Ok(resolved_expected)) => {
+                same!(&value, resolved_expected, "{owner}.{name} {body}");
             }
-            (Err(error), Err(expected)) => {
-                same!(&error.to_string(), expected, "{owner}.{name} {body}");
+            (Err(error), Err(failed_expected)) => {
+                same!(&error.to_string(), failed_expected, "{owner}.{name} {body}");
             }
-            (decoded, expected) => {
-                return Err(format!("{owner}.{name} {body}: {decoded:?} vs {expected:?}").into());
+            (matched_decoded, matched_expected) => {
+                return Err(format!(
+                    "{owner}.{name} {body}: {matched_decoded:?} vs {matched_expected:?}"
+                )
+                .into());
             }
         }
     }
@@ -1191,7 +1218,7 @@ fn legacy_dialect_scalars_follow_the_generated_token_deserializers() -> TestResu
     check(sitewise, &cases)?;
     let control = services.get("bedrock-agentcore-control")?;
     holds!(control.legacy);
-    let cases: [Case; 3] = [
+    let next_cases: [Case; 3] = [
         (
             "AgentRuntimeEndpoint",
             "createdAt",
@@ -1211,7 +1238,7 @@ fn legacy_dialect_scalars_follow_the_generated_token_deserializers() -> TestResu
             Err("failed to parse JSON: failed to parse timestamp"),
         ),
     ];
-    check(control, &cases)
+    check(control, &next_cases)
 }
 
 #[test]
@@ -1260,7 +1287,7 @@ fn legacy_dialect_containers_nulls_and_unions() -> TestResult<()> {
     holds!(payload(sitewise, "AssetSummary", "hierarchies", "")??.is_none());
     let control = services.get("bedrock-agentcore-control")?;
     let owner = "LlmAsAJudgeEvaluatorConfig";
-    let cases: [Case; 6] = [
+    let next_cases: [Case; 6] = [
         (
             owner,
             "modelConfig",
@@ -1302,7 +1329,7 @@ fn legacy_dialect_containers_nulls_and_unions() -> TestResult<()> {
             ),
         ),
     ];
-    check(control, &cases)?;
+    check(control, &next_cases)?;
     let unknown = payload(control, owner, "modelConfig", "{\"future\":[1]}")?;
     holds!(
         matches!(unknown, Err(DecodeError::UnknownUnion(_))),

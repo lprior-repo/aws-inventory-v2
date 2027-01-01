@@ -170,27 +170,32 @@ fn report_consumer_excludes_no_match_and_unassessed_observations() {
     assert!(section["findings"].as_array().expect("findings").is_empty());
 
     cpu.p95_cpu_tenths_percent = None;
-    let mut findings = FindingLog::new();
-    let view = publish_current(
+    let mut next_findings = FindingLog::new();
+    let next_view = publish_current(
         &[Observation::EcsServiceCpu(cpu)],
         &TASK_RESOURCE.account,
         &TASK_RESOURCE.region,
         &[],
         NOW,
-        &mut findings,
+        &mut next_findings,
     )
     .expect("published incomplete assessment");
-    let report: serde_json::Value =
-        serde_json::from_str(&json::encode(&view).expect("JSON report")).expect("valid JSON");
-    let section = report["sections"]
+    let next_report: serde_json::Value =
+        serde_json::from_str(&json::encode(&next_view).expect("JSON report")).expect("valid JSON");
+    let next_section = next_report["sections"]
         .as_array()
         .and_then(|sections| {
             sections
                 .iter()
-                .find(|section| section["id"] == "underutilized-ecs-cpu")
+                .find(|item_section| item_section["id"] == "underutilized-ecs-cpu")
         })
         .expect("section for incomplete resource");
-    assert!(section["findings"].as_array().expect("findings").is_empty());
+    assert!(
+        next_section["findings"]
+            .as_array()
+            .expect("findings")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -230,8 +235,11 @@ fn identical_duplicate_observations_collapse_and_conflicts_reject_in_either_orde
         return Err("unexpected fixture variant".to_owned());
     };
     changed.billed_ephemeral_bytes_per_hour = Some(2);
-    let changed = Observation::FargateTask(changed);
-    for observations in [[duplicate, changed], [changed, duplicate]] {
+    let fargate_task_changed = Observation::FargateTask(changed);
+    for observations in [
+        [duplicate, fargate_task_changed],
+        [fargate_task_changed, duplicate],
+    ] {
         let result = assess_current(&observations, NOW).map_err(|error| format!("{error:?}"))?;
         assert_eq!(result.len(), 1);
         assert_eq!(
@@ -294,9 +302,9 @@ fn unknown_empty_population_is_only_valid_for_unobserved_expected_scopes() {
         ScopeOutcome::Complete,
         source,
     )];
-    let mut builder = ViewBuilder::new();
+    let mut next_builder = ViewBuilder::new();
     assert_eq!(
-        builder.add_section(SectionInput {
+        next_builder.add_section(SectionInput {
             id: "unsupported-unknown",
             status: SectionStatus::Partial,
             findings: &[],
@@ -352,7 +360,11 @@ fn absent_sweep_inputs_are_published_as_unassessed_with_specific_reasons() {
         let section = view.section(id).expect("policy section published");
         let published_section = report["sections"]
             .as_array()
-            .and_then(|sections| sections.iter().find(|section| section["id"] == id))
+            .and_then(|sections| {
+                sections
+                    .iter()
+                    .find(|item_section| item_section["id"] == id)
+            })
             .expect("policy section serialized");
         assert_eq!(published_section["status"], "partial");
         assert!(!section.is_green());
@@ -415,8 +427,8 @@ fn absent_sweep_inputs_are_published_as_unassessed_with_specific_reasons() {
             );
             let published_explanation = published_section["coverage"]["explanations"]
                 .as_array()
-                .and_then(|explanations| {
-                    explanations
+                .and_then(|item_explanations| {
+                    item_explanations
                         .iter()
                         .find(|item| item["scope"]["operation"] == operation)
                 })
@@ -425,7 +437,9 @@ fn absent_sweep_inputs_are_published_as_unassessed_with_specific_reasons() {
                 .as_array()
                 .expect("explanation bytes")
                 .iter()
-                .map(|byte| byte.as_u64().expect("byte") as u8)
+                .map(|byte| {
+                    u8::try_from(byte.as_u64().expect("byte")).expect("fixture byte fits in u8")
+                })
                 .collect::<Vec<_>>();
             let reason = std::str::from_utf8(&reason_bytes).expect("UTF-8 explanation");
             assert!(reason.starts_with("NotAssessed:"));

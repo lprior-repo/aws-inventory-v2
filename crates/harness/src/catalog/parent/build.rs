@@ -240,13 +240,12 @@ fn validate_required_context(
     let alternatives: Vec<Vec<String>> = listing
         .get("oneOf")
         .and_then(Value::as_array)
-        .map(|parts| {
+        .map_or_else(Default::default, |parts| {
             parts
                 .iter()
                 .map(|part| required_list(part.get("required")))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let expected = vec![target.to_string()];
     if required != expected && !alternatives.contains(&expected) {
         return Err(HarnessError::invalid(format!(

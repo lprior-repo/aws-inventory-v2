@@ -33,9 +33,11 @@ impl Fixture {
         database: &TestDatabase,
     ) -> SuiteResult<Self> {
         let config = match case {
-            Case::Write(case) => PgWriteConfig::new(u32::from(case.pool))?.with_copy_min_rows(
-                NonZeroUsize::new(usize::from(case.copy_min_rows)).ok_or("zero COPY threshold")?,
-            ),
+            Case::Write(write_case) => PgWriteConfig::new(u32::from(write_case.pool))?
+                .with_copy_min_rows(
+                    NonZeroUsize::new(usize::from(write_case.copy_min_rows))
+                        .ok_or("zero COPY threshold")?,
+                ),
             _ => PgWriteConfig::default(),
         };
         let url = DatabaseUrl::parse(database.url())?;
@@ -91,7 +93,7 @@ impl Fixture {
                 let cleanup = fixture.close().await;
                 match cleanup {
                     Ok(()) => Err(error),
-                    Err(cleanup) => Err(format!("{error}; {cleanup}").into()),
+                    Err(failed_cleanup) => Err(format!("{error}; {failed_cleanup}").into()),
                 }
             }
         }
@@ -178,10 +180,10 @@ async fn disable_fixture_autovacuum(pool: &PgPool, catalog: &RuntimeCatalog<'_>)
         .table()
         .as_str();
     for name in ["resources", "tags", "resource_scopes", table] {
-        let name = inventory_core::inventory::SqlName::parse(name)?;
+        let parsed_name = inventory_core::inventory::SqlName::parse(name)?;
         let sql = format!(
             "ALTER TABLE inventory.\"{}\" SET (autovacuum_enabled=false)",
-            name.as_str()
+            parsed_name.as_str()
         );
         sqlx::query(AssertSqlSafe(sql)).execute(pool).await?;
     }

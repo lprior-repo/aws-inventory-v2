@@ -90,17 +90,17 @@ fn evidence_line(index: usize, finding: &Finding) -> String {
 }
 
 fn page_text_rows(stream: &[u8]) -> Result<Vec<(String, bool)>, Box<dyn Error>> {
-    let stream = std::str::from_utf8(stream)?;
+    let resolved_stream = std::str::from_utf8(stream)?;
     let mut rows = Vec::new();
-    for operator in stream.split(" Tj\n") {
+    for operator in resolved_stream.split(" Tj\n") {
         let Some(text_start) = operator.rfind("\n(") else {
             continue;
         };
-        let text_start = text_start
+        let inner_text_start = text_start
             .checked_add(2)
             .ok_or("PDF text offset overflow")?;
         let text = operator
-            .get(text_start..)
+            .get(inner_text_start..)
             .ok_or("PDF text operand missing")?
             .strip_suffix(')')
             .ok_or("PDF text operand terminator missing")?;
@@ -366,12 +366,12 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
             .get(media_start..media_end)
             .ok_or("MediaBox dimensions missing")?,
     )?;
-    let mut dimensions = dimensions.split_whitespace();
-    let width = dimensions
+    let mut inner_dimensions = dimensions.split_whitespace();
+    let width = inner_dimensions
         .next()
         .ok_or("MediaBox width missing")?
         .parse::<usize>()?;
-    let height = dimensions
+    let height = inner_dimensions
         .next()
         .ok_or("MediaBox height missing")?
         .parse::<usize>()?;
@@ -455,15 +455,15 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
         baselines.last().is_some_and(|baseline| *baseline >= 16),
         "last text baseline falls below the bounded page area",
     )?;
-    let text_rows: Vec<&str> = stream
+    let next_text_rows: Vec<&str> = stream
         .split(" Tj\n")
         .filter(|row| row.contains(" Tm"))
         .collect();
     ensure(
-        baselines.len() == text_rows.len(),
+        baselines.len() == next_text_rows.len(),
         "each visible text row must have an explicit page position",
     )?;
-    for row in text_rows {
+    for row in next_text_rows {
         let text_start = row.rfind('(').ok_or("PDF text string missing")?;
         let visible_text = row
             .get(text_start + 1..)

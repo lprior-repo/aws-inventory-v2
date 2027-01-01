@@ -594,8 +594,8 @@ fn intermediate_missing_direct_observation_blocks_directory_assignment_and_recov
         ),
     ))?;
     ensure!(
-        matches!(recovered, InheritanceOutcome::InheritedServiceOwner { owner, .. }
-        if owner.as_str() == "team-blue")
+        matches!(recovered, InheritanceOutcome::InheritedServiceOwner { owner: next_owner, .. }
+        if next_owner.as_str() == "team-blue")
     );
     Ok(())
 }

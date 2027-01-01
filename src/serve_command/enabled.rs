@@ -80,8 +80,8 @@ async fn serve_store(
     };
 
     let result = serve(&env, interval, env.profiles.len()).await;
-    let result = result.map_err(|error| anyhow::anyhow!("cadence scheduler failed: {error}"));
-    match result {
+    let outcome = result.map_err(|error| anyhow::anyhow!("cadence scheduler failed: {error}"));
+    match outcome {
         Ok(report) => {
             info!(
                 passes = report.passes,
@@ -112,10 +112,13 @@ fn exit_code(interrupted: u64, failed: u64) -> ExitCode {
 
 fn profile_names(selected: Option<&str>) -> Vec<&str> {
     let mut names = Vec::new();
-    for name in selected.map_or("default", |names| names).split(',') {
-        let name = name.trim();
-        if !name.is_empty() && !names.contains(&name) {
-            names.push(name);
+    for name in selected
+        .map_or("default", |item_names| item_names)
+        .split(',')
+    {
+        let trimmed_name = name.trim();
+        if !trimmed_name.is_empty() && !names.contains(&trimmed_name) {
+            names.push(trimmed_name);
         }
     }
     names

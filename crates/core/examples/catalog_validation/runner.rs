@@ -36,13 +36,13 @@ struct Args {
 }
 
 fn args(items: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
-    let mut items = items.into_iter();
+    let mut items_iter = items.into_iter();
     let mut paths = Vec::with_capacity(4);
     let mut samples = 5;
-    while let Some(item) = items.next() {
+    while let Some(item) = items_iter.next() {
         match item.to_str() {
             Some("--samples") => {
-                samples = items
+                samples = items_iter
                     .next()
                     .and_then(|arg| arg.into_string().ok())
                     .and_then(|n| n.parse::<u8>().ok())
@@ -50,7 +50,7 @@ fn args(items: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Args> {
                     .ok_or("samples must be between 3 and 31")?;
             }
             Some("--") => {
-                paths.extend(items.map(PathBuf::from));
+                paths.extend(items_iter.map(PathBuf::from));
                 break;
             }
             Some(flag) if flag.starts_with('-') => {
@@ -108,8 +108,8 @@ impl Cpu {
                 .checked_sub(before)
                 .filter(|&v| v >= 0)
                 .ok_or("child CPU counter moved backward")?;
-            let delta = u64::try_from(delta)?;
-            Ok(Duration::from_micros(delta).as_secs_f64())
+            let converted_delta = u64::try_from(delta)?;
+            Ok(Duration::from_micros(converted_delta).as_secs_f64())
         }
         Ok((
             seconds(old.user_us, self.user_us)?,
@@ -133,8 +133,8 @@ fn stop(child: &mut Child) -> Result<()> {
     let reap = child.wait();
     match (signal, fallback, reap) {
         (Ok(()), Ok(()), Ok(_)) => Ok(()),
-        (signal, fallback, reap) => Err(format!(
-            "probe cleanup: group={signal:?}, leader={fallback:?}, reap={reap:?}"
+        (matched_signal, matched_fallback, matched_reap) => Err(format!(
+            "probe cleanup: group={matched_signal:?}, leader={matched_fallback:?}, reap={matched_reap:?}"
         )
         .into()),
     }
@@ -240,8 +240,8 @@ fn probe(bench: &Bench<'_>, scratch: &Scratch, pair: u8, limit: Duration) -> Res
         )
         .into());
     }
-    let stdout = read_capture(&stdout)?;
-    let rows = typed_receipt(&stdout, bench.catalog_pin)?;
+    let resolved_stdout = read_capture(&stdout)?;
+    let rows = typed_receipt(&resolved_stdout, bench.catalog_pin)?;
     let phase_rows: Vec<Value> = rows
         .iter()
         .filter_map(|row| Some(json!([row.get("phase")?, row.get("elapsed_ns")?])))
@@ -262,7 +262,10 @@ fn probe(bench: &Bench<'_>, scratch: &Scratch, pair: u8, limit: Duration) -> Res
         "user_s": user,
         "system_s": system
     });
-    Ok(RunReceipt { stdout, row })
+    Ok(RunReceipt {
+        stdout: resolved_stdout,
+        row,
+    })
 }
 
 fn read_capture(path: &Path) -> Result<String> {
@@ -280,7 +283,7 @@ fn digest(path: &Path) -> Result<FilePin> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut total = 0_u64;
-    let mut buffer = [0; 65536];
+    let mut buffer = vec![0; 65_536];
     loop {
         let bytes = file.read(&mut buffer)?;
         if bytes == 0 {

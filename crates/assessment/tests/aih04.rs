@@ -46,17 +46,17 @@ impl Fixture {
     }
 
     fn edge(&self, from: usize, to: usize) -> Result<Edge, Box<dyn std::error::Error>> {
-        let from = self
+        let inner_from = self
             .observations
             .get(from)
             .ok_or("source observation index out of range")?;
-        let to = self
+        let inner_to = self
             .observations
             .get(to)
             .ok_or("target observation index out of range")?;
         Ok(Edge {
-            from: from.key().clone(),
-            to: to.key().clone(),
+            from: inner_from.key().clone(),
+            to: inner_to.key().clone(),
             relation: inventory_core::inventory::Relation::parse("attached-to")?,
             source: EdgeSource::Model,
         })
@@ -872,14 +872,14 @@ fn partial_scope_and_edge_evidence_never_confirm_removal() -> TestResult {
     let partial_scope =
         fixture.snapshot(&absent_edges, ScopeOutcome::Partial, Completeness::Complete)?;
     let scope_comparison = fixture.compare(&present, &[], &partial_scope, &[]);
-    let change = only_change(&scope_comparison)?;
-    assert_eq!(change.change, Change::UncertainRemoval(edge));
+    let resolved_change = only_change(&scope_comparison)?;
+    assert_eq!(resolved_change.change, Change::UncertainRemoval(edge));
     assert_eq!(
-        change.evidence.head.edge_completeness,
+        resolved_change.evidence.head.edge_completeness,
         Completeness::Complete
     );
     assert!(
-        change
+        resolved_change
             .evidence
             .head
             .source_scopes
@@ -970,11 +970,11 @@ fn removal_requires_every_selected_source_scope_and_records_each_scope_result() 
     );
 
     let uncertain = fixture.compare(&present, &[], &partial, &[]);
-    let change = only_change(&uncertain)?;
-    assert_eq!(change.change, Change::UncertainRemoval(edge));
-    assert_eq!(change.evidence.head.source_scopes.len(), 2);
+    let resolved_change = only_change(&uncertain)?;
+    assert_eq!(resolved_change.change, Change::UncertainRemoval(edge));
+    assert_eq!(resolved_change.evidence.head.source_scopes.len(), 2);
     assert!(
-        change
+        resolved_change
             .evidence
             .head
             .source_scopes

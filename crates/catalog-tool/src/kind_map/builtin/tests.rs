@@ -20,7 +20,7 @@ fn source_fields(row: &ReviewedRelation) -> Option<&str> {
     match &row.source {
         ReviewedRelationSource::SelectedOutput(ReviewedValuePath::Fields(path))
         | ReviewedRelationSource::Request(ReviewedValuePath::Fields(path)) => Some(path),
-        _ => None,
+        ReviewedRelationSource::SelectedOutput(_) | ReviewedRelationSource::Request(_) => None,
     }
 }
 
@@ -43,9 +43,9 @@ fn scalar_relation_row(row: &ReviewedRelation) -> Result<String, Box<dyn std::er
 }
 
 fn digest(rows: impl Iterator<Item = String>) -> String {
-    let mut rows = rows.collect::<Vec<_>>();
-    rows.sort();
-    Sha256::digest(rows.concat().as_bytes())
+    let mut collected_rows = rows.collect::<Vec<_>>();
+    collected_rows.sort();
+    Sha256::digest(collected_rows.concat().as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()

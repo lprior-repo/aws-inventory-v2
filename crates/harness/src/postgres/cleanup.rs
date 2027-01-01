@@ -27,6 +27,7 @@ impl CleanupFailures {
         self.1.closed().await;
     }
 
+    #[must_use]
     pub fn failures(&self) -> Vec<CleanupFailure> {
         self.lock().clone()
     }

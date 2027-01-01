@@ -50,8 +50,8 @@ fn stored<'a>(kind: &'a str, id: &'a str, record: &'a [u8]) -> Stored<'a> {
 
 fn vpc(is_default: Option<bool>, id: &'static str) -> TestResult<Vec<u8>> {
     let mut fields = vec![("VpcId", Value::Text(id.to_owned()))];
-    if let Some(is_default) = is_default {
-        fields.push(("IsDefault", Value::Bool(is_default)));
+    if let Some(present_is_default) = is_default {
+        fields.push(("IsDefault", Value::Bool(present_is_default)));
     }
     encode_map(fields)
 }
@@ -256,17 +256,20 @@ fn incomplete_same_id_vpc_evidence_blocks_default_exclusion_without_poisoning_ot
         .iter()
         .find(|record| record.id == "vpc-independent")
         .ok_or("missing independent VPC")?;
-    let independent_gateway = report
+    let next_independent_gateway = report
         .records
         .iter()
         .find(|record| record.id == "igw-independent")
         .ok_or("missing independent gateway")?;
     assert_eq!(independent_vpc.disposition, EstateDisposition::Excluded);
     assert_eq!(independent_vpc.reason, EstateReason::DefaultVpc);
-    assert_eq!(independent_gateway.disposition, EstateDisposition::Excluded);
-    assert_eq!(independent_gateway.reason, EstateReason::DefaultVpc);
+    assert_eq!(
+        next_independent_gateway.disposition,
+        EstateDisposition::Excluded
+    );
+    assert_eq!(next_independent_gateway.reason, EstateReason::DefaultVpc);
     assert!(
-        independent_gateway
+        next_independent_gateway
             .evidence
             .sources
             .iter()
@@ -547,8 +550,8 @@ fn role_policy_identity_mismatch_is_not_counted_as_deployed_and_invalid_values_a
         stored("AWS::IAM::Role", "owner-role", &role),
         stored("AWS::IAM::RolePolicy", exact_counterexample, &recovered),
     ];
-    let recovered = classify_estate_report(&recovered_rows, CATALOG)?;
-    assert_eq!(counts(recovered.counts), (2, 2, 0, 0, 0));
+    let resolved_recovered = classify_estate_report(&recovered_rows, CATALOG)?;
+    assert_eq!(counts(resolved_recovered.counts), (2, 2, 0, 0, 0));
 
     let missing_role_policy = encode_map([("$", Value::Text("other".to_owned()))])?;
     let missing_role = classify_estate_report(
@@ -560,13 +563,13 @@ fn role_policy_identity_mismatch_is_not_counted_as_deployed_and_invalid_values_a
         CATALOG,
     )?;
     assert_eq!(counts(missing_role.counts), (1, 0, 0, 1, 0));
-    let policy = missing_role
+    let next_policy = missing_role
         .records
         .first()
         .ok_or("missing role policy classification")?;
-    assert_eq!(policy.reason, EstateReason::MissingRoleEvidence);
-    assert!(policy.evidence.missing);
-    assert!(policy.evidence.sources.is_empty());
+    assert_eq!(next_policy.reason, EstateReason::MissingRoleEvidence);
+    assert!(next_policy.evidence.missing);
+    assert!(next_policy.evidence.sources.is_empty());
     Ok(())
 }
 

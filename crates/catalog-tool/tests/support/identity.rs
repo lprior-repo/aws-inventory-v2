@@ -29,45 +29,8 @@ pub fn compile_fixture(
 ) -> TestResult<Vec<u8>> {
     let root = tempfile::tempdir()?;
     let source = root.path().join("source");
-    let model_dir = source.join("models/things/service/2020-01-01");
-    fs::create_dir_all(&model_dir)?;
-    let target = if scalar { "n#Choice" } else { "n#Thing" };
-    let model = MODEL.replace("ITEM_TARGET", target);
-    let model = if singleton {
-        model.replace(
-            "\"Items\":{\"target\":\"n#Items\"}",
-            "\"Items\":{\"target\":\"n#Thing\"}",
-        )
-    } else {
-        model
-    };
-    fs::write(model_dir.join("model.json"), model)?;
-    let mut plan = overlay::OperationOverlay::default();
-    plan.class = Some(overlay::OverlayClass::Enumerate);
-    plan.scope = Some(overlay::Scope::Region);
-    plan.items = Some(overlay::ItemSelector::parse("Items")?);
-    plan.paginator = Some(overlay::Paginator::None);
-    plan.identity = Some(identity);
-    let mode_path = overlay::MemberPath::new("Mode")?;
-    if let Some(source) = self_binding {
-        plan.bind.insert(
-            mode_path,
-            overlay::Binding::Context {
-                operation: overlay::OperationName::new("ListThings")?,
-                source,
-                path: overlay::MemberPath::new("Mode")?,
-            },
-        );
-    } else {
-        plan.fixed
-            .insert(mode_path, overlay::FixedValue::String(mode.to_owned()));
-    }
-    if let Some(modes) = modes {
-        plan.fixed.insert(
-            overlay::MemberPath::new("Modes")?,
-            overlay::FixedValue::Strings(modes.iter().map(|mode| (*mode).to_owned()).collect()),
-        );
-    }
+    write_model(&source, scalar, singleton)?;
+    let plan = operation_plan(identity, mode, modes, self_binding)?;
     let policies = [overlay::ServiceOverlay::new(
         "things",
         vec![("ListThings", plan)],
@@ -96,6 +59,63 @@ pub fn compile_fixture(
     Ok(runtime_catalog::augment(
         &base, &checked, &kinds, &endpoints,
     )?)
+}
+
+fn write_model(source: &Path, scalar: bool, singleton: bool) -> TestResult {
+    let model_dir = source.join("models/things/service/2020-01-01");
+    fs::create_dir_all(&model_dir)?;
+    let target = if scalar { "n#Choice" } else { "n#Thing" };
+    let model = MODEL.replace("ITEM_TARGET", target);
+    let inner_model = if singleton {
+        model.replace(
+            "\"Items\":{\"target\":\"n#Items\"}",
+            "\"Items\":{\"target\":\"n#Thing\"}",
+        )
+    } else {
+        model
+    };
+    fs::write(model_dir.join("model.json"), inner_model)?;
+    Ok(())
+}
+
+fn operation_plan(
+    identity: overlay::Identity,
+    mode: &str,
+    modes: Option<&[&str]>,
+    self_binding: Option<overlay::ContextSource>,
+) -> TestResult<overlay::OperationOverlay> {
+    let mut plan = overlay::OperationOverlay::default();
+    plan.class = Some(overlay::OverlayClass::Enumerate);
+    plan.scope = Some(overlay::Scope::Region);
+    plan.items = Some(overlay::ItemSelector::parse("Items")?);
+    plan.paginator = Some(overlay::Paginator::None);
+    plan.identity = Some(identity);
+    let mode_path = overlay::MemberPath::new("Mode")?;
+    if let Some(present_source) = self_binding {
+        plan.bind.insert(
+            mode_path,
+            overlay::Binding::Context {
+                operation: overlay::OperationName::new("ListThings")?,
+                source: present_source,
+                path: overlay::MemberPath::new("Mode")?,
+            },
+        );
+    } else {
+        plan.fixed
+            .insert(mode_path, overlay::FixedValue::String(mode.to_owned()));
+    }
+    if let Some(present_modes) = modes {
+        plan.fixed.insert(
+            overlay::MemberPath::new("Modes")?,
+            overlay::FixedValue::Strings(
+                present_modes
+                    .iter()
+                    .map(|item_mode| (*item_mode).to_owned())
+                    .collect(),
+            ),
+        );
+    }
+    Ok(plan)
 }
 
 fn endpoint() -> TestResult<endpoints::VerifiedEndpoint> {

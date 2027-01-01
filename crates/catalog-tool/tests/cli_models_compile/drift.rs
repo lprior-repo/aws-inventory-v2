@@ -19,8 +19,8 @@ fn check_rejects_same_length_one_byte_drift_without_output_or_rewrite() -> TestR
     success(&output);
     *bytes.first_mut().ok_or("generated catalog is empty")? ^= 1;
     fs::write(&path, &bytes)?;
-    let output = compile(source.path(), root.path(), &["--check"])?;
-    unchanged_failure(&output, &path, &bytes)
+    let resolved_output = compile(source.path(), root.path(), &["--check"])?;
+    unchanged_failure(&resolved_output, &path, &bytes)
 }
 
 #[test]

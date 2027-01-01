@@ -605,7 +605,7 @@ proptest! {
             Err(error) => return Err(TestCaseError::fail(format!("valid region fixture failed: {error}"))),
         };
         let other_region = match Region::parse("us-west-2") {
-            Ok(region) => region,
+            Ok(resolved_region) => resolved_region,
             Err(error) => return Err(TestCaseError::fail(format!("valid region fixture failed: {error}"))),
         };
         let stack_results = (0..records).map(|index| {

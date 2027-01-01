@@ -34,30 +34,39 @@ impl ResourceEmissionPlan {
             classification: classification.cloned(),
         }
     }
+    #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
+    #[must_use]
     pub fn kind(&self) -> &Kind {
         &self.kind
     }
+    #[must_use]
     pub fn items(&self) -> &ItemPlan {
         &self.items
     }
+    #[must_use]
     pub fn identity(&self) -> &IdentityPlan {
         &self.identity
     }
+    #[must_use]
     pub fn tags(&self) -> Option<&TagPlan> {
         self.tags.as_ref()
     }
+    #[must_use]
     pub fn hash_exclusions(&self) -> &Exclusions {
         &self.exclusions
     }
+    #[must_use]
     pub fn projection(&self) -> Option<&ResourceProjectionPlan> {
         self.projection.as_ref()
     }
+    #[must_use]
     pub fn classification(&self) -> Option<&KindClassificationPlan> {
         self.classification.as_ref()
     }
+    #[must_use]
     pub fn emits_kind(&self, kind: &Kind) -> bool {
         self.kind() == kind
             || self.classification().is_some_and(|classification| {

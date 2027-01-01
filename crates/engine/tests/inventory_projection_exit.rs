@@ -92,12 +92,12 @@ async fn given_deleted_resource_when_projecting_then_deletion_entry_is_sent() ->
 
         commit_sweep(store, "second-miss", Vec::new(), 301).await?;
 
-        let pending = store.drain_projection(100).await?;
+        let resolved_pending = store.drain_projection(100).await?;
         let deleted_key = key("thing-1")?;
         assert!(
-            matches!(pending.as_slice(), [entry] if entry.key.as_ref() == Some(&deleted_key)
+            matches!(resolved_pending.as_slice(), [entry] if entry.key.as_ref() == Some(&deleted_key)
                 && entry.deleted && !entry.full_rebuild),
-            "expected only a deletion for {deleted_key:?}, got {pending:?}"
+            "expected only a deletion for {deleted_key:?}, got {resolved_pending:?}"
         );
         Ok(())
     })
@@ -167,17 +167,17 @@ async fn failed_batch_commit_replays_all_delivered_nodes_without_duplicates() ->
         let delivered = run_projection(store, &graph, 10).await?;
         assert_eq!(delivered.acknowledged, 2);
         assert_eq!(delivered.pending, 0);
-        let mut actual = graph.node_keys(None, 10).await?;
-        actual.sort_unstable();
-        assert_eq!(actual, expected);
+        let mut resolved_actual = graph.node_keys(None, 10).await?;
+        resolved_actual.sort_unstable();
+        assert_eq!(resolved_actual, expected);
         check_failed_prefix(store, pool, &graph).await
     })
     .await?;
     let scale = FalkorDb::connect(&endpoint, "inventory_isolated_scale")?;
-    let connection = tokio::sync::Mutex::new(connection);
+    let inner_connection = tokio::sync::Mutex::new(connection);
     pages::run(async |store, pool, _| {
-        let mut connection = connection.lock().await;
-        check_isolated_scale(store, pool, &scale, &mut connection).await
+        let mut connection_guard = inner_connection.lock().await;
+        check_isolated_scale(store, pool, &scale, &mut connection_guard).await
     })
     .await
 }
@@ -244,9 +244,9 @@ async fn check_failed_prefix(
     expected.push(second.key.clone().ok_or("missing failed key")?);
     expected.push(third.key.clone().ok_or("missing suffix key")?);
     expected.sort_unstable();
-    let mut actual = graph.node_keys(None, 10).await?;
-    actual.sort_unstable();
-    assert_eq!(actual, expected);
+    let mut resolved_actual = graph.node_keys(None, 10).await?;
+    resolved_actual.sort_unstable();
+    assert_eq!(resolved_actual, expected);
     Ok(())
 }
 
@@ -282,9 +282,9 @@ async fn compare_single_and_grouped_projection_acknowledgements() -> TestResult 
             assert_eq!(store.ack_projection(ack.clone()).await?, 1);
         }
         let singles = start.elapsed();
-        let start = Instant::now();
+        let next_start = Instant::now();
         assert_eq!(store.ack_projection_batch(grouped).await?, 500);
-        let batch = start.elapsed();
+        let batch = next_start.elapsed();
         assert_eq!(store.projection_state().await?.pending, 0);
         eprintln!(
             "PostgreSQL acknowledgements per 500 rows, individual {singles:?}, grouped {batch:?}"
@@ -497,10 +497,10 @@ async fn upgrade_repairs_plausible_overcount_once_without_changing_pending_revis
             .execute(pool).await?;
         let (_, bytes) = registry(1, None)?;
         let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-        let url = DatabaseUrl::parse(url)?;
+        let parsed_url = DatabaseUrl::parse(url)?;
         let (first, second) = tokio::try_join!(
-            PgStore::open(&url, PgWriteConfig::default(), &catalog),
-            PgStore::open(&url, PgWriteConfig::default(), &catalog)
+            PgStore::open(&parsed_url, PgWriteConfig::default(), &catalog),
+            PgStore::open(&parsed_url, PgWriteConfig::default(), &catalog)
         )?;
         check_backlog(&first, pool, 1).await?;
         let versions: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.metadata WHERE key='projection_batch_accounting' AND value=convert_to('1','UTF8')").fetch_one(pool).await?;

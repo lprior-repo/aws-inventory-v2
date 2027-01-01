@@ -85,18 +85,22 @@ impl<'a> ValidatedSnapshot<'a> {
         Ok(Self { directory, stream })
     }
 
+    #[must_use]
     pub fn directory(&self) -> &'a SectionDirectory {
         self.directory
     }
 
+    #[must_use]
     pub fn bytes(&self) -> &'a [u8] {
         self.stream
     }
 
+    #[must_use]
     pub fn required_bitmap(&self) -> u8 {
         self.directory.required_bitmap()
     }
 
+    #[must_use]
     pub fn section(&self, kind: SectionKind) -> Option<VerifiedSection<'a>> {
         find_section(self.directory, self.stream, kind)
     }

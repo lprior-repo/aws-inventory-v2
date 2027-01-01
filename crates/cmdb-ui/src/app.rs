@@ -292,11 +292,11 @@ impl App {
 
     fn paint_scene_accent(&self, cx: &mut Cx, emphasis: f64) {
         let mut line = self.ui.view(cx, ids!(scene_motion));
-        let emphasis = crate::dag::view::f32_of(emphasis);
+        let inner_emphasis = crate::dag::view::f32_of(emphasis);
         let color = vec4(
-            0.14 + 0.25 * emphasis,
-            0.19 + 0.59 * emphasis,
-            0.27 + 0.73 * emphasis,
+            0.14 + 0.25 * inner_emphasis,
+            0.19 + 0.59 * inner_emphasis,
+            0.27 + 0.73 * inner_emphasis,
             1.0,
         );
         script_apply_eval!(cx, line, {draw_bg +: {color: #(color)}});
@@ -343,7 +343,7 @@ impl App {
             let overlay = if portable {
                 None
             } else {
-                self.topology_graph().map(|graph| {
+                self.topology_graph().map(|item_graph| {
                     let label = match (
                         crate::data::deployed_only(),
                         self.topology_impact.graph().is_some(),
@@ -353,12 +353,12 @@ impl App {
                         (false, true) => "PostgreSQL · incoming reachability evidence",
                         (false, false) => "PostgreSQL · directed path evidence",
                     };
-                    (graph, label)
+                    (item_graph, label)
                 })
             };
             let explored = match (&drawn, overlay.is_none()) {
-                (Some((graph, marks)), true) => Some(crate::graph_view::Explored {
-                    graph,
+                (Some((matched_graph, marks)), true) => Some(crate::graph_view::Explored {
+                    graph: matched_graph,
                     error: self
                         .expansion_error
                         .as_ref()
@@ -680,12 +680,12 @@ impl App {
         }
         self.sync_inventory_panels(cx);
         match error {
-            Some(error) => {
-                self.fail_deployed_snapshot(cx, &error);
+            Some(present_error) => {
+                self.fail_deployed_snapshot(cx, &present_error);
                 self.apply_graph_event(
                     cx,
                     crate::data::Graph::default(),
-                    Some(format!("database unavailable · {error}")),
+                    Some(format!("database unavailable · {present_error}")),
                 );
             }
             None => {
@@ -823,8 +823,8 @@ impl App {
         if let Some(request) = tip {
             self.apply_tip(cx, request);
         }
-        if let Some(row) = row {
-            self.request_selection(cx, row);
+        if let Some(present_row) = row {
+            self.request_selection(cx, present_row);
         }
     }
 

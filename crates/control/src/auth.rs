@@ -23,6 +23,7 @@ impl fmt::Debug for AuthToken {
 }
 
 impl AuthToken {
+    #[must_use]
     pub fn generate() -> Self {
         let mut token = [0_u8; 32];
         for (out, value) in token.iter_mut().zip(
@@ -37,14 +38,17 @@ impl AuthToken {
     }
 
     pub fn parse(value: &str) -> Result<Self> {
-        let value = value.strip_suffix('\n').unwrap_or(value);
-        if value.len() != 64 {
+        let inner_value = value.strip_suffix('\n').unwrap_or(value);
+        if inner_value.len() != 64 {
             return Err(Error::Invalid(
                 "control token must be 64 lowercase hexadecimal characters",
             ));
         }
         let mut token = [0_u8; 32];
-        for (out, [high, low]) in token.iter_mut().zip(value.as_bytes().as_chunks::<2>().0) {
+        for (out, [high, low]) in token
+            .iter_mut()
+            .zip(inner_value.as_bytes().as_chunks::<2>().0)
+        {
             *out = nibble(*high)?
                 .checked_mul(16)
                 .and_then(|v| v.checked_add(nibble(*low).ok()?))
@@ -123,7 +127,7 @@ impl AuthToken {
             let parent = path
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
+                .unwrap_or_else(|| Path::new("."));
             sync_parent(parent)
         })();
         if let Err(error) = written {

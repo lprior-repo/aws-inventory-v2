@@ -15,7 +15,7 @@ fn indices(selected: &[bool]) -> Vec<usize> {
     selected
         .iter()
         .enumerate()
-        .filter_map(|(index, selected)| selected.then_some(index))
+        .filter_map(|(index, item_selected)| item_selected.then_some(index))
         .collect()
 }
 

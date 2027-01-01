@@ -54,10 +54,11 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             catalog: scenario_catalog,
         } = self;
         drop(store);
-        let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
+        let resolved_store =
+            crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
         Ok(Self {
             database,
-            store,
+            store: resolved_store,
             sweep,
             account,
             home,
@@ -82,7 +83,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 .bind(kind)
                 .fetch_all(&reader)
                 .await?;
-        let mut expected: Vec<_> = expected
+        let mut inner_expected: Vec<_> = expected
             .into_iter()
             .map(|id| {
                 (
@@ -93,8 +94,8 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 )
             })
             .collect();
-        expected.sort();
-        assert_eq!(actual, expected, "{kind} canonical ResourceKeys");
+        inner_expected.sort();
+        assert_eq!(actual, inner_expected, "{kind} canonical ResourceKeys");
         Ok(())
     }
 
@@ -122,7 +123,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             from_region,
             expected
                 .into_iter()
-                .map(|(from, kind, to)| (from, to_region.to_owned(), kind, to))
+                .map(|(from, item_kind, to)| (from, to_region.to_owned(), item_kind, to))
                 .collect(),
         )
         .await
@@ -151,7 +152,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         let mut actual: Vec<EdgeRow> =
             sqlx::query_as("SELECT from_account,from_region,from_kind,from_id,to_account,to_region,to_kind,to_id,relation,source FROM inventory.edges WHERE from_kind=$1 AND relation=$2")
                 .bind(kind).bind(relation).fetch_all(&reader).await?;
-        let mut expected: Vec<_> = expected
+        let mut inner_expected: Vec<_> = expected
             .into_iter()
             .map(|(from, to_region, to_kind, to)| {
                 (
@@ -169,8 +170,11 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
             })
             .collect();
         actual.sort();
-        expected.sort();
-        assert_eq!(actual, expected, "{kind} {relation} resolved DAG edges");
+        inner_expected.sort();
+        assert_eq!(
+            actual, inner_expected,
+            "{kind} {relation} resolved DAG edges"
+        );
         Ok(())
     }
 }

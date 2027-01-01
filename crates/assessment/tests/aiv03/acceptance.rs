@@ -49,12 +49,12 @@ fn single_region_is_exact_and_does_not_create_other_regions()
     assert_eq!(presentation.coverage(), SnapshotCoverage::Complete);
     let identities = presentation
         .nodes()
-        .map(|node| {
+        .map(|item_node| {
             (
-                node.resource().account.as_str(),
-                node.region().as_str(),
-                node.resource().kind.as_str(),
-                node.resource().id.as_str(),
+                item_node.resource().account.as_str(),
+                item_node.region().as_str(),
+                item_node.resource().kind.as_str(),
+                item_node.resource().id.as_str(),
             )
         })
         .collect::<Vec<_>>();
@@ -82,7 +82,9 @@ fn same_region_relationship_preserves_identity_and_topology()
         edge.from().resource_key()?,
         match edge.claimed_resolution() {
             Resolution::Resolved(endpoint) => endpoint.resource_key()?,
-            _ => return Err("same-region evidence lost its resolved target".into()),
+            Resolution::Ambiguous(_) | Resolution::Unresolved => {
+                return Err("same-region evidence lost its resolved target".into());
+            }
         },
     ];
     let edges = [edge];
@@ -97,22 +99,22 @@ fn same_region_relationship_preserves_identity_and_topology()
     assert_eq!(presentation.nodes().count(), 2);
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     let to = endpoint("123456789012", "us-west-2", "aws::ec2::volume", "target")?;
-    let [edge] = presentation
+    let [next_edge] = presentation
         .edges()
         .collect::<Vec<_>>()
         .try_into()
         .map_err(|_| "same-region relationship was dropped")?;
-    assert_eq!(edge.topology(), EdgeTopology::SameRegion);
+    assert_eq!(next_edge.topology(), EdgeTopology::SameRegion);
     assert_eq!(
-        edge.resolution_status(),
+        next_edge.resolution_status(),
         inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
     );
-    assert_eq!(edge.relationship().from(), from);
+    assert_eq!(next_edge.relationship().from(), from);
     assert_eq!(
-        edge.relationship().claimed_resolution(),
+        next_edge.relationship().claimed_resolution(),
         &Resolution::Resolved(to)
     );
-    assert!(edge.relationship().edge().is_some());
+    assert!(next_edge.relationship().edge().is_some());
     Ok(())
 }
 

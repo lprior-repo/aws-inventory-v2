@@ -38,8 +38,8 @@ impl Grid {
                     height,
                     gap,
                 };
-                let (width, height) = grid.size();
-                Some((grid, ViewTransform::fit_scale(rect, width, height)?))
+                let (width, next_height) = grid.size();
+                Some((grid, ViewTransform::fit_scale(rect, width, next_height)?))
             })
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
     }
@@ -62,6 +62,7 @@ impl DagLayout {
         Self::place_grid(graph, grid)
     }
 
+    #[must_use]
     pub fn grid(graph: &DagGraph) -> Self {
         let nodes = graph.nodes().len().min(MAX_LAYOUT_NODES);
         let columns = nodes.div_ceil(GRID_MAX_ROWS).max(1);
@@ -155,7 +156,7 @@ impl DagLayout {
         }
         let kept = vec![true; graph.edges().len()];
         let (edges, dropped_edges) = collect_edges(graph, node_count, &kept);
-        let (width, height) = grid.size();
+        let (width, next_height) = grid.size();
         Self {
             rects,
             edges,
@@ -166,7 +167,7 @@ impl DagLayout {
             dropped_nodes,
             dropped_edges,
             width,
-            height,
+            height: next_height,
         }
     }
 }

@@ -104,6 +104,7 @@ pub struct ContextOptions {
 pub struct StatisticsHandle(SharedStatistics);
 
 impl StatisticsHandle {
+    #[must_use]
     pub fn snapshot(&self) -> Statistics {
         self.0.snapshot()
     }
@@ -115,6 +116,7 @@ impl StatisticsHandle {
         self.0.latency().register_services(services);
     }
 
+    #[must_use]
     pub fn successful_api_latency(&self) -> crate::ApiLatencySummary {
         self.0.latency().summary()
     }
@@ -216,36 +218,44 @@ impl Context {
         })
     }
 
+    #[must_use]
     pub fn sdk_config(&self) -> &SdkConfig {
         &self.sdk_config
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.region
     }
 
+    #[must_use]
     pub fn endpoint_url(&self) -> Option<&str> {
         self.scoped_endpoint_url
             .as_deref()
             .or(self.base_endpoint_url.as_deref())
     }
 
+    #[must_use]
     pub fn timeout(&self) -> Duration {
         self.shared.timeout
     }
 
-    pub fn max_body_bytes(&self) -> usize {
+    #[must_use]
+    pub const fn max_body_bytes(&self) -> usize {
         self.max_body_bytes
     }
 
+    #[must_use]
     pub fn cancellation(&self) -> &CancellationToken {
         &self.shared.cancellation
     }
 
+    #[must_use]
     pub fn signing_clock(&self) -> ClockOffset {
         self.shared.clock.offset()
     }
 
+    #[must_use]
     pub fn with_exclusions(&self, exclusions: MemberExclusions) -> Self {
         Self {
             exclusions,
@@ -253,14 +263,17 @@ impl Context {
         }
     }
 
-    pub fn exclusions(&self) -> MemberExclusions {
+    #[must_use]
+    pub const fn exclusions(&self) -> MemberExclusions {
         self.exclusions
     }
 
+    #[must_use]
     pub fn credentials_provider(&self) -> SharedCredentialsProvider {
         self.credentials_provider.clone()
     }
 
+    #[must_use]
     pub fn signing_region(&self) -> &Region {
         &self.region
     }
@@ -272,8 +285,8 @@ impl Context {
         exclusions: MemberExclusions,
         max_body_bytes: usize,
     ) -> Result<Self, ApiError> {
-        let region = region.as_ref();
-        let regional = self.shared.regional_call_scopes.get(region);
+        let region_ref = region.as_ref();
+        let regional = self.shared.regional_call_scopes.get(region_ref);
         if self.requires_regional_scope() && regional.is_none() {
             return Err(ApiError::InvalidConfig(
                 "no regional SDK context for signing region".into(),
@@ -281,7 +294,7 @@ impl Context {
         }
         let regional_endpoint = regional.map_or(endpoint_url, |scope| scope.endpoint_url.as_str());
         self.with_call_scope_credentials(
-            region,
+            region_ref,
             regional_endpoint,
             exclusions,
             max_body_bytes,
@@ -305,6 +318,7 @@ impl Context {
             })
     }
 
+    #[must_use]
     pub fn regional_endpoint(&self, region: &str) -> Option<&str> {
         self.shared
             .regional_call_scopes
@@ -312,10 +326,12 @@ impl Context {
             .map(|scope| scope.endpoint_url.as_str())
     }
 
+    #[must_use]
     pub fn requires_regional_scope(&self) -> bool {
         !self.shared.regional_call_scopes.is_empty()
     }
 
+    #[must_use]
     pub fn for_signing_region(&self, region: &str) -> Option<&RegionalCallScope> {
         self.shared.regional_call_scopes.get(region)
     }
@@ -327,11 +343,11 @@ impl Context {
         exclusions: MemberExclusions,
         max_body_bytes: usize,
     ) -> Result<Self, ApiError> {
-        let region = region.as_ref();
+        let region_ref = region.as_ref();
         let scope = self
             .shared
             .regional_call_scopes
-            .get(region)
+            .get(region_ref)
             .ok_or_else(|| {
                 ApiError::InvalidConfig("no regional SDK context for signing region".into())
             })?;
@@ -341,7 +357,7 @@ impl Context {
             ));
         }
         self.with_call_scope_credentials(
-            region,
+            region_ref,
             &scope.endpoint_url,
             exclusions,
             max_body_bytes,
@@ -357,14 +373,16 @@ impl Context {
         max_body_bytes: usize,
         credentials_provider: SharedCredentialsProvider,
     ) -> Result<Self, ApiError> {
-        let region = region.as_ref();
-        if self.requires_regional_scope() && self.regional_endpoint(region) != Some(endpoint_url) {
+        let region_ref = region.as_ref();
+        if self.requires_regional_scope()
+            && self.regional_endpoint(region_ref) != Some(endpoint_url)
+        {
             return Err(ApiError::InvalidConfig(
                 "regional SDK endpoint does not match signing region".into(),
             ));
         }
         self.with_call_scope_credentials(
-            region,
+            region_ref,
             endpoint_url,
             exclusions,
             max_body_bytes,
@@ -388,7 +406,7 @@ impl Context {
         let scope =
             self.scoped_config(region, endpoint_url, max_body_bytes, credentials_provider)?;
         Ok(Self {
-            shared: self.shared.clone(),
+            shared: Arc::clone(&self.shared),
             credentials_provider: scope.credentials_provider,
             sdk_config: scope.config,
             connector: scope.connector,
@@ -401,6 +419,7 @@ impl Context {
         })
     }
 
+    #[must_use]
     pub fn with_timing_scope(&self, service: &str, region: &str) -> Self {
         let metric_scope = self.shared.stats.metric_scope(service, region);
         Self {
@@ -449,11 +468,11 @@ impl Context {
         if let Some(configured) = cell.get() {
             return Ok(CallScope::new(configured, endpoint, scope_credentials));
         }
-        let region = Region::new(region.to_owned());
+        let owned_region = Region::new(region.to_owned());
         let regional = self
             .sdk_config
             .to_builder()
-            .region(region.clone())
+            .region(owned_region.clone())
             .use_fips(false)
             .use_dual_stack(false)
             .build();
@@ -465,7 +484,7 @@ impl Context {
         );
         let connector = send::connector(&config)?;
         let configured = cell.get_or_init(|| Regional {
-            region: Arc::new(region),
+            region: Arc::new(owned_region),
             config: Arc::new(config),
             connector,
         });
@@ -480,25 +499,25 @@ impl Context {
         credentials_provider: SharedCredentialsProvider,
     ) -> Result<CallScope, ApiError> {
         let endpoint = Arc::<str>::from(endpoint_url);
-        let region = Region::new(region.to_owned());
+        let owned_region = Region::new(region.to_owned());
         let config = self
             .sdk_config
             .to_builder()
-            .region(region.clone())
+            .region(owned_region.clone())
             .credentials_provider(credentials_provider.clone())
             .use_fips(false)
             .use_dual_stack(false)
             .build();
-        let config = configure_transport(
+        let inner_config = configure_transport(
             &config,
             self.shared.base_http_client.clone(),
             max_body_bytes,
             self.shared.stats.clone(),
         );
-        let connector = send::connector(&config)?;
+        let connector = send::connector(&inner_config)?;
         let configured = Regional {
-            region: Arc::new(region),
-            config: Arc::new(config),
+            region: Arc::new(owned_region),
+            config: Arc::new(inner_config),
             connector,
         };
         Ok(CallScope::new(&configured, endpoint, credentials_provider))
@@ -518,11 +537,11 @@ impl Context {
         );
         let connector = send::connector(&sdk_config)?;
         Ok(Self {
-            shared: self.shared.clone(),
+            shared: Arc::clone(&self.shared),
             credentials_provider: self.credentials_provider.clone(),
             sdk_config: Arc::new(sdk_config),
             connector,
-            region: self.region.clone(),
+            region: Arc::clone(&self.region),
             base_endpoint_url: self.base_endpoint_url.clone(),
             scoped_endpoint_url: self.scoped_endpoint_url.clone(),
             max_body_bytes,
@@ -531,6 +550,7 @@ impl Context {
         })
     }
 
+    #[must_use]
     pub fn statistics(&self) -> Statistics {
         self.shared.stats.snapshot()
     }
@@ -546,6 +566,7 @@ impl Context {
         self.shared.stats.latency().record(service, elapsed);
     }
 
+    #[must_use]
     pub fn successful_api_latency(&self) -> crate::ApiLatencySummary {
         self.shared.stats.latency().summary()
     }

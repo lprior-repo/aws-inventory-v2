@@ -19,6 +19,7 @@ pub enum PolicyId {
 }
 
 impl PolicyId {
+    #[must_use]
     pub const fn check(self) -> CheckId {
         match self {
             Self::IdleOpenSearchDomain => CheckId::IdleOpenSearchDomain,
@@ -26,10 +27,12 @@ impl PolicyId {
         }
     }
 
+    #[must_use]
     pub const fn specification(self) -> super::PolicySpecification {
         super::policy_specification(self.check())
     }
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         self.check().as_str()
     }
@@ -120,6 +123,7 @@ fn evidence_scope(observation: ScopedEvidence) -> EvidenceScope {
     }
 }
 
+#[must_use]
 pub fn resolve_price(
     policy: PolicyId,
     observation: ScopedEvidence,
@@ -151,10 +155,10 @@ pub fn resolve_policy_quote(
     let quote_usage_unit = specification.quote_usage_unit;
     let rate_unit = specification.rate_unit;
     let service_code = specification.price_service.code();
-    let Some(subject) = subject.filter(|subject| *subject > 0) else {
+    let Some(present_subject) = subject.filter(|present_subject_2| *present_subject_2 > 0) else {
         return Err(QuoteFailure::ScopeMismatch);
     };
-    let Some(dependency) = dependency.filter(|scope| {
+    let Some(present_dependency) = dependency.filter(|scope| {
         scope.account_id > 0
             && query.partition == index.partition()
             && query.region == index.region()
@@ -190,8 +194,8 @@ pub fn resolve_policy_quote(
         return Err(QuoteFailure::InvalidDate);
     }
     let rate = scoped_rate_from_quote_amount(
-        dependency,
-        subject,
+        present_dependency,
+        present_subject,
         rate_unit,
         quote_usage_unit,
         scaled_quantity,
@@ -208,6 +212,7 @@ pub fn resolve_policy_quote(
     })
 }
 
+#[must_use]
 pub fn evaluate_with_quote(
     policy: PolicyId,
     mut observation: ScopedEvidence,
@@ -238,6 +243,7 @@ pub fn evaluate_with_quote(
     }
 }
 
+#[must_use]
 pub fn evaluate(
     policy: PolicyId,
     observation: ScopedEvidence,
@@ -254,6 +260,7 @@ pub fn evaluate(
     }
 }
 
+#[must_use]
 pub fn evaluate_batch(
     policy: PolicyId,
     observations: &[ScopedEvidence],
@@ -282,6 +289,7 @@ pub fn evaluate_batch(
     results
 }
 
+#[must_use]
 pub fn evaluate_observations(
     policy: PolicyId,
     observations: &[ScopedEvidence],
@@ -326,6 +334,7 @@ pub fn evaluate_observations(
     }
 }
 
+#[must_use]
 pub fn evaluate_report(
     policy: PolicyId,
     requests: &[QuoteRequest<'_>],
@@ -377,8 +386,8 @@ fn append_report_entry<'a>(
         return;
     }
     let evaluated = evaluate();
-    if let Some(identity) = identity {
-        positions.insert(identity, seen.len());
+    if let Some(present_identity) = identity {
+        positions.insert(present_identity, seen.len());
     }
     seen.push((observation, query, false));
     entries.push(ReportEntry {
@@ -421,6 +430,7 @@ fn report_identity(observation: ScopedEvidence) -> Option<IdentityKey> {
     })
 }
 
+#[must_use]
 pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
     MoneyThreshold {
         amount_micros,
@@ -428,6 +438,7 @@ pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
     }
 }
 
+#[must_use]
 pub const fn scoped_rate(
     dependency: DependencyScope,
     subject: u64,
@@ -443,6 +454,7 @@ pub const fn scoped_rate(
     }
 }
 
+#[must_use]
 pub const fn dependency(account_id: u64, region: Region) -> DependencyScope {
     DependencyScope { account_id, region }
 }
@@ -858,10 +870,10 @@ mod tests {
                 }}
             }}}}
         }));
-        let inexact_bytes = test_result(inexact_bytes, "fixture JSON serializes")?;
+        let resolved_inexact_bytes = test_result(inexact_bytes, "fixture JSON serializes")?;
         let region = test_result(PriceRegion::parse("us-east-1"), "region")?;
         let inexact_index = test_result(
-            ingest_offer_file(Partition::Aws, region, &inexact_bytes),
+            ingest_offer_file(Partition::Aws, region, &resolved_inexact_bytes),
             "inexact decimal remains valid at price scale",
         )?;
         let inexact = quote_evaluation(
@@ -899,14 +911,14 @@ mod tests {
                     PolicyId::IdleOpenSearchDomain => (58_400_000i128, 5i128),
                     PolicyId::UnusedEfsThroughput => (3_000_000i128, 64i128),
                 };
-                let unused = unused.min(deployed);
-                observation.evidence.measurement.unused_quantity = Some(unused);
+                let inner_unused = unused.min(deployed);
+                observation.evidence.measurement.unused_quantity = Some(inner_unused);
                 let threshold = usd_threshold(threshold_micros);
                 let report = report_for_deployed_case(policy, observation, threshold, &index)
                     .map_err(|error| {
                         proptest::test_runner::TestCaseError::fail(error.to_string())
                     })?;
-                let actual_cost = unused.checked_mul(unit_rate).ok_or_else(|| {
+                let actual_cost = inner_unused.checked_mul(unit_rate).ok_or_else(|| {
                     proptest::test_runner::TestCaseError::fail(
                         "bounded monthly-cost oracle overflowed",
                     )
@@ -1257,7 +1269,7 @@ mod tests {
                 );
             }
 
-            let conflicting_observation = ScopedEvidence {
+            let next_conflicting_observation = ScopedEvidence {
                 evidence: ResourceEvidence {
                     measurement: Measurement {
                         unused_quantity: Some(3),
@@ -1268,7 +1280,7 @@ mod tests {
                 ..observation
             };
             let conflict_request = QuoteRequest {
-                observation: conflicting_observation,
+                observation: next_conflicting_observation,
                 ..request
             };
             let conflict_report =
@@ -1705,20 +1717,20 @@ mod tests {
 
             let mut conflicting = observation;
             conflicting.evidence.measurement.unused_quantity = Some(3);
-            let results = evaluate_batch(policy, &[observation, conflicting], threshold);
-            assert_eq!(results.len(), 1);
+            let next_results = evaluate_batch(policy, &[observation, conflicting], threshold);
+            assert_eq!(next_results.len(), 1);
             assert_eq!(
-                results.first().map(|result| result.policy_id),
+                next_results.first().map(|result| result.policy_id),
                 Some(policy.as_str())
             );
             assert_eq!(
-                results.first().map(|result| result.classification),
+                next_results.first().map(|result| result.classification),
                 Some(Classification::NotAssessed(
                     NotAssessedReason::ConflictingEvidence
                 ))
             );
             assert_eq!(
-                results.first().map(|result| result.guidance),
+                next_results.first().map(|result| result.guidance),
                 Some(Guidance::NotRecommended)
             );
             let recovered = evaluate_batch(policy, &[observation], threshold);

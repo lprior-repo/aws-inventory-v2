@@ -24,7 +24,7 @@ fn empty_valid(
     match node {
         Value::Bool(value) => return Ok(*value),
         Value::Object(_) => {}
-        _ => return Ok(true),
+        Value::Null | Value::Number(_) | Value::String(_) | Value::Array(_) => return Ok(true),
     }
     if let Some(reference) = node.get("$ref").and_then(Value::as_str) {
         return resolve(reference, root)
@@ -61,7 +61,7 @@ fn accepts_object(declared: &Value) -> bool {
     match declared {
         Value::String(value) => value == "object",
         Value::Array(values) => values.iter().any(|value| value.as_str() == Some("object")),
-        _ => true,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => true,
     }
 }
 

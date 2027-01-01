@@ -19,7 +19,7 @@ pub(super) async fn maintain(
     let cadence = cadence(lease_ms)?;
     let first_tick = tokio::time::Instant::now()
         .checked_add(cadence)
-        .ok_or(RunFailure::failed("renewal_deadline_overflow"))?;
+        .ok_or_else(|| RunFailure::failed("renewal_deadline_overflow"))?;
     let mut timer = tokio::time::interval_at(first_tick, cadence);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tokio::pin!(work);
@@ -30,12 +30,12 @@ pub(super) async fn maintain(
             _ = timer.tick() => {
                 let renewal = tokio::time::timeout(cadence, store.renew_fleet(lease, lease_ms));
                 tokio::pin!(renewal);
-                let renewal = tokio::select! {
+                let next_renewal = tokio::select! {
                     biased;
                     result = &mut work => break result,
                     renewed = &mut renewal => renewed,
                 };
-                if !matches!(renewal, Ok(Ok(_))) {
+                if !matches!(next_renewal, Ok(Ok(_))) {
                     cancel.cancel();
                     match tokio::time::timeout(grace, &mut work).await {
                         Ok(Err(error)) if incomplete(&error) => return Err(error),

@@ -83,7 +83,7 @@ impl<'a> Fields<'a> {
 fn reference(map: MapRef<'_>, id: FieldId) -> Result<Option<&str>, ()> {
     match map.get_field(id).map_err(|_| ())? {
         None | Some(ValueRef::Text("")) => Ok(None),
-        Some(ValueRef::Text(id)) if id.starts_with("snap-") => Ok(Some(id)),
+        Some(ValueRef::Text(text_id)) if text_id.starts_with("snap-") => Ok(Some(text_id)),
         _ => Err(()),
     }
 }
@@ -97,10 +97,10 @@ fn image_references<'a>(
         return Err(());
     };
     for mapping in mappings.iter().map_err(|_| ())? {
-        let ValueRef::Map(mapping) = mapping.map_err(|_| ())? else {
+        let ValueRef::Map(map_mapping) = mapping.map_err(|_| ())? else {
             return Err(());
         };
-        match mapping.get_field(fields.ebs).map_err(|_| ())? {
+        match map_mapping.get_field(fields.ebs).map_err(|_| ())? {
             None => (),
             Some(ValueRef::Map(ebs)) => {
                 out.extend(reference(ebs, fields.snapshot)?);
@@ -131,7 +131,7 @@ impl<'a> Inventory<'a> {
         }
         let mut scoped: BTreeMap<_, References<'_>> = candidates
             .into_iter()
-            .filter(|(_, complete)| *complete)
+            .filter(|(_, item_complete)| *item_complete)
             .map(|(scope, _)| (scope, References::default()))
             .collect();
         for (resource, record) in records {

@@ -43,11 +43,11 @@ fn component_length(position: usize, component: &str) -> Result<usize, SweepErro
     } else {
         component.len().ilog10().saturating_add(1)
     };
-    let digits =
+    let inner_digits =
         usize::try_from(digits).map_err(|_| SweepError::Operation("identity length overflow"))?;
     component
         .len()
-        .checked_add(digits)
+        .checked_add(inner_digits)
         .and_then(|length| length.checked_add(1))
         .and_then(|length| length.checked_add(usize::from(position > 0)))
         .ok_or(SweepError::Operation("identity length overflow"))
@@ -56,7 +56,7 @@ fn component_length(position: usize, component: &str) -> Result<usize, SweepErro
 fn check_length(length: usize, additional: usize) -> Result<(), SweepError> {
     if length
         .checked_add(additional)
-        .is_none_or(|length| length > 4096)
+        .is_none_or(|item_length| item_length > 4096)
     {
         return Err(SweepError::Operation(
             "modeled resource identity is too long",

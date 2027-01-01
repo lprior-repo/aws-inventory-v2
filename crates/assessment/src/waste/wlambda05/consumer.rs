@@ -57,11 +57,13 @@ pub struct LambdaAssessment {
 }
 
 impl LambdaAssessment {
+    #[must_use]
     pub fn items(&self) -> &[LambdaResult] {
         &self.items
     }
 }
 
+#[must_use]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -71,6 +73,7 @@ pub fn classify_batch(
     classify_batch_with_rates(view, inputs, policy, |_| Ok(rates), None)
 }
 
+#[must_use]
 pub fn classify_batch_with_price_index(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -81,6 +84,7 @@ pub fn classify_batch_with_price_index(
     classify_batch_with_rates(view, inputs, policy, |_| rates, Some(index.region()))
 }
 
+#[must_use]
 pub fn classify_batch_with_price_index_and_usage(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -354,12 +358,14 @@ fn merge_binding(existing: &mut LambdaBinding, new: &LambdaBinding) {
     );
 }
 
+#[must_use]
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     LambdaAssessment {
         items: classify_batch(view, &request.inputs, request.policy, request.rates),
     }
 }
 
+#[must_use]
 pub fn assess_lambda_with_price_index(
     view: &AssessmentView<'_>,
     request: &LambdaRequest,
@@ -370,6 +376,7 @@ pub fn assess_lambda_with_price_index(
     }
 }
 
+#[must_use]
 pub fn assess_lambda_with_price_index_and_usage(
     view: &AssessmentView<'_>,
     request: &LambdaRequest,
@@ -437,6 +444,7 @@ pub fn recommendations<'view>(
     )
 }
 
+#[must_use]
 pub fn current_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &LambdaAssessment,

@@ -73,12 +73,17 @@ async fn seed_sweep(store: &PgStore, sweep: &str) -> TestResult<Expected> {
         OperationId::parse("ListThings0")?,
         None,
     )?;
-    let sweep = SweepId::new(sweep.into())?;
+    let resolved_sweep = SweepId::new(sweep.into())?;
     store
-        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
+        .seed_works(&[WorkSpec::new(
+            resolved_sweep.clone(),
+            scope,
+            None,
+            Vec::new(),
+        )?])
         .await?;
     let lease = store
-        .claim(&sweep, 1, 10_000)
+        .claim(&resolved_sweep, 1, 10_000)
         .await?
         .ok_or("missing fixture lease")?;
     let record = Record::encode(&Value::Map(

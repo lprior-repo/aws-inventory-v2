@@ -19,6 +19,7 @@ impl Provenance {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -59,14 +60,17 @@ impl GraphLimits {
         })
     }
 
+    #[must_use]
     pub fn depth(self) -> u8 {
         self.depth
     }
 
+    #[must_use]
     pub fn nodes(self) -> usize {
         self.nodes
     }
 
+    #[must_use]
     pub fn edges(self) -> usize {
         self.edges
     }
@@ -79,6 +83,7 @@ pub struct GraphNeighborhood {
 }
 
 impl GraphNeighborhood {
+    #[must_use]
     pub fn truncated(&self) -> bool {
         self.truncation != Truncation::Complete
     }

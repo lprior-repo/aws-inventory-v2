@@ -67,31 +67,32 @@ record! {
         },
     },
 ))]
+#[must_use]
 pub fn assess_quota_utilization(
     quota: Option<&QuotaValue>,
     coverage: CoverageClass,
 ) -> QuotaUtilizationAssessment {
-    let Some(quota) = quota else {
+    let Some(present_quota) = quota else {
         return QuotaUtilizationAssessment {
             coverage,
             value: QuotaUtilizationValue::Unknown,
         };
     };
 
-    let (usage_known, usage) = match quota.usage {
+    let (usage_known, usage) = match present_quota.usage {
         QuotaUsage::Known(usage) => (true, Some(usage)),
         QuotaUsage::Unknown => (false, None),
     };
     let decision = decision::classify(
         usage_known,
-        quota.limit.coefficient(),
+        present_quota.limit.coefficient(),
         coverage == CoverageClass::Fresh,
     );
     let value = match (decision, usage) {
-        (decision::Decision::Known, Some(usage)) => {
+        (decision::Decision::Known, Some(present_usage)) => {
             QuotaUtilizationValue::Known(QuotaUtilizationRatio {
-                usage,
-                limit: quota.limit,
+                usage: present_usage,
+                limit: present_quota.limit,
             })
         }
         (decision::Decision::Undefined, _) => QuotaUtilizationValue::Undefined,

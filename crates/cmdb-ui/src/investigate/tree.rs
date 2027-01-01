@@ -76,15 +76,15 @@ pub fn compare_values(before: &Value, after: &Value) -> ComparisonResult {
             complete: false,
         };
     }
-    let before_fields = before_fields
+    let inner_before_fields = before_fields
         .into_iter()
         .collect::<std::collections::BTreeMap<_, _>>();
-    let after_fields = after_fields
+    let inner_after_fields = after_fields
         .into_iter()
         .collect::<std::collections::BTreeMap<_, _>>();
-    let paths = before_fields
+    let paths = inner_before_fields
         .keys()
-        .chain(after_fields.keys())
+        .chain(inner_after_fields.keys())
         .collect::<BTreeSet<_>>();
     let mut diffs = Vec::new();
     let mut examined = 0;
@@ -94,13 +94,13 @@ pub fn compare_values(before: &Value, after: &Value) -> ComparisonResult {
             break;
         }
         examined = examined.saturating_add(1);
-        let left = before_fields.get(path);
-        let right = after_fields.get(path);
+        let left = inner_before_fields.get(path);
+        let right = inner_after_fields.get(path);
         let kind = match (left, right) {
-            (Some(left), Some(right))
-                if left != right
+            (Some(present_left), Some(present_right))
+                if present_left != present_right
                     && !matches!(
-                        (left, right),
+                        (present_left, present_right),
                         (Value::Map(_), Value::Map(_)) | (Value::List(_), Value::List(_))
                     ) =>
             {
@@ -110,10 +110,10 @@ pub fn compare_values(before: &Value, after: &Value) -> ComparisonResult {
             (None, Some(_)) => Some(DiffKind::Added),
             _ => None,
         };
-        if let Some(kind) = kind {
+        if let Some(present_kind) = kind {
             diffs.push(FieldDiff {
                 path: (*path).clone(),
-                kind,
+                kind: present_kind,
                 before: left.map_or_else(|| "—".to_owned(), |value| describe_value(value).1),
                 after: right.map_or_else(|| "—".to_owned(), |value| describe_value(value).1),
             });
@@ -144,7 +144,7 @@ fn collect_paths<'a>(
     output.push((path.to_owned(), value));
     match value {
         Value::Map(entries) => {
-            for (key, value) in entries {
+            for (key, current_value) in entries {
                 if output.len() >= MAX_COMPARISON_FIELDS {
                     return false;
                 }
@@ -152,17 +152,27 @@ fn collect_paths<'a>(
                     Key::Field(field) => format!("f:{}", field.value()),
                     Key::Name(name) => format!("n:{}", escape_path(name)),
                 };
-                if !collect_paths(value, &format!("{path}/{segment}"), output, path_bytes) {
+                if !collect_paths(
+                    current_value,
+                    &format!("{path}/{segment}"),
+                    output,
+                    path_bytes,
+                ) {
                     return false;
                 }
             }
         }
         Value::List(items) => {
-            for (index, value) in items.iter().enumerate() {
+            for (index, current_value) in items.iter().enumerate() {
                 if output.len() >= MAX_COMPARISON_FIELDS {
                     return false;
                 }
-                if !collect_paths(value, &format!("{path}/i:{index}"), output, path_bytes) {
+                if !collect_paths(
+                    current_value,
+                    &format!("{path}/i:{index}"),
+                    output,
+                    path_bytes,
+                ) {
                     return false;
                 }
             }
@@ -206,15 +216,16 @@ impl InvestigationRecord {
         })
     }
 
+    #[must_use]
     pub fn visible_nodes(&self, search: &str, expanded: &BTreeSet<String>) -> Vec<VisibleNode> {
         let Some(value) = self.value.as_ref() else {
             return Vec::new();
         };
         let mut output = FlattenOutput::default();
         let mut search_scratch = String::new();
-        let search = search.trim().to_lowercase();
+        let trimmed_search = search.trim().to_lowercase();
         let walk = TreeWalk {
-            search: &search,
+            search: &trimmed_search,
             expanded,
             fields: &self.fields,
         };
@@ -267,6 +278,7 @@ impl InvestigationRecord {
         rows
     }
 
+    #[must_use]
     pub fn value_at(&self, path: &str) -> Option<&Value> {
         let root = self.value.as_ref()?;
         if path == "$" || path.is_empty() {
@@ -301,14 +313,17 @@ impl InvestigationRecord {
         Some(current)
     }
 
+    #[must_use]
     pub fn pretty_record(&self) -> Option<String> {
         json_value(self.value.as_ref()?, &self.fields)
     }
 
+    #[must_use]
     pub fn pretty_value(&self, path: &str) -> Option<String> {
         json_value(self.value_at(path)?, &self.fields)
     }
 
+    #[must_use]
     pub fn display_path(&self, path: &str) -> String {
         display_path(path, &self.fields)
     }
@@ -444,14 +459,14 @@ fn flatten(
         match value {
             Value::Map(entries) => {
                 for (key, child_value) in entries {
-                    let (label, segment) = match key {
+                    let (next_label, segment) = match key {
                         Key::Field(id) => (
                             walk.fields.label(*id).into_owned(),
                             format!("f:{}", id.value()),
                         ),
                         Key::Name(name) => (name.clone(), format!("n:{}", escape_path(name))),
                     };
-                    visit_child(label, child_value, format!("{path}/{segment}"));
+                    visit_child(next_label, child_value, format!("{path}/{segment}"));
                 }
             }
             Value::List(values) => {
@@ -514,23 +529,26 @@ fn link_tree_rails(rows: &mut [VisibleNode]) {
 pub fn describe_value(value: &Value) -> (&'static str, String, usize) {
     match value {
         Value::Null => ("null", "null".to_owned(), 0),
-        Value::Bool(value) => ("boolean", value.to_string(), 0),
-        Value::Int(value) => ("integer", value.to_string(), 0),
-        Value::Float(value) => ("number", value.to_f64().to_string(), 0),
-        Value::Text(value) => ("text", preview_text(value), 0),
-        Value::Bytes(value) => {
-            let hex = value.iter().take(12).fold(String::new(), |mut text, byte| {
-                write!(&mut text, "{byte:02x}").unwrap_or_default();
-                text
-            });
-            let suffix = if value.len() > 12 { "…" } else { "" };
+        Value::Bool(bool_value) => ("boolean", bool_value.to_string(), 0),
+        Value::Int(int_value) => ("integer", int_value.to_string(), 0),
+        Value::Float(float_value) => ("number", float_value.to_f64().to_string(), 0),
+        Value::Text(text_value) => ("text", preview_text(text_value), 0),
+        Value::Bytes(bytes_value) => {
+            let hex = bytes_value
+                .iter()
+                .take(12)
+                .fold(String::new(), |mut text, byte| {
+                    write!(&mut text, "{byte:02x}").unwrap_or_default();
+                    text
+                });
+            let suffix = if bytes_value.len() > 12 { "…" } else { "" };
             (
                 "bytes",
-                format!("{} bytes · 0x{hex}{suffix}", value.len()),
+                format!("{} bytes · 0x{hex}{suffix}", bytes_value.len()),
                 0,
             )
         }
-        Value::Time(value) => ("timestamp", format_time(*value), 0),
+        Value::Time(time_value) => ("timestamp", format_time(*time_value), 0),
         Value::List(values) => ("array", format!("{} items", values.len()), values.len()),
         Value::Map(values) => ("object", format!("{} fields", values.len()), values.len()),
     }
@@ -553,8 +571,8 @@ fn format_time(value: Time) -> String {
         .saturating_add(i128::from(value.nanoseconds()));
     time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
         .ok()
-        .and_then(|value| {
-            value
+        .and_then(|item_value| {
+            item_value
                 .format(&time::format_description::well_known::Rfc3339)
                 .ok()
         })
@@ -579,19 +597,19 @@ fn write_json(value: &Value, depth: usize, fields: &FieldLabels, output: &mut St
     let indent = |out: &mut String, level: usize| out.push_str(&"  ".repeat(level));
     match value {
         Value::Null => output.push_str("null"),
-        Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
-        Value::Int(value) => {
-            write!(output, "{value}").unwrap_or_default();
+        Value::Bool(bool_value) => output.push_str(if *bool_value { "true" } else { "false" }),
+        Value::Int(int_value) => {
+            write!(output, "{int_value}").unwrap_or_default();
         }
-        Value::Float(value) => {
-            let number = value.to_f64();
+        Value::Float(float_value) => {
+            let number = float_value.to_f64();
             if number.is_finite() {
                 write!(output, "{number}").unwrap_or_default();
             } else {
                 write_string(&number.to_string(), output);
             }
         }
-        Value::Text(value) => write_string(value, output),
+        Value::Text(text_value) => write_string(text_value, output),
         Value::Bytes(bytes) => {
             output.push_str("{\"$bytes\": ");
             let encoded = bytes.iter().fold(
@@ -604,9 +622,9 @@ fn write_json(value: &Value, depth: usize, fields: &FieldLabels, output: &mut St
             write_string(&encoded, output);
             output.push('}');
         }
-        Value::Time(value) => {
+        Value::Time(time_value) => {
             output.push_str("{\"$time\": ");
-            write_string(&format_time(*value), output);
+            write_string(&format_time(*time_value), output);
             output.push('}');
         }
         Value::List(values) => {
@@ -660,10 +678,10 @@ fn write_string(value: &str, output: &mut String) {
             '\n' => output.push_str("\\n"),
             '\r' => output.push_str("\\r"),
             '\t' => output.push_str("\\t"),
-            ch if ch.is_control() => {
-                write!(output, "\\u{:04x}", u32::from(ch)).unwrap_or_default();
+            matched_ch if matched_ch.is_control() => {
+                write!(output, "\\u{:04x}", u32::from(matched_ch)).unwrap_or_default();
             }
-            ch => output.push(ch),
+            matched_ch => output.push(matched_ch),
         }
     }
     output.push('"');
@@ -776,10 +794,10 @@ mod tree_tests {
     fn field_keys_render_catalog_names_in_tree_json_and_paths() {
         let names = FieldNames::from_names(["apiKeyVersion", "throttleSettings", "burstLimit"]);
         assert!(names.is_some());
-        let Some(names) = names.map(Arc::new) else {
+        let Some(present_names) = names.map(Arc::new) else {
             return;
         };
-        let record = record(api_gateway_account(), FieldLabels::Resolved(names));
+        let record = record(api_gateway_account(), FieldLabels::Resolved(present_names));
         let rows = record.visible_nodes("burst", &BTreeSet::new());
         let labels: Vec<_> = rows.iter().map(|row| row.label.as_str()).collect();
         assert_eq!(labels, ["Record", "throttleSettings", "burstLimit"]);
@@ -862,8 +880,12 @@ mod tree_tests {
                 ("$/n:aws:tag~1key", 1, true, 0),
             ]
         );
-        let rows = record.visible_nodes("burst", &BTreeSet::new());
-        assert!(rows.iter().all(|row| row.last_sibling && row.rails == 0));
+        let next_rows = record.visible_nodes("burst", &BTreeSet::new());
+        assert!(
+            next_rows
+                .iter()
+                .all(|row| row.last_sibling && row.rails == 0)
+        );
     }
 
     #[test]

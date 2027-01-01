@@ -183,7 +183,7 @@ fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
                 ..evidence
             },
         );
-        let wrong_dimension = input(check, subject, wrong_dimension);
+        let inner_wrong_dimension = input(check, subject, wrong_dimension);
         let adverse = [
             (
                 missing_field,
@@ -206,7 +206,7 @@ fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
                 Some(NotAssessedReason::MissingRate),
             ),
             (active, rates, None),
-            (wrong_dimension, rates, None),
+            (inner_wrong_dimension, rates, None),
         ];
         let valid = assess_dynamodb(&view, &request(vec![valid_input.clone()], rates));
         assert_eq!(valid.publication().len(), 1);
@@ -219,15 +219,15 @@ fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
             assert!(rejected.publication().is_empty());
             assert_eq!(rejected.priced_total_monthly_savings(), 0);
             let rejected_recs = current_recommendations(&view, &rejected);
-            if let Some(reason) = reason {
+            if let Some(present_reason) = reason {
                 assert_eq!(
                     rejected.items()[0].classification,
-                    Classification::NotAssessed(reason)
+                    Classification::NotAssessed(present_reason)
                 );
                 assert_eq!(rejected_recs.len(), 1);
                 assert_eq!(
                     rejected_recs[0].outcome,
-                    SavingsOutcome::NotPriced { reason }
+                    SavingsOutcome::NotPriced { reason: present_reason }
                 );
                 assert!(
                     savings_input(

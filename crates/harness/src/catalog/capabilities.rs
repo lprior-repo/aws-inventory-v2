@@ -104,7 +104,7 @@ fn exclusion_of(
     }
 }
 
-fn validation_of(listing: bool, empty: bool, handler: bool) -> &'static str {
+const fn validation_of(listing: bool, empty: bool, handler: bool) -> &'static str {
     if !listing {
         "no_list_handler"
     } else if !empty {
@@ -190,8 +190,7 @@ fn source_fields(facts: &Facts, descriptor: Option<&Json>) -> Vec<(String, Json)
             descriptor
                 .and_then(|row| row.get("view_name"))
                 .and_then(Json::as_str)
-                .map(Json::string)
-                .unwrap_or(Json::Null),
+                .map_or(Json::Null, Json::string),
         ),
     ]
 }

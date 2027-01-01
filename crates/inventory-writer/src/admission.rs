@@ -143,3 +143,6 @@ impl Lane {
             .saturating_sub(self.sender.capacity())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

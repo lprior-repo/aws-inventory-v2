@@ -153,7 +153,7 @@ impl<'a> Frame<'a> {
             Self::Object(Role::Root, _, Some(key)) if key == "resources" => Role::Resources,
             Self::Array(Role::Resources, _) => Role::Resource,
             Self::Object(Role::Resource, _, Some(key)) if key == "instances" => Role::Instances,
-            _ => Role::Other,
+            Self::Object(..) | Self::Array(..) => Role::Other,
         }
     }
 

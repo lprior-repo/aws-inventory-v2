@@ -22,10 +22,10 @@ fn allows_assume(statement: Fields<'_, '_>) -> Option<bool> {
     }
     let mut matched = false;
     for action in actions.iter().ok()? {
-        let ValueRef::Text(action) = action.ok()? else {
+        let ValueRef::Text(text_action) = action.ok()? else {
             return None;
         };
-        matched |= action == "sts:AssumeRole";
+        matched |= text_action == "sts:AssumeRole";
     }
     Some(matched)
 }
@@ -50,22 +50,22 @@ pub(super) fn accounts<'a>(role: Fields<'a, '_>, partition: &str) -> Option<BTre
         let ValueRef::Map(root) = statement.ok()? else {
             return None;
         };
-        let statement = Fields { root, ..role };
-        if !allows_assume(statement)? {
+        let next_statement = Fields { root, ..role };
+        if !allows_assume(next_statement)? {
             continue;
         }
-        let Some(values) = statement.child("principals")?.lookup("AWS")? else {
+        let Some(values) = next_statement.child("principals")?.lookup("AWS")? else {
             continue;
         };
-        let ValueRef::List(values) = values else {
+        let ValueRef::List(list_values) = values else {
             return None;
         };
-        remaining = usize::checked_sub(remaining, values.count().ok()?)?;
-        for value in values.iter().ok()? {
-            let ValueRef::Text(value) = value.ok()? else {
+        remaining = usize::checked_sub(remaining, list_values.count().ok()?)?;
+        for value in list_values.iter().ok()? {
+            let ValueRef::Text(text_value) = value.ok()? else {
                 return None;
             };
-            if let Some((owner_partition, account, "root")) = arn(value, "iam", "")
+            if let Some((owner_partition, account, "root")) = arn(text_value, "iam", "")
                 && owner_partition == partition
             {
                 result.insert(account);

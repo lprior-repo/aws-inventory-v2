@@ -93,7 +93,7 @@ fn scopes(value: &Value) -> Vec<(String, String)> {
     value
         .get("scopes")
         .and_then(Value::as_array)
-        .map(|scopes| {
+        .map_or(Vec::new(), |scopes| {
             scopes
                 .iter()
                 .map(|scope| {
@@ -112,7 +112,6 @@ fn scopes(value: &Value) -> Vec<(String, String)> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn root_key(account: &str, region: &str, service: &str, operation: &str) -> Vec<u8> {
@@ -156,14 +155,14 @@ const BUCKET_ROOTS: [(&str, &str); 2] =
 fn record(path: &[u32], state: Option<&str>) -> TestResult<Record> {
     let mut builder = RecordBuilder::new(4_096, 16, 4)?;
     builder.begin_map(None)?;
-    if let Some(state) = state {
+    if let Some(present_state) = state {
         let (last, parents) = path.split_last().ok_or_else(|| anyhow::anyhow!("path"))?;
         for parent in parents {
             builder.begin_map(Some(KeyRef::Field(FieldId::new(*parent)?)))?;
         }
         builder.scalar(
             Some(KeyRef::Field(FieldId::new(*last)?)),
-            ValueRef::Text(state),
+            ValueRef::Text(present_state),
         )?;
         for _ in parents {
             builder.end()?;

@@ -243,10 +243,17 @@ fn given_maximum_reviewed_masks_and_utf8_key_when_compiled_then_roundtrip_is_det
     assert_eq!(first, second);
     assert_eq!(mask.map_keys().len(), 64);
     assert_eq!(
-        mask.map_keys().iter().map(|mask| mask.key().len()).max(),
+        mask.map_keys()
+            .iter()
+            .map(|item_mask| item_mask.key().len())
+            .max(),
         Some(4096)
     );
-    assert!(mask.map_keys().iter().any(|mask| mask.key() == longest));
+    assert!(
+        mask.map_keys()
+            .iter()
+            .any(|item_mask| item_mask.key() == longest)
+    );
     assert!(matches!(
         runtime.source_provenance().models,
         ModelSourceProvenance::CompiledCatalog { .. }

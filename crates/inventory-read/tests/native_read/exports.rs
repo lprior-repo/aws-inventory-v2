@@ -93,10 +93,10 @@ async fn native_snapshot_export_is_atomic_sorted_and_content_verified() -> TestR
         );
         let record = support::record("shared", observed_at)?;
         let expected_hash = record.content_hash(&inventory_core::record::Exclusions::none())?;
-        let expected_hash = base16ct::lower::encode_string(expected_hash.as_bytes());
+        let inner_expected_hash = base16ct::lower::encode_string(expected_hash.as_bytes());
         assert_eq!(
             row.get("content_hash").and_then(serde_json::Value::as_str),
-            Some(expected_hash.as_str())
+            Some(inner_expected_hash.as_str())
         );
     }
     assert!(

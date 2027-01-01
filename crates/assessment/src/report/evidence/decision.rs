@@ -182,8 +182,8 @@ pub(crate) fn evidence_link_components_if_present(
     reference: Option<[u8; 32]>,
 ) -> (Option<[u8; 32]>, Option<[u8; 32]>) {
     match reference {
-        Some(reference) => {
-            let (anchor, label) = evidence_link_components(reference);
+        Some(present_reference) => {
+            let (anchor, label) = evidence_link_components(present_reference);
             (Some(anchor), Some(label))
         }
         None => (None, None),

@@ -11,7 +11,9 @@ pub fn check(style: BodyStyle, bytes: &[u8], code: &str, fault: Fault) -> TestRe
     match style {
         BodyStyle::Json => json(body, code, message)?,
         BodyStyle::Cbor => cbor(body, code, message)?,
-        _ => check_xml(style, bytes, code, message)?,
+        BodyStyle::QueryXml | BodyStyle::RestXml | BodyStyle::Ec2Xml => {
+            check_xml(style, bytes, code, message)?
+        }
     }
     assert_eq!(field(bytes, "content-type")?, content_type(style));
     Ok(())
@@ -53,7 +55,7 @@ fn xml(
         BodyStyle::Ec2Xml => format!(
             "<Response><Errors><Error><Code>{code}</Code><Message>{message}</Message></Error></Errors><RequestID>{id}</RequestID></Response>"
         ),
-        _ => return Err("not an XML style".into()),
+        BodyStyle::Json | BodyStyle::Cbor => return Err("not an XML style".into()),
     })
 }
 
@@ -61,7 +63,7 @@ fn content_type(style: BodyStyle) -> &'static str {
     match style {
         BodyStyle::Json => "application/x-amz-json-1.1",
         BodyStyle::Cbor => "application/cbor",
-        _ => "application/xml",
+        BodyStyle::QueryXml | BodyStyle::RestXml | BodyStyle::Ec2Xml => "application/xml",
     }
 }
 

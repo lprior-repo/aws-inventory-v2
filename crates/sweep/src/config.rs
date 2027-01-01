@@ -75,7 +75,7 @@ impl SweepConfig {
             .as_ref()
             .map(|routes| routes.for_signing_region(signing_region))
             .transpose()
-            .map(|route| route.map(|route| route.endpoint()))
+            .map(|route| route.map(|item_route| item_route.endpoint()))
             .map_err(SweepError::InvalidConfig)
     }
 }
@@ -132,20 +132,20 @@ fn validate_override_bundle(
 }
 
 fn loopback(host: &str) -> bool {
-    let host = host
+    let inner_host = host
         .strip_prefix('[')
         .and_then(|value| value.strip_suffix(']'))
         .unwrap_or(host);
-    host.eq_ignore_ascii_case("localhost")
-        || host
+    inner_host.eq_ignore_ascii_case("localhost")
+        || inner_host
             .len()
             .checked_sub(".localhost".len())
-            .and_then(|start| host.get(start..))
+            .and_then(|start| inner_host.get(start..))
             .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".localhost"))
-        || host
+        || inner_host
             .parse::<Ipv4Addr>()
             .is_ok_and(|address| address.is_loopback())
-        || host
+        || inner_host
             .parse::<Ipv6Addr>()
             .is_ok_and(|address| address.is_loopback())
 }

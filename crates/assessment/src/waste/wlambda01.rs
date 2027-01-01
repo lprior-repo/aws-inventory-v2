@@ -7,11 +7,13 @@ pub use decision::{
 };
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn region_binding(region: &Region) -> [u8; 32] {
     *blake3::hash(region.as_str().as_bytes()).as_bytes()
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn resolve_published_rate(
     index: &PriceIndex,
     partition: Partition,
@@ -31,7 +33,7 @@ pub fn resolve_published_rate(
     {
         return unpriced();
     }
-    let Some(memory_mib) = memory_mib else {
+    let Some(present_memory_mib) = memory_mib else {
         return unpriced();
     };
     let mut selected = None;
@@ -45,7 +47,7 @@ pub fn resolve_published_rate(
                     && value
                         .strip_suffix(" MB")
                         .and_then(|memory| memory.parse::<i128>().ok())
-                        == Some(memory_mib)
+                        == Some(present_memory_mib)
             })
         {
             continue;
@@ -88,7 +90,7 @@ pub fn resolve_published_rate(
     };
     ResolvedRate::from_published_quote(
         rate_scaled_per_gb_second,
-        memory_mib,
+        present_memory_mib,
         binding,
         *index.source_sha256(),
     )
@@ -147,6 +149,7 @@ record! {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
@@ -247,6 +250,7 @@ fn reconcile_pair(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     let mut items = classify_batch(view, &request.inputs, request.policy, request.rate);
     let (priced_total_monthly_savings, publication) = live_consumer::publish_checked(
@@ -293,6 +297,7 @@ fn outcome_from_classification(classification: Classification) -> SavingsOutcome
 live_consumer::impl_savings_recommendation_accessors!(SavingsRecommendation);
 
 impl<'view> SavingsRecommendation<'view> {
+    #[must_use]
     pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {

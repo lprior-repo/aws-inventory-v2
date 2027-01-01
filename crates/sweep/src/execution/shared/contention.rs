@@ -180,11 +180,14 @@ async fn late_arrival_shares_with_woken_but_unpolled_workers() -> TestResult {
     assert!(futures_util::poll!(&mut second).is_pending());
     drop(held);
     let late = reserve(Some(&slots), 64, &executor).await?;
-    let first = first.await?;
-    let second = second.await?;
-    assert_eq!([late.count, first.count, second.count], [22, 21, 21]);
+    let resolved_first = first.await?;
+    let resolved_second = second.await?;
+    assert_eq!(
+        [late.count, resolved_first.count, resolved_second.count],
+        [22, 21, 21]
+    );
     assert_eq!(slots.available_permits(), 0);
-    drop((first, second, late));
+    drop((resolved_first, resolved_second, late));
     assert_eq!(slots.available_permits(), 64);
     Ok(())
 }

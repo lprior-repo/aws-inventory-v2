@@ -50,16 +50,16 @@ impl<'a> Model<'a> {
         let classifier = ClassModel::deserialize(value)?;
         classifier.validate(Path::new(service))?;
         let shapes = value.get("shapes").and_then(Value::as_object);
-        let shapes = shapes.ok_or(Error::Limit)?;
-        if shapes.len() > 131_072 {
+        let resolved_shapes = shapes.ok_or(Error::Limit)?;
+        if resolved_shapes.len() > 131_072 {
             return Err(Error::Limit);
         }
-        let paginator = shapes
+        let paginator = resolved_shapes
             .values()
             .find(|s| s.get("type").and_then(Value::as_str) == Some("service"))
             .and_then(|s| trait_value(s, "smithy.api#paginated"));
         Ok(Self {
-            shapes,
+            shapes: resolved_shapes,
             service,
             classifier,
             paginator,
@@ -152,11 +152,11 @@ impl<'a> Model<'a> {
     pub(crate) fn shape(&self, id: &str) -> Option<ShapeRef<'a>> {
         self.shapes
             .get_key_value(id)
-            .map(|(id, value)| ShapeRef { id, value })
+            .map(|(item_id, value)| ShapeRef { id: item_id, value })
             .or_else(|| {
                 PRELUDE_SHAPES
                     .get_key_value(id)
-                    .map(|(id, value)| ShapeRef { id, value })
+                    .map(|(item_id, value)| ShapeRef { id: item_id, value })
             })
     }
 
@@ -195,15 +195,17 @@ impl<'a> Model<'a> {
     }
 
     pub(crate) fn facts(&self, id: &str) -> Result<OperationFacts<'_>, Error> {
-        let (id, shape) = self
+        let (inner_id, shape) = self
             .classifier
             .shapes
             .get_key_value(id)
             .ok_or_else(|| self.invalid(id, "operation"))?;
         let Shape::Operation { input, traits } = shape else {
-            return Err(self.invalid(id, "operation"));
+            return Err(self.invalid(inner_id, "operation"));
         };
-        Ok(self.classifier.facts(self.service, id, input, traits)?)
+        Ok(self
+            .classifier
+            .facts(self.service, inner_id, input, traits)?)
     }
 
     pub(super) fn invalid(&self, id: &str, detail: &'static str) -> Error {

@@ -76,14 +76,17 @@ impl SdkServiceError {
         }
     }
 
+    #[must_use]
     pub fn service_message(&self) -> &str {
         self.service_message.as_deref().unwrap_or(&self.message)
     }
 
+    #[must_use]
     pub fn decode_ns(&self) -> Option<u64> {
         self.decode_ns
     }
 
+    #[must_use]
     pub fn with_decode_ns(mut self, decode_ns: Option<u64>) -> Self {
         self.decode_ns = decode_ns;
         self
@@ -97,6 +100,7 @@ impl SdkServiceError {
         Self::from_api_error(ApiError::Permanent(message.into()))
     }
 
+    #[must_use]
     pub fn from_api_error(error: ApiError) -> Self {
         let (kind, message, retry_after) = match error {
             ApiError::Throttled(message) => (SdkErrorKind::Throttled, message, None),
@@ -138,10 +142,12 @@ impl SdkServiceError {
         }
     }
 
+    #[must_use]
     pub fn from_record_error(error: inventory_core::record::RecordError) -> Self {
         Self::invalid_input(error.to_string())
     }
 
+    #[must_use]
     pub fn into_api_error(self) -> ApiError {
         let Some(retry_after) = self.retry_after else {
             return match self.kind {
@@ -269,8 +275,8 @@ fn raw_error_metadata<E>(error: &SdkError<E, HttpResponse>) -> Option<RawErrorMe
         if object.len() != 1 {
             return None;
         }
-        let message = object.get("message")?.as_str()?;
-        unmodeled_route_error(status, message.as_bytes()).map(|(code, _)| code.to_owned())
+        let resolved_message = object.get("message")?.as_str()?;
+        unmodeled_route_error(status, resolved_message.as_bytes()).map(|(code, _)| code.to_owned())
     });
     Some(RawErrorMetadata {
         code,
@@ -315,8 +321,10 @@ fn aws_service_error_message(kind: SdkErrorKind, code: &str, message: Option<&st
             _ => "Fatal",
         },
     };
-    match message.filter(|message| !message.is_empty()) {
-        Some(message) => format!("AWS service failure: {class} ({code}): {message}"),
+    match message.filter(|item_message| !item_message.is_empty()) {
+        Some(present_message) => {
+            format!("AWS service failure: {class} ({code}): {present_message}")
+        }
         None => format!("AWS service failure: {class} ({code})"),
     }
 }
@@ -326,12 +334,14 @@ fn response_error_message(
     raw: Option<&RawErrorMetadata>,
     detail: String,
 ) -> String {
-    if status.is_some_and(|status| status.is_client_error())
+    if status.is_some_and(|item_status| item_status.is_client_error())
         && raw.is_some_and(|metadata| !metadata.is_json_object)
     {
         return match status {
-            Some(status) => {
-                format!("HTTP {status}: invalid response: service error JSON is not an object")
+            Some(present_status) => {
+                format!(
+                    "HTTP {present_status}: invalid response: service error JSON is not an object"
+                )
             }
             None => "invalid response: service error JSON is not an object".to_owned(),
         };
@@ -472,6 +482,7 @@ fn credential_provider_throttled(error: &(dyn Error + 'static)) -> bool {
     false
 }
 
+#[must_use]
 pub fn exact_f64(value: i64) -> Option<f64> {
     if !fits_significand(value, f64::MANTISSA_DIGITS) {
         return None;
@@ -495,6 +506,7 @@ fn fits_significand(value: i64, digits: u32) -> bool {
         .is_none_or(|odd| odd >> digits == 0)
 }
 
+#[must_use]
 pub fn narrow_f32(value: f64) -> Option<f32> {
     if !value.is_finite() {
         return None;
@@ -516,18 +528,20 @@ pub fn narrow_f32(value: f64) -> Option<f32> {
         return Some(f32::from_bits(sign | u32::try_from(rounded).ok()?));
     }
     let rounded = round_shift_right_even(significand, 29)?;
-    let (exponent, significand) = if rounded == (1_u64 << 24) {
+    let (inner_exponent, next_significand) = if rounded == (1_u64 << 24) {
         (exponent.checked_add(1)?, 1_u64 << 23)
     } else {
         (exponent, rounded)
     };
-    if exponent > 127 {
+    if inner_exponent > 127 {
         return None;
     }
-    let biased_exponent = u32::try_from(exponent.checked_add(127)?).ok()?;
-    let exponent_bits = biased_exponent.checked_shl(23)?;
-    let fraction_bits = u32::try_from(significand.checked_sub(1_u64 << 23)?).ok()?;
-    Some(f32::from_bits(sign | exponent_bits | fraction_bits))
+    let biased_exponent = u32::try_from(inner_exponent.checked_add(127)?).ok()?;
+    let resolved_exponent_bits = biased_exponent.checked_shl(23)?;
+    let fraction_bits = u32::try_from(next_significand.checked_sub(1_u64 << 23)?).ok()?;
+    Some(f32::from_bits(
+        sign | resolved_exponent_bits | fraction_bits,
+    ))
 }
 
 fn round_shift_right_even(value: u64, shift: u32) -> Option<u64> {
@@ -562,11 +576,11 @@ fn response_metadata(response: &HttpResponse) -> (Option<StatusCode>, HeaderMap)
     let status = StatusCode::from_u16(u16::from(response.status())).ok();
     let mut headers = HeaderMap::new();
     response.headers().iter_bytes().for_each(|(name, value)| {
-        if let (Ok(name), Ok(value)) = (
+        if let (Ok(resolved_name), Ok(resolved_value)) = (
             HeaderName::from_bytes(name.as_bytes()),
             HeaderValue::from_bytes(value),
         ) {
-            headers.append(name, value);
+            headers.append(resolved_name, resolved_value);
         }
     });
     (status, headers)
@@ -574,19 +588,21 @@ fn response_metadata(response: &HttpResponse) -> (Option<StatusCode>, HeaderMap)
 
 fn fallback_status_message(status: Option<StatusCode>, fallback: String) -> String {
     match status {
-        Some(status) => match status.canonical_reason() {
-            Some(reason) => format!("HTTP {} {reason}", status.as_u16()),
-            None => format!("HTTP {}", status.as_u16()),
+        Some(present_status) => match present_status.canonical_reason() {
+            Some(reason) => format!("HTTP {} {reason}", present_status.as_u16()),
+            None => format!("HTTP {}", present_status.as_u16()),
         },
         None => fallback,
     }
 }
 
 fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
-    use aws_runtime::retries::classifiers::{THROTTLING_ERRORS, TRANSIENT_ERRORS};
-    let code = code.map(normalized_code);
+    use aws_runtime::retries::classifiers::THROTTLING_ERRORS;
+    let inner_code = code.map(normalized_code);
     if status == Some(StatusCode::TOO_MANY_REQUESTS)
-        || code.is_some_and(|code| code == "TooManyRequests" || THROTTLING_ERRORS.contains(&code))
+        || inner_code.is_some_and(|item_code| {
+            item_code == "TooManyRequests" || THROTTLING_ERRORS.contains(&item_code)
+        })
     {
         return SdkErrorKind::Throttled;
     }
@@ -602,7 +618,13 @@ fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
     if status == Some(StatusCode::NOT_IMPLEMENTED) {
         return SdkErrorKind::UnsupportedType;
     }
-    match code {
+    classify_service_error(status, inner_code)
+}
+
+fn classify_service_error(status: Option<StatusCode>, inner_code: Option<&str>) -> SdkErrorKind {
+    use aws_runtime::retries::classifiers::TRANSIENT_ERRORS;
+
+    match inner_code {
         Some(
             "AccessDenied"
             | "AccessDeniedException"
@@ -613,7 +635,7 @@ fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
             | "UnrecognizedClientException"
             | "InvalidClientTokenId",
         ) => {
-            return if status.is_some_and(|status| status.is_server_error()) {
+            return if status.is_some_and(|item_status| item_status.is_server_error()) {
                 SdkErrorKind::Transient
             } else {
                 SdkErrorKind::Denied
@@ -641,7 +663,9 @@ fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
         ) => {
             return SdkErrorKind::Transient;
         }
-        Some(code) if TRANSIENT_ERRORS.contains(&code) => return SdkErrorKind::Transient,
+        Some(matched_code) if TRANSIENT_ERRORS.contains(&matched_code) => {
+            return SdkErrorKind::Transient;
+        }
         _ => {}
     }
     match status {

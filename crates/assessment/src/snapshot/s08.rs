@@ -83,7 +83,7 @@ impl SnapshotIdentity<'_> {
             .map_err(PublishError::BeforeRename);
         #[cfg(not(target_vendor = "apple"))]
         let admission = Ok(admit(&parent));
-        let result = admission.and_then(|admission| match admission {
+        let result = admission.and_then(|inner_admission| match inner_admission {
             Admission::Publish => publish_locked(
                 &directory,
                 &parent,
@@ -103,7 +103,7 @@ impl SnapshotIdentity<'_> {
         match (result, unlocked) {
             (Ok(Admission::Publish), Err(error)) => Err(PublishError::ReleaseFailed(error)),
             (Ok(_), Err(error)) => Err(PublishError::BeforeRename(error)),
-            (result, Ok(())) => result,
+            (matched_result, Ok(())) => matched_result,
             (Err(error), Err(_)) => Err(error),
         }
     }
@@ -164,7 +164,7 @@ fn publish_validated(
         true,
     );
     let unlocked = unlock_directory(&directory, lock);
-    result.and(unlocked.map_err(PublishError::ReleaseFailed))
+    result.and_then(|()| unlocked.map_err(PublishError::ReleaseFailed))
 }
 
 fn publish_locked(
@@ -522,15 +522,15 @@ fn validate_for<'a>(
             validate_typed_section(section, observed.partition)?;
         }
     }
-    if let Some(expected) = expected {
-        let partition = match expected.partition {
+    if let Some(present_expected) = expected {
+        let partition = match present_expected.partition {
             Partition::Aws => decision::ReaderPartition::Aws,
             Partition::AwsCn => decision::ReaderPartition::AwsCn,
             Partition::AwsUsGov => decision::ReaderPartition::AwsUsGov,
         };
         let required = decision::ReaderIdentity {
             partition,
-            catalog_digest: expected.catalog_digest,
+            catalog_digest: present_expected.catalog_digest,
         };
         if !decision::matches_expected_identity(&admitted, required) {
             return Err(FrameValidationError::InvalidPayload);
@@ -848,8 +848,8 @@ fn verify_baseline(
                 }
             }
             _ => {
-                let section = read_typed_frame(file, *frame, &mut scratch)?;
-                validate_typed_section(section, reader_partition(partition))
+                let resolved_section = read_typed_frame(file, *frame, &mut scratch)?;
+                validate_typed_section(resolved_section, reader_partition(partition))
                     .map_err(invalid_baseline)?;
             }
         }

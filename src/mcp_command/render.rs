@@ -71,7 +71,7 @@ pub(super) fn outcome_json(
             }));
         }
     };
-    let query = json!({
+    let inner_query = json!({
         "id": query.id().to_string(),
         "name": query.name(),
         "version": query.version(),
@@ -91,7 +91,7 @@ pub(super) fn outcome_json(
         .collect::<Vec<_>>();
     let mut result = json!({
         "status": status,
-        "query": query,
+        "query": inner_query,
         "columns": columns.iter().map(|column| column.name.as_str()).collect::<Vec<_>>(),
         "rows": values,
         "evidence_ids": evidence_ids,

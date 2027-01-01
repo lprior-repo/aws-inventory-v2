@@ -216,8 +216,8 @@ async fn given_two_portals_when_empty_child_pages_resume_then_monitor_resources_
     .await?;
     let expected_policies = [("PORTAL", PORTALS), ("PROJECT", PROJECTS)]
         .into_iter()
-        .flat_map(|(kind, ids)| {
-            ids.into_iter().map(move |id| {
+        .flat_map(|(kind, item_ids)| {
+            item_ids.into_iter().map(move |id| {
                 format!(
                     "{}:{kind}|{}:{id}|{}:{POLICY}",
                     kind.len(),
@@ -316,7 +316,7 @@ fn given_same_project_id_when_parent_request_changes_then_identity_is_parent_qua
     let keys = PORTALS
         .iter()
         .map(|portal| {
-            let request = input::merge_input(
+            let next_request = input::merge_input(
                 &inventory_core::record::Record::encode(&Value::Map(Default::default()))?,
                 &[input::InputField {
                     path: path.clone(),
@@ -328,7 +328,7 @@ fn given_same_project_id_when_parent_request_changes_then_identity_is_parent_qua
                 plan.identity(),
                 None,
                 &DiscoveryContext::empty(),
-                &request,
+                &next_request,
             )?
             .as_str()
             .to_owned())

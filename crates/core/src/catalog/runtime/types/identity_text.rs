@@ -4,14 +4,14 @@ use crate::{
     record::{FieldId, ValueRef},
 };
 use regex::{Regex, RegexBuilder};
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 const MAX_PATTERN_BYTES: usize = 16_384;
 const REGEX_SIZE_LIMIT: usize = 1_048_576;
 
 #[derive(Default)]
 pub(crate) struct IdentityPatternCache<'a> {
-    patterns: HashMap<&'a str, Arc<Regex>>,
+    patterns: BTreeMap<&'a str, Arc<Regex>>,
 }
 
 impl<'a> IdentityPatternCache<'a> {
@@ -54,8 +54,8 @@ impl<'a> IdentityTextOperand<'a> {
             return Err(RuntimeCatalogError::Capability);
         }
         let target = match shape {
-            Some(shape) if matches!(shape.kind()?, "string" | "enum") => {
-                shape.value_constraints()?
+            Some(present_shape) if matches!(present_shape.kind()?, "string" | "enum") => {
+                present_shape.value_constraints()?
             }
             Some(_) => return Err(RuntimeCatalogError::Capability),
             None => ValueConstraints::default(),
@@ -405,3 +405,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

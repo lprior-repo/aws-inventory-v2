@@ -39,15 +39,15 @@ async fn exercise(session: &Session, script: &Script) -> Result<()> {
         observe(session, script)
     );
     let (initial, renewed) = observed?;
-    let collected = collected?;
+    let resolved_collected = collected?;
     ensure!(
-        collected.code == Some(0),
+        resolved_collected.code == Some(0),
         "renewed account failed to complete: {}",
-        collected.report
+        resolved_collected.report
     );
     ensure!(
-        fixture::outcome(&collected.report, FIRST)? == "complete"
-            && fixture::outcome(&collected.report, SECOND)? == "complete",
+        fixture::outcome(&resolved_collected.report, FIRST)? == "complete"
+            && fixture::outcome(&resolved_collected.report, SECOND)? == "complete",
         "coordinator renewal damaged account outcomes"
     );
     session.no_live_leases().await?;

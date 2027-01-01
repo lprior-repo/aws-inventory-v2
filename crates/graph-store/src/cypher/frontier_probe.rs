@@ -31,7 +31,9 @@ async fn native_frontier_probe() -> TestResult {
     match (result, cleanup) {
         (Ok(()), Ok(())) => Ok(()),
         (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(format!("{error}; cleanup failed: {cleanup}").into()),
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; cleanup failed: {failed_cleanup}").into())
+        }
     }
 }
 
@@ -53,14 +55,25 @@ async fn run(
     let fixture = Fixture::new()?;
     fixture.seed(graph).await?;
     for phase in [Phase::Absent, Phase::Present, Phase::OrderedControl] {
-        fixture.configure(graph, phase).await?;
-        for count in COUNTS {
-            for direction in [Direction::Both, Direction::Incoming] {
-                let case = Case::new(&fixture, count, phase, direction)?;
-                case.measure(graph).await?;
-                if count == 499 {
-                    case.explain(connection, name).await?;
-                }
+        run_phase(&fixture, graph, connection, name, phase).await?;
+    }
+    Ok(())
+}
+
+async fn run_phase(
+    fixture: &Fixture,
+    graph: &FalkorDb,
+    connection: &mut redis::aio::MultiplexedConnection,
+    name: &str,
+    phase: Phase,
+) -> TestResult {
+    fixture.configure(graph, phase).await?;
+    for count in COUNTS {
+        for direction in [Direction::Both, Direction::Incoming] {
+            let case = Case::new(fixture, count, phase, direction)?;
+            case.measure(graph).await?;
+            if count == 499 {
+                case.explain(connection, name).await?;
             }
         }
     }

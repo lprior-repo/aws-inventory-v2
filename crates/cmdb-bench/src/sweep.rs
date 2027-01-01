@@ -5,13 +5,12 @@ mod gate;
 mod machine;
 mod plan;
 mod proxy;
+mod report;
 mod server;
+mod session;
 mod signals;
 mod summary;
 mod table;
-mod report;
-mod session;
-use report::*;
 use crate::compare::{Row, Table};
 use args::SweepArgs;
 use futures_util::{StreamExt, TryStreamExt, stream};
@@ -19,6 +18,7 @@ use inventory_harness::{
     e2e::{self, stack::Stack},
     postgres::{TestDatabase, admin_url},
 };
+use report::*;
 use sqlx::Connection;
 use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
@@ -63,27 +63,26 @@ impl RegionalStack {
             }
             let directory = work.join("regional-emulators").join(&region);
             if let Err(error) = std::fs::create_dir_all(&directory).map_err(text) {
-                return match stop_regional(&mut started) {
-                    Ok(()) => Err(error),
-                    Err(cleanup) => Err(format!("{error}; cleanup: {cleanup}")),
-                };
+                return Err(regional_start_error(error, stop_regional(&mut started)));
             }
-            let emulator =
-                match inventory_harness::emulator::Emulator::start(&binary, &directory, 900) {
-                    Ok(emulator) => emulator,
-                    Err(error) => {
-                        let cleanup = stop_regional(&mut started);
-                        return match cleanup {
-                            Ok(()) => Err(text(error)),
-                            Err(cleanup) => Err(format!("{}; cleanup: {cleanup}", text(error))),
-                        };
-                    }
-                };
+            let emulator = inventory_harness::emulator::Emulator::start(&binary, &directory, 900)
+                .map_err(|error| {
+                let cleanup = stop_regional(&mut started);
+                regional_start_error(text(error), cleanup)
+            })?;
             started.push((region, emulator));
         }
         Ok(Self { regions: started })
     }
 }
+
+fn regional_start_error(error: String, cleanup: Result<(), String>) -> String {
+    match cleanup {
+        Ok(()) => error,
+        Err(failure) => format!("{error}; cleanup: {failure}"),
+    }
+}
+
 fn regional_routes(stack: &Stack, regional: &RegionalStack) -> Vec<proxy::RegionUpstream> {
     std::iter::once({
         let home = stack.emulator();
@@ -325,4 +324,3 @@ async fn collect_regional_baseline(
     .await;
     combine(result, regional.finish())
 }
-

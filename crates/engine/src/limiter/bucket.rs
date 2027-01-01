@@ -1,4 +1,14 @@
-use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use super::adaptive::AdaptiveConcurrency;
+use super::pacing::{PacingState, RejectedHint};
+use super::retry::retry_kind;
+use super::stats::{Counters, gauge, increment};
+use super::{AdmissionPolicy, ApiError, BucketLimit, RetryKind};
 
 #[derive(Debug)]
 pub(super) struct Bucket {
@@ -50,12 +60,16 @@ impl Bucket {
         prior: Option<BucketLimit>,
         service_concurrency: Option<Arc<AdaptiveConcurrency>>,
     ) -> Self {
-        let requests = prior.as_ref().map_or(0, |limit| limit.requests);
-        let throttles = prior.as_ref().map_or(0, |limit| limit.throttles);
-        let peak_in_flight = prior.as_ref().map_or(0, |limit| limit.peak_in_flight);
-        let first_throttle = prior
-            .as_ref()
-            .and_then(|limit| limit.in_flight_at_first_throttle);
+        let (requests, throttles, peak_in_flight, first_throttle, longest_chain) =
+            prior.map_or((0, 0, 0, None, 0), |limit| {
+                (
+                    limit.requests,
+                    limit.throttles,
+                    limit.peak_in_flight,
+                    limit.in_flight_at_first_throttle,
+                    limit.longest_retry_chain_ms,
+                )
+            });
         Self {
             concurrency: AdaptiveConcurrency::new(target),
             service_concurrency,
@@ -65,11 +79,7 @@ impl Bucket {
             turn: tokio::sync::Mutex::new(()),
             rejected: CancellationToken::new(),
             requests: AtomicU64::new(requests),
-            longest_retry_chain_ms: AtomicU64::new(
-                prior
-                    .as_ref()
-                    .map_or(0, |limit| limit.longest_retry_chain_ms),
-            ),
+            longest_retry_chain_ms: AtomicU64::new(longest_chain),
             throttles: AtomicU64::new(throttles),
             peak_in_flight: AtomicU64::new(peak_in_flight),
             in_flight_at_first_throttle: Mutex::new(first_throttle),
@@ -82,6 +92,9 @@ impl Bucket {
 
     pub(super) fn next_start(&self, policy: AdmissionPolicy) -> Result<Option<Instant>, ApiError> {
         let state = self.state.lock().map_err(|_| poisoned_pacing())?;
+        if state.last_start.is_none() || state.rejected.is_some() {
+            return state.due_at();
+        }
         state.next_start(
             policy,
             policy.pace_from_start || self.concurrency.throttled(),
@@ -212,13 +225,13 @@ impl PacingState {
             Some(interval) => interval.max(self.spacing),
             None => self.spacing,
         };
-        let paced = self.last_start.and_then(|last| last.checked_add(spacing));
-        Ok(cooldown.max(paced))
+        let spacing_deadline = self.last_start.and_then(|last| last.checked_add(spacing));
+        Ok(cooldown.max(spacing_deadline))
     }
 
     fn idle(&self, now: Instant) -> Option<Idle> {
         match self.due_at() {
-            Ok(due) if due.is_none_or(|due| due <= now) => Some(Idle {
+            Ok(deadline) if deadline.is_none_or(|due| due <= now) => Some(Idle {
                 last_used: self.last_start,
             }),
             Ok(_) | Err(_) => None,
@@ -265,8 +278,66 @@ impl PacingState {
 
 #[cfg(test)]
 mod quota_core {
-    use super::*;
-    use proptest::prelude::*;
+    use super::{
+        AdmissionPolicy, ApiError, Bucket, Duration, Instant, PacingState, RejectedHint,
+        poisoned_pacing,
+    };
+    use proptest::{prop_assert_eq, proptest};
+
+    #[test]
+    fn restart_clears_job_metrics_and_rejection_but_preserves_cooldown() -> Result<(), ApiError> {
+        let bucket = Bucket::new(Some(3), None, None);
+        let baseline = bucket.observation("test");
+        let mut prior = baseline.clone();
+        prior.requests = 8;
+        prior.throttles = 2;
+        prior.peak_in_flight = 3;
+        prior.in_flight_at_first_throttle = Some(2);
+        prior.longest_retry_chain_ms = 41;
+        let mut resumed = Bucket::new(Some(3), Some(prior.clone()), None);
+        assert_eq!(resumed.observation("test"), prior);
+        let deadline = Instant::now();
+        let state = resumed.state.get_mut().map_err(|_| poisoned_pacing())?;
+        state.cooldown_until = Some(deadline);
+        state.rejected = Some(RejectedHint::Invalid);
+        let old_token = resumed.rejected.clone();
+        old_token.cancel();
+        assert!(resumed.next_start(AdmissionPolicy::default()).is_err());
+        resumed.restart_job()?;
+        assert!(old_token.is_cancelled());
+        assert!(!resumed.rejected.is_cancelled());
+        assert_eq!(resumed.due_at()?, Some(deadline));
+        assert_eq!(resumed.observation("test"), baseline);
+        Ok(())
+    }
+
+    #[test]
+    fn only_admitted_starts_count_and_keep_nearby_schedule() -> Result<(), ApiError> {
+        let mut bucket = Bucket::new(None, None, None);
+        let now = Instant::now();
+        let deadline = now + Duration::from_millis(1);
+        bucket
+            .state
+            .get_mut()
+            .map_err(|_| poisoned_pacing())?
+            .cooldown_until = Some(deadline);
+        assert!(matches!(
+            bucket.start(now, None),
+            Err(ApiError::Exhausted(_))
+        ));
+        assert_eq!(bucket.observation("test").requests, 0);
+        assert_eq!(bucket.idle(deadline).and_then(|idle| idle.last_used), None);
+        for (lag, expected) in [(2, 0), (3, 3)] {
+            let actual = deadline + Duration::from_millis(lag);
+            bucket.start(actual, Some(deadline))?;
+            assert_eq!(
+                bucket.idle(actual).and_then(|idle| idle.last_used),
+                Some(deadline + Duration::from_millis(expected))
+            );
+        }
+        assert_eq!(bucket.observation("test").requests, 2);
+        Ok(())
+    }
 
     #[test]
     fn pressure_applies_once_per_epoch() {
@@ -299,3 +370,6 @@ mod quota_core {
         }
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

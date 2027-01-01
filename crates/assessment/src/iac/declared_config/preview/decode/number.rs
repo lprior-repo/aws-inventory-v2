@@ -208,17 +208,17 @@ impl BinaryDecimal {
         };
         let twos = significand.trailing_zeros();
         let coefficient = significand.checked_shr(twos)?;
-        let exponent = exponent.checked_add(i32::try_from(twos).ok()?)?;
-        if exponent < 0 {
+        let converted_exponent = exponent.checked_add(i32::try_from(twos).ok()?)?;
+        if converted_exponent < 0 {
             return Some(Self {
                 coefficient,
-                power: exponent.unsigned_abs(),
+                power: converted_exponent.unsigned_abs(),
                 factor: 5,
                 chunk: 12,
-                scale: i64::from(exponent),
+                scale: i64::from(converted_exponent),
             });
         }
-        Self::from_integer(coefficient, u32::try_from(exponent).ok()?)
+        Self::from_integer(coefficient, u32::try_from(converted_exponent).ok()?)
     }
 
     fn from_integer(mut coefficient: u64, mut power: u32) -> Option<Self> {

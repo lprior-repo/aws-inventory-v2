@@ -77,6 +77,7 @@ struct Dialect<'a> {
     schema: bool,
 }
 
+#[must_use]
 pub fn strict(text: &str) -> String {
     utf8_percent_encode(text, STRICT).to_string()
 }
@@ -137,6 +138,12 @@ fn textual(kind: &ShapeKind) -> bool {
     matches!(kind, ShapeKind::String | ShapeKind::Enum)
 }
 
+fn remove_trailing_slash(target: &mut String) {
+    if target.ends_with('/') {
+        target.pop();
+    }
+}
+
 impl Dialect<'_> {
     fn shape(&self, id: ShapeId) -> Result<&ShapeIr, EncodeError> {
         Ok(self.service.shape(id)?)
@@ -167,9 +174,7 @@ impl Dialect<'_> {
                 return Err(missing(member));
             }
             if strip_bucket && member.name.as_ref() == BUCKET {
-                if parts.target.ends_with('/') {
-                    parts.target.pop();
-                }
+                remove_trailing_slash(&mut parts.target);
                 parts.bucket = Some(text.into_owned());
                 continue;
             }
@@ -282,17 +287,17 @@ impl Dialect<'_> {
         value: &'v Value,
         slot: Slot,
     ) -> Result<Cow<'v, str>, EncodeError> {
-        let target = self.shape(target)?;
-        Ok(match &target.kind {
+        let resolved_target = self.shape(target)?;
+        Ok(match &resolved_target.kind {
             ShapeKind::String | ShapeKind::Enum => {
-                let text = super::text(target, value)?;
-                if slot == Slot::Header && target.media_type.is_some() {
+                let text = super::text(resolved_target, value)?;
+                if slot == Slot::Header && resolved_target.media_type.is_some() {
                     Cow::Owned(aws_smithy_types::base64::encode(text))
                 } else {
                     Cow::Borrowed(text)
                 }
             }
-            ShapeKind::Boolean => Cow::Borrowed(if super::boolean(target, value)? {
+            ShapeKind::Boolean => Cow::Borrowed(if super::boolean(resolved_target, value)? {
                 "true"
             } else {
                 "false"
@@ -301,26 +306,26 @@ impl Dialect<'_> {
             | ShapeKind::Short
             | ShapeKind::Integer
             | ShapeKind::Long
-            | ShapeKind::IntEnum => Cow::Owned(super::integer(target, value)?.to_string()),
-            ShapeKind::Float => Cow::Owned(self.float32(super::float32(target, value)?)),
-            ShapeKind::Double => Cow::Owned(self.float64(super::float64(target, value)?)),
+            | ShapeKind::IntEnum => Cow::Owned(super::integer(resolved_target, value)?.to_string()),
+            ShapeKind::Float => Cow::Owned(self.float32(super::float32(resolved_target, value)?)),
+            ShapeKind::Double => Cow::Owned(self.float64(super::float64(resolved_target, value)?)),
             ShapeKind::Timestamp => {
                 let fallback = match slot {
                     Slot::Header => Format::HttpDate,
                     Slot::Label | Slot::Query => Format::DateTime,
                 };
-                let format = format
-                    .or(target.timestamp_format)
+                let inner_format = format
+                    .or(resolved_target.timestamp_format)
                     .map_or(fallback, smithy_format);
-                super::timestamp(target, value)?
-                    .fmt(format)
+                super::timestamp(resolved_target, value)?
+                    .fmt(inner_format)
                     .map_err(|error| EncodeError::invalid(error.to_string()))?
                     .into()
             }
             ShapeKind::Blob if slot == Slot::Header => Cow::Owned(
-                aws_smithy_types::base64::encode(super::blob(target, value)?),
+                aws_smithy_types::base64::encode(super::blob(resolved_target, value)?),
             ),
-            _ => return Err(unsupported(target)),
+            _ => return Err(unsupported(resolved_target)),
         })
     }
 
@@ -502,12 +507,12 @@ impl Dialect<'_> {
             }
             None => (None, false),
         };
-        if let Some(content_type) = content_type
+        if let Some(present_content_type) = content_type
             && !parts.headers.contains_key(CONTENT_TYPE)
         {
             parts
                 .headers
-                .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+                .insert(CONTENT_TYPE, HeaderValue::from_static(present_content_type));
         }
         if (always_length || !parts.body.is_empty()) && !parts.headers.contains_key(CONTENT_LENGTH)
         {
@@ -539,24 +544,26 @@ impl Dialect<'_> {
     ) -> Result<(Option<&'static str>, bool), EncodeError> {
         let target = self.shape(member.target)?;
         if matches!(target.kind, ShapeKind::Blob) {
-            if let Some(value) = value {
-                body.extend_from_slice(super::blob(target, value)?);
+            if let Some(present_value) = value {
+                body.extend_from_slice(super::blob(target, present_value)?);
             }
             let sent = !self.schema || value.is_some();
             return Ok((sent.then_some(OCTET_STREAM), sent));
         }
         if textual(&target.kind) {
-            if let Some(value) = value {
-                body.extend_from_slice(super::text(target, value)?.as_bytes());
+            if let Some(present_value) = value {
+                body.extend_from_slice(super::text(target, present_value)?.as_bytes());
             }
             return Ok(((!self.schema).then_some(TEXT_PLAIN), !self.schema));
         }
         let json = self.service.protocol != RuntimeProtocol::RestXml;
         match value {
-            Some(value) if json => {
-                super::json::encode_payload(self.service, member, value, body)?;
+            Some(present_value) if json => {
+                super::json::encode_payload(self.service, member, present_value, body)?;
             }
-            Some(value) => super::xml::encode_payload(self.service, member, value, body)?,
+            Some(present_value) => {
+                super::xml::encode_payload(self.service, member, present_value, body)?
+            }
             None if json && !self.schema && matches!(target.kind, ShapeKind::Structure) => {
                 body.extend_from_slice(b"{}");
             }

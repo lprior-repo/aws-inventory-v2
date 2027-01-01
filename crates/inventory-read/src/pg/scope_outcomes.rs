@@ -50,10 +50,10 @@ pub struct ScopeHead {
 
 pub fn decode_scope_head(bytes: &[u8]) -> Result<ScopeHead, StoreError> {
     let (account, rest) = text(bytes)?;
-    let (region, rest) = text(rest)?;
-    let (service, rest) = text(rest)?;
-    let (operation, rest) = text(rest)?;
-    let has_parent = match rest.first() {
+    let (region, resolved_rest) = text(rest)?;
+    let (service, resolved_rest_2) = text(resolved_rest)?;
+    let (operation, remaining_text) = text(resolved_rest_2)?;
+    let has_parent = match remaining_text.first() {
         Some(0) => false,
         Some(1) => true,
         _ => return Err(StoreError::StoredRow),
@@ -70,15 +70,20 @@ pub fn decode_scope_head(bytes: &[u8]) -> Result<ScopeHead, StoreError> {
 
 pub(crate) fn text(bytes: &[u8]) -> Result<(&str, &[u8]), StoreError> {
     let (length, rest) = bytes.split_at_checked(4).ok_or(StoreError::StoredRow)?;
-    let length = u32::from_be_bytes(length.try_into().map_err(|_| StoreError::StoredRow)?);
-    let length = usize::try_from(length).map_err(|_| StoreError::StoredRow)?;
-    let (value, rest) = rest.split_at_checked(length).ok_or(StoreError::StoredRow)?;
+    let converted_length =
+        u32::from_be_bytes(length.try_into().map_err(|_| StoreError::StoredRow)?);
+    let converted_length_2 =
+        usize::try_from(converted_length).map_err(|_| StoreError::StoredRow)?;
+    let (value, resolved_rest) = rest
+        .split_at_checked(converted_length_2)
+        .ok_or(StoreError::StoredRow)?;
     Ok((
         std::str::from_utf8(value).map_err(|_| StoreError::StoredRow)?,
-        rest,
+        resolved_rest,
     ))
 }
 
+#[must_use]
 pub fn head_matches(head: &ScopeHead, filter: &ScopeOutcomeFilter<'_>) -> bool {
     filter
         .account
@@ -205,7 +210,7 @@ impl Snapshot {
         let (account, region, operations) = filter_binds(filter, after, limit)?;
         let fetch = i64::try_from(limit)
             .ok()
-            .and_then(|limit| limit.checked_add(1))
+            .and_then(|item_limit| item_limit.checked_add(1))
             .ok_or(StoreError::PageLimit)?;
         let rows = sqlx::query(sqlx::AssertSqlSafe(PAGE.as_str()))
             .bind(after)
@@ -227,7 +232,7 @@ impl Snapshot {
                 return Err(StoreError::StoredRow);
             }
             if page.rows.len() == limit {
-                page.next = page.rows.last().map(|row| row.scope_key.clone());
+                page.next = page.rows.last().map(|row_copy| row_copy.scope_key.clone());
                 break;
             }
             let head = decode_scope_head(&scope_key)?;

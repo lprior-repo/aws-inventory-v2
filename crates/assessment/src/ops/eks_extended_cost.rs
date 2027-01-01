@@ -55,6 +55,7 @@ impl EksClusterIdentity {
         Ok(Self { key, version })
     }
 
+    #[must_use]
     pub fn key_hash(&self) -> ResourceKeyHash {
         self.key.digest()
     }
@@ -71,6 +72,7 @@ record! {
 }
 
 impl<'a> CoverageProvenance<'a> {
+    #[must_use]
     pub fn new(
         scope: &'a ScopeKey,
         cluster: &EksClusterIdentity,
@@ -133,24 +135,29 @@ record! {
 }
 
 impl<'a> CostEstimate<'a> {
+    #[must_use]
     pub const fn rate_date(&self) -> Option<PriceDate> {
         match self.rate_provenance {
             Some(rate) => Some(rate.rate_date()),
             None => None,
         }
     }
+    #[must_use]
     pub const fn rate_source_digest(&self) -> Option<[u8; 32]> {
         match self.rate_provenance {
             Some(rate) => Some(*rate.source_sha256()),
             None => None,
         }
     }
+    #[must_use]
     pub const fn rate_provenance(&self) -> Option<RateProvenance<'a>> {
         self.rate_provenance
     }
+    #[must_use]
     pub const fn coverage(&self) -> ScopeOutcome {
         self.coverage.outcome()
     }
+    #[must_use]
     pub const fn coverage_provenance(&self) -> CoverageProvenance<'a> {
         self.coverage
     }

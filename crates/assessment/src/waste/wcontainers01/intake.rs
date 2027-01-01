@@ -30,6 +30,7 @@ pub enum ContainerCheck {
 }
 
 impl ContainerCheck {
+    #[must_use]
     pub const fn rule_id(self) -> &'static [u8] {
         match self {
             ContainerCheck::IdleEksNodeGroup => IDLE_NODE_GROUP_RULE_ID,
@@ -37,6 +38,7 @@ impl ContainerCheck {
         }
     }
 
+    #[must_use]
     pub const fn subject_kind(self) -> SubjectKind {
         match self {
             ContainerCheck::IdleEksNodeGroup => SubjectKind::EksNodeGroup,
@@ -44,6 +46,7 @@ impl ContainerCheck {
         }
     }
 
+    #[must_use]
     pub const fn check_id(self) -> super::CheckId {
         match self {
             ContainerCheck::IdleEksNodeGroup => super::CheckId::IdleEksNodeGroup,
@@ -152,6 +155,7 @@ pub struct ContainersIntake {
 }
 
 impl ContainersIntake {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -168,6 +172,7 @@ impl ContainersIntake {
         }
     }
 
+    #[must_use]
     pub fn entries(&self) -> &[Finding] {
         self.log.entries()
     }
@@ -294,9 +299,9 @@ impl ContainersIntake {
         self.sections
             .retain(|section| !section.current.is_empty() || !section.coverage.is_empty());
         let target = self.section_mut(section_id)?;
-        if let Some(finding) = finding {
+        if let Some(present_finding) = finding {
             target.current.push(CurrentFinding {
-                finding,
+                finding: present_finding,
                 resource: observation.resource.clone(),
             });
         }
@@ -338,8 +343,8 @@ impl ContainersIntake {
                 .retain(|section| !section.current.is_empty() || !section.coverage.is_empty());
         }
         let target = self.section_mut(section_id)?;
-        if let Some(finding) = finding {
-            target.current.push(finding);
+        if let Some(present_finding) = finding {
+            target.current.push(present_finding);
         }
         if !target.coverage.iter().any(|coverage| {
             coverage.check == observation.check

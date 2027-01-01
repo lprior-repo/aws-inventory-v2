@@ -61,10 +61,12 @@ pub fn service_error(
     }
 }
 
+#[must_use]
 pub fn forced(service: &ServiceIr, body: &[u8]) -> bool {
     service.no_error_wrapping && xml::rooted_at_error(body)
 }
 
+#[must_use]
 pub fn verdict(service: &ServiceIr, operation: &OperationIr, reply: &Reply<'_>) -> Verdict {
     let generated = legacy_dialect(service);
     let meta = if generated {
@@ -138,8 +140,10 @@ fn query_code(builder: Builder, reply: &Reply<'_>) -> Builder {
 }
 
 pub(crate) fn sanitize(code: &str) -> &str {
-    let code = code.split_once(':').map_or(code, |(head, _)| head);
-    code.split_once('#').map_or(code, |(_, tail)| tail)
+    let inner_code = code.split_once(':').map_or(code, |(head, _)| head);
+    inner_code
+        .split_once('#')
+        .map_or(inner_code, |(_, tail)| tail)
 }
 
 fn retry_for(

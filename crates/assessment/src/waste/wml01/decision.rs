@@ -15,6 +15,7 @@ impl CheckId {
             CheckId::OversizedInferenceMinimum => "ml.oversized_inference_minimum"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::IdleEndpoint => "ml.idle_sagemaker_endpoint",
@@ -22,6 +23,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         self.as_str().as_bytes()
     }
@@ -75,6 +77,7 @@ pub(super) fn replica_hours(replicas: u64) -> Option<i128> {
 }
 
 impl QuoteBinding {
+    #[must_use]
     pub fn new(
         resource_digest: [u8; 32],
         finding_id: [u8; 32],
@@ -108,6 +111,7 @@ pub struct RateQuote {
 }
 
 impl RateQuote {
+    #[must_use]
     pub const fn unbound(
         baseline_usd_micros: Option<i128>,
         alternative_usd_micros: Option<i128>,
@@ -205,16 +209,14 @@ pub fn complete_daily_p95(samples: &[Option<i128>; OBSERVATION_DAYS]) -> Option<
         result.is_some() ==> result->Some_0 as int ==
             (5 * (p95_concurrent_requests as int) + 3) / 4,
 ))]
-#[allow(
-    clippy::as_conversions,
-    clippy::arithmetic_side_effects,
-    clippy::manual_range_contains
-)]
+#[must_use]
 pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
-    if p95_concurrent_requests < 0 || p95_concurrent_requests > 14_757_395_258_967_641_292 {
+    let Ok(p95) = u64::try_from(p95_concurrent_requests) else {
+        return None;
+    };
+    if p95 > 14_757_395_258_967_641_292 {
         return None;
     }
-    let p95 = p95_concurrent_requests as u64;
     let quotient = p95 / 4;
     let remainder = match p95 % 4 {
         0 => 0,
@@ -222,12 +224,26 @@ pub fn required_minimum_replicas(p95_concurrent_requests: i128) -> Option<u64> {
         2 => 3,
         _ => 4,
     };
-    Some(quotient * 5 + remainder)
+    quotient.checked_mul(5)?.checked_add(remainder)
 }
 
 #[cfg(test)]
 mod arithmetic_boundary_tests {
     use super::required_minimum_replicas;
+
+    #[test]
+    fn rejects_p95_values_that_would_truncate_to_zero() {
+        assert_eq!(required_minimum_replicas(i128::MIN), None);
+        assert_eq!(required_minimum_replicas(18_446_744_073_709_551_616), None);
+    }
+
+    #[test]
+    fn rounds_up_just_below_the_largest_supported_p95() {
+        assert_eq!(
+            required_minimum_replicas(14_757_395_258_967_641_291),
+            Some(18_446_744_073_709_551_614),
+        );
+    }
 
     #[test]
     fn accepts_largest_p95_whose_required_minimum_fits_u64() {
@@ -272,7 +288,7 @@ fn paired_delta(
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
-#[allow(clippy::manual_range_contains)]
+#[must_use]
 pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -> Classification {
     if evidence.deployed_digest.is_none() {
         return Classification::NotAssessed(NotAssessedReason::MissingDeployedEndpoint);
@@ -334,9 +350,6 @@ pub fn classify(check: CheckId, evidence: &EndpointEvidence, quote: RateQuote) -
             let Some(p95) = complete_daily_p95(&samples) else {
                 return Classification::NotAssessed(NotAssessedReason::MissingObservation);
             };
-            if p95 < 0 || p95 > 14_757_395_258_967_641_292 {
-                return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            }
             let Some(required) = required_minimum_replicas(p95) else {
                 return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
             };

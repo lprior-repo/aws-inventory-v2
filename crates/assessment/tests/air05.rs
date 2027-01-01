@@ -257,8 +257,8 @@ fn missing_urgency_is_explicit_and_rejected_schedule_cannot_replace_a_valid_resu
         report_action.finding_id(),
         accepted_report_action.finding_id()
     );
-    let [first, second, third] = adverse.windows();
-    assert!(first.actions().is_empty());
+    let [next_first, second, third] = adverse.windows();
+    assert!(next_first.actions().is_empty());
     assert!(second.actions().is_empty());
     assert!(third.actions().is_empty());
     let [unprioritized] = adverse.unprioritized() else {

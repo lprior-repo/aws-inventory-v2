@@ -89,44 +89,44 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
                 }
                 accepted = listener.accept() => {
                     let (stream, _) = match accepted {
-                        Ok(accepted) => accepted,
+                        Ok(resolved_accepted) => resolved_accepted,
                         Err(error) => return Err(error.to_string()),
                     };
                     server_metrics.accepted_tcp.fetch_add(1, Ordering::Relaxed);
-                    let acceptor = acceptor.clone();
-                    let metrics = Arc::clone(&server_metrics);
-                    let barrier = Arc::clone(&server_barrier);
+                    let acceptor_copy = acceptor.clone();
+                    let metrics_copy = Arc::clone(&server_metrics);
+                    let barrier_copy = Arc::clone(&server_barrier);
                     connections.spawn(async move {
-                        let tls = match acceptor.accept(stream).await {
+                        let tls = match acceptor_copy.accept(stream).await {
                             Ok(tls) => tls,
                             Err(_) => {
-                                metrics.tls_handshake_resets.fetch_add(1, Ordering::Relaxed);
+                                metrics_copy.tls_handshake_resets.fetch_add(1, Ordering::Relaxed);
                                 return Ok::<(), String>(());
                             }
                         };
-                        metrics.successful_tls.fetch_add(1, Ordering::Relaxed);
+                        metrics_copy.successful_tls.fetch_add(1, Ordering::Relaxed);
                         if tls.get_ref().1.alpn_protocol() != Some(b"h2".as_slice()) {
                             return Err("TLS completed without h2 ALPN".to_owned());
                         }
-                        let connection_id = metrics
+                        let connection_id = metrics_copy
                             .h2_connections
                             .fetch_add(1, Ordering::Relaxed)
                             .saturating_add(1);
                         let connection_header = http::HeaderValue::from_str(&connection_id.to_string())
                             .map_err(|error| error.to_string())?;
                         let service = service_fn(move |_request: Request<Incoming>| {
-                            let metrics = Arc::clone(&metrics);
-                            let barrier = Arc::clone(&barrier);
-                            let connection_header = connection_header.clone();
+                            let metrics_copy_2 = Arc::clone(&metrics_copy);
+                            let barrier_copy_2 = Arc::clone(&barrier_copy);
+                            let connection_header_copy = connection_header.clone();
                             async move {
-                                metrics.requests.fetch_add(1, Ordering::Relaxed);
-                                let active = metrics.active_streams.fetch_add(1, Ordering::Relaxed)
+                                metrics_copy_2.requests.fetch_add(1, Ordering::Relaxed);
+                                let active = metrics_copy_2.active_streams.fetch_add(1, Ordering::Relaxed)
                                     .saturating_add(1);
-                                metrics.peak_active_streams.fetch_max(active, Ordering::Relaxed);
-                                barrier.wait().await;
-                                metrics.active_streams.fetch_sub(1, Ordering::Relaxed);
+                                metrics_copy_2.peak_active_streams.fetch_max(active, Ordering::Relaxed);
+                                barrier_copy_2.wait().await;
+                                metrics_copy_2.active_streams.fetch_sub(1, Ordering::Relaxed);
                                 let mut response = Response::new(Full::new(Bytes::from_static(b"ok")));
-                                response.headers_mut().insert(CONNECTION_HEADER, connection_header);
+                                response.headers_mut().insert(CONNECTION_HEADER, connection_header_copy);
                                 Ok::<_, Infallible>(response)
                             }
                         });
@@ -154,10 +154,10 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
             send(&connector, address, 1, Some(Arc::clone(&second_scope))),
         ),
     );
-    let cold_id = cold_id
+    let inner_cold_id = cold_id
         .map_err(|_| "cold scoped HTTP/2 request timed out")?
         .map_err(|error| format!("cold scoped HTTP/2 request failed: {error}"))?;
-    let second_id = second_id
+    let inner_second_id = second_id
         .map_err(|_| "second scoped HTTP/2 request timed out")?
         .map_err(|error| format!("second scoped HTTP/2 request failed: {error}"))?;
     let cold_elapsed = cold_started.elapsed();
@@ -175,7 +175,7 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
     )
     .await;
     let warm_elapsed = warm_started.elapsed();
-    let warm_ids = warm_ids
+    let inner_warm_ids = warm_ids
         .map_err(|_| "warm HTTP/2 burst timed out")?
         .map_err(|error| format!("warm HTTP/2 request failed: {error}"))?;
     let warm_connections = statistics.snapshot().connections_opened;
@@ -207,7 +207,7 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
     );
 
     ensure(
-        cold_id == second_id,
+        inner_cold_id == inner_second_id,
         "concurrent scopes did not reuse the same cold HTTP/2 connection",
     )?;
     ensure(
@@ -215,7 +215,7 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         "concurrent scopes did not share one TLS HTTP/2 connection",
     )?;
     ensure(
-        warm_ids.len() == 1 && warm_ids.contains(&cold_id),
+        inner_warm_ids.len() == 1 && inner_warm_ids.contains(&inner_cold_id),
         "warm burst did not reuse the first scoped H2 connection",
     )?;
     ensure(
@@ -261,11 +261,17 @@ async fn send_burst(
 ) -> Result<std::collections::BTreeSet<usize>, String> {
     let mut jobs = JoinSet::new();
     for index in 0..REQUESTS {
-        let connector = Arc::clone(connector);
-        let scope = scope.clone();
-        jobs.spawn(
-            async move { send(&connector, address, offset.saturating_add(index), scope).await },
-        );
+        let connector_copy = Arc::clone(connector);
+        let scope_copy = scope.clone();
+        jobs.spawn(async move {
+            send(
+                &connector_copy,
+                address,
+                offset.saturating_add(index),
+                scope_copy,
+            )
+            .await
+        });
     }
     let mut connection_ids = std::collections::BTreeSet::new();
     while let Some(result) = jobs.join_next().await {
@@ -282,8 +288,8 @@ async fn send(
 ) -> Result<usize, String> {
     let mut request = HttpRequest::get(format!("https://{address}/burst/{index}"))
         .map_err(|error| error.to_string())?;
-    if let Some(scope) = scope {
-        request.add_extension(scope);
+    if let Some(present_scope) = scope {
+        request.add_extension(present_scope);
     }
     let mut response = connector
         .call(request)

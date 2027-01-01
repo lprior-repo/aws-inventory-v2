@@ -211,10 +211,11 @@ async fn reopen<'a, 'catalog>(
         catalog,
     } = scenario;
     store.close().await;
-    let store = crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
+    let resolved_store =
+        crate::test_store::open_with_catalog(&database, catalog.raw_bytes()).await?;
     Ok(Scenario {
         database,
-        store,
+        store: resolved_store,
         sweep,
         account,
         home,
@@ -238,7 +239,7 @@ async fn assert_persisted(
         "unexpected DescribeDeliveryStream or extra continuation"
     );
     let reader = reopened.reader().await?;
-    let expected: Vec<ScopedKey> = expected
+    let inner_expected: Vec<ScopedKey> = expected
         .iter()
         .map(|id| {
             (
@@ -254,9 +255,9 @@ async fn assert_persisted(
     )
     .fetch_all(&reader)
     .await?;
-    assert_eq!(actual, expected);
+    assert_eq!(actual, inner_expected);
     let owners: Vec<ScopedKey> = sqlx::query_as("SELECT account,region,kind,id FROM resource_scopes ORDER BY account,region,kind,id,scope_key").fetch_all(&reader).await?;
-    assert_eq!(owners, expected, "duplicate or wrong durable owner");
+    assert_eq!(owners, inner_expected, "duplicate or wrong durable owner");
     let outcomes: Vec<String> =
         sqlx::query_scalar("SELECT outcome FROM scope_outcomes ORDER BY scope_key")
             .fetch_all(&reader)

@@ -193,8 +193,8 @@ fn rewrite(bytes: &[u8], version: i64, group: Option<Value>, reseal: bool) -> Te
             endpoint_fields.insert(key(5)?, Value::Int(0));
         }
         match &group {
-            Some(group) => {
-                plan_fields.insert(key(27)?, group.clone());
+            Some(present_group) => {
+                plan_fields.insert(key(27)?, present_group.clone());
             }
             None => {
                 plan_fields.remove(&key(27)?);

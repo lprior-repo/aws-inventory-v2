@@ -245,8 +245,8 @@ fn cognito_endpoint() -> TestResult<catalog_tool::endpoints::VerifiedEndpoint> {
         &document,
     )?;
     let expected = |region: &str| {
-        let properties = serde_json::json!({"authSchemes":[{"name":"sigv4","signingName":"cognito-idp","signingRegion":region}]});
-        serde_json::json!({"params":{"Region":region},"expect":{"endpoint":{"url":"https://fixture.example.test","properties":properties}}})
+        let next_properties = serde_json::json!({"authSchemes":[{"name":"sigv4","signingName":"cognito-idp","signingRegion":region}]});
+        serde_json::json!({"params":{"Region":region},"expect":{"endpoint":{"url":"https://fixture.example.test","properties":next_properties}}})
     };
     let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(serde_json::json!([
         expected("us-east-1"),
@@ -569,13 +569,13 @@ async fn probe_fixture<'a>(
 ) -> TestResult<(Vec<(&'a str, ChildProbeOutcome)>, Vec<String>)> {
     let server = server::Server::new().await?;
     let endpoint = server.endpoint()?;
-    let root_region = RegionId::parse(root_region)?;
-    let child_region = RegionId::parse(child_region)?;
-    let credentials = TestCredentials::new(child_region.as_str());
+    let parsed_root_region = RegionId::parse(root_region)?;
+    let parsed_child_region = RegionId::parse(child_region)?;
+    let credentials = TestCredentials::new(parsed_child_region.as_str());
     let context = test_context(&server, &credentials).await?;
     let executor = ApiExecutor::new(ExecutorConfig::default())?;
     let scope = ProbeScope {
-        region: &child_region,
+        region: &parsed_child_region,
         account: None,
         endpoint_override: Some(&endpoint),
     };
@@ -597,7 +597,7 @@ async fn probe_fixture<'a>(
                 &executor,
                 plan,
                 ProbeScope {
-                    region: &root_region,
+                    region: &parsed_root_region,
                     ..scope
                 },
             )

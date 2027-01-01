@@ -42,9 +42,9 @@ impl<'a> Fields<'a> {
         if position == 0 {
             return Ok(None);
         }
-        let position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
+        let converted_position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
         self.map
-            .indexed_value(position)
+            .indexed_value(converted_position)
             .map(Some)
             .map_err(Into::into)
     }
@@ -64,10 +64,9 @@ impl<'a> Fields<'a> {
     }
 
     pub(super) fn text(&self, key: CatalogKey) -> Result<&'a str, CatalogError> {
-        match self.required(key)? {
-            ValueRef::Text(value) => Ok(value),
-            _ => Err(CatalogError::Field(key)),
-        }
+        self.required(key)?
+            .as_text()
+            .ok_or(CatalogError::Field(key))
     }
 
     pub(super) fn optional_text(&self, key: CatalogKey) -> Result<Option<&'a str>, CatalogError> {
@@ -79,10 +78,7 @@ impl<'a> Fields<'a> {
     }
 
     pub(super) fn integer(&self, key: CatalogKey) -> Result<i64, CatalogError> {
-        match self.required(key)? {
-            ValueRef::Int(value) => Ok(value),
-            _ => Err(CatalogError::Field(key)),
-        }
+        self.required(key)?.as_int().ok_or(CatalogError::Field(key))
     }
 
     pub(super) fn flag(&self, key: CatalogKey) -> Result<bool, CatalogError> {
@@ -94,10 +90,9 @@ impl<'a> Fields<'a> {
     }
 
     pub(super) fn list(&self, key: CatalogKey) -> Result<ListRef<'a>, CatalogError> {
-        match self.required(key)? {
-            ValueRef::List(value) => Ok(value),
-            _ => Err(CatalogError::Field(key)),
-        }
+        self.required(key)?
+            .as_list()
+            .ok_or(CatalogError::Field(key))
     }
 
     pub(super) fn raw_list(&self, key: CatalogKey) -> Result<ListRef<'a>, CatalogError> {
@@ -110,9 +105,9 @@ impl<'a> Fields<'a> {
         if position == 0 {
             return Err(CatalogError::Field(key));
         }
-        let position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
+        let converted_position = usize::try_from(position).map_err(|_| CatalogError::Overflow)?;
         self.map
-            .indexed_raw_list(position)?
+            .indexed_raw_list(converted_position)?
             .ok_or(CatalogError::Field(key))
     }
 
@@ -136,10 +131,9 @@ impl<'a> Fields<'a> {
     }
 
     pub(super) fn bytes(&self, key: CatalogKey) -> Result<&'a [u8], CatalogError> {
-        match self.required(key)? {
-            ValueRef::Bytes(value) => Ok(value),
-            _ => Err(CatalogError::Field(key)),
-        }
+        self.required(key)?
+            .as_bytes()
+            .ok_or(CatalogError::Field(key))
     }
 }
 

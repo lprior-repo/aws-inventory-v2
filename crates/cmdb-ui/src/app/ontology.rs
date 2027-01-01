@@ -17,6 +17,35 @@ use inventory_relationships::neighborhood::{IAM_ROLE, View as KindView};
 use inventory_relationships::tags::TagQuery;
 use paging::{MEMBERS, TYPES};
 
+fn incomplete_suffix(truncated: bool) -> &'static str {
+    if truncated { " · incomplete" } else { "" }
+}
+
+fn panel_switch_label(members: bool) -> &'static str {
+    if members {
+        "Relationships"
+    } else {
+        "Resources"
+    }
+}
+
+fn relation_touches(model: &OntologyModel, slot: usize, center: &str) -> bool {
+    model
+        .relations
+        .get(slot)
+        .is_some_and(|relation| relation.from_kind == center || relation.to_kind == center)
+}
+
+fn resource_button_label(row: &Row, prefix: &str, paired: bool) -> String {
+    let caption = compact_resource_name(row);
+    if paired {
+        let kind = crate::explore::panel::kind_label(&row.kind);
+        format!("{prefix}{kind} · {caption}")
+    } else {
+        format!("{prefix}{caption}")
+    }
+}
+
 macro_rules! paths {
     ($($id:ident),* $(,)?) => {
         [$(ids!($id)),*]
@@ -248,18 +277,18 @@ impl App {
             }
             self.ontology.requested = true;
             let table = self.table(cx);
-            let Some(table) = table.borrow::<ResourceTable>() else {
+            let Some(present_table) = table.borrow::<ResourceTable>() else {
                 return;
             };
-            let estate = table.estate();
+            let estate = present_table.estate();
             let (model, directory) = if self.tag_mode {
                 super::tag_schema::project(estate, &self.tag_query)
             } else {
                 super::tag_schema::dependencies(estate)
             };
-            let error = table.estate_error().map(str::to_owned);
+            let error = present_table.estate_error().map(str::to_owned);
             self.ontology.directory = Some((std::sync::Arc::clone(&estate.nodes), directory));
-            drop(table);
+            drop(present_table);
             self.apply_ontology_event(cx, model, Vec::new(), error);
             return;
         }
@@ -276,7 +305,7 @@ impl App {
                 .estate_error()
                 .filter(|_| table.estate().records.is_empty())
         }) {
-            let error = error.to_owned();
+            let owned_error = error.to_owned();
             drop(table);
             self.ontology.loading = false;
             self.ontology.model = None;
@@ -284,7 +313,7 @@ impl App {
             self.ontology.directory = None;
             self.ontology.samples.clear();
             self.ontology.prune_selection();
-            self.ontology.error = Some(format!("Inventory unavailable · {error}"));
+            self.ontology.error = Some(format!("Inventory unavailable · {owned_error}"));
             self.sync_ontology(cx);
             return;
         }
@@ -341,8 +370,8 @@ impl App {
     ) {
         self.ontology.loading = false;
         match error {
-            Some(error) => {
-                self.ontology.error = Some(error);
+            Some(present_error) => {
+                self.ontology.error = Some(present_error);
                 self.ontology.model = None;
                 self.ontology.details.clear();
                 self.ontology.directory = None;
@@ -486,17 +515,13 @@ impl App {
                         "relationship type",
                         "relationship types",
                     );
-                    let suffix = if model.truncated {
-                        " · incomplete"
-                    } else {
-                        ""
-                    };
+                    let suffix = incomplete_suffix(model.truncated);
                     format!("{name} · {types} · Double-click to focus{suffix}")
                 } else {
                     status_text(model)
                 };
-                if self.tag_mode && model.truncated {
-                    text.push_str(" · incomplete");
+                if self.tag_mode {
+                    text.push_str(incomplete_suffix(model.truncated));
                 }
                 if schema.undrawn_relations > 0 {
                     text.push_str(&format!(
@@ -511,14 +536,7 @@ impl App {
         self.ui
             .label(cx, ids!(ontology_status))
             .set_text(cx, &status);
-        let selected_edge = self.ontology.model.as_ref().and_then(|model| {
-            self.ontology.selection.relation.as_ref()?;
-            schema.relation_of_edge.iter().position(|&index| {
-                model.relations.get(index).is_some_and(|edge| {
-                    crate::ontology::ui::is_selected(edge, &self.ontology.selection)
-                })
-            })
-        });
+        let selected_edge = self.selected_schema_edge(&schema.relation_of_edge);
         let graph = schema.graph;
         let selected = self.ontology.selection.kind.clone();
         let pair = self.ontology_highlight_pair(&graph);
@@ -628,23 +646,26 @@ impl App {
             .get(&kind)
             .copied()
             .unwrap_or_default();
-        let resources = node.map_or(0, |node| node.resources);
+        let resources = node.map_or(0, |inner_node| inner_node.resources);
         let primary = details.inventory_class(resources);
         let linked = self.linked_center(&kind).and_then(|center| {
             let (_, directory) = self.ontology.directory.as_ref()?;
             Some(directory.linked(center, &kind).len())
         });
         let title = match (node, linked) {
-            (Some(node), Some(members)) => crate::ontology::ui::with_counts(
+            (Some(present_node), Some(members)) => crate::ontology::ui::with_counts(
                 format!(
                     "{} · {} of {} linked",
                     friendly_kind(&kind),
                     count(members),
-                    count(node.resources)
+                    count(present_node.resources)
                 ),
                 details,
             ),
-            _ => node.map_or_else(|| kind.clone(), |node| kind_title(node, details)),
+            _ => node.map_or_else(
+                || kind.clone(),
+                |matched_node| kind_title(matched_node, details),
+            ),
         };
         self.ui
             .label(cx, ids!(ontology_kind_title))
@@ -707,14 +728,7 @@ impl App {
                 let switch = self.ui.button(cx, ids!(ontology_toggle_members));
                 switch.set_visible(cx, can_switch);
                 if can_switch {
-                    switch.set_text(
-                        cx,
-                        if members {
-                            "Relationships"
-                        } else {
-                            "Resources"
-                        },
-                    );
+                    switch.set_text(cx, panel_switch_label(members));
                 }
                 if members || related.is_empty() {
                     self.set_ontology_relations(cx, None, &[]);
@@ -762,13 +776,14 @@ impl App {
                     self.set_ontology_rows(cx, &[], Vec::new(), Vec::new());
                     return;
                 }
-                let (resources, total) = self.ontology_resources(cx, &kind);
-                let lines: Vec<String> = resources.iter().map(ontology_resource_label).collect();
+                let (next_resources, total) = self.ontology_resources(cx, &kind);
+                let lines: Vec<String> =
+                    next_resources.iter().map(ontology_resource_label).collect();
                 let note = list_note(lines.len(), total, "resources");
                 self.set_ontology_rows(
                     cx,
                     &lines,
-                    resources.into_iter().map(Some).collect(),
+                    next_resources.into_iter().map(Some).collect(),
                     Vec::new(),
                 );
                 self.set_list_note(cx, note);
@@ -784,14 +799,14 @@ impl App {
         self.ui
             .label(cx, ids!(ontology_top_count_unit))
             .set_text(cx, relation_count_unit(self.tag_mode));
-        let Some(model) = model.filter(|_| visible) else {
+        let Some(present_model) = model.filter(|_| visible) else {
             return;
         };
         let start = TYPES
             .show(
                 &self.ui,
                 cx,
-                model.relations.len(),
+                present_model.relations.len(),
                 &mut self.ontology.relation_page,
             )
             .start;
@@ -802,31 +817,38 @@ impl App {
             .zip(TOP_COUNT.iter())
             .enumerate()
         {
-            let relation = model.relations.get(start.saturating_add(slot));
+            let relation = present_model.relations.get(start.saturating_add(slot));
             self.ui.widget(cx, row).set_visible(cx, relation.is_some());
-            if let Some(relation) = relation {
-                let tag = super::tag_schema::filter(&relation.to_kind);
-                let line = if tag.is_some() {
-                    friendly_kind(&relation.from_kind).to_string()
-                } else {
+            let Some(present_relation) = relation else {
+                continue;
+            };
+            let tag = super::tag_schema::filter(&present_relation.to_kind);
+            let line = if tag.is_some() {
+                friendly_kind(&present_relation.from_kind)
+            } else {
+                format!(
+                    "{} → {}",
+                    friendly_kind(&present_relation.from_kind),
+                    friendly_kind(&present_relation.to_kind)
+                )
+            };
+            self.ui
+                .button(cx, button)
+                .set_text(cx, &ellipsize(&line, TOP_LINE_CHARS));
+            let caption = tag
+                .as_ref()
+                .map(|item_tag| {
                     format!(
-                        "{} → {}",
-                        friendly_kind(&relation.from_kind),
-                        friendly_kind(&relation.to_kind)
+                        "{}={}",
+                        item_tag.key,
+                        item_tag.value.as_deref().unwrap_or_default()
                     )
-                };
-                self.ui
-                    .button(cx, button)
-                    .set_text(cx, &ellipsize(&line, TOP_LINE_CHARS));
-                let caption = tag
-                    .as_ref()
-                    .map(|tag| format!("{}={}", tag.key, tag.value.as_deref().unwrap_or_default()))
-                    .unwrap_or_else(|| link_caption(&relation.relation));
-                self.ui.button(cx, name).set_text(cx, &caption);
-                self.ui
-                    .label(cx, count_label)
-                    .set_text(cx, &count(relation.count));
-            }
+                })
+                .unwrap_or_else(|| link_caption(&present_relation.relation));
+            self.ui.button(cx, name).set_text(cx, &caption);
+            self.ui
+                .label(cx, count_label)
+                .set_text(cx, &count(present_relation.count));
         }
         self.set_note_label(cx, ids!(ontology_top_note), None);
     }
@@ -859,17 +881,17 @@ impl App {
             });
             self.ui.widget(cx, row).set_visible(cx, relation.is_some());
 
-            if let (Some(relation), Some((_, kind))) = (relation, context) {
-                let caption = super::tag_schema::filter(&relation.to_kind)
+            if let (Some(present_relation), Some((_, kind))) = (relation, context) {
+                let caption = super::tag_schema::filter(&present_relation.to_kind)
                     .map(|tag| format!("{}={}", tag.key, tag.value.unwrap_or_default()))
-                    .unwrap_or_else(|| link_caption(&relation.relation));
+                    .unwrap_or_else(|| link_caption(&present_relation.relation));
                 self.ui.button(cx, name).set_text(cx, &caption);
                 self.ui
                     .button(cx, button)
-                    .set_text(cx, &relation_choice(relation, kind));
+                    .set_text(cx, &relation_choice(present_relation, kind));
                 self.ui
                     .label(cx, count_label)
-                    .set_text(cx, &count(relation.count));
+                    .set_text(cx, &count(present_relation.count));
             }
         }
         self.set_note_label(cx, ids!(ontology_relations_note), None);
@@ -877,24 +899,23 @@ impl App {
 
     fn ontology_resources(&self, cx: &mut Cx, kind: &str) -> (Vec<Row>, usize) {
         let table = self.table(cx);
-        let Some(table) = table.borrow::<ResourceTable>() else {
+        let Some(present_table) = table.borrow::<ResourceTable>() else {
             return (Vec::new(), 0);
         };
         let tag = super::tag_schema::filter(kind);
         let query = TagQuery::new(&self.tag_query);
         let mut seen = std::collections::BTreeSet::new();
-        let matching = table
+        let matching = present_table
             .estate()
             .nodes
             .iter()
             .filter(|row| {
-                if let Some(tag) = &tag {
-                    row.tags
-                        .iter()
-                        .any(|t| t.key == tag.key && Some(&t.value) == tag.value.as_ref())
-                } else {
-                    row.kind == kind && (!self.tag_mode || query.includes(*row))
-                }
+                let Some(present_tag) = &tag else {
+                    return row.kind == kind && (!self.tag_mode || query.includes(*row));
+                };
+                row.tags.iter().any(|t| {
+                    t.key == present_tag.key && Some(&t.value) == present_tag.value.as_ref()
+                })
             })
             .filter(|row| {
                 seen.insert((
@@ -932,14 +953,43 @@ impl App {
         sample: Option<&RelationSample>,
     ) -> (Vec<Option<Row>>, Vec<Option<Row>>) {
         let table = self.table(cx);
-        let Some(table) = table.borrow::<ResourceTable>() else {
+        let Some(present_table) = table.borrow::<ResourceTable>() else {
             return (Vec::new(), Vec::new());
         };
         sample_pairs(sample)
             .into_iter()
             .take(PANEL_ROWS)
-            .map(|(from, to)| (table.row_for_node(from), table.row_for_node(to)))
+            .map(|(from, to)| {
+                (
+                    present_table.row_for_node(from),
+                    present_table.row_for_node(to),
+                )
+            })
             .unzip()
+    }
+
+    fn set_resource_buttons(
+        &self,
+        cx: &mut Cx,
+        index: usize,
+        source: Option<&Row>,
+        target: Option<&Row>,
+    ) {
+        for (ids, resource, prefix) in [
+            (&ROW_EXPLORE, source, ""),
+            (&ROW_DESTINATION, target, "→  "),
+        ] {
+            let Some(id) = ids.get(index) else {
+                continue;
+            };
+            let button = self.ui.button(cx, id);
+            button.set_visible(cx, resource.is_some());
+            if let Some(row) = resource {
+                let label =
+                    resource_button_label(row, prefix, source.is_some() && target.is_some());
+                button.set_text(cx, &label);
+            }
+        }
     }
 
     fn set_ontology_rows(
@@ -959,28 +1009,10 @@ impl App {
                 .widget(cx, boxed)
                 .set_visible(cx, line.is_some() || source.is_some() || target.is_some());
             self.ui.widget(cx, text).set_visible(cx, line.is_some());
-            if let Some(line) = line {
-                self.ui.label(cx, text).set_text(cx, line);
+            if let Some(present_line) = line {
+                self.ui.label(cx, text).set_text(cx, present_line);
             }
-            for (ids, resource, prefix) in [
-                (&ROW_EXPLORE, source, ""),
-                (&ROW_DESTINATION, target, "→  "),
-            ] {
-                if let Some(id) = ids.get(index) {
-                    let button = self.ui.button(cx, id);
-                    button.set_visible(cx, resource.is_some());
-                    if let Some(row) = resource {
-                        let caption = compact_resource_name(row);
-                        let label = if source.is_some() && target.is_some() {
-                            let kind = crate::explore::panel::kind_label(&row.kind);
-                            format!("{prefix}{kind} · {caption}")
-                        } else {
-                            format!("{prefix}{caption}")
-                        };
-                        button.set_text(cx, &label);
-                    }
-                }
-            }
+            self.set_resource_buttons(cx, index, source, target);
         }
         self.ontology.targets = targets;
         self.ontology.destinations = destinations;
@@ -1076,11 +1108,11 @@ impl App {
                 kind = Some(select.id.clone());
             }
         }
-        if let Some(kind) = opened {
+        if let Some(present_kind) = opened {
             if self.tag_mode || !crate::data::deployed_only() {
-                self.open_ontology_kind(cx, kind);
+                self.open_ontology_kind(cx, present_kind);
             } else {
-                self.center_ontology_on(cx, kind);
+                self.center_ontology_on(cx, present_kind);
             }
             return;
         }
@@ -1114,12 +1146,12 @@ impl App {
             (ids!(ontology_show_unknown), RecordClass::Unknown),
         ] {
             if self.ui.button(cx, button).clicked(actions)
-                && let Some(kind) = self.ontology.selection.kind.clone()
+                && let Some(present_kind) = self.ontology.selection.kind.clone()
             {
                 self.open_inventory_filter(
                     cx,
                     Filter {
-                        kind: Some(kind),
+                        kind: Some(present_kind),
                         class,
                         ..Default::default()
                     },
@@ -1204,14 +1236,22 @@ impl App {
             .filter(|center| *center != kind)
     }
 
+    fn selected_schema_edge(&self, indices: &[usize]) -> Option<usize> {
+        let model = self.ontology.model.as_ref()?;
+        let selection = &self.ontology.selection;
+        selection.relation.as_ref()?;
+        indices.iter().position(|&index| {
+            model
+                .relations
+                .get(index)
+                .is_some_and(|edge| crate::ontology::ui::is_selected(edge, selection))
+        })
+    }
+
     fn panel_relations(&self, model: &OntologyModel, kind: &str) -> Vec<usize> {
         let mut related = relations_of(model, kind);
         if let Some(center) = self.linked_center(kind) {
-            related.retain(|slot| {
-                model.relations.get(*slot).is_some_and(|relation| {
-                    relation.from_kind == center || relation.to_kind == center
-                })
-            });
+            related.retain(|slot| relation_touches(model, *slot, center));
         }
         related
     }
@@ -1247,11 +1287,11 @@ impl App {
         .into_iter()
         .find_map(|(ids, targets)| {
             ids.iter().zip(targets).find_map(|(id, row)| {
-                let row = row.as_ref()?;
+                let row_ref = row.as_ref()?;
                 let button = self.ui.widget(cx, id);
                 let area = button.area();
                 (button.visible() && area.is_valid(cx) && area.clipped_rect(cx).contains(abs))
-                    .then(|| row.key.clone())
+                    .then(|| row_ref.key.clone())
             })
         })
     }
@@ -1382,9 +1422,9 @@ impl App {
         let text = format!("{} of {total}", cursor.saturating_add(1));
         self.set_find_count(cx, &text);
         let kind = self.ontology.find_matches.get(cursor).cloned();
-        if let Some(kind) = kind {
-            self.focus_ontology_kind(cx, &kind);
-            self.select_ontology_kind(cx, Some(kind));
+        if let Some(present_kind) = kind {
+            self.focus_ontology_kind(cx, &present_kind);
+            self.select_ontology_kind(cx, Some(present_kind));
         }
     }
 
@@ -1421,13 +1461,13 @@ impl App {
             && let Some(relation) = selected_relation(model, &self.ontology.selection)
             && let Some(tag) = super::tag_schema::filter(&relation.to_kind)
         {
-            let kind = Some(relation.from_kind.clone());
+            let kind_copy = Some(relation.from_kind.clone());
             let class = self.filter(cx).class;
             self.open_inventory_filter(
                 cx,
                 Filter {
                     class,
-                    kind,
+                    kind: kind_copy,
                     tag: Some(tag),
                     ..Default::default()
                 },

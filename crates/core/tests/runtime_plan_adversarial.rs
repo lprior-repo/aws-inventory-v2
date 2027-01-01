@@ -162,11 +162,11 @@ fn artifact(change: impl FnOnce(&mut Fields) -> TestResult) -> TestResult<Vec<u8
     let plans = fields(extension)?
         .get_mut(&key(2)?)
         .ok_or("base extension has no plans")?;
-    let Value::List(plans) = plans else {
+    let Value::List(list_plans) = plans else {
         return Err("fixture expected plan list".into());
     };
     let operation_key = key(2)?;
-    let plan = plans
+    let plan = list_plans
         .iter_mut()
         .find(|plan| match plan {
             Value::Map(fields) => {

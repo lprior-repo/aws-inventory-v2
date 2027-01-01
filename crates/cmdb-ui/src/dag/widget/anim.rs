@@ -31,6 +31,7 @@ impl DagView {
         }
     }
 
+    #[must_use]
     pub fn reduced_motion(&self) -> bool {
         self.reduced_motion
     }
@@ -91,7 +92,9 @@ impl DagView {
 
     pub(super) fn edge_flow(&self, from: usize, to: usize) -> f32 {
         let (_, on_focus_path) = self.edge_emphasis(from, to);
-        let touches = |node: Option<usize>| node.is_some_and(|node| node == from || node == to);
+        let touches = |node: Option<usize>| {
+            node.is_some_and(|inner_node| inner_node == from || inner_node == to)
+        };
         flow_strength(
             touches(self.hover),
             self.on_evidence(),

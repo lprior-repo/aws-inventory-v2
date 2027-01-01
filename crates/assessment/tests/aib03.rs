@@ -698,12 +698,15 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
             "accepted name: {accepted_name}"
         );
         let raw = raw_line(SERVICE, Some(&arn));
-        let parsed = parse_cur_line(&RawCurLine {
+        let parsed_parsed = parse_cur_line(&RawCurLine {
             region: arn_region,
             ..raw
         })
         .expect("valid zone form parses through the CUR line boundary");
-        assert_eq!(matched_key_fields(&normalize_cur_line(&parsed)), fields);
+        assert_eq!(
+            matched_key_fields(&normalize_cur_line(&parsed_parsed)),
+            fields
+        );
     }
 
     for (base_len, accepted_name) in [(2, false), (3, true), (50, true), (51, false)] {

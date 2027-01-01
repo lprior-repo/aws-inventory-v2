@@ -1168,7 +1168,7 @@ fn equal_tiers(left: TierRange, right: TierRange) -> bool {
     left.begin == right.begin
         && match (left.end, right.end) {
             (None, None) => true,
-            (Some(left), Some(right)) => left == right,
+            (Some(present_left), Some(present_right)) => present_left == present_right,
             _ => false,
         }
 }

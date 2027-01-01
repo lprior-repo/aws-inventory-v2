@@ -132,12 +132,12 @@ pub(crate) fn project_frame(
     response: &Record,
     source: (&ServiceId, &OperationId, Option<&str>),
 ) -> Result<DiscoveryFrame, SweepError> {
-    let ordinal = u32::try_from(ordinal)
+    let converted_ordinal = u32::try_from(ordinal)
         .map_err(|_| SweepError::Operation("discovery item ordinal exceeds bound"))?;
     DiscoveryFrame::project(
         source.0.clone(),
         source.1.clone(),
-        ordinal,
+        converted_ordinal,
         plan.context_projection(),
         row,
         response,

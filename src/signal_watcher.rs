@@ -18,7 +18,7 @@ impl SignalWatcher {
     ) -> Self {
         let done = CancellationToken::new();
         let finished = done.clone();
-        let cancel = cancel.clone();
+        let cancel_copy = cancel.clone();
         let task = AbortOnDropHandle::new(tokio::spawn(async move {
             let result = tokio::select! {
                 biased;
@@ -28,7 +28,7 @@ impl SignalWatcher {
             if let Err(error) = result {
                 warn(error);
             }
-            cancel.cancel();
+            cancel_copy.cancel();
         }));
         Self { done, task }
     }
@@ -177,7 +177,7 @@ mod tests {
         let watcher = SignalWatcher::spawn(
             &cancel,
             ready(Err(io::Error::other("listener failed"))),
-            move |error| assert!(reported.send(error).is_ok()),
+            move |item_error| assert!(reported.send(item_error).is_ok()),
         );
         tokio::time::timeout(std::time::Duration::from_secs(1), cancel.cancelled()).await?;
         watcher.finish("joining failed test watcher").await?;

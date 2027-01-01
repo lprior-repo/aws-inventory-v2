@@ -94,7 +94,7 @@ fn only_canonical_library_ids_other_than_missing_details_are_queries() {
         })
     );
     assert_eq!(
-        query_target("Q204").map(|target| target.question),
+        query_target("Q204").map(|item_target| item_target.question),
         Ok(Question::ByState)
     );
     for selector in [
@@ -158,7 +158,7 @@ fn repeated_ids_count_once_in_first_position() {
     let queries = ["Q12", "Q11", "Q12"].map(str::to_owned);
     let request = check_request(&raw(Format::Pdf, "r.pdf", &queries, false));
     assert_eq!(
-        request.map(|request| request
+        request.map(|item_request| item_request
             .queries
             .iter()
             .map(|target| target.id)

@@ -273,7 +273,7 @@ fn required_dr_replica_is_near_miss_but_missing_identity_or_owner_is_not_assesse
         }
         Evidence::TemporaryExport(_) => return Err("unexpected evidence variant".into()),
     };
-    let missing_identity = assess_observation(
+    let inner_missing_identity = assess_observation(
         &mut log,
         Observation {
             resource: &resource,
@@ -285,7 +285,7 @@ fn required_dr_replica_is_near_miss_but_missing_identity_or_owner_is_not_assesse
         },
     )?;
     assert_eq!(
-        missing_identity.classification,
+        inner_missing_identity.classification,
         Classification::NotAssessed(NotAssessedReason::MissingReplicaIdentity)
     );
 
@@ -657,7 +657,7 @@ fn missing_export_evidence_is_unassessed_at_the_public_boundary()
 
     for (id, evidence, reason) in cases {
         let resource = resource_with_id("AWS::S3::ObjectPrefix", id)?;
-        let evidence = if reason == NotAssessedReason::MissingExportPrefix {
+        let inner_evidence = if reason == NotAssessedReason::MissingExportPrefix {
             evidence
         } else {
             TemporaryExportEvidence {
@@ -670,7 +670,7 @@ fn missing_export_evidence_is_unassessed_at_the_public_boundary()
             Observation {
                 resource: &resource,
                 check: CheckId::TemporaryExportExpiry,
-                evidence: Evidence::TemporaryExport(evidence),
+                evidence: Evidence::TemporaryExport(inner_evidence),
                 evidence_reference: reference(21),
                 period: 21,
                 observed_at_ms: 31 * 24 * 60 * 60 * 1000,

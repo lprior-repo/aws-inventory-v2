@@ -179,11 +179,11 @@ fn provider_record(
         (7, Value::Bool(false)),
         (8, Value::Bool(false)),
     ];
-    if let Some(instances) = instances {
-        entries.push((2, Value::Int(instances)));
+    if let Some(present_instances) = instances {
+        entries.push((2, Value::Int(present_instances)));
     }
-    if let Some(services) = services {
-        entries.push((3, Value::Int(services)));
+    if let Some(present_services) = services {
+        entries.push((3, Value::Int(present_services)));
     }
     record(entries)
 }
@@ -194,11 +194,11 @@ fn ecr_record(
     complete: bool,
 ) -> Result<Record, Box<dyn Error>> {
     let mut entries = vec![(1, Value::Bool(complete))];
-    if let Some(bytes) = bytes {
-        entries.push((5, Value::Int(bytes)));
+    if let Some(present_bytes) = bytes {
+        entries.push((5, Value::Int(present_bytes)));
     }
-    if let Some(referenced) = referenced {
-        entries.push((4, Value::Bool(referenced)));
+    if let Some(present_referenced) = referenced {
+        entries.push((4, Value::Bool(present_referenced)));
     }
     record(entries)
 }
@@ -238,14 +238,14 @@ fn project(
         observed_at_ms: 1_735_689_600_000,
     })?;
     let view = builder.finish();
-    let finding = view.sections()[0].findings()[0];
+    let next_finding = view.sections()[0].findings()[0];
     let (classification, recommendation) = project_inventory_savings(
         InventorySavingsAssessment {
             check,
             resource: key,
             record,
             fields: fields()?,
-            finding,
+            finding: next_finding,
         },
         "USD",
         BillingPeriod::Monthly,

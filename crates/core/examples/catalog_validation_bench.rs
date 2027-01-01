@@ -22,10 +22,10 @@ fn service_validation(bytes: &[u8], sample: usize, report: bool) -> Result<(), F
     let mut services = 0usize;
     let mut shapes = 0usize;
     for service in catalog.services()? {
-        let service = black_box(service?);
+        let resolved_service = black_box(service?);
         services = services.checked_add(1).ok_or("service count overflow")?;
         shapes = shapes
-            .checked_add(service.shape_count())
+            .checked_add(resolved_service.shape_count())
             .ok_or("shape count overflow")?;
     }
     let elapsed = started.elapsed().as_nanos();

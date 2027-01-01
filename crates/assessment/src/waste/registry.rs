@@ -112,6 +112,7 @@ pub struct SavingsClaim {
 }
 
 impl SavingsClaim {
+    #[must_use]
     pub const fn for_billing_month(
         dimension: &'static str,
         period: crate::finance::cur_line::BillingPeriod<'_>,
@@ -124,6 +125,7 @@ impl SavingsClaim {
         }
     }
 
+    #[must_use]
     pub const fn month(self) -> (u16, u8) {
         self.month
     }

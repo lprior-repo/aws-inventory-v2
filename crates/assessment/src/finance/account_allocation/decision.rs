@@ -189,6 +189,7 @@ pub enum AccountIdentity<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> AccountIdentity<'a> {
+    #[must_use]
     pub const fn account_id(self) -> Option<&'a str> {
         match self {
             Self::Account(account) => Some(account),
@@ -196,6 +197,7 @@ impl<'a> AccountIdentity<'a> {
         }
     }
 
+    #[must_use]
     pub const fn is_unallocated(self) -> bool {
         matches!(self, Self::UnallocatedAccount)
     }
@@ -756,7 +758,7 @@ pub(super) fn compare_accounts(left: Option<&str>, right: Option<&str>) -> Order
         (None, None) => Ordering::Equal,
         (None, Some(_)) => Ordering::Less,
         (Some(_), None) => Ordering::Greater,
-        (Some(left), Some(right)) => left.cmp(right),
+        (Some(present_left), Some(present_right)) => present_left.cmp(present_right),
     }
 }
 

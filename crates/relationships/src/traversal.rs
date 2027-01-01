@@ -37,6 +37,7 @@ pub struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
+    #[must_use]
     pub fn new(goal: Goal) -> Self {
         Self {
             goal,
@@ -98,6 +99,7 @@ impl<'a> Search<'a> {
         (first, limited)
     }
 
+    #[must_use]
     pub fn trace(&self, root: usize, limits: Limits) -> Trace {
         if self.goal == Goal::Directed(root) {
             return Trace::default();
@@ -157,3 +159,6 @@ impl<'a> Search<'a> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod invariant_tests;

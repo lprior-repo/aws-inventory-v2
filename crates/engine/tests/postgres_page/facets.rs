@@ -16,9 +16,9 @@ async fn concurrent(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
     let (left, right) = work_pages(store).await?;
     let other =
         crate::postgres_page::catalog_store::open_store(url, PgWriteConfig::default()).await?;
-    let (left, right) = tokio::join!(store.commit_page(left), other.commit_page(right));
+    let (inner_left, inner_right) = tokio::join!(store.commit_page(left), other.commit_page(right));
     other.close().await;
-    check_stats(left?.stats, right?.stats)?;
+    check_stats(inner_left?.stats, inner_right?.stats)?;
     check(pool).await
 }
 
@@ -61,9 +61,9 @@ async fn parents(store: &PgStore) -> TestResult {
     store
         .commit_page(pages::page(lease, observations, 1, 2))
         .await?;
-    let lease = pages::claim(store, "parents", 3).await?;
+    let resolved_lease = pages::claim(store, "parents", 3).await?;
     store
-        .finish_scope(lease, ScopeOutcome::Partial, 4, None)
+        .finish_scope(resolved_lease, ScopeOutcome::Partial, 4, None)
         .await?;
     Ok(())
 }

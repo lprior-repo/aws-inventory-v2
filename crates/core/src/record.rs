@@ -80,14 +80,17 @@ impl Record {
         insert_text_field(source.as_bytes(), field, text)
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
 
+    #[must_use]
     pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
 
+    #[must_use]
     pub fn root(&self) -> MapRef<'_> {
         MapRef { bytes: &self.0 }
     }

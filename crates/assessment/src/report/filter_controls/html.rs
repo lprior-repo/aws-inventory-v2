@@ -35,12 +35,12 @@ pub(super) fn render_html_drilldown(
         &mut html,
         "<button type=\"submit\">Apply filters</button></form>",
     )?;
-    if let Some(report) = report {
+    if let Some(present_report) = report {
         append(&mut html, "<main data-filtered-report=\"true\">")?;
-        let has_visible_rows = report
+        let has_visible_rows = present_report
             .sections()
             .iter()
-            .chain(report.historical_sections())
+            .chain(present_report.historical_sections())
             .any(|section| {
                 !section.resource_coverage().is_empty() || !section.scope_outcomes().is_empty()
             });
@@ -52,11 +52,16 @@ pub(super) fn render_html_drilldown(
         }
         let service_selected = controls.service().value().is_some();
         let lifecycle_selected = controls.lifecycle().value().is_some();
-        let uncertain = report
+        let uncertain = present_report
             .unknown_resources()
             .iter()
             .map(|row| row.dimensions())
-            .chain(report.unknown_scopes().iter().map(|row| row.dimensions()))
+            .chain(
+                present_report
+                    .unknown_scopes()
+                    .iter()
+                    .map(|row| row.dimensions()),
+            )
             .any(|dimensions| {
                 (service_selected && dimensions.contains(FilterDimension::Service))
                     || (lifecycle_selected && dimensions.contains(FilterDimension::Lifecycle))
@@ -67,22 +72,22 @@ pub(super) fn render_html_drilldown(
                 "<p data-filter-uncertain=\"true\">Some retained rows have unknown metadata for selected filters and are not confirmed matches.</p>",
             )?;
         }
-        if !report.sections().is_empty() {
+        if !present_report.sections().is_empty() {
             append(
                 &mut html,
                 "<div data-report-current=\"true\"><h1>Current results</h1>",
             )?;
-            for section in report.sections() {
+            for section in present_report.sections() {
                 write_section(&mut html, section)?;
             }
             append(&mut html, "</div>")?;
         }
-        if !report.historical_sections().is_empty() {
+        if !present_report.historical_sections().is_empty() {
             append(
                 &mut html,
                 "<div data-report-history=\"true\"><h1>Historical results (not current)</h1>",
             )?;
-            for section in report.historical_sections() {
+            for section in present_report.historical_sections() {
                 write_section(&mut html, section)?;
             }
             append(&mut html, "</div>")?;
@@ -276,9 +281,9 @@ fn append_escaped(output: &mut String, value: &str) -> Result<(), FilterControls
             '>' => append(output, "&gt;")?,
             '"' => append(output, "&quot;")?,
             '\'' => append(output, "&#39;")?,
-            value => {
+            matched_value => {
                 let mut buffer = [0; 4];
-                append(output, value.encode_utf8(&mut buffer))?;
+                append(output, matched_value.encode_utf8(&mut buffer))?;
             }
         }
     }

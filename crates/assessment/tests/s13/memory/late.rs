@@ -257,9 +257,9 @@ async fn retain_first_continuation(
             1,
         )
         .await?;
-    let retained = retained.ok_or("first continuation did not retain its lease")?;
-    assert_lease(&retained, root, 1, Some(FIRST_TOKEN));
-    Ok(retained)
+    let resolved_retained = retained.ok_or("first continuation did not retain its lease")?;
+    assert_lease(&resolved_retained, root, 1, Some(FIRST_TOKEN));
+    Ok(resolved_retained)
 }
 
 async fn finish_retained_renewal(
@@ -284,8 +284,8 @@ async fn finish_retained_renewal(
         .await?;
     assert_eq!(accepted.next_generation, Some(1));
     assert!(!accepted.repeated_token);
-    let successor = successor.ok_or("renewed successor did not retain its lease")?;
-    assert_lease(&successor, root, 1, Some(NEXT));
+    let resolved_successor = successor.ok_or("renewed successor did not retain its lease")?;
+    assert_lease(&resolved_successor, root, 1, Some(NEXT));
 
     assert!(matches!(
         store
@@ -304,7 +304,12 @@ async fn finish_retained_renewal(
         .checked_add(1)
         .ok_or("completion timestamp overflow")?;
     store
-        .finish_scope(successor, ScopeOutcome::Complete, completed_at_ms, None)
+        .finish_scope(
+            resolved_successor,
+            ScopeOutcome::Complete,
+            completed_at_ms,
+            None,
+        )
         .await?;
     assert_eq!(
         store.sweep_summary(root.sweep()).await?,
@@ -539,12 +544,12 @@ fn assert_lease(lease: &WorkLease, seed: &WorkSpec, generation: i64, cursor: Opt
 
 fn assert_seed_batch(actual: &[WorkSpec], expected: &[WorkSpec]) {
     assert_eq!(actual.len(), expected.len());
-    for (actual, expected) in actual.iter().zip(expected) {
-        assert_eq!(actual.scope(), expected.scope());
-        assert_eq!(actual.bindings(), expected.bindings());
+    for (current_actual, current_expected) in actual.iter().zip(expected) {
+        assert_eq!(current_actual.scope(), current_expected.scope());
+        assert_eq!(current_actual.bindings(), current_expected.bindings());
         assert_eq!(
-            actual.is_region_unavailable(),
-            expected.is_region_unavailable()
+            current_actual.is_region_unavailable(),
+            current_expected.is_region_unavailable()
         );
     }
 }

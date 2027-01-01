@@ -22,6 +22,7 @@ impl OwnerId {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -42,6 +43,7 @@ impl SourceRef {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -61,6 +63,7 @@ impl TagKey {
         Ok(Self(value.to_owned()))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -111,6 +114,7 @@ impl Confidence {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub const fn value(self) -> u8 {
         self.0
     }
@@ -472,29 +476,29 @@ fn override_candidate(
     policy: &OwnershipPolicy,
     coverage: TagCoverage,
 ) -> Result<Option<DirectCandidate>, DirectError> {
-    let Some(value) = value else {
+    let Some(present_value) = value else {
         return Ok(None);
     };
     let priority = policy
         .rank_of(OwnershipStrategy::ExplicitOverride)
         .ok_or(DirectError::InvalidOverride)?;
-    if value.priority != priority {
+    if present_value.priority != priority {
         return Err(DirectError::InvalidOverride);
     }
     let fact = SupportingFact {
-        source_ref: value.source_ref.clone(),
+        source_ref: present_value.source_ref.clone(),
         description: FactCode::ExplicitOverrideSelected,
         observed: true,
         coverage: EvidenceCoverage::Tag(coverage),
     };
     Ok(Some(DirectCandidate {
-        owner: value.owner.clone(),
+        owner: present_value.owner.clone(),
         strategy: OwnershipStrategy::ExplicitOverride,
         priority,
         confidence: Confidence(100),
         facts: vec![fact].into_boxed_slice(),
         provenance: CandidateProvenance {
-            source_ref: value.source_ref.clone(),
+            source_ref: present_value.source_ref.clone(),
             tag: None,
         },
     }))
@@ -684,11 +688,11 @@ fn has_top_priority_conflict(candidates: &[DirectCandidate], minimum: u8) -> boo
         .iter()
         .filter(|candidate| candidate.priority.rank() == minimum)
         .map(|candidate| candidate.owner.as_str());
-    let mut top_owners = top_owners;
-    let Some(first) = top_owners.next() else {
+    let mut inner_top_owners = top_owners;
+    let Some(first) = inner_top_owners.next() else {
         return false;
     };
-    top_owners.any(|owner| decision::owners_conflict(first, owner))
+    inner_top_owners.any(|owner| decision::owners_conflict(first, owner))
 }
 
 fn select_minimum_candidate(

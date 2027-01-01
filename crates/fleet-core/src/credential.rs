@@ -12,6 +12,7 @@ pub enum Partition {
 }
 
 impl Partition {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Aws => "aws",
@@ -20,6 +21,7 @@ impl Partition {
         }
     }
 
+    #[must_use]
     pub fn accepts_region(self, region: &str) -> bool {
         if !bounds::region(region) {
             return false;
@@ -114,6 +116,7 @@ impl CredentialSpec {
         }
     }
 
+    #[must_use]
     pub fn source_profile(&self) -> Option<&str> {
         match self {
             Self::Default => None,
@@ -140,7 +143,10 @@ fn role_arn(value: &str, account: &str, partition: Partition) -> bool {
     {
         return false;
     }
-    let Some(path) = parts.next().and_then(|value| value.strip_prefix("role/")) else {
+    let Some(path) = parts
+        .next()
+        .and_then(|present_value| present_value.strip_prefix("role/"))
+    else {
         return false;
     };
     let (prefix, name) = path
@@ -150,9 +156,9 @@ fn role_arn(value: &str, account: &str, partition: Partition) -> bool {
         && (1..=64).contains(&name.len())
         && name.bytes().all(role_character)
         && !matches!(name, "." | "..")
-        && prefix.is_none_or(|prefix| {
-            prefix.len().saturating_add(2) <= 512
-                && prefix.split('/').all(|part| {
+        && prefix.is_none_or(|item_prefix| {
+            item_prefix.len().saturating_add(2) <= 512
+                && item_prefix.split('/').all(|part| {
                     !part.is_empty()
                         && !matches!(part, "." | "..")
                         && part.bytes().all(|byte| (b'!'..=b'~').contains(&byte))

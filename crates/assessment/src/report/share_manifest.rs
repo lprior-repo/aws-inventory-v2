@@ -33,6 +33,7 @@ pub struct ShareRedactionManifest {
 }
 
 impl ShareRedactionManifest {
+    #[must_use]
     pub fn from_applied(applied: AppliedRedactions) -> Self {
         Self {
             account_identifier: applied.includes(RedactionCategory::AccountIdentifier),
@@ -41,6 +42,7 @@ impl ShareRedactionManifest {
         }
     }
 
+    #[must_use]
     pub fn includes(&self, category: RedactionCategory) -> bool {
         decision::category_present(
             self.account_identifier,
@@ -62,10 +64,12 @@ impl ShareRedactionManifest {
         .filter(|category| self.includes(*category))
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.categories().next().is_none()
     }
 
+    #[must_use]
     pub fn category_mask(&self) -> u8 {
         decision::category_mask(
             self.account_identifier,
@@ -82,6 +86,7 @@ impl ShareRedactionManifest {
 }
 
 impl ShareReport {
+    #[must_use]
     pub fn into_parts(self) -> (serde_json::Value, ShareRedactionManifest) {
         (self.safe_view, self.manifest)
     }

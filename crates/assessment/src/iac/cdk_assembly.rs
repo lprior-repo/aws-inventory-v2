@@ -25,6 +25,7 @@ pub struct ArtifactFile<'a> {
 pub struct StackArtifactId(String);
 
 impl StackArtifactId {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -34,6 +35,7 @@ impl StackArtifactId {
 pub struct ArtifactPath(String);
 
 impl ArtifactPath {
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -191,7 +193,7 @@ pub(super) fn resolve_references<'a, 'm, T>(
                 let resolved = resolve_stack(id, path, lookup);
                 artifacts.push(project(id, resolved)?);
             }
-            Some(kind) if !kind.is_empty() => {}
+            Some(present_kind) if !present_kind.is_empty() => {}
             _ => return Err(AssemblyError::MalformedManifest),
         }
     }
@@ -247,7 +249,7 @@ fn resolve_stack<'a>(
         None => (None, false),
     };
     match decision::resolve(identity, template_path, safe, file, duplicate) {
-        Ok((_, _, file)) => Ok(*file),
+        Ok((_, _, matched_file)) => Ok(*matched_file),
         Err(Rejection::InvalidIdentity) => Err(ArtifactError::InvalidArtifactId),
         Err(Rejection::NoReference) => Err(ArtifactError::MissingTemplateReference),
         Err(Rejection::InvalidPath(path)) => {

@@ -15,6 +15,7 @@ pub fn new(schema: &SnapshotSchema) -> Result<InventoryPack<'_>, LibraryBuildErr
 
 pub const QUESTIONS: [Question; ailib14_core::QUESTION_COUNT] = Question::ALL;
 
+#[must_use]
 pub const fn query_id(question: Question) -> u32 {
     match question {
         Question::Identifiers => ailib14_core::IDENTIFIERS_ID,

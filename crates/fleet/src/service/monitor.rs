@@ -30,11 +30,11 @@ pub(super) async fn guarded(
     dependent: CancellationToken,
     work: impl Future<Output = Result<()>>,
 ) -> Result<()> {
-    let abort = abort.drop_guard();
-    let dependent = dependent.drop_guard();
+    let inner_abort = abort.drop_guard();
+    let inner_dependent = dependent.drop_guard();
     work.await?;
-    drop(dependent.disarm());
-    drop(abort.disarm());
+    drop(inner_dependent.disarm());
+    drop(inner_abort.disarm());
     Ok(())
 }
 
@@ -107,16 +107,16 @@ mod tests {
         }
         assert!(abort.is_cancelled() && dependent.is_cancelled());
 
-        let abort = CancellationToken::new();
-        let dependent = CancellationToken::new();
+        let next_abort = CancellationToken::new();
+        let next_dependent = CancellationToken::new();
         let result = guarded(
-            abort.clone(),
-            dependent.clone(),
+            next_abort.clone(),
+            next_dependent.clone(),
             future::ready(Err(Error::Deadline)),
         )
         .await;
         assert!(matches!(result, Err(Error::Deadline)));
-        assert!(abort.is_cancelled() && dependent.is_cancelled());
+        assert!(next_abort.is_cancelled() && next_dependent.is_cancelled());
         Ok(())
     }
 

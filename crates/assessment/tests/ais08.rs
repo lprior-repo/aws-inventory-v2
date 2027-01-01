@@ -60,12 +60,12 @@ fn identity_payload(identity: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 fn snapshot(identity: &[u8], records: &[u8]) -> Result<(Vec<u8>, usize), Box<dyn Error>> {
-    let identity = identity_payload(identity)?;
+    let resolved_identity = identity_payload(identity)?;
     let sections = [
-        (SectionKind::Identity, identity.as_slice()),
+        (SectionKind::Identity, resolved_identity.as_slice()),
         (SectionKind::Records, records),
     ];
-    let mut offsets = [1024_u64, 1024_u64 + u64::try_from(identity.len())?];
+    let mut offsets = [1024_u64, 1024_u64 + u64::try_from(resolved_identity.len())?];
     for _ in 0..8 {
         let frames = sections
             .iter()
@@ -80,25 +80,25 @@ fn snapshot(identity: &[u8], records: &[u8]) -> Result<(Vec<u8>, usize), Box<dyn
         let next = [
             directory_length,
             directory_length
-                .checked_add(u64::try_from(identity.len())?)
+                .checked_add(u64::try_from(resolved_identity.len())?)
                 .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "fixture offset overflow"))?,
         ];
         let file_length = next[1]
             .checked_add(u64::try_from(records.len())?)
             .ok_or_else(|| IoError::new(ErrorKind::InvalidData, "fixture length overflow"))?;
         if next == offsets {
-            let frames = sections
+            let next_frames = sections
                 .iter()
                 .zip(next)
                 .map(|((kind, bytes), offset)| frame(*kind, offset, bytes))
                 .collect::<Result<Vec<_>, _>>()?;
-            let directory = SectionDirectory::build(65, frames, file_length)?;
+            let directory = SectionDirectory::build(65, next_frames, file_length)?;
             let encoded = directory.encode()?;
-            let directory_length = encoded.len();
+            let next_directory_length = encoded.len();
             let mut stream = encoded;
-            stream.extend_from_slice(&identity);
+            stream.extend_from_slice(&resolved_identity);
             stream.extend_from_slice(records);
-            return Ok((stream, directory_length));
+            return Ok((stream, next_directory_length));
         }
         offsets = next;
     }
@@ -108,11 +108,11 @@ fn snapshot(identity: &[u8], records: &[u8]) -> Result<(Vec<u8>, usize), Box<dyn
 fn assert_sections(path: &Path, expected: (&[u8], &[u8])) -> Result<(), Box<dyn Error>> {
     let stream = fs::read(path)?;
     let (identity, records) = expected;
-    let identity = identity_payload(identity)?;
+    let resolved_identity = identity_payload(identity)?;
     let directory_length = directory_length(&stream)?;
     assert_eq!(
         read_section(&stream, directory_length, SectionKind::Identity)?.bytes,
-        identity.as_slice()
+        resolved_identity.as_slice()
     );
     assert_eq!(
         read_section(&stream, directory_length, SectionKind::Records)?.bytes,
@@ -214,9 +214,9 @@ fn shared_writable_parent_refuses_publication_before_staging() -> Result<(), Box
     let (baseline, length) = snapshot(b"baseline", b"records")?;
     publish_snapshot(&path, &baseline, length)?;
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o770))?;
-    let (next, length) = snapshot(b"next", b"records")?;
+    let (next, resolved_length) = snapshot(b"next", b"records")?;
     assert!(matches!(
-        publish_snapshot(&path, &next, length),
+        publish_snapshot(&path, &next, resolved_length),
         Err(PublishError::BeforeRename(error)) if error.kind() == ErrorKind::PermissionDenied
     ));
     assert_eq!(fs::read(&path)?, baseline);
@@ -355,8 +355,8 @@ fn directory_marked_destinations_never_replace_existing_snapshot() -> Result<(),
     let dot_path = destination.join(".");
     let mut slash_path = destination.as_os_str().to_os_string();
     slash_path.push("/");
-    let slash_path = Path::new(&slash_path);
-    for marked in [dot_path.as_path(), slash_path] {
+    let inner_slash_path = Path::new(&slash_path);
+    for marked in [dot_path.as_path(), inner_slash_path] {
         assert!(matches!(
             publish_snapshot(marked, &baseline, directory_length),
             Err(PublishError::BeforeRename(error))
@@ -378,9 +378,9 @@ fn directory_marked_destinations_do_not_create_missing_snapshot() -> Result<(), 
     let dot_path = destination.join(".");
     let mut slash_path = destination.as_os_str().to_os_string();
     slash_path.push("/");
-    let slash_path = Path::new(&slash_path);
+    let inner_slash_path = Path::new(&slash_path);
 
-    for marked in [dot_path.as_path(), slash_path] {
+    for marked in [dot_path.as_path(), inner_slash_path] {
         assert!(matches!(
             publish_snapshot(marked, &replacement, directory_length),
             Err(PublishError::BeforeRename(error))

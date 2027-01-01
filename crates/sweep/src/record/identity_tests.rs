@@ -111,14 +111,14 @@ fn given_compiled_template_when_context_is_noncommercial_then_extraction_fails_c
     ]
     .into_iter()
     .try_for_each(|region| {
-        let region = RegionId::parse(region)?;
+        let parsed_region = RegionId::parse(region)?;
         assert!(
             resource_id(
                 &row()?,
                 plan.identity(),
                 Some(IdentityContext {
                     account: &account,
-                    region: &region
+                    region: &parsed_region
                 })
             )
             .is_err()

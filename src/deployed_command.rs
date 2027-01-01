@@ -14,10 +14,10 @@ pub fn run(input: &Path, catalog_path: &Path, output: impl Write) -> Result<Coun
     let bytes = crate::catalog::read_catalog(catalog_path)?;
     let digest = pure::catalog_digest(&bytes);
     let catalog = Catalog::borrow(&bytes)?;
-    let mut input = open_export(input)?;
-    let observed = pure::snapshot_evidence(&mut input, catalog, &digest)?;
-    input.rewind()?;
-    write_verified_export(input, output, catalog, &observed, &digest)
+    let mut resolved_input = open_export(input)?;
+    let observed = pure::snapshot_evidence(&mut resolved_input, catalog, &digest)?;
+    resolved_input.rewind()?;
+    write_verified_export(resolved_input, output, catalog, &observed, &digest)
 }
 
 fn open_export(input: &Path) -> Result<BufReader<File>> {

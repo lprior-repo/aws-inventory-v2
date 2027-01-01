@@ -326,8 +326,8 @@ fn unpriced_container_findings_keep_exact_public_identity() -> Result<(), TestCa
     let policy = RedactionPolicy::new(&[], &[], &[]);
     let safe = require_ok(share_view(&report_view, &policy), "public report consumer")?;
     assert!(
-        safe.sections().any(|section| {
-            section.id() == Some(SECTION) && section.status() == Some("partial")
+        safe.sections().any(|item_section| {
+            item_section.id() == Some(SECTION) && item_section.status() == Some("partial")
         })
     );
 
@@ -376,7 +376,7 @@ fn unpriced_container_findings_keep_exact_public_identity() -> Result<(), TestCa
     let report_section = require(
         report_sections
             .iter()
-            .find(|section| section.get("id").and_then(serde_json::Value::as_str) == Some(SECTION)),
+            .find(|item_section| item_section.get("id").and_then(serde_json::Value::as_str) == Some(SECTION)),
         "serialized container section",
     )?;
     let report_findings = require(
@@ -553,23 +553,23 @@ proptest! {
         };
         let findings = safe.findings().collect::<Vec<_>>();
         prop_assert_eq!(findings.len(), 1);
-        let finding = findings.first().ok_or_else(|| {
+        let next_finding = findings.first().ok_or_else(|| {
             TestCaseError::fail("single share-safe finding is available")
         })?;
-        prop_assert_eq!(finding.resource_id(), Some(resource_id));
-        prop_assert_eq!(finding.amount_micros(), None);
-        let expected_id = if idle {
+        prop_assert_eq!(next_finding.resource_id(), Some(resource_id));
+        prop_assert_eq!(next_finding.amount_micros(), None);
+        let next_expected_id = if idle {
             IDLE_NODE_GROUP_RULE_ID
         } else {
             LOW_REQUESTED_CPU_RULE_ID
         };
-        let rule_id = finding
+        let rule_id = next_finding
             .rule_id()
             .and_then(|value| value.as_array())
             .map(|bytes| bytes.iter().filter_map(serde_json::Value::as_u64).collect::<Vec<_>>());
         prop_assert_eq!(
             rule_id,
-            Some(expected_id.iter().map(|byte| u64::from(*byte)).collect()),
+            Some(next_expected_id.iter().map(|byte| u64::from(*byte)).collect()),
         );
     }
 }

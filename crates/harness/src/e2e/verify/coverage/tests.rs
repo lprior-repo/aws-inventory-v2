@@ -311,16 +311,16 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
     let scopes = obligations
         .get("ec2:DescribeVpcs")
         .ok_or("missing VPC obligations")?;
-    let mut scopes = scopes.iter();
+    let mut scopes_iter = scopes.iter();
     evidence.scope_probe(
-        scopes
+        scopes_iter
             .next()
             .cloned()
             .ok_or("missing first region obligation")?,
         super::super::coverage_status::Probe::Complete,
     );
     evidence.scope_probe(
-        scopes
+        scopes_iter
             .next()
             .cloned()
             .ok_or("missing second region obligation")?,
@@ -348,12 +348,12 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
     .ok_or("strict report accepted a partial regional scope")?;
     assert!(error.to_string().contains("planned scope is not complete"));
 
-    let scopes = obligations
+    let next_scopes = obligations
         .get("ec2:DescribeVpcs")
         .ok_or("missing VPC obligations")?;
     let mut complete_evidence = super::super::coverage_status::Evidence::default();
     complete_evidence.set_obligations(obligations.clone());
-    for scope in scopes {
+    for scope in next_scopes {
         complete_evidence.scope_probe(
             scope.clone(),
             super::super::coverage_status::Probe::Complete,

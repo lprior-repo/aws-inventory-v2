@@ -34,8 +34,8 @@ pub(crate) fn filtered<'a>(
     direction: Direction,
     query: &str,
 ) -> Option<Filtered<'a>> {
-    let query = query.trim().to_lowercase();
-    if direction == Direction::All && query.is_empty() {
+    let trimmed_query = query.trim().to_lowercase();
+    if direction == Direction::All && trimmed_query.is_empty() {
         return None;
     }
     let edges: Vec<_> = graph
@@ -47,7 +47,8 @@ pub(crate) fn filtered<'a>(
                 Direction::Incoming => Some(edge.to.as_str()) == selected,
                 Direction::Outgoing => Some(edge.from.as_str()) == selected,
             };
-            matches_direction && (query.is_empty() || edge.label.to_lowercase().contains(&query))
+            matches_direction
+                && (trimmed_query.is_empty() || edge.label.to_lowercase().contains(&trimmed_query))
         })
         .collect();
     let endpoints: HashSet<_> = edges

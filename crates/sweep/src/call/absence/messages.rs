@@ -26,58 +26,13 @@ impl Rule {
                 message,
                 &["No GovCloud account is linked to account ", account],
             ),
-            Self::Billing => equals(
-                message,
-                &[
-                    "Account ",
-                    account,
-                    " is not authorized to call ",
-                    operation,
-                    ". Only payer account is authorized",
-                ],
-            ),
-            Self::FirewallManager => equals(
-                message,
-                &[
-                    "No default admin could be found for account ",
-                    account,
-                    " in Region ",
-                    region,
-                ],
-            ),
-            Self::SecurityHub => {
-                equals(
-                    message,
-                    &[
-                        "Account ",
-                        account,
-                        " is not subscribed to Security Hub CSPM in Region ",
-                        region,
-                    ],
-                ) || equals(message, &["Account ", account, SECURITY_HUB_CSPM_DISABLED])
-            }
+            Self::Billing => billing(message, account, operation),
+            Self::FirewallManager => firewall_manager(message, account, region),
+            Self::SecurityHub => security_hub(message, account, region),
             Self::AccountMessage(suffix) => equals(message, &["Account ", account, suffix]),
             Self::ScopedAccount(prefix, suffix) => equals(message, &[prefix, account, suffix]),
-            Self::QuickSightDefaultNamespace => equals(
-                message,
-                &[
-                    "Namespace default not found in account ",
-                    account,
-                    ". AWS account ID: ",
-                    account,
-                    ", Namespace: default.",
-                ],
-            ),
-            Self::DirectConnectPartner => equals(
-                message,
-                &[
-                    "Account ",
-                    account,
-                    " is not an authorized Direct Connect partner in ",
-                    region,
-                    ".",
-                ],
-            ),
+            Self::QuickSightDefaultNamespace => default_namespace(message, account),
+            Self::DirectConnectPartner => direct_connect_partner(message, account, region),
             Self::ReservedInstanceSeller => equals(
                 message.trim_start(),
                 &[
@@ -116,6 +71,69 @@ impl Rule {
                 }),
         }
     }
+}
+
+fn billing(message: &str, account: &str, operation: &str) -> bool {
+    equals(
+        message,
+        &[
+            "Account ",
+            account,
+            " is not authorized to call ",
+            operation,
+            ". Only payer account is authorized",
+        ],
+    )
+}
+
+fn firewall_manager(message: &str, account: &str, region: &str) -> bool {
+    equals(
+        message,
+        &[
+            "No default admin could be found for account ",
+            account,
+            " in Region ",
+            region,
+        ],
+    )
+}
+
+fn security_hub(message: &str, account: &str, region: &str) -> bool {
+    equals(
+        message,
+        &[
+            "Account ",
+            account,
+            " is not subscribed to Security Hub CSPM in Region ",
+            region,
+        ],
+    ) || equals(message, &["Account ", account, SECURITY_HUB_CSPM_DISABLED])
+}
+
+fn default_namespace(message: &str, account: &str) -> bool {
+    equals(
+        message,
+        &[
+            "Namespace default not found in account ",
+            account,
+            ". AWS account ID: ",
+            account,
+            ", Namespace: default.",
+        ],
+    )
+}
+
+fn direct_connect_partner(message: &str, account: &str, region: &str) -> bool {
+    equals(
+        message,
+        &[
+            "Account ",
+            account,
+            " is not an authorized Direct Connect partner in ",
+            region,
+            ".",
+        ],
+    )
 }
 
 pub(super) fn verdict(
@@ -161,16 +179,26 @@ const GLOBAL_TABLE_NOT_FOUND: &str = "Global table with name:";
 const DOCDB_ENGINE_UNRECOGNIZED: &str = "Unrecognized engine name: docdb";
 const SECURITY_HUB_CSPM_DISABLED: &str = " is not subscribed to AWS Security Hub CSPM";
 
+macro_rules! rules {
+    ($key:expr; $($request:pat => $verdict:ident, $rule:expr;)+) => {
+        match $key {
+            $($request => Some((Verdict::$verdict, $rule)),)+
+            _ => None,
+        }
+    };
+}
+
 fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
-    macro_rules! rules {
-        ($($request:pat => $verdict:ident, $rule:expr;)+) => {
-            match (service, operation, code) {
-                $($request => Some((Verdict::$verdict, $rule)),)+
-                _ => None,
-            }
-        };
-    }
-    rules! {
+    let key = &(service, operation, code);
+    account_rule(key)
+        .or_else(|| service_access_rule(key))
+        .or_else(|| setup_rule(key))
+        .or_else(|| operation_rule(key))
+        .or_else(|| resource_rule(key))
+}
+
+fn account_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("account", "GetGovCloudAccountInformation", "ResourceNotFoundException") => Absent, Rule::GovCloud;
         ("account", "GetGovCloudAccountInformation", "GovCloudAccountDoesNotExist") => Absent,
             Rule::ScopedAccount("GovCloud Account ID not found for Standard Account - ", ".");
@@ -204,6 +232,11 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             "ConflictException") => Absent, Rule::ScopedAccount("Security Hub V2 is not enabled for ", "");
         ("securityhub", "ListFreeTrialStatusesV2", "ValidationException") => Denied,
             Rule::OrganizationNotFound;
+    }
+}
+
+fn service_access_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("snow-device-management", "ListDevices", "AccessDeniedException") => Absent,
             Rule::Literal("No devices found in this region.");
         ("snow-device-management", "ListTasks", "AccessDeniedException") => Prerequisite,
@@ -258,6 +291,11 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             "AccessDeniedException") => Unsupported, Rule::Literal(
                 "On October 30, 2026, AWS will end support for Amazon Pinpoint Email, for email sending please use the Amazon Simple Email v2 APIs: https://docs.aws.amazon.com/ses/latest/APIReference-V2",
             );
+    }
+}
+
+fn setup_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("securitylake", "ListSubscribers", "ResourceNotFoundException") => Absent,
             Rule::Literal(SECURITY_LAKE_DISABLED);
         ("elasticache", "DescribeCacheSecurityGroups", "InvalidParameterValue") => Absent,
@@ -301,6 +339,11 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             );
         ("iotsitewise", "ListWorkspaces", "InvalidRequestException") => Unsupported,
             Rule::Literal("This feature is not supported yet");
+    }
+}
+
+fn operation_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("guardduty", "ListCustomDetectionRules" | "ListCustomDetectionRuleAssociations",
             "BadRequestException") => Absent, Rule::Literal(
                 "The request is rejected because no detector was found for your account.",
@@ -342,6 +385,11 @@ fn rule(service: &str, operation: &str, code: &str) -> Option<(Verdict, Rule)> {
             Rule::OperationNotSupported;
         ("codeguru-security", "ListScans", "FeatureNoLongerAvailableException") => Unsupported,
             Rule::Literal(CODEGURU_SECURITY_RETIRED);
+    }
+}
+
+fn resource_rule(key: &(&str, &str, &str)) -> Option<(Verdict, Rule)> {
+    rules! { *key;
         ("dynamodb", "DescribeTableReplicaAutoScaling", "ResourceNotFoundException") => Absent,
             Rule::Prefix(GLOBAL_TABLE_NOT_FOUND);
         ("docdb", "DescribeDBClusters", "InvalidParameterValue") => Unsupported,

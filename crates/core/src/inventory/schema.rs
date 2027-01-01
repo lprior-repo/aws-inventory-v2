@@ -16,10 +16,11 @@ pub enum ScalarType {
 }
 
 impl ScalarType {
+    #[must_use]
     pub fn physical_columns(self) -> usize {
         match self {
             Self::Real | Self::Timestamp => 2,
-            _ => 1,
+            Self::Bool | Self::Integer | Self::Text | Self::Blob => 1,
         }
     }
 }
@@ -47,6 +48,7 @@ impl Column {
         })
     }
 
+    #[must_use]
     pub fn selected_scalar(scalar: ScalarType) -> Self {
         Self {
             name: "value".to_owned(),
@@ -55,12 +57,15 @@ impl Column {
         }
     }
 
+    #[must_use]
     pub fn name(&self) -> &str {
         &self.name
     }
+    #[must_use]
     pub fn path(&self) -> &[FieldId] {
         &self.path
     }
+    #[must_use]
     pub fn scalar(&self) -> ScalarType {
         self.scalar
     }
@@ -82,12 +87,15 @@ impl KindSchema {
         })
     }
 
+    #[must_use]
     pub fn kind(&self) -> &Kind {
         &self.kind
     }
+    #[must_use]
     pub fn table(&self) -> &SqlName {
         &self.table
     }
+    #[must_use]
     pub fn columns(&self) -> &[Column] {
         &self.columns
     }

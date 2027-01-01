@@ -20,10 +20,10 @@ pub(crate) fn rows_to_csv<'a>(
             quote(&row.kind),
             quote(&row.region),
             quote(&row.account),
-            row.first_seen_ms.map(format_utc_millis).unwrap_or_default(),
+            row.first_seen_ms
+                .map_or_else(String::new, format_utc_millis),
             row.last_changed_ms
-                .map(format_utc_millis)
-                .unwrap_or_default(),
+                .map_or_else(String::new, format_utc_millis),
         ];
         let line = format!("{}\r\n", fields.join(","));
         if crate::tsv_budget::exceeds(out.len(), line.len(), max_bytes) {

@@ -109,8 +109,11 @@ fn record_with_items_and_truncated(
 ) -> TestResult<Record> {
     let fields = production_fields()?;
     let mut response = BTreeMap::from([(catalog_key(&fields, name)?, Value::List(rows))]);
-    if let Some(truncated) = truncated {
-        response.insert(catalog_key(&fields, "IsTruncated")?, Value::Bool(truncated));
+    if let Some(present_truncated) = truncated {
+        response.insert(
+            catalog_key(&fields, "IsTruncated")?,
+            Value::Bool(present_truncated),
+        );
     }
     Record::encode(&Value::Map(response)).map_err(Into::into)
 }

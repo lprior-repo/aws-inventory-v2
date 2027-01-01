@@ -168,16 +168,16 @@ async fn racing_misses_share_one_endpoint_and_return_duplicate_reservations() ->
     let barrier = Arc::new(tokio::sync::Barrier::new(32));
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..32 {
-        let cache = Arc::clone(&cache);
-        let catalog = Arc::clone(&catalog);
-        let barrier = Arc::clone(&barrier);
+        let cache_copy = Arc::clone(&cache);
+        let catalog_copy = Arc::clone(&catalog);
+        let barrier_copy = Arc::clone(&barrier);
         let region = RegionId::parse("us-east-1")?;
         tasks.spawn(async move {
-            barrier.wait().await;
-            let plan = fixture::plan(&catalog, "iottwinmaker", "ListWorkspaces")
+            barrier_copy.wait().await;
+            let plan = fixture::plan(&catalog_copy, "iottwinmaker", "ListWorkspaces")
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            cache
-                .resolve(&catalog, plan, &region)
+            cache_copy
+                .resolve(&catalog_copy, plan, &region)
                 .map_err(|error| std::io::Error::other(error.to_string()))
         });
     }

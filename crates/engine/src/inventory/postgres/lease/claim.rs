@@ -114,14 +114,14 @@ fn validate_snapshot(
     row: Option<&sqlx::postgres::PgRow>,
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
-    let row = row.ok_or(StoreError::Invalid(
+    let inner_row = row.ok_or(StoreError::Invalid(
         "claim query returned no authorization result",
     ))?;
-    let first_scope: Option<&[u8]> = row.try_get("first_scope")?;
-    let last_scope: Option<&[u8]> = row.try_get("last_scope")?;
-    let manifest_account: Option<&str> = row.try_get("manifest_account")?;
-    let active_sweeps: Vec<String> = row.try_get("active_sweeps")?;
-    let authorized: bool = row.try_get("authorized")?;
+    let first_scope: Option<&[u8]> = inner_row.try_get("first_scope")?;
+    let last_scope: Option<&[u8]> = inner_row.try_get("last_scope")?;
+    let manifest_account: Option<&str> = inner_row.try_get("manifest_account")?;
+    let active_sweeps: Vec<String> = inner_row.try_get("active_sweeps")?;
+    let authorized: bool = inner_row.try_get("authorized")?;
     super::super::accounts::validate_claim_snapshot(
         first_scope,
         last_scope,

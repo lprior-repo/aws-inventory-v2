@@ -22,9 +22,11 @@ pub struct EvalCursor {
 }
 
 impl EvalCursor {
+    #[must_use]
     pub fn start() -> Self {
         Self::default()
     }
+    #[must_use]
     pub fn offset(&self) -> usize {
         self.offset
     }
@@ -84,10 +86,12 @@ struct WorkRow(Vec<Scalar>);
 fn decision_value(value: &Scalar) -> SqlValue<'_> {
     match value {
         Scalar::Null => SqlValue::Null,
-        Scalar::Boolean(value) => SqlValue::Boolean(*value),
-        Scalar::Integer(value) => SqlValue::Integer(*value),
-        Scalar::Text(value) => SqlValue::Text(value.as_ref()),
-        Scalar::TimestampMillis(value) => SqlValue::TimestampMillis(*value),
+        Scalar::Boolean(boolean_value) => SqlValue::Boolean(*boolean_value),
+        Scalar::Integer(integer_value) => SqlValue::Integer(*integer_value),
+        Scalar::Text(text_value) => SqlValue::Text(text_value.as_ref()),
+        Scalar::TimestampMillis(timestamp_millis_value) => {
+            SqlValue::TimestampMillis(*timestamp_millis_value)
+        }
     }
 }
 
@@ -98,11 +102,11 @@ fn group_keys_equal(left: &[Scalar], right: &[Scalar]) -> bool {
         return false;
     }
     let mut keys_match = true;
-    for (left, right) in left.iter().zip(right) {
+    for (current_left, current_right) in left.iter().zip(right) {
         keys_match = super::decision::group_membership_step(
             keys_match,
-            decision_value(left),
-            decision_value(right),
+            decision_value(current_left),
+            decision_value(current_right),
         );
         if !keys_match {
             break;
@@ -162,12 +166,12 @@ impl AggregateAccumulator {
             }
             Self::Sum(_) | Self::Min(_) | Self::Max(_) if matches!(value, Scalar::Null) => {}
             Self::Sum(sum) => {
-                let Scalar::Integer(value) = value else {
+                let Scalar::Integer(integer_value) = value else {
                     return Err(EvalError::TypeMismatch);
                 };
                 *sum = Some(
                     sum.unwrap_or(0)
-                        .checked_add(i128::from(value))
+                        .checked_add(i128::from(integer_value))
                         .ok_or(EvalError::ArithmeticOverflow)?,
                 );
             }
@@ -393,7 +397,7 @@ pub fn evaluate_snapshot_batch(
             Arc::new(Evaluation {
                 rows: result.rows,
                 truncated: result.truncated,
-                budget: budget.clone(),
+                budget,
                 snapshot_identity: Arc::clone(tables.identity_token()),
             })
         }
@@ -607,7 +611,7 @@ fn apply_join(
             if !state.reserve_or_limit(joined_cells, joined_bytes) {
                 return Ok(output);
             }
-            let mut joined = left.0.clone();
+            let mut joined = left.0;
             joined.try_reserve(null_cells)?;
             joined.extend((0..null_cells).map(|_| Scalar::Null));
             output.try_reserve(1)?;
@@ -649,7 +653,7 @@ fn filter_rows(
     tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
-    let Some(selection) = selection else {
+    let Some(present_selection) = selection else {
         return Ok(rows);
     };
     let mut filtered = Vec::new();
@@ -658,7 +662,7 @@ fn filter_rows(
             break;
         }
         state.pause_after_batch()?;
-        let value = eval_expr(selection, &row, plan, tables.schema())?;
+        let value = eval_expr(present_selection, &row, plan, tables.schema())?;
         match super::decision::row_for_group(true, decision_value(&value)) {
             Ok(true) => filtered.push(row),
             Ok(false) => {
@@ -730,7 +734,7 @@ fn project_aggregates(
             }
             state.pause_after_batch()?;
             let value = match argument {
-                Some(argument) => eval_expr(argument, row, plan, tables.schema())?,
+                Some(present_argument) => eval_expr(present_argument, row, plan, tables.schema())?,
                 None => Scalar::Integer(1),
             };
             accumulator.add(value)?;
@@ -869,9 +873,9 @@ fn eval_expr(
                 .sources
                 .iter()
                 .take(*source)
-                .try_fold(0usize, |sum, source| {
+                .try_fold(0usize, |sum, item_source| {
                     schema
-                        .relation(&source.relation)
+                        .relation(&item_source.relation)
                         .and_then(|relation| sum.checked_add(relation.columns.len()))
                 })
                 .ok_or(EvalError::SchemaMismatch)?;
@@ -892,9 +896,13 @@ fn eval_expr(
         } => {
             let value = eval_expr(expression, row, plan, schema)?;
             match (operator, value) {
-                (UnaryKind::Not, Scalar::Boolean(value)) => Ok(Scalar::Boolean(!value)),
-                (UnaryKind::Plus, Scalar::Integer(value)) => Ok(Scalar::Integer(value)),
-                (UnaryKind::Minus, Scalar::Integer(value)) => value
+                (UnaryKind::Not, Scalar::Boolean(boolean_value)) => {
+                    Ok(Scalar::Boolean(!boolean_value))
+                }
+                (UnaryKind::Plus, Scalar::Integer(integer_value)) => {
+                    Ok(Scalar::Integer(integer_value))
+                }
+                (UnaryKind::Minus, Scalar::Integer(integer_value)) => integer_value
                     .checked_neg()
                     .map(Scalar::Integer)
                     .ok_or(EvalError::ArithmeticOverflow),
@@ -941,13 +949,13 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             }))
         }
         BinaryKind::And | BinaryKind::Or => {
-            let left = boolean_operand(left)?;
-            let right = boolean_operand(right)?;
+            let resolved_left = boolean_operand(left)?;
+            let resolved_right = boolean_operand(right)?;
             let absorbing = operator == BinaryKind::Or;
-            if left == Some(absorbing) || right == Some(absorbing) {
+            if resolved_left == Some(absorbing) || resolved_right == Some(absorbing) {
                 return Ok(Scalar::Boolean(absorbing));
             }
-            if left.is_none() || right.is_none() {
+            if resolved_left.is_none() || resolved_right.is_none() {
                 return Ok(Scalar::Null);
             }
             Ok(Scalar::Boolean(!absorbing))
@@ -971,15 +979,15 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
                 return Ok(Scalar::Null);
             }
             match (left, right) {
-                (Scalar::Integer(left), Scalar::Integer(right)) => {
-                    if operator == BinaryKind::Divide && right == 0 {
+                (Scalar::Integer(integer_left), Scalar::Integer(integer_right)) => {
+                    if operator == BinaryKind::Divide && integer_right == 0 {
                         return Err(EvalError::DivisionByZero);
                     }
                     let value = match operator {
-                        BinaryKind::Add => left.checked_add(right),
-                        BinaryKind::Subtract => left.checked_sub(right),
-                        BinaryKind::Multiply => left.checked_mul(right),
-                        BinaryKind::Divide => left.checked_div(right),
+                        BinaryKind::Add => integer_left.checked_add(integer_right),
+                        BinaryKind::Subtract => integer_left.checked_sub(integer_right),
+                        BinaryKind::Multiply => integer_left.checked_mul(integer_right),
+                        BinaryKind::Divide => integer_left.checked_div(integer_right),
                         _ => None,
                     };
                     value
@@ -995,17 +1003,23 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
 fn boolean_operand(value: Scalar) -> Result<Option<bool>, EvalError> {
     match value {
         Scalar::Null => Ok(None),
-        Scalar::Boolean(value) => Ok(Some(value)),
-        _ => Err(EvalError::TypeMismatch),
+        Scalar::Boolean(boolean_value) => Ok(Some(boolean_value)),
+        Scalar::Integer(_) | Scalar::Text(_) | Scalar::TimestampMillis(_) => {
+            Err(EvalError::TypeMismatch)
+        }
     }
 }
 
 fn scalar_cmp(left: &Scalar, right: &Scalar) -> Option<Ordering> {
     match (left, right) {
-        (Scalar::Boolean(left), Scalar::Boolean(right)) => Some(left.cmp(right)),
-        (Scalar::Integer(left), Scalar::Integer(right))
-        | (Scalar::TimestampMillis(left), Scalar::TimestampMillis(right)) => Some(left.cmp(right)),
-        (Scalar::Text(left), Scalar::Text(right)) => Some(left.cmp(right)),
+        (Scalar::Boolean(boolean_left), Scalar::Boolean(boolean_right)) => {
+            Some(boolean_left.cmp(boolean_right))
+        }
+        (Scalar::Integer(integer_left), Scalar::Integer(integer_right))
+        | (Scalar::TimestampMillis(integer_left), Scalar::TimestampMillis(integer_right)) => {
+            Some(integer_left.cmp(integer_right))
+        }
+        (Scalar::Text(text_left), Scalar::Text(text_right)) => Some(text_left.cmp(text_right)),
         (Scalar::Null, Scalar::Null) => Some(Ordering::Equal),
         (Scalar::Null, _) => Some(Ordering::Less),
         (_, Scalar::Null) => Some(Ordering::Greater),
@@ -1089,9 +1103,9 @@ fn sort_by_keys(
             let value = key.get(column).ok_or(EvalError::SchemaMismatch)?;
             match (witness, value) {
                 (_, Scalar::Null) => {}
-                (None, value) => witness = Some(value),
-                (Some(witness), value) => {
-                    scalar_cmp(witness, value).ok_or(EvalError::TypeMismatch)?;
+                (None, inner_value) => witness = Some(inner_value),
+                (Some(present_witness), matched_value) => {
+                    scalar_cmp(present_witness, matched_value).ok_or(EvalError::TypeMismatch)?;
                 }
             }
         }

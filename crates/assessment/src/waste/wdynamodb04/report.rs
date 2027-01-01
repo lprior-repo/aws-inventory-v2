@@ -25,14 +25,14 @@ pub fn encode_dynamodb_report(
     let recommendations =
         recommendations_for_view(view, observations, policy).map_err(DynamoDbReportError::Batch)?;
     let assessment = crate::report::json::encode(view)?;
-    let assessment: Value = serde_json::from_str(&assessment)
+    let inner_assessment: Value = serde_json::from_str(&assessment)
         .map_err(|error| DynamoDbReportError::Serialization(error.to_string()))?;
     let items = recommendations
         .iter()
         .map(recommendation_json)
         .collect::<Vec<_>>();
     let mut report = Map::new();
-    report.insert("assessment".to_owned(), assessment);
+    report.insert("assessment".to_owned(), inner_assessment);
     report.insert("dynamodb_hygiene".to_owned(), Value::Array(items));
     let encoded = serde_json::to_string(&Value::Object(report))
         .map_err(|error| DynamoDbReportError::Serialization(error.to_string()))?;
@@ -57,7 +57,7 @@ fn recommendation_json(recommendation: &HygieneRecommendation<'_>) -> Value {
         "classification": match recommendation.classification {
             super::Classification::ReviewReplica => "review_replica",
             super::Classification::ReviewStream => "review_stream",
-            _ => "not_eligible",
+            super::Classification::NotEligible | super::Classification::NotAssessed(_) => "not_eligible",
         },
         "evidence": {
             "resource_kind": match evidence.resource_kind {

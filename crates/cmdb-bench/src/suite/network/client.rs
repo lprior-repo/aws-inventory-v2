@@ -93,16 +93,16 @@ pub(super) async fn execute(
                 factory,
                 connector,
                 payload,
-                async |received, status, id, protocol, payload| {
-                    validate(received, status, id, protocol, payload)
+                async |received, status, id, protocol, item_payload| {
+                    validate(received, status, id, protocol, item_payload)
                 },
             )
             .await
         })
         .buffer_unordered(case.concurrency)
-        .try_fold(latencies, |mut latencies, latency| async move {
-            latencies.push(latency);
-            Ok(latencies)
+        .try_fold(latencies, |mut item_latencies, latency| async move {
+            item_latencies.push(latency);
+            Ok(item_latencies)
         })
         .await
 }
@@ -117,15 +117,17 @@ async fn send_timed(
 ) -> SuiteResult<u64> {
     let started = Instant::now();
     let fresh;
-    let connector = if case.pool == Pool::FreshClient {
+    let inner_connector = if case.pool == Pool::FreshClient {
         fresh = factory.build()?;
         &fresh
     } else {
         connector.ok_or("network client was not initialized")?
     };
-    let received =
-        tokio::time::timeout(Duration::from_secs(30), receive(connector, request.request))
-            .await??;
+    let received = tokio::time::timeout(
+        Duration::from_secs(30),
+        receive(inner_connector, request.request),
+    )
+    .await??;
     verify(
         received,
         request.status,
@@ -292,9 +294,9 @@ mod tests {
             &factory,
             Some(&connector),
             &payload,
-            async |received, status, id, protocol, payload| {
+            async |received, status, id, protocol, item_payload| {
                 tokio::time::sleep(Duration::from_millis(40)).await;
-                validate(received, status, id, protocol, payload)
+                validate(received, status, id, protocol, item_payload)
             },
         )
         .await?;

@@ -68,13 +68,15 @@ pub struct Assessment {
     pub economic_effect: EconomicEffect,
 }
 
+#[must_use]
 pub fn assess(check: CheckId, evidence: Evidence<'_>, observed_at_ms: u64) -> Assessment {
     let (classification, economic_effect) = match (check, evidence) {
-        (CheckId::DuplicateReplicaTierPremium, Evidence::DuplicateReplica(evidence)) => {
-            assess_duplicate_replica(evidence)
-        }
-        (CheckId::TemporaryExportExpiry, Evidence::TemporaryExport(evidence)) => {
-            assess_temporary_export(evidence, observed_at_ms)
+        (
+            CheckId::DuplicateReplicaTierPremium,
+            Evidence::DuplicateReplica(duplicate_replica_evidence),
+        ) => assess_duplicate_replica(duplicate_replica_evidence),
+        (CheckId::TemporaryExportExpiry, Evidence::TemporaryExport(temporary_export_evidence)) => {
+            assess_temporary_export(temporary_export_evidence, observed_at_ms)
         }
         _ => (Classification::NotEligible, EconomicEffect::Unpriced),
     };

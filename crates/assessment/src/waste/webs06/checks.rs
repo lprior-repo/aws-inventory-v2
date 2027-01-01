@@ -392,7 +392,7 @@ verified_classification_items! {
         #[cfg(inventory_verus)]
         reveal(spec_core_oversized);
         let used_gib = match used {
-            Some(used) => used,
+            Some(present_used) => present_used,
             None => {
                 #[cfg(inventory_verus)]
                 assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
@@ -401,7 +401,7 @@ verified_classification_items! {
             },
         };
         let allocation_gib = match allocation {
-            Some(allocation) => allocation,
+            Some(present_allocation) => present_allocation,
             None => return CoreClassification::NotAssessed(CoreReason::MissingUsageObservation),
         };
         if !complete {
@@ -411,7 +411,7 @@ verified_classification_items! {
             return CoreClassification::NotAssessed(CoreReason::ObservationIncomplete);
         }
         let target_rate = match rate {
-            Some(rate) => rate,
+            Some(present_rate) => present_rate,
             None => {
                 #[cfg(inventory_verus)]
                 assert(spec_core_oversized(provisioned, used, allocation, supported_target, complete, rate, threshold, unprotected)
@@ -627,6 +627,7 @@ impl CheckId {
             .find(|check| check.as_str().as_bytes() == rule_id)
     }
 
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::LegacyMagneticRateGap => "ebs.legacy_magnetic_rate_gap",
@@ -753,6 +754,7 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 impl EbsRates {
+    #[must_use]
     pub fn from_price_index(index: &PriceIndex, region: &Region, at: PriceInstant) -> Self {
         let source = resolve_gib_month_rate_scaled(index, region, at, Currency::USD, "standard");
         let target = resolve_gib_month_rate_scaled(index, region, at, Currency::USD, "gp3");
@@ -762,6 +764,7 @@ impl EbsRates {
         }
     }
 
+    #[must_use]
     pub fn supports(&self, check: CheckId) -> bool {
         match check {
             CheckId::LegacyMagneticRateGap => {
@@ -790,6 +793,7 @@ impl EbsRates {
             gp3_per_gib_month_scaled: None,
         }
     }
+    #[must_use]
     pub const fn fully_proven() -> Self {
         Self {
             magnetic_per_gib_month_scaled: Some(100_000),
@@ -855,8 +859,10 @@ fn resolve_gib_month_rate_scaled(
                 return None;
             }
         }
-        let Some(rate_code) = rate_code else { continue };
-        if selected.replace((offer, rate_code)).is_some() {
+        let Some(present_rate_code) = rate_code else {
+            continue;
+        };
+        if selected.replace((offer, present_rate_code)).is_some() {
             return None;
         }
     }
@@ -949,6 +955,7 @@ pub struct Finding {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[must_use]
 pub fn guidance_for(protection: Protection) -> Guidance {
     match protection {
         Protection::Unprotected => Guidance::Actionable,
@@ -1031,6 +1038,7 @@ fn public_classification(result: CoreClassification) -> Classification {
         Classification::BelowThreshold { delta }
     },
 ))]
+#[must_use]
 pub fn threshold_classification(
     delta: i128,
     _threshold: i128,
@@ -1100,6 +1108,7 @@ verified_classification_items! {
             !matches!(vol.protection, Protection::Unobserved),
         )),
     ))]
+    #[must_use]
     pub fn classify(
         check: CheckId,
         vol: VolumeEvidence,
@@ -1206,6 +1215,7 @@ verified_classification_items! {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn finding_for(
     check: CheckId,
     vol: VolumeEvidence,
@@ -1232,6 +1242,7 @@ pub fn finding_for(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn evaluate_webs06(
     volumes: &[VolumeEvidence],
     rates: EbsRates,
@@ -1995,10 +2006,10 @@ mod tests {
                 classify(CheckId::LegacyMagneticRateGap, vol, rates(), THRESHOLD),
                 Classification::NotEligible
             );
-            let mut vol = gp3_vol(1000, Some(100));
-            vol.protection = protection;
+            let mut next_vol = gp3_vol(1000, Some(100));
+            next_vol.protection = protection;
             assert_eq!(
-                classify(CheckId::OversizedFilesystem, vol, rates(), THRESHOLD),
+                classify(CheckId::OversizedFilesystem, next_vol, rates(), THRESHOLD),
                 Classification::NotEligible
             );
         }

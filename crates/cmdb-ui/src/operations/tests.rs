@@ -154,12 +154,12 @@ fn api_check_summary_separates_truncated_queue_and_stale_or_failed_reports() {
     assert!(summary.contains("Queue shows 250 matching rows"));
     assert!(!summary.contains("Last loaded report"));
 
-    let summary = api_checks_summary(
+    let next_summary = api_checks_summary(
         Some(&value),
         &OperationsState::Error("refresh failed".to_owned()),
     );
-    assert!(summary.starts_with("Last loaded report: 26,902 API checks"));
-    assert!(summary.contains("Latest refresh failed"));
+    assert!(next_summary.starts_with("Last loaded report: 26,902 API checks"));
+    assert!(next_summary.contains("Latest refresh failed"));
 
     let unavailable = api_checks_summary(None, &OperationsState::Error("offline".to_owned()));
     assert!(unavailable.contains("unavailable"));
@@ -371,9 +371,9 @@ fn worker_queue_distinguishes_full_from_disconnect() -> Result<(), &'static str>
     worker
         .refresh("B".to_owned(), 2, new)
         .map_err(|_| "latest refresh was not admitted after dequeue")?;
-    let command = queued.try_recv().map_err(|_| "latest refresh lost")?;
+    let resolved_command = queued.try_recv().map_err(|_| "latest refresh lost")?;
     assert!(matches!(
-        command,
+        resolved_command,
         Command::Refresh { request: 2, target, view }
             if target == "B" && view.search == "new"
     ));
@@ -993,8 +993,8 @@ mod native_frame {
             assert_eq!(panel.displayed, Some([1, 2, 0, 0, 0, 0]));
         }
         ui.draw();
-        let [complete, partial, ..] = tile_counts(&mut ui);
-        assert_eq!((complete.as_str(), partial.as_str()), ("1", "2"));
+        let [next_complete, next_partial, ..] = tile_counts(&mut ui);
+        assert_eq!((next_complete.as_str(), next_partial.as_str()), ("1", "2"));
     }
 
     #[test]
@@ -1209,7 +1209,7 @@ fn given_a_stack_size_the_system_refuses_when_starting_then_the_refusal_is_retur
     };
     let reason = error.strip_prefix("Operations worker could not start · ");
     assert!(
-        reason.is_some_and(|reason| !reason.is_empty()),
+        reason.is_some_and(|item_reason| !item_reason.is_empty()),
         "the refusal must keep the operating system's reason: {error}"
     );
     Ok(())
@@ -1221,14 +1221,14 @@ fn first_result<T>(worker: &OperationsWorker, job: impl FnOnce(ResultEvent) -> T
         let Ok(event) = worker.try_result() else {
             return Err("the worker stopped before sending a result".into());
         };
-        let Some(event) = event else {
+        let Some(present_event) = event else {
             if std::time::Instant::now() >= deadline {
                 return Err("the worker sent no result before the report timeout".into());
             }
             std::thread::sleep(Duration::from_millis(5));
             continue;
         };
-        return Ok(job(event));
+        return Ok(job(present_event));
     }
 }
 

@@ -73,7 +73,7 @@ fn inventory_seed_broadcasts_single_parent_without_aliasing_dash_ids() -> TestRe
     let scenario = load(&content)?;
     assert_eq!(scenario.steps().len(), 3);
     scenario.steps().iter().skip(1).for_each(|step| {
-        assert!(matches!(step.inputs.first().map(|input| &input.value), Some(SeedInputValue::PreviousOutput { step, .. }) if *step == StepId::new(0)));
+        assert!(matches!(step.inputs.first().map(|input| &input.value), Some(SeedInputValue::PreviousOutput { step: present_step, .. }) if *present_step == StepId::new(0)));
     });
     Ok(())
 }

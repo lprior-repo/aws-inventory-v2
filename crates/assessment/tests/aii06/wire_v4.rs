@@ -296,8 +296,8 @@ fn later_instance_identity_accepts_object_null_and_omission_but_rejects_scalars(
         let instance = document["resources"][0]["instances"][1]
             .as_object_mut()
             .expect("later instance remains an object");
-        if let Some(identity) = identity {
-            instance.insert("identity".to_owned(), identity);
+        if let Some(present_identity) = identity {
+            instance.insert("identity".to_owned(), present_identity);
         } else {
             instance.remove("identity");
         }

@@ -41,6 +41,7 @@ pub enum OwnedAccountIdentity {
 }
 
 impl OwnedAccountIdentity {
+    #[must_use]
     pub fn account_id(&self) -> Option<&str> {
         match self {
             Self::Account(value) => Some(value),
@@ -48,6 +49,7 @@ impl OwnedAccountIdentity {
         }
     }
 
+    #[must_use]
     pub const fn is_unallocated(&self) -> bool {
         matches!(self, Self::UnallocatedAccount)
     }
@@ -63,6 +65,7 @@ pub enum OwnedAccountSourceIdentity {
 }
 
 impl OwnedAccountSourceIdentity {
+    #[must_use]
     pub fn source_file_id(&self) -> Option<&str> {
         match self {
             Self::CurRow { source_file_id, .. } => Some(source_file_id),
@@ -70,6 +73,7 @@ impl OwnedAccountSourceIdentity {
         }
     }
 
+    #[must_use]
     pub const fn source_line_index(&self) -> Option<usize> {
         match self {
             Self::CurRow {

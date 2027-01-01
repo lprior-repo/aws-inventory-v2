@@ -795,11 +795,11 @@ pub(crate) fn plan_claim(
     if !claim_admissible(settled, until.is_some(), until.unwrap_or(0), now) {
         return Ok(None);
     }
-    let Some(generation) = next_generation(generation) else {
+    let Some(present_generation) = next_generation(generation) else {
         return Err(Refusal::Generation);
     };
     Ok(Some(Claim {
-        generation,
+        generation: present_generation,
         until_ms,
     }))
 }

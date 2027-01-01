@@ -29,9 +29,12 @@ fn fixture() -> Result<([NodeKey; 3], [EdgeRow; 3]), Box<dyn std::error::Error>>
         (crate::encoding::digest(&s)?, s),
     ];
     ranked.sort_by(|left, right| left.0.cmp(&right.0));
-    let [(_, a), (_, s), (_, root)] = ranked;
-    let edges = referred_edges([(&a, &s), (&root, &a), (&root, &s)], "fixture")?;
-    Ok(([root, a, s], edges))
+    let [(_, next_a), (_, next_s), (_, root)] = ranked;
+    let edges = referred_edges(
+        [(&next_a, &next_s), (&root, &next_a), (&root, &next_s)],
+        "fixture",
+    )?;
+    Ok(([root, next_a, next_s], edges))
 }
 
 fn script(

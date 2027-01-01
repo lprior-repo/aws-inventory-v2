@@ -146,13 +146,13 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             ));
         }
         let root = self.root(relation.source)?;
-        let root = match root.get_name("$value")? {
+        let resolved_root = match root.get_name("$value")? {
             Some(ValueRef::Map(selected)) => selected,
             Some(_) => return Ok(()),
             None => root,
         };
         let mut append = |value| self.append_value(relation, value, output, limit);
-        visit_nested_path(root, &relation.source_path, &mut append)
+        visit_nested_path(resolved_root, &relation.source_path, &mut append)
     }
 
     fn append_value(
@@ -162,19 +162,21 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         output: &mut Vec<UnresolvedReference>,
         limit: usize,
     ) -> Result<(), SweepError> {
-        if let ValueRef::List(values) = value {
-            if !relation.components.is_empty() {
-                return Err(SweepError::Operation(
-                    "compound relationship requires scalar source terms",
-                ));
+        let ValueRef::List(values) = value else {
+            if let Some(text) = text(value, relation.source)? {
+                self.push(relation, &text, output, limit)?;
             }
-            for value in values.iter()? {
-                if let Some(text) = text(value?, relation.source)? {
-                    self.push(relation, &text, output, limit)?;
-                }
+            return Ok(());
+        };
+        if !relation.components.is_empty() {
+            return Err(SweepError::Operation(
+                "compound relationship requires scalar source terms",
+            ));
+        }
+        for current_value in values.iter()? {
+            if let Some(text) = text(current_value?, relation.source)? {
+                self.push(relation, &text, output, limit)?;
             }
-        } else if let Some(text) = text(value, relation.source)? {
-            self.push(relation, &text, output, limit)?;
         }
         Ok(())
     }
@@ -222,7 +224,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         source: RelationSource,
         path: &[FieldId],
     ) -> Result<Option<ValueRef<'_>>, SweepError> {
-        let source = match source {
+        let inner_source = match source {
             RelationSource::SelectedOutput => self.row,
             RelationSource::Request => self.request,
             RelationSource::Parent => {
@@ -231,7 +233,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
                 ));
             }
         };
-        record::path_value(source.root(), path)
+        record::path_value(inner_source.root(), path)
     }
 
     fn push(
@@ -323,7 +325,7 @@ fn append_nested_members<'a>(
     let count = values.count()?;
     *traversed = traversed
         .checked_add(count)
-        .filter(|count| *count <= MAX_NESTED_RELATION_ITEMS)
+        .filter(|item_count| *item_count <= MAX_NESTED_RELATION_ITEMS)
         .ok_or(SweepError::Operation(
             "relationship source list exceeds its bound",
         ))?;
@@ -368,9 +370,9 @@ fn push_reference(
 fn text(value: ValueRef<'_>, source: RelationSource) -> Result<Option<Cow<'_, str>>, SweepError> {
     match value {
         ValueRef::Null | ValueRef::Text("") => Ok(None),
-        ValueRef::Text(value) => Ok(Some(Cow::Borrowed(value))),
-        ValueRef::Int(value) if source == RelationSource::SelectedOutput => {
-            Ok(Some(Cow::Owned(value.to_string())))
+        ValueRef::Text(text_value) => Ok(Some(Cow::Borrowed(text_value))),
+        ValueRef::Int(int_value) if source == RelationSource::SelectedOutput => {
+            Ok(Some(Cow::Owned(int_value.to_string())))
         }
         _ => Err(SweepError::Operation(
             "relationship source is not modeled reference text",

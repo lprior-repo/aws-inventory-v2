@@ -169,7 +169,7 @@ async fn explicit_complete(
     let root = inventory_work(account, &sweep, None)?;
     let child = inventory_child_work(account, &sweep)?;
     let works = [root, child];
-    let [root, child] = &works;
+    let [root_ref, child_ref] = &works;
     let selection = SweepSelection::from_dimensions(
         SweepSelectionMode::Selected,
         account.clone(),
@@ -215,7 +215,7 @@ async fn explicit_complete(
                 .finish_scope(
                     lease,
                     ScopeOutcome::Complete,
-                    if work.scope() == root.scope() {
+                    if work.scope() == root_ref.scope() {
                         root_completed_at
                     } else {
                         child_completed_at
@@ -225,7 +225,7 @@ async fn explicit_complete(
                 .await?;
             assert_live_inventory(pool, account, observed).await?;
         }
-        assert_shared_authority_completion(pool, &sweep, root, child).await?;
+        assert_shared_authority_completion(pool, &sweep, root_ref, child_ref).await?;
         assert_eq!(
             store.sweep_summary(&sweep).await?,
             SweepSummary {
@@ -379,7 +379,7 @@ pub(super) async fn assert_resource_scopes(
     )
     .fetch_all(pool)
     .await?;
-    let Some(expected) = expected else {
+    let Some(present_expected) = expected else {
         assert!(rows.is_empty());
         return Ok(());
     };
@@ -398,7 +398,7 @@ pub(super) async fn assert_resource_scopes(
                 row.try_get::<&str, _>("completed_sweep")?,
                 row.try_get::<i64, _>("last_seen")?,
             ),
-            expected
+            present_expected
         );
     }
     Ok(())

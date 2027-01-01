@@ -198,6 +198,7 @@ fn incoming_relationship_from_facts(
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == incoming_reference_admitted_spec(relation, target_kind, candidate_kinds),
 ))]
+#[must_use]
 pub fn incoming_reference_admitted(
     relation: &str,
     target_kind: &str,

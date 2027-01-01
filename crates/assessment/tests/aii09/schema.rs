@@ -902,11 +902,11 @@ fn retired_provider_replacement_resolves_only_live_consumer_in_both_orders() -> 
         ),
     ];
 
-    for rows in [
+    for current_rows in [
         rows.to_vec(),
         rows.iter().rev().cloned().collect::<Vec<_>>(),
     ] {
-        let bytes = export_bytes(rows);
+        let bytes = export_bytes(current_rows);
         let export = parse_pulumi_export(&bytes).map_err(|error| error.to_string())?;
         check_equal(export.resources().len(), 2)?;
         check_equal(

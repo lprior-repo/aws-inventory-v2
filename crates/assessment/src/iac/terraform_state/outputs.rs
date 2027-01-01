@@ -24,10 +24,10 @@ fn valid_output(output: &Value) -> bool {
         .all(|key| matches!(key.as_ref(), "value" | "type" | "sensitive" | "deprecated"))
         && fields
             .get("sensitive")
-            .is_none_or(|value| matches!(value, Value::Boolean))
+            .is_none_or(|item_value| matches!(item_value, Value::Boolean))
         && fields
             .get("deprecated")
-            .is_none_or(|value| matches!(value, Value::String(_)));
+            .is_none_or(|item_value| matches!(item_value, Value::String(_)));
     shape && matches_descriptor(descriptor, value, MAX_DEPTH)
 }
 
@@ -125,20 +125,20 @@ impl<'a> Schema<'a> {
                 _ => None,
             },
             Value::Array(parts) => self.compile_composite(parts, next),
-            _ => None,
+            Value::Null | Value::Boolean | Value::Number(_) | Value::Object(_) => None,
         }
     }
 
     fn compile_composite(&mut self, parts: &'a [Value<'_>], depth: usize) -> Option<CtyType<'a>> {
         match parts {
             [Value::String(kind), element] if matches!(kind.as_ref(), "list" | "set") => {
-                let kind = if kind == "list" {
+                let inner_kind = if kind == "list" {
                     SequenceKind::List
                 } else {
                     SequenceKind::Set
                 };
                 self.compile_element(element, depth)
-                    .map(|element| CtyType::Sequence(kind, element))
+                    .map(|sequence_element| CtyType::Sequence(inner_kind, sequence_element))
             }
             [Value::String(kind), element] if kind == "map" => {
                 self.compile_element(element, depth).map(CtyType::Map)
@@ -154,11 +154,13 @@ impl<'a> Schema<'a> {
             [Value::String(kind), Value::Object(types)] if kind == "object" => {
                 self.compile_object(types, &[], depth).map(CtyType::Object)
             }
-            [Value::String(kind), Value::Object(types), Value::Array(optional)]
-                if kind == "object" =>
-            {
-                self.compile_object(types, optional, depth).map(CtyType::Object)
-            }
+            [
+                Value::String(kind),
+                Value::Object(types),
+                Value::Array(optional),
+            ] if kind == "object" => self
+                .compile_object(types, optional, depth)
+                .map(CtyType::Object),
             _ => None,
         }
     }
@@ -229,7 +231,7 @@ impl<'a> Schema<'a> {
                     && types
                         .iter()
                         .zip(items)
-                        .all(|(ty, item)| self.matches(ty, item, next))
+                        .all(|(item_ty, item)| self.matches(item_ty, item, next))
             }
             _ => false,
         }
@@ -281,7 +283,9 @@ fn contains_dynamic(schema: &Schema<'_>, ty: &CtyType<'_>) -> bool {
             .elements
             .get(*index)
             .is_some_and(|element| contains_dynamic(schema, element)),
-        CtyType::Tuple(types) => types.iter().any(|ty| contains_dynamic(schema, ty)),
+        CtyType::Tuple(types) => types
+            .iter()
+            .any(|matched_ty| contains_dynamic(schema, matched_ty)),
         CtyType::Object(object) => object
             .attributes
             .iter()
@@ -304,14 +308,20 @@ fn append_type_signature(
         if matches!(value, Value::Null) {
             return push_signature_byte(signature, b'd');
         }
-        let Some((descriptor, value)) = value.as_object().and_then(dynamic_parts) else {
+        let Some((descriptor, present_value)) = value.as_object().and_then(dynamic_parts) else {
             return false;
         };
         let mut resolved_schema = Schema::default();
         let Some(resolved_ty) = resolved_schema.compile(descriptor, next) else {
             return false;
         };
-        return append_type_signature(&resolved_schema, &resolved_ty, value, next, signature);
+        return append_type_signature(
+            &resolved_schema,
+            &resolved_ty,
+            present_value,
+            next,
+            signature,
+        );
     }
     if matches!(value, Value::Null) {
         return append_declared_type(schema, ty, depth, signature);
@@ -330,7 +340,11 @@ fn append_type_signature(
             };
             if !push_signature_byte(
                 signature,
-                if *kind == SequenceKind::List { b'l' } else { b'e' },
+                if *kind == SequenceKind::List {
+                    b'l'
+                } else {
+                    b'e'
+                },
             ) {
                 return false;
             }
@@ -356,10 +370,9 @@ fn append_type_signature(
             {
                 return false;
             }
-            types
-                .iter()
-                .zip(items)
-                .all(|(ty, item)| append_type_signature(schema, ty, item, next, signature))
+            types.iter().zip(items).all(|(item_ty, item)| {
+                append_type_signature(schema, item_ty, item, next, signature)
+            })
         }
         CtyType::Object(object) => {
             let Some(items) = value.as_object() else {
@@ -378,10 +391,7 @@ fn append_type_signature(
                 .all(|(index, attribute)| {
                     let item = items.get(attribute.name).unwrap_or(&null);
                     push_signature_bytes(signature, attribute.name.as_bytes())
-                        && push_signature_byte(
-                            signature,
-                            u8::from(object.is_optional(index)),
-                        )
+                        && push_signature_byte(signature, u8::from(object.is_optional(index)))
                         && append_type_signature(schema, &attribute.ty, item, next, signature)
                 })
         }
@@ -408,7 +418,11 @@ fn append_declared_type(
             };
             push_signature_byte(
                 signature,
-                if *kind == SequenceKind::List { b'l' } else { b'e' },
+                if *kind == SequenceKind::List {
+                    b'l'
+                } else {
+                    b'e'
+                },
             ) && append_declared_type(schema, element, next, signature)
         }
         CtyType::Map(index) => {
@@ -423,7 +437,7 @@ fn append_declared_type(
                 && push_signature_len(signature, types.len())
                 && types
                     .iter()
-                    .all(|ty| append_declared_type(schema, ty, next, signature))
+                    .all(|item_ty| append_declared_type(schema, item_ty, next, signature))
         }
         CtyType::Object(object) => {
             push_signature_byte(signature, b'o')
@@ -434,10 +448,7 @@ fn append_declared_type(
                     .enumerate()
                     .all(|(index, attribute)| {
                         push_signature_bytes(signature, attribute.name.as_bytes())
-                            && push_signature_byte(
-                                signature,
-                                u8::from(object.is_optional(index)),
-                            )
+                            && push_signature_byte(signature, u8::from(object.is_optional(index)))
                             && append_declared_type(schema, &attribute.ty, next, signature)
                     })
         }
@@ -716,7 +727,11 @@ mod tests {
         ];
         for &(bytes, accepted) in cases {
             let output = inspect(bytes).ok();
-            assert_eq!(output.as_ref().map(valid_output), Some(accepted), "{bytes:?}");
+            assert_eq!(
+                output.as_ref().map(valid_output),
+                Some(accepted),
+                "{bytes:?}"
+            );
         }
     }
 
@@ -743,7 +758,11 @@ mod tests {
         ];
         for &(bytes, accepted) in cases {
             let output = inspect(bytes).ok();
-            assert_eq!(output.as_ref().map(valid_output), Some(accepted), "{bytes:?}");
+            assert_eq!(
+                output.as_ref().map(valid_output),
+                Some(accepted),
+                "{bytes:?}"
+            );
         }
     }
 

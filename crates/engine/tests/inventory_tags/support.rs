@@ -47,7 +47,7 @@ pub(super) fn child_work(sweep: &str, parent: &ResourceKey) -> TestResult<WorkSp
 }
 
 fn work_for(sweep: &str, scope: ScopeKey) -> TestResult<WorkSpec> {
-    let sweep = SweepId::new(sweep.to_owned())?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
     let bindings = Record::encode(&Value::Map(Default::default()))?.into_bytes();
-    Ok(WorkSpec::new(sweep, scope, None, bindings)?)
+    Ok(WorkSpec::new(owned_sweep, scope, None, bindings)?)
 }

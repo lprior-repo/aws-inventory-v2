@@ -138,8 +138,8 @@ impl<'a> Reader<'a> {
             return Err(Malformed);
         }
         self.remaining = remaining;
-        let run = str::from_utf8(run).map_err(|_| Malformed)?;
-        Ok((run, *terminator == b'"'))
+        let resolved_run = str::from_utf8(run).map_err(|_| Malformed)?;
+        Ok((resolved_run, *terminator == b'"'))
     }
 
     fn escaped_string(&mut self, mut head: &str) -> Result<String, PreflightError> {
@@ -220,8 +220,8 @@ impl<'a> Reader<'a> {
         self.remaining = tail;
         digits.iter().try_fold(0_u16, |value, &byte| {
             let digit = char::from(byte).to_digit(16).ok_or(Malformed)?;
-            let digit = u16::try_from(digit).map_err(|_| Malformed)?;
-            Ok(value.saturating_mul(16) | digit)
+            let converted_digit = u16::try_from(digit).map_err(|_| Malformed)?;
+            Ok(value.saturating_mul(16) | converted_digit)
         })
     }
 }

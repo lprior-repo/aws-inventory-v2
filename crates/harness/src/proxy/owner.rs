@@ -90,14 +90,15 @@ impl<N: Network> Owner<N> {
                 }
                 Event::Accepted(result) => self.spawn(result?)?,
                 Event::Command(Some(command)) => self.command(command).await,
-                Event::Resume => {
-                    if let Err(error) = self.rebind().await {
-                        pause_after_resume_failure(&mut self.intake, &mut self.report, error);
-                    }
-                }
+                Event::Resume => self.resume_after_timeout().await,
             }
         }
         Err(ProxyError::Limit("owner event count"))
+    }
+    async fn resume_after_timeout(&mut self) {
+        if let Err(error) = self.rebind().await {
+            pause_after_resume_failure(&mut self.intake, &mut self.report, error);
+        }
     }
     async fn event(&mut self) -> Event<N::Stream> {
         tokio::select! {
@@ -190,8 +191,7 @@ async fn admit<N: Network>(
     let ListenerState::Accepting(listener) = intake else {
         return std::future::pending().await;
     };
-    let permit = permits
-        .clone()
+    let permit = Arc::clone(permits)
         .acquire_owned()
         .await
         .map_err(|_| ProxyError::Stopped)?;
@@ -240,7 +240,7 @@ mod tests {
             ListenerState::Refusing(ResumePolicy::Manual)
         ));
         assert_eq!(
-            report.last_error.map(|error| error.to_string()),
+            report.last_error.map(|item_error| item_error.to_string()),
             Some("injected listener failure".into())
         );
     }

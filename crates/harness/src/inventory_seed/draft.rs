@@ -85,17 +85,17 @@ pub fn generate(runtime: &RuntimeCatalog<'_>, service_name: &str) -> Result<Stri
         match candidate(service, operation, &identifiers)? {
             Some(DraftOperation::Ready(candidate)) => {
                 considered = true;
-                append(&mut text, &mut earlier, service, &candidate, &identifiers)?;
+                append(&mut text, &mut earlier, &service, &candidate, &identifiers)?;
             }
             Some(DraftOperation::Disabled {
-                operation,
+                operation: inner_operation,
                 kind,
                 reason,
             }) => {
                 considered = true;
                 write_step(
                     &mut text,
-                    disabled_table(operation, kind.as_deref())?,
+                    disabled_table(inner_operation, kind.as_deref())?,
                     Some(reason),
                 )?;
             }
@@ -142,7 +142,7 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .map_or(Path::new("."), |p| p)
+        .unwrap_or_else(|| Path::new("."))
         .canonicalize()?;
     if parent.starts_with(&seeds) {
         return Err(SeedError::Invalid(
@@ -156,7 +156,7 @@ fn validate_output(path: &Path) -> Result<(), SeedError> {
     };
     if metadata
         .as_ref()
-        .is_some_and(|metadata| metadata.is_symlink())
+        .is_some_and(|item_metadata| item_metadata.is_symlink())
         && !path.exists()
     {
         return Err(SeedError::Invalid(
@@ -234,6 +234,16 @@ fn identifiers(
             {
                 return Ok(identifiers);
             }
+            let resolve_name = |id: FieldId, root: bool, items: &ItemPlan| {
+                let name = plan.service().field_name(id)?;
+                let inner_name = if root {
+                    root_name(plan.service(), plan.operation().output()?, items)?
+                        .unwrap_or_else(|| name.to_owned())
+                } else {
+                    name.to_owned()
+                };
+                Ok::<_, SeedError>((inner_name, root))
+            };
             plan.resource_emissions().iter().try_for_each(|emission| {
                 let fallback = match emission.items() {
                     ItemPlan::Root | ItemPlan::Nested { .. } => None,
@@ -249,20 +259,7 @@ fn identifiers(
                                 .or(fallback)
                                 .map(|id| (id, path.is_empty()))
                         })
-                        .map(|(id, root)| {
-                            let name = plan.service().field_name(id)?;
-                            let name = if root {
-                                root_name(
-                                    plan.service(),
-                                    plan.operation().output()?,
-                                    emission.items(),
-                                )?
-                                .unwrap_or_else(|| name.to_owned())
-                            } else {
-                                name.to_owned()
-                            };
-                            Ok::<_, SeedError>((name, root))
-                        })
+                        .map(|(id, root)| resolve_name(id, root, emission.items()))
                         .collect::<Result<Vec<_>, _>>()?,
                 };
                 identifiers.extend(names.into_iter().map(|(name, root_list)| Identifier {
@@ -354,7 +351,7 @@ fn candidate<'a>(
         {
             Ok(Some(DraftOperation::Disabled {
                 operation,
-                kind: Some(candidate.identifier.kind.clone()),
+                kind: Some(candidate.identifier.kind),
                 reason: "root-list identifier singular form does not match a create input or output",
             }))
         }
@@ -471,6 +468,33 @@ fn singular_matches(plural: &str, singular: &str) -> bool {
 fn identifier_matches(identifier: &Identifier, name: &str) -> bool {
     identifier.name == name || (identifier.root_list && singular_matches(&identifier.name, name))
 }
+
+fn root_member_target(
+    service: Service<'_>,
+    target: Target,
+    id: FieldId,
+) -> Result<Option<Target>, SeedError> {
+    let Some(mut shape) = values::shape(service, target)? else {
+        return Ok(None);
+    };
+    if shape.kind()? == "list" {
+        let Some(element) = shape.element()? else {
+            return Ok(None);
+        };
+        let Some(present_element) = values::shape(service, element)? else {
+            return Ok(None);
+        };
+        shape = present_element;
+    }
+    for member in shape.members()? {
+        let member = member?;
+        if member.id == id {
+            return Ok(Some(member.target));
+        }
+    }
+    Ok(None)
+}
+
 fn root_name(
     service: Service<'_>,
     mut target: Target,
@@ -481,27 +505,9 @@ fn root_name(
         ItemPlan::Root | ItemPlan::Nested { .. } => return Ok(None),
     };
     for id in path {
-        let Some(mut shape) = values::shape(service, target)? else {
+        let Some(next) = root_member_target(service, target, *id)? else {
             return Ok(None);
         };
-        if shape.kind()? == "list" {
-            let Some(element) = shape.element()? else {
-                return Ok(None);
-            };
-            let Some(element) = values::shape(service, element)? else {
-                return Ok(None);
-            };
-            shape = element;
-        }
-        let mut found = None;
-        for member in shape.members()? {
-            let member = member?;
-            if member.id == *id {
-                found = Some(member.target);
-                break;
-            }
-        }
-        let Some(next) = found else { return Ok(None) };
         target = next;
     }
     let Some(list) = values::shape(service, target)? else {
@@ -510,10 +516,14 @@ fn root_name(
     let Some(element) = list.element()? else {
         return Ok(None);
     };
-    let Some(element) = values::shape(service, element)? else {
+    let Some(present_element) = values::shape(service, element)? else {
         return Ok(None);
     };
-    Ok(element.name()?.rsplit('#').next().map(str::to_owned))
+    Ok(present_element
+        .name()?
+        .rsplit('#')
+        .next()
+        .map(str::to_owned))
 }
 
 fn leaves(
@@ -526,8 +536,8 @@ fn leaves(
     let mut leaves = Vec::new();
     let mut visited = 0usize;
     while let Some(task) = pending.pop() {
-        let (target, name, path) = match task {
-            IdentityTask::Visit(target, name, path) => (target, name, path),
+        let (next_target, name, path) = match task {
+            IdentityTask::Visit(visit_target, name, path) => (visit_target, name, path),
             IdentityTask::Exit(index) => {
                 active.remove(&index);
                 continue;
@@ -537,28 +547,30 @@ fn leaves(
         if visited > 4096 {
             return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
         }
-        let shape = values::shape(service, target)?;
-        if let Target::Shape(index) = target {
+        let shape = values::shape(service, next_target)?;
+        if let Target::Shape(index) = next_target {
             if !active.insert(index) {
                 continue;
             }
             pending.push(IdentityTask::Exit(index));
         }
         match shape {
-            Some(shape) if shape.kind()? == "structure" => {
-                identity_members(shape, &path, required_only, &mut pending)?
+            Some(present_shape) if present_shape.kind()? == "structure" => {
+                identity_members(present_shape, &path, required_only, &mut pending)?
             }
-            Some(shape) if shape.kind()? == "list" => pending.push(IdentityTask::Visit(
-                shape
-                    .element()?
-                    .ok_or(SeedError::Invalid("draft list element is missing"))?,
-                name,
-                format!("{path}.0"),
-            )),
-            Some(shape) if matches!(shape.kind()?, "string" | "enum") => {
+            Some(present_shape) if present_shape.kind()? == "list" => {
+                pending.push(IdentityTask::Visit(
+                    present_shape
+                        .element()?
+                        .ok_or(SeedError::Invalid("draft list element is missing"))?,
+                    name,
+                    format!("{path}.0"),
+                ))
+            }
+            Some(present_shape) if matches!(present_shape.kind()?, "string" | "enum") => {
                 leaves.push(Leaf { name, path })
             }
-            None if matches!(target, Target::Prelude("string" | "enum")) => {
+            None if matches!(next_target, Target::Prelude("string" | "enum")) => {
                 leaves.push(Leaf { name, path })
             }
             _ => {}
@@ -578,17 +590,21 @@ fn identity_members(
 ) -> Result<(), SeedError> {
     let start = pending.len();
     for member in shape.members()? {
-        let member = member?;
-        if required_only && !member.required {
+        let resolved_member = member?;
+        if required_only && !resolved_member.required {
             continue;
         }
-        let name = member.name()?.to_owned();
-        let path = if path.is_empty() {
+        let name = resolved_member.name()?.to_owned();
+        let inner_path = if path.is_empty() {
             name.clone()
         } else {
             format!("{path}.{name}")
         };
-        pending.push(IdentityTask::Visit(member.target, name, path));
+        pending.push(IdentityTask::Visit(
+            resolved_member.target,
+            name,
+            inner_path,
+        ));
         if pending.len() > 4096 {
             return Err(SeedError::Invalid(IDENTITY_BUDGET_REASON));
         }
@@ -620,7 +636,7 @@ fn disabled_table(operation: Operation<'_>, kind: Option<&str>) -> Result<Table,
 fn append(
     text: &mut String,
     earlier: &mut Vec<Produced>,
-    service: Service<'_>,
+    service: &Service<'_>,
     candidate: &Candidate<'_>,
     identifiers: &[Identifier],
 ) -> Result<bool, SeedError> {
@@ -630,7 +646,7 @@ fn append(
         Source::Response => None,
     };
     let synthesis = values::Synthesis {
-        service,
+        service: *service,
         step: &id,
         identifiers,
         earlier,
@@ -645,8 +661,8 @@ fn append(
     };
     let mut step = step_table(&id, candidate)?;
     let reason = match input {
-        Ok(input) => {
-            step.insert(String::from("input"), input);
+        Ok(resolved_input) => {
+            step.insert(String::from("input"), resolved_input);
             None
         }
         Err(SeedError::Invalid(reason)) => Some(String::from(reason)),
@@ -657,7 +673,7 @@ fn append(
     write_step(text, step, reason.as_deref())?;
     if enabled {
         earlier.extend(
-            leaves(service, candidate.operation.output()?, false)?
+            leaves(*service, candidate.operation.output()?, false)?
                 .into_iter()
                 .map(|leaf| Produced {
                     step: id.clone(),
@@ -676,12 +692,12 @@ fn write_step(text: &mut String, step: Table, reason: Option<&str>) -> Result<()
     let document =
         Table::from_iter([(String::from("step"), Value::Array(vec![Value::Table(step)]))]);
     let encoded = toml::to_string(&document).map_err(serialization)?;
-    let Some(reason) = reason else {
+    let Some(present_reason) = reason else {
         text.push_str(&encoded);
         return Ok(());
     };
     text.push_str("# Disabled: ");
-    text.push_str(&reason.replace(char::is_control, " "));
+    text.push_str(&present_reason.replace(char::is_control, " "));
     text.push('\n');
     for line in encoded.lines() {
         text.push('#');

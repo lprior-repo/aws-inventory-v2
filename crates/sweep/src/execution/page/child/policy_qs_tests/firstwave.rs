@@ -79,9 +79,9 @@ async fn given_all_owned_snapshot_classes_when_query_markers_resume_then_backup_
         assert!(seen.insert((class.to_owned(),second)));
         let page=if second {"b"} else {"a"};
         let response=json!({"DBSnapshots":[{"DBSnapshotIdentifier":format!("{class}-{page}"),"DBSnapshotArn":format!("arn:aws:rds:us-east-1:123456789012:snapshot:{class}-{page}"),"SnapshotType":class,"Status":"available"}]});
-        let mut response=response;
-        if !second { response["Marker"]=json!("page-two"); }
-        bytes(response)
+        let mut inner_response=response;
+        if !second { inner_response["Marker"]=json!("page-two"); }
+        bytes(inner_response)
     }).await?;
     assert_eq!(seen.len(), 6);
     let saved = scenario.saved().await?;

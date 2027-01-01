@@ -79,9 +79,9 @@ async fn fleet_e2e_fresh_reader_observes_new_completed_generation() -> Result<()
             .await?;
         ensure!(baseline.code == Some(0), "fresh-reader baseline failed");
         let previous = assertions::settled(&session, true).await?;
-        let previous = previous.first().context("missing baseline FIRST sweep")?;
+        let resolved_previous = previous.first().context("missing baseline FIRST sweep")?;
         let original = "t3.micro";
-        fresh_reader_generation(&session, previous, original).await?;
+        fresh_reader_generation(&session, resolved_previous, original).await?;
 
         script.set_phase(Phase::Recovered)?;
         let directory = session.fixture.root.path().join("fresh-reader-e2e");
@@ -93,11 +93,14 @@ async fn fleet_e2e_fresh_reader_observes_new_completed_generation() -> Result<()
             String::from_utf8_lossy(&output.stderr)
         );
         let current = assertions::settled(&session, true).await?;
-        let current = current.first().context("missing current FIRST sweep")?;
-        ensure!(current != previous, "refresh reused the baseline sweep");
+        let resolved_current = current.first().context("missing current FIRST sweep")?;
+        ensure!(
+            resolved_current != resolved_previous,
+            "refresh reused the baseline sweep"
+        );
         let changed = "t3.small";
         ensure!(changed != original, "fixture sentinel did not change");
-        fresh_reader_generation(&session, current, changed).await?;
+        fresh_reader_generation(&session, resolved_current, changed).await?;
         let verified_elapsed = started.elapsed();
 
         let report = artifacts::receipt(&directory, &output).await?;

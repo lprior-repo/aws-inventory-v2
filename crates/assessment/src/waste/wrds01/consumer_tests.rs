@@ -223,7 +223,7 @@ pub(crate) mod consumer {
         )
         .expect("current test price list");
         let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
-        let rate = RdsRates::from_price_index(
+        let next_rate = RdsRates::from_price_index(
             &index,
             &resource,
             RdsOfferQuery {
@@ -242,9 +242,9 @@ pub(crate) mod consumer {
             at,
         )
         .expect("bound test rate");
-        assert_eq!(rate.rate_per_unit, Some(69_120_000));
-        assert_eq!(rate.alternative_rate_per_unit, Some(36_000_000));
-        rate
+        assert_eq!(next_rate.rate_per_unit, Some(69_120_000));
+        assert_eq!(next_rate.alternative_rate_per_unit, Some(36_000_000));
+        next_rate
     }
 
     fn project_savings(

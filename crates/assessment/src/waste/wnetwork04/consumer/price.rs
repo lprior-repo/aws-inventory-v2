@@ -36,6 +36,7 @@ fn rejection(error: crate::prices::p01::PriceError) -> PriceRejection {
 }
 
 impl<'a> PriceEvidence<'a> {
+    #[must_use]
     pub fn from_production(
         check_id: CheckId,
         subject: Subject<'a>,
@@ -113,7 +114,7 @@ impl<'a> PriceEvidence<'a> {
         };
         let effective_end_ms = match effective.ends_at() {
             Some(value) => match price_instant_ms(value) {
-                Some(value) => Some(value),
+                Some(present_value) => Some(present_value),
                 None => return rejected(PriceRejection::InvalidPrice),
             },
             None => None,

@@ -110,13 +110,13 @@ fn aggregate_retained_identity_budget_accepts_exact_limit_and_rejects_one_over()
         .and_then(|instances| instances.last_mut())
         .and_then(|instance| instance.get_mut("id"))
         .ok_or_else(|| "fixture is missing the last instance ID".to_owned())?;
-    let Value::String(last_id) = last_id else {
+    let Value::String(string_last_id) = last_id else {
         return Err("fixture last instance ID is not a string".to_owned());
     };
-    if last_id.len() >= MAX_ID_BYTES {
+    if string_last_id.len() >= MAX_ID_BYTES {
         return Err("one-over fixture would exceed the per-ID limit".to_owned());
     }
-    last_id.push('i');
+    string_last_id.push('i');
     let over_bytes = serde_json::to_vec(&fixture).map_err(|error| error.to_string())?;
     if over_bytes.len() > MAX_STATE_BYTES {
         return Err("one-over fixture exceeds the input byte limit".to_owned());
@@ -124,7 +124,9 @@ fn aggregate_retained_identity_budget_accepts_exact_limit_and_rejects_one_over()
     if parse_tf_state(&over_bytes) != Err(TfStateError::InvalidIdentity) {
         return Err("one byte over the aggregate identity budget was not rejected".to_owned());
     }
-    if !parse_tf_state(&bytes).is_ok_and(|state| state.resources().len() == INSTANCE_COUNT) {
+    if !parse_tf_state(&bytes)
+        .is_ok_and(|item_state| item_state.resources().len() == INSTANCE_COUNT)
+    {
         return Err("a rejected over-budget state affected the valid parse".to_owned());
     }
     Ok(())

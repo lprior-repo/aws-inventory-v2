@@ -207,8 +207,8 @@ fn decode_row(record: &str) -> Option<Vec<String>> {
                 fields.push(field);
                 return characters.next().is_none().then_some(fields);
             }
-            (false, character) => field.push(character),
-            (true, character) => field.push(character),
+            (false, matched_character) => field.push(matched_character),
+            (true, matched_character) => field.push(matched_character),
         }
     }
     if quoted {
@@ -343,14 +343,14 @@ fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv()
         .ok_or("missing unresolved export")?;
     assert!(std::str::from_utf8(unresolved_bytes)?.contains("i-1,,unresolved,complete\r\n"));
 
-    let rejected = prepare_private_ownership_export(
+    let next_rejected = prepare_private_ownership_export(
         &complete,
         &[owner],
         authorization,
         OutputLimits::new(1, 1),
     );
     assert!(matches!(
-        rejected,
+        next_rejected,
         Err(OwnershipDeliveryError::Bounds(
             BoundsError::ByteLimitExceeded { .. }
         )),
@@ -530,9 +530,9 @@ fn assignment_joins_all_resource_identity_components() -> Result<(), Box<dyn Err
     let mismatched_kind =
         typed_resource_key("111111111111", "us-east-1", "AWS::EC2::Volume", "i-1")?;
     for foreign in [&mismatched_region, &mismatched_kind] {
-        let assignment = OwnershipAssignment::resolved(foreign, "team-a")?;
+        let resolved_assignment = OwnershipAssignment::resolved(foreign, "team-a")?;
         assert_eq!(
-            encode_private(&view, &[assignment]),
+            encode_private(&view, &[resolved_assignment]),
             Err(OwnershipCsvError::UnmatchedAssignment)
         );
     }

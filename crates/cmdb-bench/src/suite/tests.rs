@@ -76,8 +76,8 @@ fn seeded_execution_order_is_reproducible_and_preserves_cases() -> SuiteResult {
         serde_json::to_vec(&first)? != serde_json::to_vec(&second)?,
         "different seeds retained execution order",
     )?;
-    let names = |cases: &[super::manifest::Entry]| {
-        cases
+    let names = |next_cases: &[super::manifest::Entry]| {
+        next_cases
             .iter()
             .map(|case| case.metadata.id.clone())
             .collect::<BTreeSet<_>>()
@@ -193,9 +193,9 @@ fn in_place_deviation_sort_preserves_exact_distribution_fields() -> SuiteResult 
 fn reference_distribution(values: &[u64]) -> stats::Distribution {
     let mut sorted = values.to_vec();
     sorted.sort_unstable();
-    let quantile = |values: &[u64], percent: usize| {
-        let rank = values.len() * percent;
-        values[rank.div_ceil(100) - 1]
+    let quantile = |next_values: &[u64], percent: usize| {
+        let rank = next_values.len() * percent;
+        next_values[rank.div_ceil(100) - 1]
     };
     let median = quantile(&sorted, 50);
     let mut deviations: Vec<_> = sorted.iter().map(|value| value.abs_diff(median)).collect();

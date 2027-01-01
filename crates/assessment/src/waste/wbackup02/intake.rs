@@ -18,10 +18,12 @@ use std::sync::OnceLock;
 
 pub const ARENA_LIMIT: usize = crate::evidence::view::MAX_FINDINGS;
 
+#[must_use]
 pub fn recovery_point_subject_key(resource: &ResourceKey) -> Vec<u8> {
     resource.id.as_str().as_bytes().to_vec()
 }
 
+#[must_use]
 pub fn recovery_point_scope_id(resource: &ResourceKey) -> [u8; 32] {
     *resource.digest().as_bytes()
 }
@@ -57,30 +59,37 @@ pub struct BackupIntakeResult<'resource> {
 }
 
 impl<'resource> BackupIntakeResult<'resource> {
+    #[must_use]
     pub fn intake_outcome(&self) -> BackupIntakeOutcome {
         self.intake_outcome
     }
 
+    #[must_use]
     pub fn check(&self) -> CheckId {
         self.check
     }
 
+    #[must_use]
     pub fn classification(&self) -> Classification {
         self.classification
     }
 
+    #[must_use]
     pub fn evidence(&self) -> &RecoveryPointEvidence {
         &self.evidence
     }
 
+    #[must_use]
     pub fn resource(&self) -> &'resource ResourceKey {
         self.resource
     }
 
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.period
     }
 
+    #[must_use]
     pub fn economic_effect(&self) -> EconomicEffect {
         self.economic_effect
     }
@@ -237,6 +246,7 @@ impl Default for BackupIntake {
 }
 
 impl BackupIntake {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             log: RefCell::new(FindingLog::new()),

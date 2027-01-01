@@ -72,24 +72,24 @@ async fn queue_in(
     lane: Lane,
     outcome: Option<Outcome>,
 ) -> Queued {
-    let gate = gate.clone();
-    let order = Arc::clone(order);
+    let gate_copy = gate.clone();
+    let order_copy = Arc::clone(order);
     let family = key(name);
-    let place = region(place);
+    let inner_place = region(place);
     let (announce, admitted) = oneshot::channel();
     let (verdict, decided) = oneshot::channel();
     let task = tokio::spawn(async move {
-        let ticket = gate.admit(family, place, lane).await;
-        if let Ok(mut order) = order.lock() {
-            order.push(label);
+        let ticket = gate_copy.admit(family, inner_place, lane).await;
+        if let Ok(mut resolved_order) = order_copy.lock() {
+            resolved_order.push(label);
         }
         if announce.send(()).is_err() {
             return;
         }
         match outcome {
-            Some(outcome) => ticket.settle(outcome),
+            Some(present_outcome) => ticket.settle(present_outcome),
             None => match decided.await {
-                Ok(outcome) => ticket.settle(outcome),
+                Ok(resolved_outcome) => ticket.settle(resolved_outcome),
                 Err(_) => drop(ticket),
             },
         }
@@ -103,7 +103,9 @@ async fn queue_in(
 }
 
 fn seen(order: &Order) -> Vec<&'static str> {
-    order.lock().map(|order| order.clone()).unwrap_or_default()
+    order
+        .lock()
+        .map_or_else(|_| Vec::new(), |item_order| item_order.clone())
 }
 
 type Held = (JoinHandle<()>, oneshot::Sender<Outcome>);

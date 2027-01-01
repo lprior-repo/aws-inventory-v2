@@ -85,10 +85,12 @@ mod tests {
         let cancel = CancellationToken::new();
         let mut tasks = JoinSet::new();
         (0..REFRESHES).for_each(|_| {
-            let tracker = Arc::clone(&tracker);
-            let barrier = Arc::clone(&barrier);
-            let cancel = cancel.clone();
-            drop(tasks.spawn(async move { fake_source(&tracker, &barrier, &cancel).await }));
+            let tracker_copy = Arc::clone(&tracker);
+            let barrier_copy = Arc::clone(&barrier);
+            let cancel_copy = cancel.clone();
+            drop(tasks.spawn(async move {
+                fake_source(&tracker_copy, &barrier_copy, &cancel_copy).await
+            }));
         });
         while let Some(result) = tasks.join_next().await {
             result??;
@@ -123,3 +125,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

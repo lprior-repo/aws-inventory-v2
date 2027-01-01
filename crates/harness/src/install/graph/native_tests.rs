@@ -13,10 +13,10 @@ use super::{
 fn genuine_fixture() -> Result<(tempfile::TempDir, Layout), Box<dyn std::error::Error>> {
     let artifacts = std::env::var_os("AWS_INVENTORY_GRAPH_ARTIFACTS")
         .ok_or("native integration requires AWS_INVENTORY_GRAPH_ARTIFACTS")?;
-    let artifacts = Path::new(&artifacts);
+    let inner_artifacts = Path::new(&artifacts);
     let (directory, layout) = fixture()?;
-    fs::copy(artifacts.join("redis-8.10.3.tar.gz"), &layout.archive)?;
-    fs::copy(artifacts.join("falkordb.so"), &layout.module)?;
+    fs::copy(inner_artifacts.join("redis-8.10.3.tar.gz"), &layout.archive)?;
+    fs::copy(inner_artifacts.join("falkordb.so"), &layout.module)?;
     assert_eq!(receipt::digest(&layout, &layout.archive)?, REDIS_SHA256);
     assert_eq!(
         receipt::digest(&layout, &layout.module)?,
@@ -30,13 +30,13 @@ fn genuine_fixture() -> Result<(tempfile::TempDir, Layout), Box<dyn std::error::
 }
 
 fn version_program(path: &Path, version: &str, marker: &Path) -> TestResult {
-    let marker = marker
+    let inner_marker = marker
         .to_str()
         .ok_or("non-UTF8 native fixture path")?
         .replace('\'', "'\\''");
     executable(
         path,
-        &format!("printf probe >> '{marker}'\nprintf '%s\\n' '{version}'"),
+        &format!("printf probe >> '{inner_marker}'\nprintf '%s\\n' '{version}'"),
     )
 }
 

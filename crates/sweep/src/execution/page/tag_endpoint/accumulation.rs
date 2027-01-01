@@ -159,10 +159,10 @@ fn pending_tags(pending: MapRef<'_>) -> Result<Vec<Tag>, SweepError> {
 }
 
 fn pending_tag(pair: ValueRef<'_>) -> Result<Tag, SweepError> {
-    let ValueRef::List(pair) = pair else {
+    let ValueRef::List(list_pair) = pair else {
         return Err(SweepError::Operation("tag checkpoint pair is not a list"));
     };
-    let mut values = pair.iter()?;
+    let mut values = list_pair.iter()?;
     match (
         values.next().transpose()?,
         values.next().transpose()?,

@@ -29,6 +29,7 @@ record! {
     }
 }
 
+#[must_use]
 pub fn project_global<'graph, 'data>(
     graph: &'graph CanonicalGraph<'data>,
 ) -> GlobalView<'graph, 'data> {
@@ -36,6 +37,7 @@ pub fn project_global<'graph, 'data>(
 }
 
 impl<'graph, 'data> GlobalView<'graph, 'data> {
+    #[must_use]
     pub fn coverage(&self) -> SnapshotCoverage {
         self.graph.coverage()
     }
@@ -58,10 +60,12 @@ impl<'graph, 'data> GlobalView<'graph, 'data> {
 }
 
 impl<'data> GlobalNode<'data> {
+    #[must_use]
     pub fn resource(&self) -> &'data ResourceKey {
         self.resource
     }
 
+    #[must_use]
     pub fn region(&self) -> &'data Region {
         &self.resource.region
     }
@@ -75,11 +79,13 @@ impl<'data> GlobalEdge<'data> {
         }
     }
 
+    #[must_use]
     pub fn resolution_status(&self) -> crate::snapshot::s05::ResolutionStatus {
         self.relationship.resolution()
     }
 }
 
+#[must_use]
 pub fn edge_topology(edge: &ReferenceOutcome<'_>) -> EdgeTopology {
     match (edge.claimed_resolution(), edge.resolution()) {
         (

@@ -111,6 +111,7 @@ fn verify_status(
     )?)
 }
 
+#[must_use]
 pub fn signed_by(status_output: &[u8], fingerprint: &str) -> bool {
     for line in status_output.split(|byte| *byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);

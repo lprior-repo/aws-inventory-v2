@@ -76,7 +76,7 @@ async fn compare(
     )
     .fetch_one(&fixture.pool)
     .await?;
-    let table = SqlName::parse(&table)?;
+    let parsed_table = SqlName::parse(&table)?;
     let stats: bool = sqlx::query_scalar(
         "SELECT position('pg_stat_statements' in current_setting('shared_preload_libraries'))>0",
     )
@@ -122,7 +122,7 @@ async fn compare(
             } else if Some(payload) != batch_bytes {
                 return Err("different grouped and reference payload sizes".into());
             }
-            let before = statements(db, &table, stats).await?;
+            let before = statements(db, &parsed_table, stats).await?;
             let wal = db.wal_position().await?;
             let started = Instant::now();
             let results = if grouped {
@@ -136,7 +136,7 @@ async fn compare(
             };
             let ns = elapsed(started)?;
             let wal_bytes = db.wal_delta(wal).await?;
-            let after = statements(db, &table, stats).await?;
+            let after = statements(db, &parsed_table, stats).await?;
             let tx = if grouped { 1 } else { 3 };
             if stats {
                 let upserts = after
@@ -207,7 +207,7 @@ async fn compare(
             )
             .into());
         }
-        exact_state(fixture, reference, &table, stage).await?;
+        exact_state(fixture, reference, &parsed_table, stage).await?;
     }
     Ok(Observation {
         elapsed_ns,

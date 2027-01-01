@@ -46,7 +46,7 @@ pub(super) fn prepare_page(
 
 fn finish(pending: Accumulation, next: Option<cursor::Advance>) -> Result<PageParts, SweepError> {
     let tags = vec![pending.observation(next.is_none())?];
-    let next = next
+    let inner_next = next
         .map(|advance| {
             Ok::<_, SweepError>(cursor::Advance {
                 cursor: pending.checkpoint(advance.cursor)?,
@@ -60,7 +60,7 @@ fn finish(pending: Accumulation, next: Option<cursor::Advance>) -> Result<PagePa
         tags,
         children: Vec::new(),
         expected_children: Vec::new(),
-        next,
+        next: inner_next,
         rows: 0,
         skipped_child_requests: 0,
     })

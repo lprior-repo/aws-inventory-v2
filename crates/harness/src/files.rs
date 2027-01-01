@@ -50,7 +50,7 @@ pub(crate) fn read_bytes(path: &Path, limit: usize) -> Result<Vec<u8>, HarnessEr
     let file = std::fs::File::open(path)
         .map_err(|error| HarnessError::invalid(format!("{}: {error}", path.display())))?;
     read_limited(file, limit).map_err(|error| match error {
-        ReadError::Io(error) => HarnessError::Io(error),
+        ReadError::Io(io_error) => HarnessError::Io(io_error),
         ReadError::TooLarge => {
             HarnessError::invalid(format!("input byte budget exceeded: {}", path.display()))
         }

@@ -61,6 +61,7 @@ impl<'a> SavingsAmount<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.value@,))]
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         self.value
     }
@@ -93,6 +94,7 @@ impl<'a> CurrencyCode<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == self.value@,))]
+    #[must_use]
     pub fn as_str(self) -> &'a str {
         self.value
     }
@@ -121,6 +123,7 @@ impl BillingPeriod {
             BillingPeriod::Annual => "annual"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Hourly => "hourly",
@@ -150,12 +153,12 @@ impl<'a> SavingsRecommendationInput<'a> {
         currency: &'a str,
         billing_period: BillingPeriod,
     ) -> Result<Self, SavingsInputError> {
-        let amount = amount.map(SavingsAmount::new).transpose()?;
-        let currency = CurrencyCode::new(currency)?;
+        let resolved_amount = amount.map(SavingsAmount::new).transpose()?;
+        let resolved_currency = CurrencyCode::new(currency)?;
         Ok(Self {
             finding,
-            amount,
-            currency,
+            amount: resolved_amount,
+            currency: resolved_currency,
             billing_period,
             known_zero: false,
         })
@@ -174,10 +177,12 @@ impl<'a> SavingsRecommendationInput<'a> {
         Ok(input)
     }
 
+    #[must_use]
     pub fn finding_id(&self) -> StableId {
         self.finding.stable_id()
     }
 
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.finding
             .finding()
@@ -185,6 +190,7 @@ impl<'a> SavingsRecommendationInput<'a> {
             .evidence_reference()
     }
 
+    #[must_use]
     pub fn evidence_period(&self) -> u64 {
         self.finding.finding().period()
     }
@@ -249,10 +255,12 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
         }
     }
 
+    #[must_use]
     pub fn finding_id(&self) -> StableId {
         self.finding.stable_id()
     }
 
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.finding
             .finding()
@@ -260,14 +268,17 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
             .evidence_reference()
     }
 
+    #[must_use]
     pub fn evidence_period(&self) -> u64 {
         self.finding.finding().period()
     }
 
+    #[must_use]
     pub fn account(&self) -> Option<&str> {
         self.safe_account
     }
 
+    #[must_use]
     pub fn amount(&self) -> Option<SavingsAmount<'view>> {
         if self.current_finding
             && decision::recommendation_amount_is_visible(
@@ -281,14 +292,17 @@ impl<'row, 'view> SavingsRow<'row, 'view> {
         }
     }
 
+    #[must_use]
     pub fn currency(&self) -> CurrencyCode<'view> {
         self.recommendation.currency()
     }
 
+    #[must_use]
     pub fn billing_period(&self) -> BillingPeriod {
         self.recommendation.billing_period()
     }
 
+    #[must_use]
     pub fn coverage(&self) -> &'static str {
         decision::savings_coverage_text(
             self.amount().is_some()
@@ -485,13 +499,13 @@ where
         let Some(Match::One(finding_index, finding, current_finding)) = matches.get(index) else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
-        let finding_index = *finding_index;
-        let finding = *finding;
-        let current_finding = *current_finding;
-        let Some(view_ordinal) = u32::try_from(finding_index).ok() else {
+        let inner_finding_index = *finding_index;
+        let inner_finding = *finding;
+        let inner_current_finding = *current_finding;
+        let Some(view_ordinal) = u32::try_from(inner_finding_index).ok() else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
-        let Some(&(safe_bound, account_visible)) = safe_rows.get(&finding_index) else {
+        let Some(&(safe_bound, account_visible)) = safe_rows.get(&inner_finding_index) else {
             return Err(SavingsProjectionError::UnboundEvidence);
         };
         if !safe_bound {
@@ -499,20 +513,20 @@ where
         }
         let binding_matches = safe_report.finding_matches(
             view_ordinal,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
+            inner_finding.finding(),
+            inner_finding.resource(),
+            inner_finding.rank(),
         );
         if !binding_matches {
             return Err(SavingsProjectionError::UnboundEvidence);
         }
-        let safe_account = account_visible.then(|| finding.resource().account.as_str());
+        let safe_account = account_visible.then(|| inner_finding.resource().account.as_str());
         projected.push(SavingsRow::new(
-            finding,
+            inner_finding,
             recommendation,
             safe_account,
             safe_report.cost_consent(),
-            current_finding,
+            inner_current_finding,
         ));
     }
     Ok(projected.into_iter())

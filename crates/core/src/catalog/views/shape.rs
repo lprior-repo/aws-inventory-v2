@@ -34,10 +34,11 @@ pub(super) fn target(raw: i64, count: usize) -> Result<Target, CatalogError> {
         .and_then(|n| n.checked_sub(1))
         .and_then(|n| usize::try_from(n).ok())
         .ok_or(CatalogError::Reference)?;
-    match SHAPE_KINDS.get(code).filter(|_| code <= 13) {
-        Some(kind) => Ok(Target::Prelude(kind)),
-        _ => Err(CatalogError::Reference),
-    }
+    SHAPE_KINDS
+        .get(code)
+        .filter(|_| code <= 13)
+        .map(|kind| Target::Prelude(kind))
+        .ok_or(CatalogError::Reference)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -122,7 +123,7 @@ impl<'a> Shape<'a> {
     pub fn error(self) -> Result<Option<ModeledError<'a>>, CatalogError> {
         error::read(self.map)
     }
-    pub fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
+    pub const fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
         Ok(WireTraits::shape(self.map))
     }
     pub fn wire_metadata(self) -> Result<ShapeWire<'a>, CatalogError> {
@@ -219,10 +220,7 @@ impl<'a> Shape<'a> {
         Ok(optional_list(self.map, key)?
             .into_iter()
             .flatten()
-            .map(move |value| match value? {
-                ValueRef::Text(name) => Ok(name),
-                _ => Err(CatalogError::Field(key)),
-            }))
+            .map(move |value| value?.as_text().ok_or(CatalogError::Field(key))))
     }
     fn reference(self, key: CatalogKey) -> Result<Option<Target>, CatalogError> {
         match self.map.get_field(key.field()?)? {
@@ -271,12 +269,12 @@ impl<'a> Shape<'a> {
     #[cfg(test)]
     fn validate_members(self, kind: &str) -> Result<(), CatalogError> {
         self.members()?.try_for_each(|member| {
-            let member = member?;
-            member.name()?;
-            member.wire()?.validate()?;
-            member.arn_reference()?;
-            member.references()?;
-            value_constraints::validate(member.map)?;
+            let resolved_member = member?;
+            resolved_member.name()?;
+            resolved_member.wire()?.validate()?;
+            resolved_member.arn_reference()?;
+            resolved_member.references()?;
+            value_constraints::validate(resolved_member.map)?;
             if !matches!(kind, "structure" | "union") {
                 return Err(CatalogError::Field(CatalogKey::Members));
             }
@@ -298,7 +296,7 @@ impl<'a> Member<'a> {
     pub fn name(self) -> Result<&'a str, CatalogError> {
         super::field_name(self.field_names, self.field_offsets, self.id)
     }
-    pub fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
+    pub const fn wire(self) -> Result<WireTraits<'a>, CatalogError> {
         Ok(WireTraits::member(self.map))
     }
     pub fn default_value(self) -> Result<Option<ValueRef<'a>>, CatalogError> {
@@ -335,9 +333,8 @@ fn read_member<'a>(
     let target_raw = number(target_value.ok_or(CatalogError::Reference)?)?;
     let target = target(target_raw, count)?;
     let required_value = map.get_field(CatalogKey::MemberRequired.field()?)?;
-    let required = match required_value {
-        Some(ValueRef::Bool(required)) => required,
-        _ => return Err(CatalogError::Reference),
+    let Some(ValueRef::Bool(required)) = required_value else {
+        return Err(CatalogError::Reference);
     };
     Ok(Member {
         id,

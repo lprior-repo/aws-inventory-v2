@@ -60,8 +60,11 @@ fn observation_for(
     let mut builder = RecordBuilder::new(4096, 16, 10)?;
     builder.begin_map(None)?;
     builder.scalar(Some(KeyRef::Field(field(2)?)), ValueRef::Int(size))?;
-    if let Some(detail) = detail {
-        builder.scalar(Some(KeyRef::Field(field(3)?)), ValueRef::Text(detail))?;
+    if let Some(present_detail) = detail {
+        builder.scalar(
+            Some(KeyRef::Field(field(3)?)),
+            ValueRef::Text(present_detail),
+        )?;
     }
     builder.end()?;
     let exclusions = match excluded {

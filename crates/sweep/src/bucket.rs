@@ -20,6 +20,7 @@ pub(crate) fn plan_key(account: &str, region: &Region, plan: &CallablePlan<'_>) 
     quota_key(account, region, service, cold_quota_group(plan))
 }
 
+#[must_use]
 pub fn cold_quota_group<'a>(plan: &'a CallablePlan<'_>) -> &'a str {
     admission_group(
         plan.service_name(),
@@ -39,6 +40,7 @@ fn admission_group<'a>(service: &'a str, operation: &'a str, reviewed: Option<&'
     }
 }
 
+#[must_use]
 pub fn throttle_spacing(plan: &CallablePlan<'_>) -> Option<std::time::Duration> {
     let rate = match (plan.service_name(), plan.operation_name()) {
         ("lambda", "GetFunction") => 100,

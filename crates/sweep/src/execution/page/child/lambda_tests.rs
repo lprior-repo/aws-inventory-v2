@@ -172,7 +172,7 @@ fn lambda_children(
     let ancestry = DiscoveryContext::empty();
     let contexts = [ancestry.clone()];
     let request = if listed {
-        let field = compiled
+        let next_field = compiled
             .fields
             .id("FunctionVersion")
             .ok_or("FunctionVersion field absent")?;
@@ -183,7 +183,7 @@ fn lambda_children(
         )?
         .into_bytes();
         let mut root = WorkSpec::new(sweep.clone(), scope.clone(), None, bindings)?;
-        crate::execution::lambda::bind_all(&mut root, field)?;
+        crate::execution::lambda::bind_all(&mut root, next_field)?;
         Record::from_bytes(root.bindings().to_vec())?
     } else {
         crate::input::empty_record()?
@@ -274,9 +274,9 @@ fn with_lambda_version_consumer(
         .operations()
         .iter()
         .map(|(name, operation)| {
-            let mut operation = operation.clone();
+            let mut operation_copy = operation.clone();
             if service == "lambda" && name.as_str() == "ListAliases" {
-                operation.bind.insert(
+                operation_copy.bind.insert(
                     catalog_tool::overlay::MemberPath::new("FunctionName")?,
                     catalog_tool::overlay::Binding::FromAny(vec![
                         catalog_tool::overlay::BindingAlternative {
@@ -289,7 +289,7 @@ fn with_lambda_version_consumer(
                     ]),
                 );
             }
-            Ok((name.as_str(), operation))
+            Ok((name.as_str(), operation_copy))
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
     Ok(catalog_tool::overlay::ServiceOverlay::new(

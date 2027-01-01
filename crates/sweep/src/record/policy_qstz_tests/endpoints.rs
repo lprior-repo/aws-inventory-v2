@@ -86,13 +86,17 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
         let next_input = input::merge_input(&base, &next_fields)?;
         let (_, second) =
             run_sdk_in_region(list, expected_region, &next_input, empty_response(list)?)?;
-        let body: serde_json::Value = serde_json::from_slice(&second.body)?;
+        let resolved_body: serde_json::Value = serde_json::from_slice(&second.body)?;
         assert_eq!(
-            body.get("Scope").and_then(serde_json::Value::as_str),
+            resolved_body
+                .get("Scope")
+                .and_then(serde_json::Value::as_str),
             Some(branch_name)
         );
         assert_eq!(
-            body.get("NextMarker").and_then(serde_json::Value::as_str),
+            resolved_body
+                .get("NextMarker")
+                .and_then(serde_json::Value::as_str),
             Some("page-two")
         );
         let row = item_records(&response, list.items())?
@@ -107,7 +111,7 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
         let detail_branch = detail
             .branches()
             .iter()
-            .find(|branch| branch.discriminator == branch_name)
+            .find(|item_branch| item_branch.discriminator == branch_name)
             .ok_or("WAF detail branch absent")?;
         assert_eq!(detail_branch.discriminator, branch.discriminator);
         let parent_scope = ScopeKey::new(
@@ -135,17 +139,19 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
             &detail_input,
             empty_response(detail)?,
         )?;
-        let body: serde_json::Value = serde_json::from_slice(&encoded.body)?;
+        let decoded_body: serde_json::Value = serde_json::from_slice(&encoded.body)?;
         assert_eq!(
-            body.get("Scope").and_then(serde_json::Value::as_str),
+            decoded_body
+                .get("Scope")
+                .and_then(serde_json::Value::as_str),
             Some(branch_name)
         );
         assert_eq!(
-            body.get("Name").and_then(serde_json::Value::as_str),
+            decoded_body.get("Name").and_then(serde_json::Value::as_str),
             Some("shared")
         );
         assert_eq!(
-            body.get("Id").and_then(serde_json::Value::as_str),
+            decoded_body.get("Id").and_then(serde_json::Value::as_str),
             Some("same-id")
         );
         let tag_region = routing::request_region(tags, &scope, &home, Some(branch_name))?;
@@ -153,7 +159,7 @@ fn given_regional_and_cloudfront_waf_branches_when_requested_then_scope_region_c
         assert!(
             tags.branches()
                 .iter()
-                .find(|branch| branch.discriminator == branch_name)
+                .find(|item_branch| item_branch.discriminator == branch_name)
                 .ok_or("WAF tag branch absent")?
                 .bindings
                 .is_empty()
@@ -200,7 +206,7 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
         let account = AccountId::parse("123456789012")?;
         let scope = Region::Regional(RegionId::parse("us-east-1")?);
         let base = input::root_bindings(plan, Some(&account), Some(&scope))?;
-        let (_, wire) = crate::sdk_test_support::invoke_replay(
+        let (_, next_wire) = crate::sdk_test_support::invoke_replay(
             &catalog,
             plan,
             "us-east-1",
@@ -208,8 +214,8 @@ async fn given_real_timestream_discovery_wire_when_lease_is_applied_then_query_a
             empty_response(plan)?,
         )
         .await?;
-        assert_eq!(wire.method, http::Method::POST);
-        let authorization = wire
+        assert_eq!(next_wire.method, http::Method::POST);
+        let authorization = next_wire
             .headers
             .get(http::header::AUTHORIZATION)
             .ok_or("Timestream request was not SigV4 signed")?
@@ -253,18 +259,18 @@ fn branched_child_fields<'catalog>(
     let consumers = ConsumerIndex::build(catalog)?;
     let context = Context::new(parent, &sweep, scope.account(), &home, &consumers);
     let ancestry = branch_context(parent, row, scope, page)?;
-    let row = RowContext {
+    let inner_row = RowContext {
         row,
         parent: None,
         scope,
         ancestry: &ancestry,
     };
     let branch = routing::execution_branch(child, scope.branch())?;
-    let bindings = branch.map_or_else(|| child.bindings(), |branch| &branch.bindings);
+    let bindings = branch.map_or_else(|| child.bindings(), |inner_branch| &inner_branch.bindings);
     bindings
         .iter()
         .map(|binding| {
-            let (_, value) = resolve_binding(&context, &region, &row, &binding.source)?;
+            let (_, value) = resolve_binding(&context, &region, &inner_row, &binding.source)?;
             Ok(input::InputField {
                 path: binding.path.clone(),
                 value: value.ok_or("required WAF branch binding absent")?,

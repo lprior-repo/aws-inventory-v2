@@ -51,28 +51,34 @@ record! {
 }
 
 impl<'bill, 'line, 'data> AttributedContribution<'bill, 'line, 'data> {
+    #[must_use]
     pub fn key(&self) -> BillKey<'line> {
         self.contribution.key()
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.contribution.amount(),))]
+    #[must_use]
     pub const fn amount(&self) -> Money {
         self.contribution.amount()
     }
 
+    #[must_use]
     pub const fn source_line(&self) -> Cur2Line<'line> {
         self.contribution.source_line()
     }
 
+    #[must_use]
     pub const fn source_row_number(&self) -> usize {
         self.contribution.source_line().row_number()
     }
 
+    #[must_use]
     pub const fn source_file_index(&self) -> usize {
         self.contribution.source_file_index()
     }
 
+    #[must_use]
     pub const fn source_line_index(&self) -> usize {
         self.contribution.source_line_index()
     }
@@ -91,32 +97,39 @@ record! {
 }
 
 impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
+    #[must_use]
     pub fn totals(&self) -> &[BillTotal<'line>] {
         self.source_bill.totals()
     }
 
+    #[must_use]
     pub fn line_count(&self) -> usize {
         self.contributions.len()
     }
 
+    #[must_use]
     pub fn is_complete_attribution(&self) -> bool {
         self.graph_coverage == SnapshotCoverage::Complete
             && !self.contributions.is_empty()
             && self.unresolved_count == 0
     }
 
+    #[must_use]
     pub const fn source_status(&self) -> BillCalculationStatus {
         self.source_bill.status()
     }
 
+    #[must_use]
     pub const fn source_qualification(&self) -> BillEvidenceQualification {
         self.source_bill.evidence_qualification()
     }
 
+    #[must_use]
     pub fn source_evidence(&self) -> &[BillSourceEvidence] {
         self.source_bill.source_evidence()
     }
 
+    #[must_use]
     pub const fn is_provisional(&self) -> bool {
         true
     }
@@ -247,12 +260,18 @@ fn attribute_one<'data, 'scope>(
     let Attribution::Unresolved(UnresolvedReason::NoResourceMatch) = attribution else {
         return Ok(attribution);
     };
-    let (Some(inventory), Some(freshness)) = (inventory, freshness) else {
+    let (Some(present_inventory), Some(present_freshness)) = (inventory, freshness) else {
         return Ok(Attribution::Unresolved(
             UnresolvedReason::IncompleteNeighborhood,
         ));
     };
-    if inventory_proves_complete_absence(inventory, &key, service_kinds, contribution, freshness)? {
+    if inventory_proves_complete_absence(
+        present_inventory,
+        &key,
+        service_kinds,
+        contribution,
+        present_freshness,
+    )? {
         return Ok(Attribution::Unresolved(UnresolvedReason::NoResourceMatch));
     }
     Ok(Attribution::Unresolved(
@@ -308,6 +327,7 @@ record! {
 }
 
 impl InventoryFreshness {
+    #[must_use]
     pub const fn new(report_as_of: EpochMillis, max_age_ms: u64) -> Self {
         Self {
             report_as_of,

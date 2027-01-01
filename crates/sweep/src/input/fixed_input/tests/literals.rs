@@ -42,10 +42,10 @@ fn rejected_bounds(result: Result<Vec<u8>, Box<dyn std::error::Error>>) -> TestR
     let error = result
         .err()
         .ok_or("literal beyond compiled bounds was accepted")?;
-    let Some(error) = error.downcast_ref::<overlay::NameError>() else {
+    let Some(present_error) = error.downcast_ref::<overlay::NameError>() else {
         return Err(format!("expected literal-bounds rejection, got {error}").into());
     };
-    assert_eq!(error.value, "fixed: literal bounds exceeded");
+    assert_eq!(present_error.value, "fixed: literal bounds exceeded");
     Ok(())
 }
 
@@ -180,10 +180,10 @@ fn given_forged_literal_tree_when_loaded_then_required_members_and_types_are_rec
         let mut root = original.clone();
         let plans = field_mut(field_mut(&mut root, 60_000)?, 2)?;
         let bindings = field_mut(first_mut(plans)?, 7)?;
-        let Value::List(bindings) = bindings else {
+        let Value::List(list_bindings) = bindings else {
             return Err("bindings absent".into());
         };
-        let target = bindings
+        let target = list_bindings
             .iter_mut()
             .find(|binding| match binding {
                 Value::Map(fields) => fields.get(&path_key).is_some_and(|path| {
@@ -194,9 +194,9 @@ fn given_forged_literal_tree_when_loaded_then_required_members_and_types_are_rec
             .ok_or("Filters binding absent")?;
         *field_mut(target, 3)? = forged;
         reseal(&mut root)?;
-        let bytes = Record::encode(&root)?.into_bytes();
+        let resolved_bytes = Record::encode(&root)?.into_bytes();
         assert!(matches!(
-            RuntimeCatalog::from_bytes(&bytes),
+            RuntimeCatalog::from_bytes(&resolved_bytes),
             Err(RuntimeCatalogError::Capability)
         ));
         Ok(())

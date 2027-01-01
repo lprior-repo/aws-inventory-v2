@@ -291,18 +291,18 @@ proptest! {
                 loop {
                     let step = search.steps().get(current);
                     prop_assert!(step.is_some());
-                    if let Some(step) = step {
-                        match step.parent {
+                    if let Some(present_step) = step {
+                        match present_step.parent {
                             Some((parent_index, edge_index)) => {
                                 let parent = search.steps().get(parent_index);
                                 let link = search.edges().get(edge_index);
                                 prop_assert!(parent.is_some());
                                 prop_assert!(link.is_some());
-                                if let (Some(parent), Some(link)) = (parent, link) {
-                                    let parent_node = GraphNode::from(&parent.key);
-                                    let child_node = GraphNode::from(&step.key);
+                                if let (Some(present_parent), Some(present_link)) = (parent, link) {
+                                    let parent_node = GraphNode::from(&present_parent.key);
+                                    let child_node = GraphNode::from(&present_step.key);
                                     prop_assert_eq!(
-                                        neighbor(link, &parent_node),
+                                        neighbor(present_link, &parent_node),
                                         Some(&child_node)
                                     );
                                 }

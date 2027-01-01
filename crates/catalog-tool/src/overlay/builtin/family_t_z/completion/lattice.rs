@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Binding, ContextSource, Identity, NameError, Scope, ServiceOverlay, bind, insert, inventory,
+    name, path, paths, request_context, token,
+};
 use crate::overlay::{
     IdentityBranch, IdentityChoice, IdentityField, IdentityLeaf, IdentityPredicate,
 };

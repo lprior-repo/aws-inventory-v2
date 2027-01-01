@@ -31,6 +31,7 @@ pub enum TagEvidenceVisibility {
     coverage == Some(PortableTagCoverage::Failed) ==> result == TagEvidenceVisibility::FailedVisible,
     result == TagEvidenceVisibility::Verified ==> coverage == Some(PortableTagCoverage::Complete),
 ))]
+#[must_use]
 pub fn tag_evidence_visibility(coverage: Option<PortableTagCoverage>) -> TagEvidenceVisibility {
     match coverage {
         Some(PortableTagCoverage::Complete) => TagEvidenceVisibility::Verified,
@@ -57,6 +58,7 @@ verus! {
     failed_tag_read_visible_spec(visibility) ==> result,
     result ==> failed_tag_read_visible_spec(visibility),
 ))]
+#[must_use]
 pub fn failed_tag_read_visible(visibility: TagEvidenceVisibility) -> bool {
     matches!(visibility, TagEvidenceVisibility::FailedVisible)
 }
@@ -68,13 +70,14 @@ pub fn failed_tag_read_visible(visibility: TagEvidenceVisibility) -> bool {
     result == TagEvidenceVisibility::FailedVisible ==> current == Some(TagEvidenceVisibility::FailedVisible) || next == TagEvidenceVisibility::FailedVisible,
     current == None ==> result == next,
 ))]
+#[must_use]
 pub fn merge_tag_evidence(
     current: Option<TagEvidenceVisibility>,
     next: TagEvidenceVisibility,
 ) -> TagEvidenceVisibility {
     use TagEvidenceVisibility::{FailedVisible, Incomplete, Unobserved, Verified};
     match (current, next) {
-        (None, next) => next,
+        (None, matched_next) => matched_next,
         (Some(FailedVisible), _) | (_, FailedVisible) => FailedVisible,
         (Some(Unobserved), Unobserved) => Unobserved,
         (Some(Verified), Verified) => Verified,
@@ -111,6 +114,7 @@ verus! {
     boundary_counts_equal(cli, desktop) ==> result,
     result ==> boundary_counts_equal(cli, desktop),
 ))]
+#[must_use]
 pub fn desktop_counts_match_cli(cli: BoundaryCounts, desktop: BoundaryCounts) -> bool {
     cli.deployed == desktop.deployed
         && cli.excluded == desktop.excluded
@@ -136,6 +140,7 @@ pub enum PortablePublication {
     result == PortablePublication::Replace ==> input_valid && !failed_tag_read_visible_spec(tags) && boundary_counts_equal(cli, desktop),
     result == PortablePublication::RejectTagEvidence ==> input_valid && failed_tag_read_visible_spec(tags),
 ))]
+#[must_use]
 pub fn portable_publication_decision(
     input_valid: bool,
     cli: BoundaryCounts,

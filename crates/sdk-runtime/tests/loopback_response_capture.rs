@@ -67,8 +67,8 @@ async fn spawn_server(
                 let Some(request) = buffer.get(..read) else {
                     return;
                 };
-                let request = String::from_utf8_lossy(request).to_string();
-                let path = match request.split_whitespace().nth(1) {
+                let owned_request = String::from_utf8_lossy(request).to_string();
+                let path = match owned_request.split_whitespace().nth(1) {
                     Some(path) => path.to_owned(),
                     None => String::new(),
                 };

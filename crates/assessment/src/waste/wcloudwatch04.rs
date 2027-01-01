@@ -58,6 +58,7 @@ pub enum CheckId {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CheckId {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == check_resource_kind_spec(self)))]
+    #[must_use]
     pub const fn resource_kind(self) -> ResourceKind {
         match self {
             CheckId::DormantDashboard => ResourceKind::Dashboard,
@@ -66,6 +67,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn rule(self) -> &'static CloudWatchRule {
         match self {
             CheckId::DormantDashboard => &DASHBOARD_RULE,
@@ -74,6 +76,7 @@ impl CheckId {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         self.rule().id
     }
@@ -368,12 +371,12 @@ fn amount_matches_micros(text: &str, expected: i128) -> bool {
     let fraction = match parts.next() {
         Some(value) if value.len() <= 6 && value.bytes().all(|byte| byte.is_ascii_digit()) => {
             let mut padded = match value.parse::<i128>() {
-                Ok(value) => value,
+                Ok(resolved_value) => resolved_value,
                 Err(_) => return false,
             };
             for _ in value.len()..6 {
                 padded = match padded.checked_mul(10) {
-                    Some(value) => value,
+                    Some(present_value) => present_value,
                     None => return false,
                 };
             }
@@ -398,6 +401,7 @@ pub enum ResourceKind {
 }
 
 impl ResourceKind {
+    #[must_use]
     pub const fn aws_kind(self) -> &'static str {
         match self {
             ResourceKind::Dashboard => "AWS::CloudWatch::Dashboard",
@@ -427,6 +431,7 @@ pub struct CloudWatchPolicy {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl CloudWatchPolicy {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == default_policy_spec()))]
+    #[must_use]
     pub fn default_policy() -> Self {
         Self {
             dashboard_lookback_days: 90,
@@ -472,6 +477,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl StreamRates {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures stream_rates_model(result) == (None, false)))]
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             per_1000_records_month: None,
@@ -505,6 +511,7 @@ impl StreamRates {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn resolve(
         index: &PriceIndex,
         resource: &ResourceKey,
@@ -620,6 +627,7 @@ impl StreamRates {
     same_utc_date && publication_second_of_day <= observation_second_of_day ==> result,
     !same_utc_date || publication_second_of_day > observation_second_of_day ==> !result,
 ))]
+#[must_use]
 pub fn publication_time_available(
     same_utc_date: bool,
     publication_second_of_day: u32,
@@ -779,9 +787,9 @@ fn observed_price_instant(observed_at_ms: u64) -> Option<(PriceDate, PriceInstan
     let hour = millis_within_day / 3_600_000;
     let minute = (millis_within_day % 3_600_000) / 60_000;
     let second = (millis_within_day % 60_000) / 1_000;
-    let year = date.year();
-    let month = date.month();
-    let day = date.day();
+    let next_year = date.year();
+    let next_month = date.month();
+    let next_day = date.day();
     let mut timestamp = [b'0'; 20];
     *timestamp.get_mut(4)? = b'-';
     *timestamp.get_mut(7)? = b'-';
@@ -789,19 +797,24 @@ fn observed_price_instant(observed_at_ms: u64) -> Option<(PriceDate, PriceInstan
     *timestamp.get_mut(13)? = b':';
     *timestamp.get_mut(16)? = b':';
     *timestamp.get_mut(19)? = b'Z';
-    for (index, digit) in [year / 1_000, (year / 100) % 10, (year / 10) % 10, year % 10]
-        .into_iter()
-        .enumerate()
+    for (index, digit) in [
+        next_year / 1_000,
+        (next_year / 100) % 10,
+        (next_year / 10) % 10,
+        next_year % 10,
+    ]
+    .into_iter()
+    .enumerate()
     {
         *timestamp.get_mut(index)? = b'0'.checked_add(u8::try_from(digit).ok()?)?;
     }
-    write_two_digits(&mut timestamp, 5, u64::from(month))?;
-    write_two_digits(&mut timestamp, 8, u64::from(day))?;
+    write_two_digits(&mut timestamp, 5, u64::from(next_month))?;
+    write_two_digits(&mut timestamp, 8, u64::from(next_day))?;
     write_two_digits(&mut timestamp, 11, hour)?;
     write_two_digits(&mut timestamp, 14, minute)?;
     write_two_digits(&mut timestamp, 17, second)?;
-    let timestamp = std::str::from_utf8(&timestamp).ok()?;
-    let at = PriceInstant::parse(timestamp).ok()?;
+    let resolved_timestamp = std::str::from_utf8(&timestamp).ok()?;
+    let at = PriceInstant::parse(resolved_timestamp).ok()?;
     Some((date, at))
 }
 
@@ -912,6 +925,7 @@ impl CloudWatchAssessment {
         value classification: Classification;
     }
 
+    #[must_use]
     pub fn amount(&self) -> Option<&str> {
         self.amount.as_deref()
     }
@@ -1070,6 +1084,7 @@ fn format_micros(micros: i128) -> Result<String, CloudWatchAssessmentError> {
     check == CheckId::UnusedMetricStream && ev.resource_kind == ResourceKind::MetricStream && ev.last_delivery_days_ago == Some(8i128) && ev.monthly_metric_records == Some(34_000i128) && ev.cleanup_protected_or_retained == Some(false) && policy.stream_lookback_days == 7i128 && policy.stream_flag_threshold == 102_000_000i128 && stream_rates_model(rates).1 && stream_rates_model(rates).0 == Some(3_000_000i128) ==> result == (Classification::Priced { monthly_savings: 102_000_000i128 }),
     check == CheckId::UnusedMetricStream && ev.resource_kind == ResourceKind::MetricStream && ev.last_delivery_days_ago == Some(7i128) && ev.monthly_metric_records.is_some() && ev.cleanup_protected_or_retained == Some(false) && policy.stream_lookback_days == 7i128 && policy.stream_flag_threshold == 100_000_000i128 ==> result == Classification::NotEligible,
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: CloudWatchResourceEvidence,
@@ -1191,14 +1206,14 @@ pub(super) fn stream_monthly_cost(
     if records < 0 {
         return Err(NotAssessedReason::InvalidQuantity);
     }
-    let rate = match rate {
+    let inner_rate = match rate {
         None => return Err(NotAssessedReason::MissingRate),
-        Some(rate) if rate < 0 => return Err(NotAssessedReason::InvalidRate),
-        Some(rate) => rate,
+        Some(present_rate) if present_rate < 0 => return Err(NotAssessedReason::InvalidRate),
+        Some(present_rate) => present_rate,
     };
     let thousands = flux_core::monthly_record_units(records);
     thousands
-        .checked_mul(rate)
+        .checked_mul(inner_rate)
         .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
@@ -1210,6 +1225,7 @@ pub(super) fn stream_monthly_cost(
     !(cost > 0 && cost >= threshold) ==>
         result == (Classification::BelowThreshold { monthly_cost: cost }),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if flux_core::stream_threshold_met(cost, threshold) {
         Classification::Priced {

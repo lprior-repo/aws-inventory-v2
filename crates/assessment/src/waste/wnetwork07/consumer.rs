@@ -105,9 +105,9 @@ fn hash_part(hash: &mut Sha256, value: &[u8]) -> Result<(), ConsumerError> {
 
 fn hash_optional_bytes(hash: &mut Sha256, value: Option<&[u8]>) -> Result<(), ConsumerError> {
     match value {
-        Some(value) => {
+        Some(present_value) => {
             hash.update([1]);
-            hash_part(hash, value)?;
+            hash_part(hash, present_value)?;
         }
         None => hash.update([0]),
     }
@@ -116,9 +116,9 @@ fn hash_optional_bytes(hash: &mut Sha256, value: Option<&[u8]>) -> Result<(), Co
 
 fn hash_optional_i128(hash: &mut Sha256, value: Option<i128>) {
     match value {
-        Some(value) => {
+        Some(present_value) => {
             hash.update([1]);
-            hash.update(value.to_le_bytes());
+            hash.update(present_value.to_le_bytes());
         }
         None => hash.update([0]),
     }
@@ -257,6 +257,7 @@ pub struct ConsumerAssessment {
 }
 
 impl ConsumerAssessment {
+    #[must_use]
     pub fn key(&self) -> PublicationKey {
         PublicationKey {
             subject: self.subject.clone(),
@@ -438,10 +439,10 @@ pub fn assess_and_publish_batch<'view>(
                 finding = Some(*candidate);
             }
         }
-        let finding = finding.ok_or(ReportPublicationError::FindingBinding)?;
+        let resolved_finding = finding.ok_or(ReportPublicationError::FindingBinding)?;
         recommendations.push(
             SavingsRecommendationInput::new(
-                finding,
+                resolved_finding,
                 amount.as_deref(),
                 "USD",
                 BillingPeriod::Monthly,
@@ -699,7 +700,7 @@ pub fn consume(
         input.observation,
         charge_evidence,
     );
-    let (amount, provenance) = match assessment.decision {
+    let (inner_amount, inner_provenance) = match assessment.decision {
         Decision::Priced { .. } | Decision::BelowThreshold { .. } => (amount, provenance),
         _ => (None, None),
     };
@@ -708,8 +709,8 @@ pub fn consume(
         policy,
         observation: input.observation,
         assessment,
-        amount,
-        provenance,
+        amount: inner_amount,
+        provenance: inner_provenance,
     })
 }
 
@@ -756,10 +757,12 @@ fn charge_parts(
 }
 
 impl Publication {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[must_use]
     pub fn items(&self) -> &BTreeMap<PublicationKey, ConsumerAssessment> {
         &self.items
     }

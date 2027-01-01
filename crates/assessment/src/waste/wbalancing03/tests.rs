@@ -164,11 +164,11 @@ fn lb_document(region: &str, amount: &str, unit: &str, currency: &str) -> serde_
 
 fn index(region: &str, document: &serde_json::Value) -> Result<PriceIndex, Box<dyn Error>> {
     let bytes = serde_json::to_vec(document)?;
-    let region = inventory_core::inventory::Region::parse(region)
+    let parsed_region = inventory_core::inventory::Region::parse(region)
         .map_err(|_| Box::<dyn Error>::from("price fixture region is invalid"))?;
     Ok(ingest_offer_file(
         inventory_fleet_core::Partition::Aws,
-        region,
+        parsed_region,
         &bytes,
     )?)
 }
@@ -188,7 +188,7 @@ fn priced(request: Request, amount: &str) -> Result<ProductionPrice, Box<dyn Err
 fn priced_amount(assessment: Assessment) -> Option<i128> {
     match assessment.decision {
         Decision::Priced(component) => Some(component.amount_minor),
-        _ => None,
+        Decision::Unpriced(_) | Decision::Unknown(_) | Decision::NoMatch(_) => None,
     }
 }
 

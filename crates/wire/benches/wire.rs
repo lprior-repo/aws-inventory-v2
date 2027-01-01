@@ -139,12 +139,12 @@ fn benchmark_request(
 ) -> BenchResult<()> {
     let call = services.call(name, operation_name)?;
     let input = input_value(call.service, call.operation, fields)?;
-    let Value::Map(input) = input else {
+    let Value::Map(map_input) = input else {
         return Err("benchmark input is not a map".into());
     };
     let members = encode::members(
         call.service.shape(call.operation.input)?,
-        &input,
+        &map_input,
         UNKNOWN_MEMBER,
     )?;
     let request = request::build(call.service, call.operation, &members, endpoint)?;
@@ -181,10 +181,10 @@ fn benchmark_ec2_request(c: &mut Criterion, services: &Services<'_>) -> BenchRes
         &[("MaxResults", Value::Int(50))],
         Method::POST,
         |body| {
-            let body = std::str::from_utf8(body)?;
-            if body.contains("Action=DescribeInstances")
-                && body.contains("Version=2016-11-15")
-                && body.contains("MaxResults=50")
+            let resolved_body = std::str::from_utf8(body)?;
+            if resolved_body.contains("Action=DescribeInstances")
+                && resolved_body.contains("Version=2016-11-15")
+                && resolved_body.contains("MaxResults=50")
             {
                 return Ok(());
             }

@@ -240,9 +240,9 @@ fn assert_mapping_ambiguity(
             Kind::parse("aws::ec2::networkinterface")?,
         )?,
     ];
-    let unsupported = unique_index.match_template(stack, TEMPLATE, &unsupported)?;
+    let resolved_unsupported = unique_index.match_template(stack, TEMPLATE, &unsupported)?;
     assert_eq!(
-        declaration_at(&unsupported, 0)?.identity,
+        declaration_at(&resolved_unsupported, 0)?.identity,
         DeclarationIdentity::Unresolved(UnresolvedReason::AmbiguousTypeMapping),
     );
     let no_id = unique_index.match_stack(
@@ -637,12 +637,12 @@ fn with_scope<R>(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     let native = NativeAuthorityEvidence::new(&evidence)?;
     let scope = ScopeEvidence::new(source, expected_count, outcomes, reference)?;
-    let scope = if bind_native_authority {
+    let inner_scope = if bind_native_authority {
         scope.with_native_authority(&native, 0)?
     } else {
         scope
     };
-    action(scope)
+    action(inner_scope)
 }
 
 fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {

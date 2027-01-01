@@ -22,6 +22,7 @@ impl CommitResult {
 }
 
 impl ChangeStats {
+    #[must_use]
     pub fn checked_add(self, other: Self) -> Option<Self> {
         Some(Self {
             resources_inserted: self
@@ -39,6 +40,7 @@ impl ChangeStats {
 }
 
 impl WorkCommitResult {
+    #[must_use]
     pub fn total_stats(results: &[Self]) -> Option<ChangeStats> {
         results
             .iter()

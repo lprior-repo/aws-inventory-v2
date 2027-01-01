@@ -21,6 +21,7 @@ const MAX_FIELD_NAME: usize = 128;
 pub struct StepId(pub u16);
 
 impl StepId {
+    #[must_use]
     pub fn new(value: u16) -> Self {
         Self(value)
     }
@@ -53,6 +54,7 @@ impl FieldPath {
         Ok(Self(fields))
     }
 
+    #[must_use]
     pub fn parts(&self) -> &[String] {
         &self.0
     }
@@ -79,6 +81,7 @@ pub struct SeedInput {
 }
 
 impl SeedInput {
+    #[must_use]
     pub fn new(field: FieldPath, value: SeedInputValue) -> Self {
         Self { field, value }
     }
@@ -92,6 +95,7 @@ pub struct SeedOutputCheck {
 }
 
 impl SeedOutputCheck {
+    #[must_use]
     pub fn new(path: FieldPath, input_field: FieldPath) -> Self {
         Self { path, input_field }
     }
@@ -135,26 +139,31 @@ impl SeedStep {
         }
     }
 
+    #[must_use]
     pub fn with_response_checks(mut self, checks: Vec<SeedOutputCheck>) -> Self {
         self.response_checks = checks;
         self
     }
 
+    #[must_use]
     pub fn with_expected_identity(mut self, identity: String) -> Self {
         self.expected_identity = Some(identity);
         self
     }
 
+    #[must_use]
     pub fn with_scope(mut self, scope: SeedScope) -> Self {
         self.scope = scope;
         self
     }
 
+    #[must_use]
     pub fn with_retry_on(mut self, code: Option<String>) -> Self {
         self.retry_on = code;
         self
     }
 
+    #[must_use]
     pub fn auxiliary(
         id: StepId,
         service: String,
@@ -185,6 +194,7 @@ pub struct SeedRelationship {
 }
 
 impl SeedRelationship {
+    #[must_use]
     pub fn new(source: StepId, target: StepId, relation: String, observed_path: FieldPath) -> Self {
         Self {
             source,
@@ -219,10 +229,12 @@ impl SeedScenario {
         })
     }
 
+    #[must_use]
     pub fn steps(&self) -> &[SeedStep] {
         &self.steps
     }
 
+    #[must_use]
     pub fn relationships(&self) -> &[SeedRelationship] {
         &self.relationships
     }

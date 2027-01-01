@@ -88,10 +88,12 @@ pub struct ParquetPrivateRowsBatch<'data> {
 }
 
 impl<'data> ParquetPrivateRowsBatch<'data> {
+    #[must_use]
     pub const fn schema_version(&self) -> ParquetSchemaVersion {
         self.version
     }
 
+    #[must_use]
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         self.version.spec().schema(family)
     }
@@ -164,7 +166,7 @@ fn collect_bounded<T>(
         return Err(batch_too_large(family, lower).into());
     }
     let capacity = upper
-        .filter(|upper| *upper == lower)
+        .filter(|item_upper| *item_upper == lower)
         .unwrap_or(lower)
         .min(MAX_PARQUET_BATCH_ROWS);
     let mut result = Vec::new();

@@ -23,6 +23,7 @@ impl<'resource, 'index> BalancingPrice<'resource, 'index> {
         Ok(Self { resource, price })
     }
 
+    #[must_use]
     pub fn resource(&self) -> &ResourceKey {
         self.resource
     }

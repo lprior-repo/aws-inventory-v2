@@ -75,6 +75,7 @@ fn refusal(section: Section, outcome: SectionOutcome) -> Option<Refusal> {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures (result is ReplaceFile) == all_verified_equal(*sections),))]
+#[must_use]
 pub fn decide_publication(sections: &SnapshotSections) -> PublishDecision {
     if let Some(found) = refusal(Section::InventoryKeys, sections.inventory_keys) {
         return PublishDecision::KeepPreviousFile(found);

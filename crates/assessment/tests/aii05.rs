@@ -310,10 +310,10 @@ fn public_writer_version_parity_rejects_signed_overflow_and_replays() -> Result<
         assert!(
             matches!(
                 &coverage,
-                TerraformCoverage::Complete(captured)
-                    if captured.state() == &parsed
+                TerraformCoverage::Complete(complete_captured)
+                    if complete_captured.state() == &parsed
                     && matches!(
-                        captured.lookup_resource("aws_s3_bucket.b[0]"),
+                        complete_captured.lookup_resource("aws_s3_bucket.b[0]"),
                         TfResourceLookup::Managed(resource)
                             if resource.address() == "aws_s3_bucket.b[0]"
                                 && resource.provider() == "registry.terraform.io/hashicorp/aws"
@@ -423,23 +423,23 @@ fn deposed_keyed_managed_and_data_identities_remain_exact_and_distinct() -> Resu
     let coverage = classify_state_source(StateFileEvidence::Readable(&bytes));
     assert!(matches!(
         &coverage,
-        TerraformCoverage::Complete(captured)
-            if captured.state().version() == 4
-                && captured.state().serial() == 9
-                && captured.state().lineage() == "L"
-                && captured.state().resources().len() == 3
-                && captured.state().resources()[0].id().map(String::as_str) == Some("old-bucket")
-                && captured.state().resources()[0].deposed().map(DeposedKey::as_str) == Some("deadbeef")
-                && captured.state().resources()[1].id().map(String::as_str) == Some("active-bucket")
-                && captured.state().resources()[2].mode() == TfMode::DataSource
-                && captured.state().resources()[2].id().map(String::as_str) == Some("data-bucket")
+        TerraformCoverage::Complete(complete_captured)
+            if complete_captured.state().version() == 4
+                && complete_captured.state().serial() == 9
+                && complete_captured.state().lineage() == "L"
+                && complete_captured.state().resources().len() == 3
+                && complete_captured.state().resources()[0].id().map(String::as_str) == Some("old-bucket")
+                && complete_captured.state().resources()[0].deposed().map(DeposedKey::as_str) == Some("deadbeef")
+                && complete_captured.state().resources()[1].id().map(String::as_str) == Some("active-bucket")
+                && complete_captured.state().resources()[2].mode() == TfMode::DataSource
+                && complete_captured.state().resources()[2].id().map(String::as_str) == Some("data-bucket")
                 && matches!(
-                    captured.lookup_resource("aws_s3_bucket.b[0]"),
+                    complete_captured.lookup_resource("aws_s3_bucket.b[0]"),
                     TfResourceLookup::Managed(resource)
                         if resource.deposed().is_none() && resource.id().map(String::as_str) == Some("active-bucket")
                 )
                 && matches!(
-                    captured.lookup_resource("data.aws_s3_bucket.b[\"lookup\"]"),
+                    complete_captured.lookup_resource("data.aws_s3_bucket.b[\"lookup\"]"),
                     TfResourceLookup::DataSource(resource)
                         if resource.mode() == TfMode::DataSource
                             && resource.id().map(String::as_str) == Some("data-bucket")

@@ -27,9 +27,9 @@ pub(super) fn derive(
             .then(|| request_arn(model, selected, operation))
             .flatten()
     });
-    if let Some(arn) = arn {
+    if let Some(present_arn) = arn {
         return Ok(Identity::Arn(
-            MemberPath::new(arn).map_err(|e| e.to_string())?,
+            MemberPath::new(present_arn).map_err(|e| e.to_string())?,
         ));
     }
     modeled_identifiers(model, operation, selected).ok_or_else(|| MISSING.to_owned())
@@ -65,8 +65,11 @@ fn selected_path<'a>(
     if let Some(ItemSelector::Member(path)) = items {
         return Some(path.as_str());
     }
-    if let Pagination::Modeled { items, .. } = pagination {
-        return *items;
+    if let Pagination::Modeled {
+        items: next_items, ..
+    } = pagination
+    {
+        return *next_items;
     }
     None
 }
@@ -90,7 +93,7 @@ fn request_arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Op
         .required_paths(operation, &std::collections::BTreeSet::new())
         .ok()?;
     let input = model.side_root(operation, "input")?;
-    let input = input.value.get("members")?.as_object()?;
+    let resolved_input = input.value.get("members")?.as_object()?;
     let mut candidates = item
         .value
         .get("members")?
@@ -100,7 +103,7 @@ fn request_arn<'a>(model: &Model<'a>, item: ShapeRef<'a>, operation: &str) -> Op
             name.ends_with("Arn")
                 && required.iter().any(|path| path == *name)
                 && is_string(model, member)
-                && input
+                && resolved_input
                     .get(*name)
                     .is_some_and(|request| target(request) == target(member))
         });

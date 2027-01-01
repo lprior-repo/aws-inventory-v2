@@ -1116,10 +1116,10 @@ fn verified_header_only_parquet_shard_is_authoritative_without_rows() -> TestRes
         ),
         Err(ReadPlanError::ChecksumMismatch),
     ));
-    let first_byte = shard_bytes
+    let next_first_byte = shard_bytes
         .first_mut()
         .ok_or_else(|| io::Error::other("header-only shard has no bytes"))?;
-    *first_byte ^= 1;
+    *next_first_byte ^= 1;
     fs::write(&shard_path, &shard_bytes)?;
     fs::remove_file(&shard_path)?;
     let missing = read_cur2_from_local_manifest(
@@ -1472,13 +1472,13 @@ fn mixed_current_and_old_shards_publish_only_the_current_partitions() -> TestRes
             "first loaded shard must be the current-a partition",
         )));
     }
-    let loaded = result.loaded_shards().get(1).ok_or_else(|| {
+    let next_loaded = result.loaded_shards().get(1).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             "second current shard was not loaded",
         )
     })?;
-    if loaded.partition() != "current-b" {
+    if next_loaded.partition() != "current-b" {
         return Err(Box::new(io::Error::other(
             "second loaded shard must be the current-b partition",
         )));

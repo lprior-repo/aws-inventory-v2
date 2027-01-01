@@ -26,8 +26,9 @@ pub(crate) struct TraceScope<'a>(Option<std::collections::HashSet<[&'a str; 4]>>
 
 impl<'a> TraceScope<'a> {
     pub(crate) fn new(rows: Option<&'a [Row]>) -> Self {
-        Self(rows.map(|rows| {
-            rows.iter()
+        Self(rows.map(|item_rows| {
+            item_rows
+                .iter()
                 .map(|row| {
                     [
                         row.account.as_str(),
@@ -213,8 +214,8 @@ impl Worker {
 
 impl Session {
     fn start(target: &str) -> Result<Self, String> {
-        let target: Arc<str> = target.into();
-        let database = Arc::clone(&target);
+        let inner_target: Arc<str> = target.into();
+        let database = Arc::clone(&inner_target);
         let (jobs, receiver) = queue::channel(QUEUE_LIMIT);
         let (shutdown, stopped) = oneshot::channel();
         let thread = thread::Builder::new()
@@ -241,7 +242,7 @@ impl Session {
             })
             .map_err(|error| format!("Could not start topology worker · {error}"))?;
         Ok(Self {
-            target,
+            target: inner_target,
             jobs,
             shutdown,
             thread: Some(thread),
@@ -258,39 +259,43 @@ impl Drop for Worker {
 async fn run(target: &str, mut jobs: queue::Receiver<Job>) {
     let mut database = None;
     while let Some(job) = jobs.recv().await {
-        match job {
-            Job::Path(from, to, source, ticket) => {
-                ticket
-                    .run("Path", async {
-                        match source {
-                            TraceSource::Estate(snapshot) => {
-                                topology_path::trace_estate(&snapshot, &from, &to).await
-                            }
-                            TraceSource::Database(rows) => {
-                                let db = connect(target, &mut database).await?;
-                                let scope = TraceScope::new(rows.as_deref().map(Vec::as_slice));
-                                topology_path::trace(db, &from, &to, &scope).await
-                            }
+        run_job(target, &mut database, job).await;
+    }
+}
+
+async fn run_job(target: &str, database: &mut Option<Database>, job: Job) {
+    match job {
+        Job::Path(from, to, source, ticket) => {
+            ticket
+                .run("Path", async {
+                    match source {
+                        TraceSource::Estate(snapshot) => {
+                            topology_path::trace_estate(&snapshot, &from, &to).await
                         }
-                    })
-                    .await;
-            }
-            Job::Impact(root, source, ticket) => {
-                ticket
-                    .run("Impact", async {
-                        match source {
-                            TraceSource::Estate(snapshot) => {
-                                topology_impact::trace_estate(&snapshot, &root).await
-                            }
-                            TraceSource::Database(rows) => {
-                                let db = connect(target, &mut database).await?;
-                                let scope = TraceScope::new(rows.as_deref().map(Vec::as_slice));
-                                topology_impact::trace(db, &root, &scope).await
-                            }
+                        TraceSource::Database(rows) => {
+                            let db = connect(target, database).await?;
+                            let scope = TraceScope::new(rows.as_deref().map(Vec::as_slice));
+                            topology_path::trace(db, &from, &to, &scope).await
                         }
-                    })
-                    .await;
-            }
+                    }
+                })
+                .await;
+        }
+        Job::Impact(root, source, ticket) => {
+            ticket
+                .run("Impact", async {
+                    match source {
+                        TraceSource::Estate(snapshot) => {
+                            topology_impact::trace_estate(&snapshot, &root).await
+                        }
+                        TraceSource::Database(rows) => {
+                            let db = connect(target, database).await?;
+                            let scope = TraceScope::new(rows.as_deref().map(Vec::as_slice));
+                            topology_impact::trace(db, &root, &scope).await
+                        }
+                    }
+                })
+                .await;
         }
     }
 }

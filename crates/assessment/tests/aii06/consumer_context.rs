@@ -514,8 +514,8 @@ fn file_consumer_rejects_later_scalar_identity_and_recovers_same_path() -> io::R
         let instance = document["resources"][0]["instances"][2]
             .as_object_mut()
             .expect("later instance remains an object");
-        if let Some(identity) = identity {
-            instance.insert("identity".to_owned(), identity);
+        if let Some(present_identity) = identity {
+            instance.insert("identity".to_owned(), present_identity);
         } else {
             instance.remove("identity");
         }

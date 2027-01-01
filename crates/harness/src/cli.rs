@@ -35,7 +35,9 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
 fn parse_unix(arguments: &[String]) -> Result<Command, HarnessError> {
     match arguments.first().map(String::as_str) {
         Some("head-to-head") => inventory_harness::head_to_head::Args::parse(
-            arguments.get(1..).map_or(&[], |arguments| arguments),
+            arguments
+                .get(1..)
+                .map_or(&[], |item_arguments| item_arguments),
         )
         .map(Command::HeadToHead),
         Some("install") => parse_install(arguments.get(1..).unwrap_or_default()),
@@ -294,10 +296,14 @@ mod seed_draft_tests {
         assert_eq!(service, "sns");
         assert_eq!(catalog, PathBuf::from("/tmp/model.catalog"));
         assert_eq!(output, Some(PathBuf::from("/tmp/sns.toml")));
-        let (service, catalog, output) = parse_seed_draft(&["--service".into(), "ec2".into()])?;
-        assert_eq!(service, "ec2");
-        assert_eq!(catalog, workspace_root().join("catalog/aws-api.catalog"));
-        assert_eq!(output, None);
+        let (parsed_service, parsed_catalog, parsed_output) =
+            parse_seed_draft(&["--service".into(), "ec2".into()])?;
+        assert_eq!(parsed_service, "ec2");
+        assert_eq!(
+            parsed_catalog,
+            workspace_root().join("catalog/aws-api.catalog")
+        );
+        assert_eq!(parsed_output, None);
         let error = parse_seed_draft(&[]).err().ok_or("expected an error")?;
         assert_eq!(error.to_string(), "seed draft requires --service <name>");
         Ok(())
@@ -310,10 +316,13 @@ mod seed_draft_tests {
             .err()
             .ok_or("expected an error")?;
         assert_eq!(error.to_string(), "seed draft requires --service <name>");
-        let error = parse_seed_draft(&["--unknown".into(), "value".into()])
+        let parsed_error = parse_seed_draft(&["--unknown".into(), "value".into()])
             .err()
             .ok_or("expected an error")?;
-        assert_eq!(error.to_string(), format!("unexpected --unknown; {USAGE}"));
+        assert_eq!(
+            parsed_error.to_string(),
+            format!("unexpected --unknown; {USAGE}")
+        );
         Ok(())
     }
 }

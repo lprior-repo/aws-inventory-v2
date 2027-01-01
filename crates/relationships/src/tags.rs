@@ -15,20 +15,24 @@ pub struct TagPair<'a> {
 }
 
 impl<'a> TagPair<'a> {
+    #[must_use]
     pub fn hub_id(self) -> String {
         format!("{HUB_PREFIX}{}:{}{}", self.key.len(), self.key, self.value)
     }
 
+    #[must_use]
     pub fn from_hub_id(id: &'a str) -> Option<Self> {
         let (size, pair) = id.strip_prefix(HUB_PREFIX)?.split_once(':')?;
         let (key, value) = pair.split_at_checked(size.parse().ok()?)?;
         Some(Self { key, value })
     }
 
+    #[must_use]
     pub fn kind(self) -> String {
         format!("{TAG_KIND_PREFIX}{}={}", escaped_key(self.key), self.value)
     }
 
+    #[must_use]
     pub fn label(self) -> String {
         let value = if self.value.is_empty() {
             "\"\""
@@ -43,10 +47,12 @@ impl<'a> TagPair<'a> {
 pub struct TagQuery(String);
 
 impl TagQuery {
+    #[must_use]
     pub fn new(query: &str) -> Self {
         Self(query.trim().to_lowercase())
     }
 
+    #[must_use]
     pub fn matches(&self, tag: TagPair<'_>) -> bool {
         if self.0.is_empty() {
             return true;
@@ -70,10 +76,12 @@ impl TagQuery {
     }
 }
 
+#[must_use]
 pub fn escaped_key(key: &str) -> String {
     key.replace('%', "%25").replace('=', "%3D")
 }
 
+#[must_use]
 pub fn split_tag_kind(kind: &str) -> Option<(String, &str)> {
     let (key, value) = kind.strip_prefix(TAG_KIND_PREFIX)?.split_once('=')?;
     Some((key.replace("%3D", "=").replace("%25", "%"), value))
@@ -151,13 +159,26 @@ pub fn project<'a, R: TaggedResource>(
     query: &str,
     limits: Limits,
 ) -> Projection<'a, R> {
-    let query = TagQuery::new(query);
+    let inner_query = TagQuery::new(query);
     let mut nodes = Vec::new();
     let mut memberships = Vec::new();
     let mut coverage = Coverage::Complete;
     let mut included = BTreeMap::new();
     let mut hubs = BTreeMap::new();
     let mut next_slot = 0usize;
+    let mut match_tag = |tag| {
+        if !inner_query.matches(tag) {
+            return None;
+        }
+        let mut new_hub = false;
+        let slot = *hubs.entry(tag).or_insert_with(|| {
+            new_hub = true;
+            let id = next_slot;
+            next_slot = next_slot.saturating_add(1);
+            id
+        });
+        Some((tag, slot, new_hub))
+    };
     'rows: for (index, resource) in resources.iter().enumerate() {
         if resource.coverage() == Coverage::Partial {
             coverage = Coverage::Partial;
@@ -167,22 +188,7 @@ pub fn project<'a, R: TaggedResource>(
             key if key.starts_with(HUB_PREFIX) => continue,
             key => ResourceKey::Stored(key),
         };
-        let mut matches = resource
-            .tags()
-            .filter_map(|tag| {
-                if !query.matches(tag) {
-                    return None;
-                }
-                let mut new_hub = false;
-                let slot = *hubs.entry(tag).or_insert_with(|| {
-                    new_hub = true;
-                    let id = next_slot;
-                    next_slot = next_slot.saturating_add(1);
-                    id
-                });
-                Some((tag, slot, new_hub))
-            })
-            .peekable();
+        let mut matches = resource.tags().filter_map(&mut match_tag).peekable();
         if matches.peek().is_none() {
             continue;
         }

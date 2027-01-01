@@ -528,7 +528,7 @@ fn unmatched_term_dimension_currency_and_effective_date_are_unpriced() {
     let index = indexed();
     let region = Region::parse(REGION).expect("fixture region is valid");
     let at = instant("2026-01-15T00:00:00Z");
-    for (term_type, dimension_code, currency, at) in [
+    for (term_type, dimension_code, currency, current_at) in [
         ("Reserved", EARLY_CODE, Currency::USD, at),
         ("OnDemand", "AIRATE-SKU.UNKNOWN.Hourly", Currency::USD, at),
         ("OnDemand", EARLY_CODE, Currency::EUR, at),
@@ -548,7 +548,7 @@ fn unmatched_term_dimension_currency_and_effective_date_are_unpriced() {
                     term_type,
                     dimension_code,
                     currency,
-                    at,
+                    current_at,
                     9,
                 ),
             ),

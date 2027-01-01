@@ -59,8 +59,9 @@ impl Report {
             .operations()
             .iter()
             .filter(|(_, entry)| entry.class == Some(crate::overlay::OverlayClass::Expand))
-            .try_for_each(|(name, entry)| {
-                writeln!(self.text, "expand {name} bindings={:?}", entry.bind).map_err(Into::into)
+            .try_for_each(|(item_name, entry)| {
+                writeln!(self.text, "expand {item_name} bindings={:?}", entry.bind)
+                    .map_err(Into::into)
             })
     }
 

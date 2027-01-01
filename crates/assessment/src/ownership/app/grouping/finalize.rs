@@ -1,5 +1,9 @@
 use super::super::{ApplicationGroup, MAX_SIMILAR_NAME_REJECTIONS};
-use super::*;
+use super::{
+    AppError, ApplicationEvidenceGap, ApplicationGroupingOutcome, ApplicationMembershipInput,
+    ApplicationProvenance, ApplicationRejection, BTreeMap, BTreeSet, CatalogCoverage,
+    EnvironmentId, GroupAccumulator, ServiceId,
+};
 use inventory_core::inventory::ResourceKey;
 
 pub(super) fn append_similar_name_rejections(
@@ -93,9 +97,9 @@ pub(super) fn finish_groups(
         .map(|input| input.resource.clone())
         .collect::<Vec<_>>();
     evaluated_resources.sort();
-    let groups = finalize_groups(groups);
+    let inner_groups = finalize_groups(groups);
     let mut group_indices = vec![None; evaluated_resources.len()];
-    for (group_index, group) in groups.iter().enumerate() {
+    for (group_index, group) in inner_groups.iter().enumerate() {
         for member in &group.members {
             if let Ok(resource_index) = evaluated_resources.binary_search(&member.resource)
                 && let Some(group_slot) = group_indices.get_mut(resource_index)
@@ -105,7 +109,7 @@ pub(super) fn finish_groups(
         }
     }
     ApplicationGroupingOutcome {
-        groups: groups.into_boxed_slice(),
+        groups: inner_groups.into_boxed_slice(),
         rejected: rejected.into_boxed_slice(),
         unknown: unknown.into_boxed_slice(),
         evaluated_resources: evaluated_resources.into_boxed_slice(),
@@ -149,20 +153,20 @@ fn finalize_groups(
                         .cmp(&right.0)
                         .then_with(|| left.1.sort_key().cmp(&right.1.sort_key()))
                 });
-                let member_provenance = member_provenance
+                let inner_member_provenance = member_provenance
                     .into_iter()
                     .fold(
                         Vec::<(ResourceKey, Vec<ApplicationProvenance>)>::new(),
-                        |mut grouped, (resource, provenance)| {
+                        |mut grouped, (resource, item_provenance)| {
                             if let Some((last_resource, evidence)) = grouped.last_mut()
                                 && last_resource == &resource
                             {
-                                if evidence.last() != Some(&provenance) {
-                                    evidence.push(provenance);
+                                if evidence.last() != Some(&item_provenance) {
+                                    evidence.push(item_provenance);
                                 }
                                 return grouped;
                             }
-                            grouped.push((resource, vec![provenance]));
+                            grouped.push((resource, vec![item_provenance]));
                             grouped
                         },
                     )
@@ -175,7 +179,7 @@ fn finalize_groups(
                     service_id,
                     members: accumulator.members.into_boxed_slice(),
                     provenance: provenance.into_boxed_slice(),
-                    member_provenance: member_provenance.into_boxed_slice(),
+                    member_provenance: inner_member_provenance.into_boxed_slice(),
                 }
             },
         )

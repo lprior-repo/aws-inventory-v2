@@ -31,9 +31,9 @@ fn encoded(
         .segments
         .iter()
         .filter_map(|segment| match segment {
-            UriSegment::Label { member, greedy } => input.member(*member).map(|member| {
+            UriSegment::Label { member, greedy } => input.member(*member).map(|matched_member| {
                 (
-                    member,
+                    matched_member,
                     Value::Text(if *greedy { greedy_label } else { "parity" }.into()),
                 )
             }),

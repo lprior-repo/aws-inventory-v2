@@ -348,9 +348,9 @@ fn assert_ownership_classes(
     for wrong_identity in &wrong_identities {
         let tags = observation(wrong_identity, TagCoverage::Complete, Some("team-blue"))?;
         let evidence = policy.team_tag(&tags);
-        let rejected = OwnershipAssignment::for_attributed_line(matched, &evidence);
+        let next_rejected = OwnershipAssignment::for_attributed_line(matched, &evidence);
         check!(matches!(
-            rejected,
+            next_rejected,
             Err(SharedCostError::OwnershipScopeMismatch)
         ));
     }
@@ -387,7 +387,9 @@ fn assert_multi_currency_and_credits(
     for line in report.contributions() {
         let matched = match line.attribution() {
             Attribution::Matched(resource) if *resource == identity => line,
-            _ => return Err("multi-currency line failed attribution".into()),
+            Attribution::Matched(_) | Attribution::Unresolved(_) => {
+                return Err("multi-currency line failed attribution".into());
+            }
         };
         if line.source_row_number() != 12 {
             assignments.push(ownership_assignment(
@@ -480,7 +482,9 @@ fn assert_conflict_then_recompute(
     for line in report.contributions() {
         let matched = match line.attribution() {
             Attribution::Matched(resource) if *resource == identity => line,
-            _ => return Err("recompute line failed attribution".into()),
+            Attribution::Matched(_) | Attribution::Unresolved(_) => {
+                return Err("recompute line failed attribution".into());
+            }
         };
         assignments.push(ownership_assignment(
             matched,
@@ -695,7 +699,8 @@ fn attributed_and_unresolved_lines_are_classified_only_with_their_actual_resourc
 }
 
 #[test]
-fn shared_cost_preserves_representable_net_after_large_signed_prefix() -> Result<(), Box<dyn Error>> {
+fn shared_cost_preserves_representable_net_after_large_signed_prefix() -> Result<(), Box<dyn Error>>
+{
     let rows = [
         row(1, "i-1", "17014118346046923173168730371.5884105727"),
         row(2, "i-2", "0.0000000001"),
@@ -707,10 +712,17 @@ fn shared_cost_preserves_representable_net_after_large_signed_prefix() -> Result
     let report = classify_bill(&bill, &[])?;
     check_eq!(report.ledger_status(), bill.status());
     assert_bucket(&report, SharedCostClass::Unallocated, 1)?;
-    let totals = report.totals(Currency::USD).ok_or("missing currency totals")?;
+    let totals = report
+        .totals(Currency::USD)
+        .ok_or("missing currency totals")?;
     check_eq!(totals.total()?.scaled_units(), 1);
     let overflow = [BillExport::new("aib18-real-overflow", &rows[..2])];
     let overflow_bill = reconcile_bill_exports(&overflow)?;
-    assert!(matches!(classify_bill(&overflow_bill, &[]), Err(SharedCostError::Amount(inventory_assessment::prices::p01::PriceError::Overflow))));
+    assert!(matches!(
+        classify_bill(&overflow_bill, &[]),
+        Err(SharedCostError::Amount(
+            inventory_assessment::prices::p01::PriceError::Overflow
+        ))
+    ));
     Ok(())
 }

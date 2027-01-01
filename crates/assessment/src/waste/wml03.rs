@@ -11,6 +11,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::UnattachedNotebookStorage => "wml03.unattached_notebook_storage",
@@ -18,6 +19,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::UnattachedNotebookStorage => {
@@ -58,6 +60,7 @@ pub struct MlPolicy {
 
 #[cfg(not(inventory_verus))]
 impl MlPolicy {
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             notebook_threshold: 10,
@@ -76,6 +79,7 @@ pub struct MlRates {
 
 #[cfg(any(test, kani))]
 impl MlRates {
+    #[must_use]
     pub const fn resolved(rate_per_unit: i128) -> Self {
         Self {
             rate_per_unit: Some(rate_per_unit),
@@ -255,6 +259,7 @@ record! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, policy, rates),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: MlEvidence,
@@ -429,6 +434,7 @@ fn priced_gate(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = match SavingsDelta(cost).priced(SavingsThreshold(threshold)) {
         Some(amount) => Classification::Priced {

@@ -64,30 +64,7 @@ impl Owner {
             .unwrap_or_default()
             .min(Duration::from_millis(50));
         let drain_until = deadline.checked_sub(cleanup).unwrap_or(deadline);
-        let mut failures = 0_u8;
-        let mut expired = false;
-        while !self.tasks.is_empty() {
-            match timeout_at(drain_until, self.tasks.join_next()).await {
-                Ok(Some(Ok(Ok(())))) => {}
-                Ok(Some(Ok(Err(reason)))) => {
-                    tracing::error!(reason, "group writer worker stopped unexpectedly");
-                    failures = failures.saturating_add(1);
-                }
-                Ok(Some(Err(error))) => {
-                    tracing::error!(
-                        cancelled = error.is_cancelled(),
-                        panicked = error.is_panic(),
-                        "group writer worker join failed"
-                    );
-                    failures = failures.saturating_add(1);
-                }
-                Ok(None) => break,
-                Err(_) => {
-                    expired = true;
-                    break;
-                }
-            }
-        }
+        let (mut failures, expired) = self.join_workers_until(drain_until).await;
         if expired {
             self.tasks.abort_all();
         }
@@ -108,6 +85,30 @@ impl Owner {
             ));
         }
         Ok(statistics)
+    }
+
+    async fn join_workers_until(&mut self, drain_until: Instant) -> (u8, bool) {
+        let mut failures = 0_u8;
+        while !self.tasks.is_empty() {
+            match timeout_at(drain_until, self.tasks.join_next()).await {
+                Ok(Some(Ok(Ok(())))) => {}
+                Ok(Some(Ok(Err(reason)))) => {
+                    tracing::error!(reason, "group writer worker stopped unexpectedly");
+                    failures = failures.saturating_add(1);
+                }
+                Ok(Some(Err(error))) => {
+                    tracing::error!(
+                        cancelled = error.is_cancelled(),
+                        panicked = error.is_panic(),
+                        "group writer worker join failed"
+                    );
+                    failures = failures.saturating_add(1);
+                }
+                Ok(None) => break,
+                Err(_) => return (failures, true),
+            }
+        }
+        (failures, false)
     }
 }
 

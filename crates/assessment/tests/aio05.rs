@@ -641,7 +641,7 @@ fn custom_oracle_displaced_release_tag_rejects_and_recovers_through_the_calendar
     );
     let expected_pair = [expected_standard, expected_extended];
     assert_eq!(published, expected_pair);
-    let [expected_standard, expected_extended] = expected_pair;
+    let [next_expected_standard, next_expected_extended] = expected_pair;
     let team_cev = row_with_source(
         "custom-oracle-ee",
         "19.0.0.0.team_cev.rc1",
@@ -662,7 +662,7 @@ fn custom_oracle_displaced_release_tag_rejects_and_recovers_through_the_calendar
     );
     assert_eq!(
         published,
-        [expected_standard, expected_extended, expected_cev]
+        [next_expected_standard, next_expected_extended, expected_cev]
     );
     Ok(())
 }
@@ -858,34 +858,36 @@ fn synthetic_sqlserver_cev_boundaries_use_a_50_byte_suffix_and_60_byte_total()
 
         let at_total_limit = format!("10.00.0.0.{}", "a".repeat(50));
         assert_eq!(at_total_limit.len(), 60);
-        let (result, published) = consume_sqlserver_boundary(engine, &at_total_limit);
-        assert_eq!(result, Ok(()));
+        let (next_result, next_published) = consume_sqlserver_boundary(engine, &at_total_limit);
+        assert_eq!(next_result, Ok(()));
         assert_eq!(
-            published,
+            next_published,
             [sqlserver_boundary_entry(engine, &at_total_limit, date)]
         );
 
         let over_suffix_limit = format!("1.00.0.0.{}", "a".repeat(51));
         assert_eq!(over_suffix_limit.len(), 60);
-        let (result, published) = consume_sqlserver_boundary(engine, &over_suffix_limit);
+        let (fetched_result, published_overflow) =
+            consume_sqlserver_boundary(engine, &over_suffix_limit);
         assert_eq!(
-            result,
+            fetched_result,
             Err(rds_adapter::RdsAdapterError::Input(
                 LifecycleInputError::InvalidEngineVersion
             ))
         );
-        assert!(published.is_empty());
+        assert!(published_overflow.is_empty());
 
         let over_total_limit = format!("100.00.0.0.{}", "a".repeat(50));
         assert_eq!(over_total_limit.len(), 61);
-        let (result, published) = consume_sqlserver_boundary(engine, &over_total_limit);
+        let (pending_result, publish_cursor) =
+            consume_sqlserver_boundary(engine, &over_total_limit);
         assert_eq!(
-            result,
+            pending_result,
             Err(rds_adapter::RdsAdapterError::Input(
                 LifecycleInputError::InvalidEngineVersion
             ))
         );
-        assert!(published.is_empty());
+        assert!(publish_cursor.is_empty());
     }
 
     let custom_limit = format!("17.00.4075.5.{}", "a".repeat(37));
@@ -906,14 +908,14 @@ fn synthetic_sqlserver_cev_boundaries_use_a_50_byte_suffix_and_60_byte_total()
         "custom-sqlserver-ee",
     ] {
         let custom_version = format!("17.00.4075.5.{}", "a".repeat(38));
-        let (result, published) = consume_sqlserver_boundary(engine, &custom_version);
+        let (next_result, next_published) = consume_sqlserver_boundary(engine, &custom_version);
         assert_eq!(
-            result,
+            next_result,
             Err(rds_adapter::RdsAdapterError::Input(
                 LifecycleInputError::InvalidEngineVersion
             ))
         );
-        assert!(published.is_empty());
+        assert!(next_published.is_empty());
     }
     Ok(())
 }
@@ -941,20 +943,23 @@ fn sqlserver_numeric_v_tags_are_independent_of_the_cev_suffix_limit() -> Result<
         for len in [61, 256] {
             let tag = format!("16.00.4215.2.v{}", "1".repeat(len - 14));
             assert_eq!(tag.len(), len);
-            let (result, published) = consume_sqlserver_boundary(engine, &tag);
-            assert_eq!(result, Ok(()));
-            assert_eq!(published, [sqlserver_boundary_entry(engine, &tag, date)]);
+            let (next_result, next_published) = consume_sqlserver_boundary(engine, &tag);
+            assert_eq!(next_result, Ok(()));
+            assert_eq!(
+                next_published,
+                [sqlserver_boundary_entry(engine, &tag, date)]
+            );
         }
         let over_total_limit = format!("16.00.4215.2.v{}", "1".repeat(243));
         assert_eq!(over_total_limit.len(), 257);
-        let (result, published) = consume_sqlserver_boundary(engine, &over_total_limit);
+        let (next_result, next_published) = consume_sqlserver_boundary(engine, &over_total_limit);
         assert_eq!(
-            result,
+            next_result,
             Err(rds_adapter::RdsAdapterError::Input(
                 LifecycleInputError::InvalidEngineVersion
             ))
         );
-        assert!(published.is_empty());
+        assert!(next_published.is_empty());
     }
     Ok(())
 }
@@ -1561,14 +1566,17 @@ fn documented_aws_version_keys_preserve_caller_supplied_milestones() -> Result<(
         MilestoneKind::ExtendedSupportEnd,
         "2027-07-31",
     ))?;
-    let aurora_release = parse_rds_milestone(&row(
+    let parsed_aurora_release = parse_rds_milestone(&row(
         "aurora-mysql",
         "3.04.0",
         MilestoneKind::StandardSupportEnd,
         "2026-10-31",
     ))?;
-    assert_ne!(aurora_calendar_track.version(), aurora_release.version());
-    assert_ne!(aurora_calendar_track, aurora_release);
+    assert_ne!(
+        aurora_calendar_track.version(),
+        parsed_aurora_release.version()
+    );
+    assert_ne!(aurora_calendar_track, parsed_aurora_release);
 
     let standard_track = EngineVersion::parse("aurora-postgresql", "16.11")?;
     assert_ne!(limitless_key, standard_track);

@@ -441,21 +441,24 @@ fn idle_publication_rejects_missing_points_and_recovers_with_exact_oracle()
         })
     ));
     assert!(publication.current_rows().is_empty());
-    let [committed_row] = publication.committed_rows() else {
+    let [next_committed_row] = publication.committed_rows() else {
         return Err(MeterError::Malformed.into());
     };
-    assert_eq!(committed_row.evidence, expected);
-    assert_eq!(committed_row.provenance.source_evidence_id, "response-1");
+    assert_eq!(next_committed_row.evidence, expected);
+    assert_eq!(
+        next_committed_row.provenance.source_evidence_id,
+        "response-1"
+    );
 
-    let mut recovered = recovered;
-    recovered.watermark_ms = FIX_WATERMARK_MS + 1;
-    let [recovered_row] = publication.replace(&recovered)? else {
+    let mut inner_recovered = recovered;
+    inner_recovered.watermark_ms = FIX_WATERMARK_MS + 1;
+    let [recovered_row] = publication.replace(&inner_recovered)? else {
         return Err(MeterError::Malformed.into());
     };
     assert_eq!(recovered_row.evidence, expected);
     assert_eq!(
         recovered_row.provenance.as_ref(),
-        &recovered.series[0].provenance
+        &inner_recovered.series[0].provenance
     );
     assert_eq!(publication.current_rows(), publication.committed_rows());
     Ok(())
@@ -1476,16 +1479,16 @@ fn cloudwatch_metric_request_rounds_at_exact_retention_boundaries() -> Result<()
             return Err(MeterError::Malformed.into());
         };
         assert_eq!(row.evidence.status, SeriesStatus::IdleZero, "age {age}");
-        if let Some(invalid_period) = invalid_period {
-            let rejected = single_zero_metric(start, end, invalid_period, start, origin)?;
+        if let Some(present_invalid_period) = invalid_period {
+            let rejected = single_zero_metric(start, end, present_invalid_period, start, origin)?;
             let wire = zero_series_wire(&rejected, &[3, REQUESTED_MS, requested_at_ms])?;
             assert!(matches!(
                 classify_frame(&rejected),
-                Err(MeterError::BucketMs(value)) if value == invalid_period
+                Err(MeterError::BucketMs(value)) if value == present_invalid_period
             ));
             assert!(matches!(
                 decode_meter(&wire),
-                Err(MeterError::BucketMs(value)) if value == invalid_period
+                Err(MeterError::BucketMs(value)) if value == present_invalid_period
             ));
         }
     }

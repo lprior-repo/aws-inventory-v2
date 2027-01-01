@@ -138,10 +138,10 @@ pub(crate) async fn run(command: Command) -> SuiteResult<ExitCode> {
 
 #[cfg(unix)]
 async fn postgres_fixture(arguments: Vec<String>) -> SuiteResult<ExitCode> {
-    let arguments: Vec<_> = std::iter::once("fixture".to_owned())
+    let owned_arguments: Vec<_> = std::iter::once("fixture".to_owned())
         .chain(arguments)
         .collect();
-    Ok(inventory_harness::postgres::command::run(&arguments).await)
+    Ok(inventory_harness::postgres::command::run(&owned_arguments).await)
 }
 
 #[cfg(not(unix))]

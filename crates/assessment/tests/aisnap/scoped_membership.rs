@@ -46,8 +46,8 @@ pub(crate) fn catalog_scope_sweep_bytes_with_completion(
         .collect::<Vec<_>>();
     operations.sort_unstable();
     operations.dedup();
-    let regions = canonical_regions(regions)?;
-    let scope_count = regions
+    let resolved_regions = canonical_regions(regions)?;
+    let scope_count = resolved_regions
         .len()
         .checked_mul(services.len())
         .and_then(|count| count.checked_mul(operations.len()))
@@ -56,7 +56,7 @@ pub(crate) fn catalog_scope_sweep_bytes_with_completion(
     let account = AccountId::parse("123456789012")?;
     let mut coverage = Vec::new();
     coverage.try_reserve_exact(scope_count)?;
-    for region in &regions {
+    for region in &resolved_regions {
         for service in &services {
             for operation in &operations {
                 coverage.push(ScopeCoverage::new(
@@ -72,7 +72,7 @@ pub(crate) fn catalog_scope_sweep_bytes_with_completion(
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
         accounts: vec![account],
-        regions,
+        regions: resolved_regions,
         services,
         operations,
         mode: SweepMode::Full,
@@ -155,20 +155,20 @@ pub(crate) fn scoped_sweep_bytes(
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let service = InventoryServiceId::parse("ec2")?;
-    let operation = OperationId::parse(operation)?;
+    let parsed_operation = OperationId::parse(operation)?;
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition: Partition::Aws,
         accounts: vec![account.clone()],
         regions: vec![region.clone()],
         services: vec![service.clone()],
-        operations: vec![operation.clone()],
+        operations: vec![parsed_operation.clone()],
         mode,
         started_at: EpochMillis::new(0)?,
         finished_at: EpochMillis::new(end)?,
         completion,
         sweep_id: ResourceId::parse("miss2")?,
     })?;
-    let coverage = ScopeCoverage::new(account, region, service, operation, outcome);
+    let coverage = ScopeCoverage::new(account, region, service, parsed_operation, outcome);
     Ok(SweepSnapshot::new(identity, vec![coverage])?.to_bytes()?)
 }
 

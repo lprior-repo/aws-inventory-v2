@@ -99,9 +99,9 @@ fn idle_requires_every_day_to_be_zero_and_no_standby_owner() {
         }
     );
     let one_invocation = [Some(0); OBSERVATION_DAYS];
-    let mut one_invocation = one_invocation;
-    one_invocation[29] = Some(1);
-    let active = evidence(CheckId::IdleEndpoint, 4, one_invocation);
+    let mut inner_one_invocation = one_invocation;
+    inner_one_invocation[29] = Some(1);
+    let active = evidence(CheckId::IdleEndpoint, 4, inner_one_invocation);
     assert_eq!(
         classify(CheckId::IdleEndpoint, &active, quote(4, 0, 10_000, 0)),
         Classification::NotEligible

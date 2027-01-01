@@ -28,10 +28,11 @@ pub(crate) fn provenance_identity_id(
     provenance: &EvidenceProvenance,
 ) -> Result<String, RenderError> {
     stable_digest_id(b"inventory-assessment/svg-provenance/v1\0", |hash| {
-        let source_index = u64::try_from(source_index).map_err(|_| RenderError::SizeOverflow)?;
+        let converted_source_index =
+            u64::try_from(source_index).map_err(|_| RenderError::SizeOverflow)?;
         hash.update(finding.stable_id().as_bytes());
         hash.update(finding.period().to_be_bytes());
-        hash.update(source_index.to_be_bytes());
+        hash.update(converted_source_index.to_be_bytes());
         update_bytes(hash, provenance.source())?;
         hash.update(provenance.evidence_reference().as_bytes());
         Ok(())

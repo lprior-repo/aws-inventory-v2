@@ -388,16 +388,23 @@ fn public_proxy_consumer_recovers_after_adverse_observation() -> Result<(), Box<
             with_view(
                 std::slice::from_ref(&active),
                 |active_view| -> Result<(), Box<dyn Error>> {
-                    let active = bind_proxy_price(&active, active_view)?;
-                    let assessment = assess_rds(active_view, std::slice::from_ref(&active));
+                    let resolved_active = bind_proxy_price(&active, active_view)?;
+                    let assessment =
+                        assess_rds(active_view, std::slice::from_ref(&resolved_active));
                     assert!(assessment.publication().is_empty());
                     assert_eq!(assessment.priced_total_monthly_savings(), 0);
-                    let result = required_entry(assessment.items())?;
-                    assert_eq!(result.subject_id(), "proxy-public");
-                    assert_eq!(result.check_id(), "rds.overprovisioned_proxy_capacity");
-                    assert_eq!(result.evidence().proxy_capacity_units, Some(100));
-                    assert_eq!(result.evidence().observed_needed_capacity_units, Some(100));
-                    assert_eq!(result.priced_monthly_savings_micros(), None);
+                    let resolved_result = required_entry(assessment.items())?;
+                    assert_eq!(resolved_result.subject_id(), "proxy-public");
+                    assert_eq!(
+                        resolved_result.check_id(),
+                        "rds.overprovisioned_proxy_capacity"
+                    );
+                    assert_eq!(resolved_result.evidence().proxy_capacity_units, Some(100));
+                    assert_eq!(
+                        resolved_result.evidence().observed_needed_capacity_units,
+                        Some(100)
+                    );
+                    assert_eq!(resolved_result.priced_monthly_savings_micros(), None);
                     assert!(current_recommendations(active_view, &assessment).is_empty());
                     Ok(())
                 },
@@ -627,8 +634,8 @@ fn public_proxy_p95_ratio_above_capacity_is_not_priced() -> Result<(), Box<dyn E
     with_view(
         std::slice::from_ref(&input),
         |view| -> Result<(), Box<dyn Error>> {
-            let input = bind_proxy_price(&input, view)?;
-            let assessment = assess_rds(view, std::slice::from_ref(&input));
+            let resolved_input = bind_proxy_price(&input, view)?;
+            let assessment = assess_rds(view, std::slice::from_ref(&resolved_input));
             assert_eq!(assessment.items().len(), 1);
             assert!(assessment.publication().is_empty());
             assert_eq!(assessment.priced_total_monthly_savings(), 0);
@@ -658,8 +665,8 @@ fn public_proxy_p95_above_contract_boundary_is_not_priced() -> Result<(), Box<dy
     with_view(
         std::slice::from_ref(&input),
         |view| -> Result<(), Box<dyn Error>> {
-            let input = bind_proxy_price(&input, view)?;
-            let assessment = assess_rds(view, std::slice::from_ref(&input));
+            let resolved_input = bind_proxy_price(&input, view)?;
+            let assessment = assess_rds(view, std::slice::from_ref(&resolved_input));
             assert_eq!(assessment.items().len(), 1);
             assert!(assessment.publication().is_empty());
             assert_eq!(assessment.priced_total_monthly_savings(), 0);
@@ -757,8 +764,8 @@ fn public_rds_protection_and_retention_block_remediation() -> Result<(), Box<dyn
     with_view(
         &[protected_proxy.clone(), retained_aurora.clone()],
         |view| -> Result<(), Box<dyn Error>> {
-            let protected_proxy = bind_proxy_price(&protected_proxy, view)?;
-            let assessment = assess_rds(view, &[protected_proxy, retained_aurora]);
+            let resolved_protected_proxy = bind_proxy_price(&protected_proxy, view)?;
+            let assessment = assess_rds(view, &[resolved_protected_proxy, retained_aurora]);
             assert_eq!(assessment.items().len(), 2);
             assert!(assessment.publication().is_empty());
             assert_eq!(assessment.priced_total_monthly_savings(), 0);

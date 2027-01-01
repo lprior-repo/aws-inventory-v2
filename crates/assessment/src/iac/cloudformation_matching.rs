@@ -542,7 +542,9 @@ fn mapped_kinds<'a>(
     match (first, second) {
         (None, None) => MappedKinds::None,
         (Some(kind), None) => MappedKinds::One(kind),
-        (Some(first), Some(second)) => MappedKinds::Two(first, second),
+        (Some(present_first), Some(present_second)) => {
+            MappedKinds::Two(present_first, present_second)
+        }
         (None, Some(_)) => MappedKinds::None,
     }
 }

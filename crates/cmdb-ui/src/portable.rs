@@ -49,6 +49,7 @@ impl PortableReadError {
         Self::new(PortableRejection::InvalidInput, message)
     }
 
+    #[must_use]
     pub fn preserve_view(&self) -> bool {
         self.kind == PortableRejection::EmptyInput
     }
@@ -139,14 +140,17 @@ impl PortableDeployment {
         })
     }
 
+    #[must_use]
     pub fn counts(&self) -> BoundaryCounts {
         self.counts
     }
 
+    #[must_use]
     pub fn rows(&self) -> &[Row] {
         self.rows.as_slice()
     }
 
+    #[must_use]
     pub fn estate(&self) -> Estate {
         Estate {
             nodes: Arc::clone(&self.rows),
@@ -159,6 +163,7 @@ impl PortableDeployment {
         }
     }
 
+    #[must_use]
     pub fn into_deployed_parts(self) -> DeployedParts {
         DeployedParts {
             keys: self.keys,

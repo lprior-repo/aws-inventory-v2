@@ -101,6 +101,7 @@ pub fn count_valid(count: i128, max: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == super::threshold_classification_spec(cost, threshold),
 ))]
+#[must_use]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     if super::micros::meets_threshold(cost, threshold) {
         Classification::Priced {

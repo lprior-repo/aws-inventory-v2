@@ -87,10 +87,12 @@ impl InheritedOwnershipView {
         })
     }
 
+    #[must_use]
     pub fn operational_owner(&self) -> OperationalOwner<'_> {
         OperationalOwner::new(&self.outcome)
     }
 
+    #[must_use]
     pub fn owner(&self) -> Option<&OwnerId> {
         self.operational_owner().owner()
     }
@@ -157,6 +159,7 @@ impl InheritedOwnershipPublication {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&InheritedOwnershipView> {
         self.view.as_ref()
     }

@@ -38,31 +38,35 @@ pub fn named_shape<'a>(
     service: inventory_core::catalog::Service<'a>,
     expected: &str,
 ) -> Result<inventory_core::catalog::Shape<'a>, Box<dyn Error>> {
-    let expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
+    let inner_expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
     service
         .shapes()?
         .find_map(|shape| match shape {
-            Ok(shape) if shape.name().ok() == Some(expected) => Some(Ok(shape)),
+            Ok(resolved_shape) if resolved_shape.name().ok() == Some(inner_expected) => {
+                Some(Ok(resolved_shape))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })
         .transpose()?
-        .ok_or_else(|| format!("shape {expected} missing").into())
+        .ok_or_else(|| format!("shape {inner_expected} missing").into())
 }
 
 pub fn shape_index(
     service: inventory_core::catalog::Service<'_>,
     expected: &str,
 ) -> Result<usize, Box<dyn Error>> {
-    let expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
+    let inner_expected = expected.rsplit_once('#').map_or(expected, |(_, name)| name);
     service
         .shapes()?
         .enumerate()
         .find_map(|(index, shape)| match shape {
-            Ok(shape) if shape.name().ok() == Some(expected) => Some(Ok(index)),
+            Ok(resolved_shape) if resolved_shape.name().ok() == Some(inner_expected) => {
+                Some(Ok(index))
+            }
             Ok(_) => None,
             Err(error) => Some(Err(error)),
         })
         .transpose()?
-        .ok_or_else(|| format!("shape {expected} missing").into())
+        .ok_or_else(|| format!("shape {inner_expected} missing").into())
 }

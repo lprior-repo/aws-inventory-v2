@@ -111,20 +111,20 @@ fn contains_bytes_recursive(value: &serde_json::Value, expected: &[u8]) -> bool 
                 window
                     .iter()
                     .zip(expected)
-                    .all(|(value, byte)| value.as_u64() == Some(u64::from(*byte)))
+                    .all(|(item_value, byte)| item_value.as_u64() == Some(u64::from(*byte)))
             }) || values
                 .iter()
-                .any(|value| contains_bytes_recursive(value, expected))
+                .any(|item_value| contains_bytes_recursive(item_value, expected))
         }
         serde_json::Value::Array(values) => values
             .iter()
-            .any(|value| contains_bytes_recursive(value, expected)),
+            .any(|item_value| contains_bytes_recursive(item_value, expected)),
         serde_json::Value::Object(values) => values
             .values()
-            .any(|value| contains_bytes_recursive(value, expected)),
-        serde_json::Value::String(value) => {
+            .any(|item_value| contains_bytes_recursive(item_value, expected)),
+        serde_json::Value::String(string_value) => {
             !expected.is_empty()
-                && value
+                && string_value
                     .as_bytes()
                     .windows(expected.len())
                     .any(|window| window == expected)
@@ -136,8 +136,8 @@ fn contains_bytes_recursive(value: &serde_json::Value, expected: &[u8]) -> bool 
 }
 fn contains_key_recursive(value: &serde_json::Value, name: &str) -> bool {
     let mut pending = vec![value];
-    while let Some(value) = pending.pop() {
-        match value {
+    while let Some(present_value) = pending.pop() {
+        match present_value {
             serde_json::Value::Object(object) => {
                 if object.contains_key(name) {
                     return true;

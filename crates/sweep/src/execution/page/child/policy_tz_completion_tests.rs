@@ -76,10 +76,12 @@ fn assert_replay_host(wire: &http::Request<bytes::Bytes>) -> TestResult {
         .ok_or("captured SDK request omitted Host")?
         .to_str()?;
     let uri = http::Uri::try_from(format!("https://{host}"))?;
-    let host = uri.host().ok_or("captured SDK request host absent")?;
+    let resolved_host = uri.host().ok_or("captured SDK request host absent")?;
     assert!(
-        host == "localhost" || host == "127.0.0.1" || host.ends_with(".localhost"),
-        "captured SDK request escaped local replay host: {host}"
+        resolved_host == "localhost"
+            || resolved_host == "127.0.0.1"
+            || resolved_host.ends_with(".localhost"),
+        "captured SDK request escaped local replay host: {resolved_host}"
     );
     Ok(())
 }

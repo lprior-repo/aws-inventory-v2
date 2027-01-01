@@ -139,8 +139,8 @@ pub(crate) fn sorted_by_key<T>(items: &[T], key: impl Fn(&T) -> &Key) -> Result<
 }
 
 pub(crate) fn verified_hash(record: &[u8]) -> Result<[u8; 32], Refusal> {
-    let record = Record::from_bytes(record.to_vec()).map_err(|_| Refusal::Invalid)?;
-    let hash = record
+    let resolved_record = Record::from_bytes(record.to_vec()).map_err(|_| Refusal::Invalid)?;
+    let hash = resolved_record
         .content_hash(&Exclusions::none())
         .map_err(|_| Refusal::Invalid)?;
     Ok(*hash.as_bytes())
@@ -302,7 +302,9 @@ fn sweep_section(
     }
     let sweep_error = |error| match error {
         SweepCodecError::Bounds | SweepCodecError::Bytes => Refusal::Bounds,
-        _ => Refusal::Invalid,
+        SweepCodecError::Invalid | SweepCodecError::Allocation | SweepCodecError::Encode => {
+            Refusal::Invalid
+        }
     };
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition,
@@ -380,14 +382,17 @@ pub(crate) fn build(
             stored_time(row.last_changed_ms)?,
             PROVENANCE,
         )
-        .and_then(|history| history.encode(&mut entry))
+        .and_then(|item_history| item_history.encode(&mut entry))
         .map_err(|_| Refusal::Invalid)?;
         history.push(entry);
         if let Some(tag) = row.tag {
             let pairs = row
                 .tags
                 .iter()
-                .map(|(key, value)| TagPair { key, value })
+                .map(|(item_key, value)| TagPair {
+                    key: item_key,
+                    value,
+                })
                 .collect();
             let tag_history = TagHistory::new(
                 resource_key(key)?,

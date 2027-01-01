@@ -61,10 +61,12 @@ pub struct Assessment<'a> {
 }
 
 impl Assessment<'_> {
+    #[must_use]
     pub const fn rule_id(&self) -> &'static str {
         self.check.as_str()
     }
 
+    #[must_use]
     pub fn remediation(&self) -> Option<&'static str> {
         match self.outcome {
             Outcome::Match { .. } => Some(rule(self.check).remediation),
@@ -149,6 +151,7 @@ pub fn assess_observations<'a>(
     Ok(assessments)
 }
 
+#[must_use]
 pub const fn priced_monthly_micros(outcome: Outcome) -> Option<i128> {
     match outcome {
         Outcome::Match {
@@ -161,10 +164,11 @@ pub const fn priced_monthly_micros(outcome: Outcome) -> Option<i128> {
                 None
             }
         }
-        _ => None,
+        Outcome::Match { .. } | Outcome::NoMatch(_) | Outcome::NotAssessed(_) => None,
     }
 }
 
+#[must_use]
 pub fn savings_amount_text(micros: i128) -> Option<String> {
     if micros <= 0 {
         return None;
@@ -363,9 +367,9 @@ pub fn current_finding<'a>(
             section = Some(candidate);
         }
     }
-    let section = section.ok_or(ProjectionError::IdentityNotBound)?;
+    let resolved_section = section.ok_or(ProjectionError::IdentityNotBound)?;
     let mut matched = None;
-    for view in section.findings() {
+    for view in resolved_section.findings() {
         let finding = view.finding();
         if finding.rule_id() == registered.as_bytes()
             && finding.rule_version() == rule_version
@@ -462,7 +466,7 @@ pub fn project_observations_csv<'data>(
         amounts.push(amount);
     }
     for (assessment, amount) in assessments.iter().zip(&amounts) {
-        let Some(amount) = amount.as_deref() else {
+        let Some(present_amount) = amount.as_deref() else {
             continue;
         };
         let has_canonical_priced_sibling = assessment.check == CheckId::UnclaimedKubernetesDisk
@@ -505,7 +509,7 @@ pub fn project_observations_csv<'data>(
             view.sections(),
             context,
             assessment.outcome,
-            amount,
+            present_amount,
         )? {
             recommendations.push(recommendation);
         }

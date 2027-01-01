@@ -47,9 +47,9 @@ fn verify_edges(
     edges: &[ProjectionEdgeHeader],
 ) -> Result<()> {
     ensure!(
-        actual
+        actual.iter().all(|edge| edges
             .iter()
-            .all(|edge| edges.iter().any(|expected| graph_matches(edge, expected))),
+            .any(|item_expected| graph_matches(edge, item_expected))),
         "Falkor contains a seeded relationship absent from SQL"
     );
     ensure!(

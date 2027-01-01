@@ -352,7 +352,9 @@ fn task_definition_response(request_body: &str) -> TestResult<String> {
         _ => return Err(format!("unexpected task-definition request: {request_body}").into()),
     };
     let response = match next_token {
-        Some(token) => serde_json::json!({"taskDefinitionArns":[arn], "nextToken":token}),
+        Some(present_token) => {
+            serde_json::json!({"taskDefinitionArns":[arn], "nextToken":present_token})
+        }
         None => serde_json::json!({"taskDefinitionArns":[arn]}),
     };
     Ok(response.to_string())
@@ -370,15 +372,15 @@ async fn read_request(socket: &mut TcpStream) -> TestResult<(String, String)> {
         let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") else {
             continue;
         };
-        let end = end.checked_add(4).ok_or("header offset overflow")?;
+        let resolved_end = end.checked_add(4).ok_or("header offset overflow")?;
         let (headers, body) = bytes
-            .split_at_checked(end)
+            .split_at_checked(resolved_end)
             .ok_or("header exceeds request")?;
-        let headers = std::str::from_utf8(headers)?;
-        let length = header(headers, "content-length")?.parse::<usize>()?;
+        let resolved_headers = std::str::from_utf8(headers)?;
+        let length = header(resolved_headers, "content-length")?.parse::<usize>()?;
         if body.len() == length {
             let body_str = std::str::from_utf8(body)?.to_owned();
-            return Ok((headers.to_owned(), body_str));
+            return Ok((resolved_headers.to_owned(), body_str));
         }
     }
     Err("request exceeds fixed read budget".into())

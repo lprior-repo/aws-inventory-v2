@@ -123,10 +123,10 @@ fn check_rejects_missing_and_drifted_catalog_without_writing() -> TestResult {
     assert!(String::from_utf8_lossy(&output.stderr).contains("catalog differs"));
     assert!(!path.exists());
     fs::write(&path, b"drift")?;
-    let output = compile(source.path(), root.path(), &["--check"])?;
-    assert_eq!(output.status.code(), Some(1));
+    let resolved_output = compile(source.path(), root.path(), &["--check"])?;
+    assert_eq!(resolved_output.status.code(), Some(1));
     assert_eq!(fs::read(path)?, b"drift");
-    assert_eq!(output.stdout, b"");
+    assert_eq!(resolved_output.stdout, b"");
     Ok(())
 }
 #[test]
@@ -186,16 +186,16 @@ fn pending_report_is_deterministic_and_default_compile_is_silent() -> TestResult
     let first = root.path().join("pending-first.txt");
     let second = root.path().join("pending-second.txt");
     for report in [&first, &second] {
-        let report = report.to_string_lossy();
+        let inner_report = report.to_string_lossy();
         success(&compile(
             source.path(),
             root.path(),
-            &["--write", "--pending-report", report.as_ref()],
+            &["--write", "--pending-report", inner_report.as_ref()],
         )?);
     }
-    let first = fs::read(first)?;
-    assert_eq!(first, fs::read(second)?);
-    assert!(!first.is_empty());
+    let resolved_first = fs::read(first)?;
+    assert_eq!(resolved_first, fs::read(second)?);
+    assert!(!resolved_first.is_empty());
     success(&compile(source.path(), root.path(), &["--write"])?);
     Ok(())
 }

@@ -54,25 +54,28 @@ pub(super) fn validate(bindings: &[FixedBinding], request: &[u8]) -> Result<(), 
 fn fixed_value(source: &BindingSource) -> Result<Option<BindingValue>, StoreError> {
     match source {
         BindingSource::Fixed(value) => Ok(Some(value.clone())),
-        BindingSource::Transformed { source, transform } => {
-            let Some(value) = fixed_value(source)? else {
+        BindingSource::Transformed {
+            source: matched_source,
+            transform,
+        } => {
+            let Some(value) = fixed_value(matched_source)? else {
                 return Ok(None);
             };
-            let BindingValue::String(mut value) = value else {
+            let BindingValue::String(mut string_value) = value else {
                 return Err(unreviewed());
             };
             match transform {
                 BindingTransform::StripPrefix(prefix) => {
-                    if value.starts_with(prefix.as_ref()) {
-                        value.drain(..prefix.len());
+                    if string_value.starts_with(prefix.as_ref()) {
+                        string_value.drain(..prefix.len());
                     }
                 }
                 BindingTransform::FilterList { .. } => return Err(unreviewed()),
             }
-            if value.is_empty() || value.contains('/') {
+            if string_value.is_empty() || string_value.contains('/') {
                 return Err(unreviewed());
             }
-            Ok(Some(BindingValue::String(value)))
+            Ok(Some(BindingValue::String(string_value)))
         }
         _ => Ok(None),
     }
@@ -83,7 +86,9 @@ fn normalize(value: &mut BindingValue) {
         BindingValue::List(values) => values.iter_mut().for_each(normalize),
         BindingValue::Object(values) => {
             values.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-            values.iter_mut().for_each(|(_, value)| normalize(value));
+            values
+                .iter_mut()
+                .for_each(|(_, item_value)| normalize(item_value));
         }
         _ => {}
     }
@@ -91,45 +96,63 @@ fn normalize(value: &mut BindingValue) {
 
 fn same(expected: &BindingValue, actual: ValueRef<'_>) -> Result<bool, StoreError> {
     let equal = match (expected, actual) {
-        (BindingValue::String(expected), ValueRef::Text(actual)) => expected.as_str() == actual,
-        (BindingValue::Integer(expected), ValueRef::Int(actual)) => *expected == actual,
-        (BindingValue::Boolean(expected), ValueRef::Bool(actual)) => *expected == actual,
-        (BindingValue::Float(expected), ValueRef::Float(actual)) => *expected == actual,
-        (BindingValue::Bytes(expected), ValueRef::Bytes(actual)) => expected.as_ref() == actual,
-        (BindingValue::Timestamp(expected), ValueRef::Time(actual)) => *expected == actual,
-        (BindingValue::Strings(expected), ValueRef::List(actual)) => {
-            if actual.count()? != expected.len() {
+        (BindingValue::String(string_expected), ValueRef::Text(text_actual)) => {
+            string_expected.as_str() == text_actual
+        }
+        (BindingValue::Integer(integer_expected), ValueRef::Int(int_actual)) => {
+            *integer_expected == int_actual
+        }
+        (BindingValue::Boolean(boolean_expected), ValueRef::Bool(bool_actual)) => {
+            *boolean_expected == bool_actual
+        }
+        (BindingValue::Float(float_expected), ValueRef::Float(float_actual)) => {
+            *float_expected == float_actual
+        }
+        (BindingValue::Bytes(bytes_expected), ValueRef::Bytes(bytes_actual)) => {
+            bytes_expected.as_ref() == bytes_actual
+        }
+        (BindingValue::Timestamp(timestamp_expected), ValueRef::Time(time_actual)) => {
+            *timestamp_expected == time_actual
+        }
+        (BindingValue::Strings(strings_expected), ValueRef::List(list_actual)) => {
+            if list_actual.count()? != strings_expected.len() {
                 return Ok(false);
             }
-            for (expected, actual) in expected.iter().zip(actual.iter()?) {
-                if !matches!(actual?, ValueRef::Text(actual) if actual == expected.as_str()) {
+            for (current_expected, current_actual) in
+                strings_expected.iter().zip(list_actual.iter()?)
+            {
+                if !matches!(current_actual?, ValueRef::Text(text_actual) if text_actual == current_expected.as_str())
+                {
                     return Ok(false);
                 }
             }
             true
         }
-        (BindingValue::List(expected), ValueRef::List(actual)) => {
-            if actual.count()? != expected.len() {
+        (BindingValue::List(list_expected), ValueRef::List(list_actual)) => {
+            if list_actual.count()? != list_expected.len() {
                 return Ok(false);
             }
-            for (expected, actual) in expected.iter().zip(actual.iter()?) {
-                if !same(expected, actual?)? {
+            for (current_expected, current_actual) in list_expected.iter().zip(list_actual.iter()?)
+            {
+                if !same(current_expected, current_actual?)? {
                     return Ok(false);
                 }
             }
             true
         }
-        (BindingValue::Object(expected), ValueRef::Map(actual)) => {
-            if actual.count()? != expected.len() {
+        (BindingValue::Object(object_expected), ValueRef::Map(map_actual)) => {
+            if map_actual.count()? != object_expected.len() {
                 return Ok(false);
             }
-            for ((expected_key, expected), actual) in expected.iter().zip(actual.iter()?) {
-                let (actual_key, actual) = actual?;
-                let expected_key = match expected_key {
+            for ((expected_key, current_expected), current_actual) in
+                object_expected.iter().zip(map_actual.iter()?)
+            {
+                let (actual_key, resolved_actual) = current_actual?;
+                let inner_expected_key = match expected_key {
                     Key::Field(field) => KeyRef::Field(*field),
                     Key::Name(name) => KeyRef::Name(name),
                 };
-                if expected_key != actual_key || !same(expected, actual)? {
+                if inner_expected_key != actual_key || !same(current_expected, resolved_actual)? {
                     return Ok(false);
                 }
             }

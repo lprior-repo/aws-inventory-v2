@@ -151,8 +151,8 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
             ),
             "drain acknowledgement"
         );
-        let status = child.wait().await?;
-        ensure!(status.success(), "daemon exited {status}");
+        let resolved_status = child.wait().await?;
+        ensure!(resolved_status.success(), "daemon exited {resolved_status}");
         ensure!(
             tokio::net::TcpStream::connect(address).await.is_err(),
             "listener not closed after drain"
@@ -167,7 +167,7 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
     })
     .await;
     let mut failure = match result {
-        Ok(result) => result.err(),
+        Ok(resolved_result) => resolved_result.err(),
         Err(error) => Some(error.into()),
     };
     if failure.is_some() {
@@ -187,11 +187,11 @@ async fn warm_daemon_reuses_catalog_transport_and_credentials_and_drains() -> Re
         }
     }
     if let Some(error) = failure.take() {
-        let errors = errors.unwrap_or_default();
+        let inner_errors = errors.unwrap_or_default();
         return session
             .finish(Err(error.context(format!(
                 "daemon stderr: {}",
-                String::from_utf8_lossy(&errors)
+                String::from_utf8_lossy(&inner_errors)
             ))))
             .await;
     }
@@ -248,5 +248,5 @@ async fn report(
 ) -> Result<Value> {
     let mut output = tokio::fs::File::create(path).await?;
     client.report_to(id, &mut output, cancel).await?;
-    Ok(crate::decode_report(&tokio::fs::read(path).await?)?)
+    crate::decode_report(&tokio::fs::read(path).await?)
 }

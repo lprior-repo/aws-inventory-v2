@@ -29,6 +29,7 @@ pub enum PathDecision {
     (decision == PathDecision::EmptyStem) == (!absolute && !parent_traversal && components_valid && extension_allowed && !stem_nonempty),
 ))]
 #[cfg_attr(flux, flux::sig(fn(absolute: bool, parent_traversal: bool, components_valid: bool, extension_allowed: bool, stem_nonempty: bool) -> PathDecision[if absolute { 1 } else if parent_traversal { 2 } else if !components_valid { 3 } else if !extension_allowed { 4 } else if !stem_nonempty { 5 } else { 0 }]))]
+#[must_use]
 pub fn classify_path_facts(
     absolute: bool,
     parent_traversal: bool,

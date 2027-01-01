@@ -75,16 +75,16 @@ fn scope_completions_do_not_prove_parent_retirement() -> Result<(), AuthorityCod
     parent.evidence.missing_complete = 1;
     assert_eq!(snapshot.encode(), Err(INVALID));
 
-    let mut snapshot = fixture();
-    fixture_edge(&mut snapshot)?
+    let mut next_snapshot = fixture();
+    fixture_edge(&mut next_snapshot)?
         .owner_census
         .parent_source_count = 2;
-    snapshot.retirement_members.push(ResourceScope {
+    next_snapshot.retirement_members.push(ResourceScope {
         scope: 2,
         evidence: observed("cut"),
         ..retired_parent(1, "parent")
     });
-    assert_eq!(snapshot.encode(), Err(INVALID));
+    assert_eq!(next_snapshot.encode(), Err(INVALID));
     Ok(())
 }
 
@@ -113,8 +113,8 @@ fn latest_parent_observation_cannot_prove_late_activation() -> Result<(), Author
 
     let mut slot = AuthoritySlot::default();
     restore_into(&image, &mut slot)?;
-    for invalid in [&invalid, &overcounted] {
-        assert_eq!(restore_into(invalid, &mut slot), Err(INVALID));
+    for current_invalid in [&invalid, &overcounted] {
+        assert_eq!(restore_into(current_invalid, &mut slot), Err(INVALID));
         assert_eq!(slot.as_ref(), Some(&snapshot));
     }
     restore_into(&image, &mut slot)?;
@@ -214,16 +214,16 @@ fn edge_restore_uses_survivor_chronology_at_the_cut() -> Result<(), AuthorityCod
     restore_into(&image, &mut slot)?;
     assert_eq!(slot.as_ref(), Some(&snapshot));
 
-    let survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
-    survivor.evidence.observed_sweep = "seen";
-    survivor.evidence.completed_sweeps = vec!["cut", "later"];
+    let resolved_survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
+    resolved_survivor.evidence.observed_sweep = "seen";
+    resolved_survivor.evidence.completed_sweeps = vec!["cut", "later"];
     assert_eq!(snapshot.validate(), Err(INVALID));
-    let survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
-    survivor.evidence.completed_sweeps = vec!["first", "cut"];
+    let validated_survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
+    validated_survivor.evidence.completed_sweeps = vec!["first", "cut"];
     assert_eq!(snapshot.validate(), Err(INVALID));
-    let survivor = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
-    survivor.evidence.observed_sweep = "first";
-    survivor.evidence.completed_sweeps = vec!["cut", "later"];
+    let surviving_member = snapshot.retirement_members.get_mut(2).ok_or(INVALID)?;
+    surviving_member.evidence.observed_sweep = "first";
+    surviving_member.evidence.completed_sweeps = vec!["cut", "later"];
     assert_eq!(snapshot.validate(), Ok(()));
     Ok(())
 }
@@ -247,10 +247,10 @@ fn edge_restore_rejects_native_retirement_before_the_cut() -> Result<(), Authori
         failed("then", 3),
         sweep("latest", 5),
     ];
-    let [parent, detached, survivor] = snapshot.retirement_members.as_mut_slice() else {
+    let [next_parent, detached, survivor] = snapshot.retirement_members.as_mut_slice() else {
         return Err(INVALID);
     };
-    parent.last_seen = 4;
+    next_parent.last_seen = 4;
     detached.last_seen = 4;
     survivor.last_seen = 5;
     survivor.evidence = SweepEvidence {
@@ -326,8 +326,8 @@ fn edge_restore_counts_native_and_inherited_parent_retirements() -> Result<(), A
         assert_eq!(slot.as_ref(), Some(&snapshot));
     }
 
-    let owner = snapshot.scopes.first_mut().ok_or(INVALID)?;
-    let membership = owner.retired_members.first_mut().ok_or(INVALID)?;
+    let resolved_owner = snapshot.scopes.first_mut().ok_or(INVALID)?;
+    let membership = resolved_owner.retired_members.first_mut().ok_or(INVALID)?;
     membership.evidence.completed_sweeps = vec!["first", "later"];
     let inherited = snapshot.retirement_members.last_mut().ok_or(INVALID)?;
     inherited.evidence.completed_sweeps = vec!["later"];
@@ -438,20 +438,20 @@ fn older_parented_survivor_does_not_require_a_cut_outcome() -> Result<(), Author
     });
     assert_eq!(AuthoritySnapshot::decode(&snapshot.encode()?)?, snapshot);
 
-    let alternate = snapshot.scopes.last_mut().ok_or(INVALID)?;
-    *alternate.sweeps.last_mut().ok_or(INVALID)? = SweepOutcome {
+    let resolved_alternate = snapshot.scopes.last_mut().ok_or(INVALID)?;
+    *resolved_alternate.sweeps.last_mut().ok_or(INVALID)? = SweepOutcome {
         outcome: RecordOutcome::Partial,
         authority_complete: false,
         ..sweep("cut", 3)
     };
-    let image = snapshot.encode()?;
+    let resolved_image = snapshot.encode()?;
     let mut authoritative = snapshot.encode()?;
     replace(
         &mut authoritative,
         b"\x87\x63cut\x01\xf4\x81\x61p\x01\x01\x03",
         b"\x87\x63cut\x00\xf5\x81\x61p\x01\x01\x03",
     )?;
-    restore_into(&image, &mut slot)?;
+    restore_into(&resolved_image, &mut slot)?;
     assert_eq!(slot.as_ref(), Some(&snapshot));
     assert_eq!(restore_into(&authoritative, &mut slot), Err(INVALID));
     assert_eq!(slot.as_ref(), Some(&snapshot));
@@ -559,23 +559,23 @@ fn edge_drain_requires_its_link_and_both_authorities() -> Result<(), AuthorityCo
     assert_eq!(snapshot.validate(), Err(INVALID));
 
     for (scope, sweep_id) in [(0, "first"), (0, "cut"), (1, "cut")] {
-        let mut snapshot = fixture();
-        let scope = snapshot.scopes.get_mut(scope).ok_or(INVALID)?;
-        let outcome = scope
+        let mut next_snapshot = fixture();
+        let resolved_scope = next_snapshot.scopes.get_mut(scope).ok_or(INVALID)?;
+        let outcome = resolved_scope
             .sweeps
             .iter_mut()
             .find(|sweep| sweep.sweep_id == sweep_id);
-        let outcome = outcome.ok_or(INVALID)?;
-        outcome.authority_complete = false;
-        assert_eq!(snapshot.validate(), Err(INVALID));
+        let resolved_outcome = outcome.ok_or(INVALID)?;
+        resolved_outcome.authority_complete = false;
+        assert_eq!(next_snapshot.validate(), Err(INVALID));
     }
 
     for (observed, first) in [("seen", "cut"), ("first", "first"), ("cut", "first")] {
-        let mut snapshot = fixture();
-        let edge = fixture_edge(&mut snapshot)?;
+        let mut next_snapshot = fixture();
+        let edge = fixture_edge(&mut next_snapshot)?;
         edge.parent_observed_sweep = observed;
         edge.parent_first_miss = first;
-        assert_eq!(snapshot.validate(), Err(INVALID));
+        assert_eq!(next_snapshot.validate(), Err(INVALID));
     }
     Ok(())
 }

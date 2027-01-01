@@ -1,4 +1,5 @@
 use super::*;
+use base16ct::lower::encode_string as hex;
 use sha2::Digest;
 use sqlx::Row;
 use std::{collections::BTreeSet, process::Stdio};
@@ -308,10 +309,6 @@ fn export_items(mut content: &[u8]) -> Result<Vec<Value>> {
     Ok(items)
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
     value
         .get(field)
@@ -321,11 +318,7 @@ fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
 
 fn decode_hex(value: &str) -> Result<Vec<u8>> {
     ensure!(value.len().is_multiple_of(2), "odd export hex");
-    Ok(value
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap_or(""), 16))
-        .collect::<std::result::Result<Vec<_>, _>>()?)
+    base16ct::mixed::decode_vec(value).context("invalid export record hex")
 }
 
 async fn verify_query_file(session: &Session) -> Result<()> {
@@ -352,13 +345,13 @@ async fn verify_query_file(session: &Session) -> Result<()> {
             ),
         "TOML query did not isolate the six global buckets"
     );
-    let (success, bytes) = command(
+    let (next_success, next_bytes) = command(
         database,
         &["page", "--query-file", name, "--account", FIRST],
     )
     .await?;
     ensure!(
-        !success && bytes.is_empty(),
+        !next_success && next_bytes.is_empty(),
         "mixed query sources published a page"
     );
     query.push(b'x');
@@ -370,9 +363,9 @@ async fn verify_query_file(session: &Session) -> Result<()> {
         br#"{"region":"global"}"#,
     ] {
         tokio::fs::write(&path, invalid).await?;
-        let (success, bytes) = command(database, &args).await?;
+        let (resolved_success, resolved_bytes) = command(database, &args).await?;
         ensure!(
-            !success && bytes.is_empty(),
+            !resolved_success && resolved_bytes.is_empty(),
             "invalid query published a page"
         );
     }
@@ -402,7 +395,7 @@ pub(super) async fn command(database: &str, args: &[&str]) -> Result<(bool, Vec<
     })
     .await;
     match result {
-        Ok(Ok((status, stdout, _))) => Ok((status.success(), stdout)),
+        Ok(Ok((status, matched_stdout, _))) => Ok((status.success(), matched_stdout)),
         other => {
             child.kill().await.context("reaping reader CLI")?;
             match other {

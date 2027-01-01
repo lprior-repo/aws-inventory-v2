@@ -88,16 +88,16 @@ impl NativeRuntime {
             .root()
             .get_field(organization_field.id)?
             .ok_or("organization response omitted Organization")?;
-        let ValueRef::Map(organization) = organization else {
+        let ValueRef::Map(map_organization) = organization else {
             return Err("organization response is not a structure".into());
         };
-        let feature_set = organization
+        let feature_set = map_organization
             .get_field(feature_field.id)?
             .ok_or("organization response omitted FeatureSet")?;
-        let ValueRef::Text(feature_set) = feature_set else {
+        let ValueRef::Text(text_feature_set) = feature_set else {
             return Err("organization FeatureSet is not text".into());
         };
-        assert_eq!(feature_set, "ALL");
+        assert_eq!(text_feature_set, "ALL");
         Ok(())
     }
 
@@ -170,11 +170,11 @@ fn credentials(path: &Path) -> TestResult<Credentials> {
     let (id, secret, token) = text.lines().filter_map(|line| line.split_once('=')).fold(
         (None, None, None),
         |(id, secret, token), (key, value)| {
-            let value = Some(value.trim());
+            let present_value = Some(value.trim());
             match key.trim() {
-                "aws_access_key_id" => (value, secret, token),
-                "aws_secret_access_key" => (id, value, token),
-                "aws_session_token" => (id, secret, value),
+                "aws_access_key_id" => (present_value, secret, token),
+                "aws_secret_access_key" => (id, present_value, token),
+                "aws_session_token" => (id, secret, present_value),
                 _ => (id, secret, token),
             }
         },

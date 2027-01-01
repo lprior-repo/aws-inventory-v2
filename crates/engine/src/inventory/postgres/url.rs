@@ -86,7 +86,10 @@ fn is_loopback(host: &str) -> bool {
         Some(inner) => inner,
         None => host,
     };
-    host.eq_ignore_ascii_case("localhost") || ip.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    host.eq_ignore_ascii_case("localhost")
+        || ip
+            .parse::<IpAddr>()
+            .is_ok_and(|item_ip| item_ip.is_loopback())
 }
 
 #[cfg(test)]

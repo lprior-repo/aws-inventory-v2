@@ -131,11 +131,15 @@ mod tests {
             MAX_INVENTORY_COLUMNS.saturating_add(1),
             usize::from(u16::MAX),
         ] {
-            let count = u16::try_from(count);
-            assert!(count.is_ok());
-            if let Ok(count) = count {
+            let converted_count = u16::try_from(count);
+            assert!(converted_count.is_ok());
+            if let Ok(resolved_count) = converted_count {
                 assert!(matches!(
-                    decode_schema("AWS::EC2::Instance", "instances", &count.to_be_bytes()),
+                    decode_schema(
+                        "AWS::EC2::Instance",
+                        "instances",
+                        &resolved_count.to_be_bytes()
+                    ),
                     Err(StoreError::Domain(InventoryError::Columns))
                 ));
             }

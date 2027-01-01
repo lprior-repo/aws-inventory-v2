@@ -364,8 +364,8 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
         .send(())
         .map_err(|_| anyhow::anyhow!("checkpoint gate stopped before release"))?;
 
-    let peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
-    let output = fixture.collect(&peer, false).await?;
+    let resolved_peer = Peer::start(fixture.root.path(), Pages::Advancing, None).await?;
+    let output = fixture.collect(&resolved_peer, false).await?;
     check_eq!(
         output.status.code(),
         Some(0),
@@ -385,7 +385,7 @@ async fn memory_shadow_keeps_interrupted_scan_volatile_then_durable_sweep_publis
     )
     .await?;
     assert_queue(&fixture.database, 0, &[("complete", 1)], 3).await?;
-    peer.stop().await?;
+    resolved_peer.stop().await?;
     fixture.database.finish().await.map_err(Into::into)
 }
 

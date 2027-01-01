@@ -82,8 +82,8 @@ async fn given_two_workspaces_when_empty_first_child_pages_resume_then_both_amp_
 fn mesh_ref(mesh: &str, field: Option<&str>, suffix: &str) -> Value {
     let mut item = json!({"meshName":mesh,"meshOwner":"123456789012","resourceOwner":"123456789012",
         "arn":arn("appmesh", suffix),"version":1,"createdAt":0,"lastUpdatedAt":0});
-    if let (Some(field), Some(obj)) = (field, item.as_object_mut()) {
-        obj.insert(field.to_owned(), json!("same"));
+    if let (Some(present_field), Some(obj)) = (field, item.as_object_mut()) {
+        obj.insert(present_field.to_owned(), json!("same"));
     }
     item
 }

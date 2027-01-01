@@ -96,18 +96,17 @@ impl ServiceOverlay {
             .map(|(name, entry)| {
                 entry
                     .overlay(document.format)
-                    .map(|entry| (name.as_str(), entry))
+                    .map(|item_entry| (name.as_str(), item_entry))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut policy = Self::new(service, entries)?;
         apply_metadata(&mut policy, &document, origin);
-        if origin == Origin::Generated {
-            for (operation, entry) in &mut policy.operations {
-                if let Some(routing) =
-                    super::builtin::reviewed_routing(service, operation.as_str())?
-                {
-                    entry.routing = routing;
-                }
+        if origin != Origin::Generated {
+            return Ok(policy);
+        }
+        for (operation, entry) in &mut policy.operations {
+            if let Some(routing) = super::builtin::reviewed_routing(service, operation.as_str())? {
+                entry.routing = routing;
             }
         }
         Ok(policy)

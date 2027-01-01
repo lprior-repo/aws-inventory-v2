@@ -24,7 +24,7 @@ mod generations {
         lock(&client.idle.state)
             .clients
             .get(origin)
-            .map(|client| Arc::clone(&client.pool))
+            .map(|item_client| Arc::clone(&item_client.pool))
             .ok_or_else(|| "origin pool missing".into())
     }
 

@@ -120,7 +120,7 @@ async fn commit(
         OperationId::parse("ListThings")?,
         None,
     )?;
-    let sweep = SweepId::new(sweep.into())?;
+    let resolved_sweep = SweepId::new(sweep.into())?;
     let targets = links
         .iter()
         .map(|(_, to)| {
@@ -132,10 +132,15 @@ async fn commit(
         .collect::<Result<Vec<_>, _>>()?;
     let bindings = Record::encode(&wire([(2, Value::List(targets))])?)?.into_bytes();
     store
-        .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, bindings)?])
+        .seed_works(&[WorkSpec::new(
+            resolved_sweep.clone(),
+            scope,
+            None,
+            bindings,
+        )?])
         .await?;
     let lease = store
-        .claim(&sweep, at, 100)
+        .claim(&resolved_sweep, at, 100)
         .await?
         .ok_or("missing fixture lease")?;
     let observations = rows

@@ -53,12 +53,14 @@ pub struct PrivateExportAuthorization(PrivateExportSelection);
 pub struct PrivateExportSelection(());
 
 impl PrivateExportSelection {
+    #[must_use]
     pub const fn deliberately_selected() -> Self {
         Self(())
     }
 }
 
 impl PrivateExportAuthorization {
+    #[must_use]
     pub const fn new(selection: PrivateExportSelection) -> Self {
         Self(selection)
     }
@@ -82,6 +84,7 @@ impl<'a> OwnershipAssignment<'a> {
         })
     }
 
+    #[must_use]
     pub const fn unresolved(resource: &'a ResourceKey) -> Self {
         Self {
             resource,
@@ -627,7 +630,7 @@ fn for_each_owner_row<'a>(
 }
 
 fn exceeds_delivery_limit(bytes: usize, limit: u128) -> bool {
-    u128::try_from(bytes).map_or(true, |bytes| bytes > limit)
+    u128::try_from(bytes).map_or(true, |item_bytes| item_bytes > limit)
 }
 
 fn write_rows(

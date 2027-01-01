@@ -149,10 +149,12 @@ pub struct AdmittedPage<'a> {
 }
 
 impl<'a> AdmittedPage<'a> {
+    #[must_use]
     pub fn page(&self) -> &'a PageCommit {
         self.page
     }
 
+    #[must_use]
     pub fn catalog_digest(&self) -> &'a [u8; 32] {
         self.catalog_digest
     }

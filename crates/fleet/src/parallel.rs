@@ -86,18 +86,18 @@ fn scoped(
                 workers,
                 ordinal,
             )?;
-            let queue = &queue;
+            let queue_ref = &queue;
             let token = cancel.clone();
             let builder = std::thread::Builder::new().name(format!("inventory-{ordinal}"));
             #[cfg(debug_assertions)]
-            let builder = builder.stack_size(DEBUG_ACCOUNT_WORKER_STACK_SIZE);
-            let spawned = builder.spawn_scoped(scope, move || {
+            let inner_builder = builder.stack_size(DEBUG_ACCOUNT_WORKER_STACK_SIZE);
+            let spawned = inner_builder.spawn_scoped(scope, move || {
                 let mut guard = WorkerGuard {
                     cancel: token.clone(),
                     armed: true,
                 };
                 let rows = handle.block_on(worker(
-                    queue,
+                    queue_ref,
                     active,
                     runner,
                     &token,
@@ -189,13 +189,13 @@ fn account_slots(
     workers: usize,
     ordinal: usize,
 ) -> inventory_fleet_core::Result<usize> {
-    let total = total.min(selected);
-    let base = total
+    let inner_total = total.min(selected);
+    let base = inner_total
         .checked_div(workers)
         .ok_or(inventory_fleet_core::Error::Setting("zero workers"))?;
     let extra = usize::from(
         ordinal
-            < total
+            < inner_total
                 .checked_rem(workers)
                 .ok_or(inventory_fleet_core::Error::Setting("zero workers"))?,
     );
@@ -275,3 +275,6 @@ mod tests {
         assert_eq!(account_slots(32, 2, 1, 0).ok(), Some(2));
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

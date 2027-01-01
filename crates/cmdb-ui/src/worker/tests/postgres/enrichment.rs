@@ -120,14 +120,14 @@ async fn postgres_given_row_locked_payload_when_graph_enriches_then_mvcc_read_is
     fixture.worker.expand(root)?;
     let neighborhood = graph(&fixture.worker).await;
     writer.rollback().await?;
-    let neighborhood = neighborhood?;
+    let resolved_neighborhood = neighborhood?;
     let target = pg::node("111111111111", "us-east-1", 0, "shared");
     assert_edges(
-        &neighborhood,
+        &resolved_neighborhood,
         &[pg::edge(&pg::root(), &target, "replica", "catalog")],
     )?;
     assert_eq!(
-        neighborhood
+        resolved_neighborhood
             .nodes
             .iter()
             .filter(|row| row.record_bytes.is_some())

@@ -68,9 +68,9 @@ async fn check_schema(pool: &PgPool) -> TestResult {
     let started = Instant::now();
     schema::initialize(pool, &registry).await?;
     let create_ms = started.elapsed().as_millis();
-    let started = Instant::now();
+    let next_started = Instant::now();
     let loaded = schema::load_registry(pool, &local_catalog).await?;
-    let reopen_ms = started.elapsed().as_millis();
+    let reopen_ms = next_started.elapsed().as_millis();
     assert_registry(&loaded, &registry);
     let groups: Vec<i64> = sqlx::query_scalar("SELECT count(*) FROM pg_class WHERE relnamespace='inventory'::regnamespace AND relkind='r' AND relname ~ '^kind_[0-9]+$' GROUP BY xmin::text ORDER BY count(*)")
         .fetch_all(pool)

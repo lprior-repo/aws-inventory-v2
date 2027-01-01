@@ -42,11 +42,11 @@ fn given_successful_empty_database_when_startup_page_commits_then_postgres_graph
             );
             let expected = diagnostic.map_or_else(
                 || "Select a resource to expand its graph neighbors".to_owned(),
-                |diagnostic| format!("Graph offline · {diagnostic}"),
+                |item_diagnostic| format!("Graph offline · {item_diagnostic}"),
             );
-            wait_for(&mut app, &mut cx, |app, cx| {
-                status(app, cx) == "No deployed resources verified in this snapshot"
-                    && graph_status(app, cx) == expected
+            wait_for(&mut app, &mut cx, |item_app, item_cx| {
+                status(item_app, item_cx) == "No deployed resources verified in this snapshot"
+                    && graph_status(item_app, item_cx) == expected
             })?;
             assert_eq!(selected(&app, &mut cx), None);
             assert_eq!(graph(&app, &mut cx), Graph::default());
@@ -91,13 +91,15 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
                 ..WorkerConfig::default()
             },
         );
-        wait_for(&mut app, &mut cx, |app, cx| graph(app, cx).nodes.len() == 2)?;
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            graph(item_app, item_cx).nodes.len() == 2
+        })?;
         assert_eq!(app.graph_access_error, None);
         runtime.block_on(native.query(inventory_graph::cypher::diagnostics::CORRUPT_ACCOUNT))?;
         let root = fixtures::digest(&fixtures::root())?;
         graph_action(&mut app, &mut cx, &root);
-        wait_for(&mut app, &mut cx, |app, cx| {
-            graph_status(app, cx).starts_with("Graph offline · ")
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            graph_status(item_app, item_cx).starts_with("Graph offline · ")
         })?;
         assert_eq!(
             app.graph_access_error, None,
@@ -109,8 +111,8 @@ fn given_failed_resource_query_when_filter_removes_selection_then_new_empty_page
             ids!(search_input),
             "not-present-in-inventory",
         );
-        wait_for(&mut app, &mut cx, |app, cx| {
-            status(app, cx) == "0 of 2 deployed"
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            status(item_app, item_cx) == "0 of 2 deployed"
         })?;
         assert_eq!(selected(&app, &mut cx), None);
         assert_eq!(
@@ -151,8 +153,8 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
         );
         let access = "configure both --graph-url and --graph-name";
         let offline = format!("Graph offline · {access}");
-        wait_for(&mut app, &mut cx, |app, cx| {
-            selected(app, cx).is_some() && graph_status(app, cx) == offline
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            selected(item_app, item_cx).is_some() && graph_status(item_app, item_cx) == offline
         })?;
         let previous = graph(&app, &mut cx);
         let selection = selected(&app, &mut cx);
@@ -208,7 +210,9 @@ fn online_app(fixture: &Fixture, native: &NativeGraph, endpoint: &str) -> TestRe
             ..WorkerConfig::default()
         },
     );
-    wait_for(&mut app, &mut cx, |app, cx| graph(app, cx).nodes.len() == 2)?;
+    wait_for(&mut app, &mut cx, |item_app, item_cx| {
+        graph(item_app, item_cx).nodes.len() == 2
+    })?;
     assert_eq!(app.graph_access_error, None);
     Ok((cx, app))
 }
@@ -233,8 +237,9 @@ fn given_lost_graph_endpoint_when_snapshot_follows_failure_then_offline_survives
         let online = graph_status(&app, &mut cx);
         endpoint.set_online(false);
         graph_action(&mut app, &mut cx, &fixtures::digest(&fixtures::root())?);
-        wait_for(&mut app, &mut cx, |app, cx| {
-            graph_status(app, cx).starts_with("Graph offline · connection/query unavailable · ")
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            graph_status(item_app, item_cx)
+                .starts_with("Graph offline · connection/query unavailable · ")
         })?;
         let offline = graph_status(&app, &mut cx);
         let worker = app.worker.as_ref().ok_or("missing graph worker")?;
@@ -269,8 +274,8 @@ fn given_lost_graph_endpoint_when_snapshot_follows_failure_then_offline_survives
             .as_ref()
             .ok_or("missing graph worker")?
             .refresh(crate::data::Filter::default())?;
-        wait_for(&mut app, &mut cx, |app, cx| {
-            app.graph_access_error.is_none() && graph_status(app, cx) == online
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            item_app.graph_access_error.is_none() && graph_status(item_app, item_cx) == online
         })?;
         assert_eq!(graph_status(&app, &mut cx), online);
         assert_eq!(app.graph_access_error, None);
@@ -302,8 +307,9 @@ fn given_restored_graph_when_refresh_snapshot_removes_selection_then_success_is_
         let (mut cx, mut app) = online_app(&fixture, &native, &endpoint.endpoint)?;
         endpoint.set_online(false);
         graph_action(&mut app, &mut cx, &fixtures::digest(&fixtures::root())?);
-        wait_for(&mut app, &mut cx, |app, cx| {
-            graph_status(app, cx).starts_with("Graph offline · connection/query unavailable · ")
+        wait_for(&mut app, &mut cx, |item_app, item_cx| {
+            graph_status(item_app, item_cx)
+                .starts_with("Graph offline · connection/query unavailable · ")
         })?;
         endpoint.set_online(true);
         let worker = app.worker.as_ref().ok_or("missing graph worker")?;
@@ -316,8 +322,8 @@ fn given_restored_graph_when_refresh_snapshot_removes_selection_then_success_is_
             app.apply_worker_event(&mut cx, event);
         }
         assert_eq!(selected(&app, &mut cx), None);
-        let worker = app.worker.as_ref().ok_or("missing graph worker")?;
-        for event in refresh_graph(worker, None)? {
+        let worker_ref = app.worker.as_ref().ok_or("missing graph worker")?;
+        for event in refresh_graph(worker_ref, None)? {
             app.apply_worker_event(&mut cx, event);
         }
         assert_eq!(app.graph_access_error, None);
@@ -358,8 +364,8 @@ fn given_invalid_native_resource_when_refresh_removes_selection_then_query_failu
             app.apply_worker_event(&mut cx, event);
         }
         assert_eq!(selected(&app, &mut cx), None);
-        let worker = app.worker.as_ref().ok_or("missing graph worker")?;
-        for event in refresh_graph(worker, Some("invalid graph response"))? {
+        let worker_ref = app.worker.as_ref().ok_or("missing graph worker")?;
+        for event in refresh_graph(worker_ref, Some("invalid graph response"))? {
             app.apply_worker_event(&mut cx, event);
         }
         assert_eq!(app.graph_access_error, None);

@@ -1,7 +1,11 @@
 use super::*;
 
 impl Session<'_> {
-    pub(super) async fn measure(&self, admin: &str, counts: (usize, usize)) -> Result<bool, String> {
+    pub(super) async fn measure(
+        &self,
+        admin: &str,
+        counts: (usize, usize),
+    ) -> Result<bool, String> {
         let runs = stream::iter(0..self.args.runs)
             .map(Ok)
             .try_fold(Vec::new(), |mut runs, index| async move {
@@ -231,8 +235,8 @@ impl Session<'_> {
         let (warm, _) = self.collect(database, index, "warm").await?;
         let warm_counters = server::counters(connection).await?.since(before_warm)?;
         let (warm_identity_parity, warm_edge_parity) = match cold_sweep.as_ref() {
-            Ok(cold_sweep) => match self
-                .verify_sweep_parts(database, Some(cold_sweep), None)
+            Ok(resolved_cold_sweep) => match self
+                .verify_sweep_parts(database, Some(resolved_cold_sweep), None)
                 .await
             {
                 Ok((_, identity_parity, edge_parity)) => (identity_parity, edge_parity),
@@ -258,9 +262,9 @@ impl Session<'_> {
         } else {
             "supported collector writer-pool SHOW after each sweep; one report query per phase is included in collector wall time"
         };
-        let mut settings = settings;
-        settings.push(("collector.synchronous_commit".into(), writer_sync_commit));
-        settings.push((
+        let mut inner_settings = settings;
+        inner_settings.push(("collector.synchronous_commit".into(), writer_sync_commit));
+        inner_settings.push((
             "collector.synchronous_commit_source".into(),
             writer_sync_commit_source.into(),
         ));
@@ -289,7 +293,7 @@ impl Session<'_> {
         Ok(Run {
             sample,
             extras,
-            settings,
+            settings: inner_settings,
             success,
             cold_scope_coverage,
             cold_parity,
@@ -371,12 +375,12 @@ impl Session<'_> {
             return Err("collector did not create a distinct completed sweep".into());
         }
         let (identity_parity, edge_parity) = match pristine {
-            Some(pristine) => match e2e::verify::observed_first_sweep(
+            Some(present_pristine) => match e2e::verify::observed_first_sweep(
                 database,
                 &oracle,
                 self.coverage,
                 &sweep,
-                pristine,
+                present_pristine,
             )
             .await
             {
@@ -567,4 +571,3 @@ impl Session<'_> {
         Ok(headers)
     }
 }
-

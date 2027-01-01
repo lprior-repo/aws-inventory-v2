@@ -21,6 +21,7 @@ pub struct SavingsAmountBuffer {
 }
 
 impl SavingsAmountBuffer {
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             text: [b'0'; MAX_SAVINGS_AMOUNT_DIGITS],
@@ -28,6 +29,7 @@ impl SavingsAmountBuffer {
         }
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         self.text
             .get(..self.len)
@@ -56,14 +58,14 @@ pub fn render_savings_amount(
         remaining /= 10;
         digits = digits.checked_add(1)?;
     }
-    let mut remaining = monthly_savings;
+    let mut next_remaining = monthly_savings;
     let mut index = digits;
     while index > 0 {
         index = index.checked_sub(1)?;
-        let digit = u8::try_from(remaining % 10).ok()?;
+        let digit = u8::try_from(next_remaining % 10).ok()?;
         let byte = b'0'.checked_add(digit)?;
         *buffer.text.get_mut(index)? = byte;
-        remaining /= 10;
+        next_remaining /= 10;
     }
     buffer.len = digits;
     let valid = SavingsAmount::new(buffer.as_str()).is_ok();
@@ -81,30 +83,39 @@ pub struct RenderedSavingsRow<'resource, 'buffer> {
 }
 
 impl<'resource, 'buffer> RenderedSavingsRow<'resource, 'buffer> {
+    #[must_use]
     pub fn check_id(&self) -> &'static str {
         self.row.check().as_str()
     }
+    #[must_use]
     pub fn subject(&self) -> &'resource [u8] {
         self.row.subject()
     }
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.row.period()
     }
+    #[must_use]
     pub fn check(&self) -> CheckId {
         self.row.check()
     }
+    #[must_use]
     pub fn resource(&self) -> Option<&'resource inventory_core::inventory::ResourceKey> {
         self.row.resource()
     }
+    #[must_use]
     pub fn evidence(&self) -> Wec204Evidence {
         self.row.evidence()
     }
+    #[must_use]
     pub fn evidence_reference(&self) -> EvidenceReference {
         self.row.evidence_reference()
     }
+    #[must_use]
     pub fn monthly_savings(&self) -> i128 {
         self.row.monthly_savings()
     }
+    #[must_use]
     pub fn amount(&self) -> &'buffer str {
         self.amount
     }
@@ -195,9 +206,9 @@ fn current_finding<'a>(
             super::IDLE_DEDICATED_HOST_EVIDENCE_SOURCE.as_bytes(),
         ),
     };
-    let resource_key = resource_key?;
+    let resolved_resource_key = resource_key?;
     let mut matches = view.findings().enumerate().filter(|(_, finding)| {
-        if resource_key != finding.resource() {
+        if resolved_resource_key != finding.resource() {
             return false;
         }
         let fact = finding.finding();

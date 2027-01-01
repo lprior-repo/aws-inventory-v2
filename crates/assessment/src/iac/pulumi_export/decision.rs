@@ -181,7 +181,7 @@ fn urn_projection_unique<'a>(
         index = index.saturating_add(1);
     }
     match projected {
-        Some((index, entry)) => UrnProjection::Unique(index, entry),
+        Some((matched_index, entry)) => UrnProjection::Unique(matched_index, entry),
         None => UrnProjection::Missing,
     }
 }

@@ -39,10 +39,10 @@ fn given_partition_scoped_summary_arns_when_identity_is_derived_then_foreign_sco
             ("aws-cn", "cn-north-1"),
             ("aws-us-gov", "us-gov-west-1"),
         ] {
-            let region = RegionId::parse(region)?;
+            let parsed_region = RegionId::parse(region)?;
             let valid = format!(
                 "arn:{partition}:{arn_service}:{}:123456789012:{resource}",
-                region.as_str()
+                parsed_region.as_str()
             );
             let body = page(items, vec![json!({(field):valid})], None, "nextToken");
             let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
@@ -53,32 +53,33 @@ fn given_partition_scoped_summary_arns_when_identity_is_derived_then_foreign_sco
                 plan.identity(),
                 Some(record::IdentityContext {
                     account: &account,
-                    region: &region,
+                    region: &parsed_region,
                 }),
             )?;
             assert_eq!(identity.as_str(), valid);
             for hostile in [
                 format!(
                     "arn:{partition}:{arn_service}:{}:999999999999:{resource}",
-                    region.as_str()
+                    parsed_region.as_str()
                 ),
                 format!("arn:{partition}:{arn_service}:eu-west-1:123456789012:{resource}"),
                 format!(
                     "arn:foreign:{arn_service}:{}:123456789012:{resource}",
-                    region.as_str()
+                    parsed_region.as_str()
                 ),
                 "not-an-arn".to_owned(),
             ] {
-                let body = page(items, vec![json!({(field):hostile})], None, "nextToken");
-                let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
-                let selected = record::item_records(&response, plan.items())?;
-                let row = selected.first().ok_or("hostile row absent")?;
+                let next_body = page(items, vec![json!({(field):hostile})], None, "nextToken");
+                let resolved_response =
+                    crate::sdk_test_support::record_from_json(&fields, &next_body)?;
+                let resolved_selected = record::item_records(&resolved_response, plan.items())?;
+                let resolved_row = resolved_selected.first().ok_or("hostile row absent")?;
                 let error = record::resource_id(
-                    row,
+                    resolved_row,
                     plan.identity(),
                     Some(record::IdentityContext {
                         account: &account,
-                        region: &region,
+                        region: &parsed_region,
                     }),
                 )
                 .err()
@@ -114,20 +115,20 @@ async fn given_stream_key_summary_when_request_parent_is_forged_then_foreign_sco
             json!({"channels":[{"arn":channel}]}),
         )
         .await?;
-    let lease = scenario
+    let next_lease = scenario
         .store
         .claim(&scenario.sweep, 1001, 10000)
         .await?
         .ok_or("stream-key child absent")?;
-    assert_eq!(lease.scope().operation().as_str(), "ListStreamKeys");
-    let (request, _) = scenario.prepared_request(child, &lease).await?;
+    assert_eq!(next_lease.scope().operation().as_str(), "ListStreamKeys");
+    let (resolved_request, _) = scenario.prepared_request(child, &next_lease).await?;
     let fields = crate::sdk_test_support::production_fields()?;
     let body = json!({"streamKeys":[{
         "arn":"arn:aws:ivs:us-east-1:123456789012:stream-key/metadata",
         "channelArn":channel
     }]});
     let response = crate::sdk_test_support::record_from_json(&fields, &body)?;
-    let ancestry = DiscoveryContext::decode(lease.context())?;
+    let ancestry = DiscoveryContext::decode(next_lease.context())?;
     let context = Context::new(
         child,
         &scenario.sweep,
@@ -138,8 +139,8 @@ async fn given_stream_key_summary_when_request_parent_is_forged_then_foreign_sco
     let (observations, _) = project_children(
         &catalog,
         &context,
-        lease.scope(),
-        &request,
+        next_lease.scope(),
+        &resolved_request,
         &response,
         &ancestry,
     )?;
@@ -158,7 +159,7 @@ async fn given_stream_key_summary_when_request_parent_is_forged_then_foreign_sco
         &scenario.home,
         &rows,
         &observations,
-        &request,
+        &resolved_request,
         None,
     )?;
     assert_eq!(valid.len(), 1);
@@ -185,7 +186,7 @@ async fn given_stream_key_summary_when_request_parent_is_forged_then_foreign_sco
         inventory_core::record::Value::Int(7),
     ] {
         let forged = input::merge_input(
-            &request,
+            &resolved_request,
             &[input::InputField {
                 path: rule.source_path.clone(),
                 value: hostile,

@@ -152,6 +152,7 @@ pub const SHAPE_KINDS: [&str; 23] = [
     "operation",
     "resource",
 ];
+#[must_use]
 pub fn kind_code(name: &str) -> Option<usize> {
     SHAPE_KINDS.iter().position(|kind| *kind == name)
 }

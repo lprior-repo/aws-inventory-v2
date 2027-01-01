@@ -22,6 +22,7 @@ impl WriterHandle {
     pub fn uses_store(&self, store: &PgStore) -> bool {
         std::ptr::eq(self.store.as_ref(), store)
     }
+    #[must_use]
     pub fn statistics(&self) -> WriterStats {
         self.producer.statistics()
     }
@@ -203,6 +204,7 @@ impl WriterHandle {
             .await
     }
 
+    #[must_use]
     pub fn fleet_store<'a>(&'a self, lease: &FleetLease) -> BufferedFleetStore<'a> {
         BufferedFleetStore {
             inner: self.store.fleet_store(lease),

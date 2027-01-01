@@ -26,10 +26,10 @@ fn report_input_decision_rejects_each_stale_source_and_accepts_coherent_sources(
 fn pdf_escapes_pdf_literal_delimiters() {
     let lines = ["Quarter (final)\\analysis".to_owned()];
     let content = page_content(&lines);
-    let content = content.as_ref().ok();
+    let content_ref = content.as_ref().ok();
     let literal = b"(Quarter \\(final\\)\\\\analysis) Tj";
     assert!(
-        content
+        content_ref
             .as_deref()
             .is_some_and(|value| value.windows(literal.len()).any(|part| part == literal))
     );
@@ -70,6 +70,24 @@ fn ordinary_pdf_text_keeps_literals_distinct_from_generated_escapes()
     let pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
     let extracted = pdf_extract::extract_text_from_mem(&pdf)?;
     assert_eq!(extracted.matches(expected).count(), 3);
+    Ok(())
+}
+
+#[test]
+fn appendix_preserves_repeated_spaces_without_aliasing_literal_markers() -> Result<(), PdfError> {
+    let mut lines = Vec::new();
+    for input in ["a b", "a  b", r"a \u{0020}b", "é   b"] {
+        super::content::push_appendix_line(&mut lines, input)?;
+    }
+    assert_eq!(
+        lines,
+        [
+            "a b",
+            r"a \u{0020}b",
+            r"a \\u{0020}b",
+            r"\u{E9} \u{0020}\u{0020}b"
+        ]
+    );
     Ok(())
 }
 
@@ -128,9 +146,16 @@ fn pdf_pages_and_encoded_bytes_fail_closed_at_their_limits() {
         .map(|index| format!("line {index}"))
         .collect::<Vec<_>>();
     let pages = paginate(&lines).ok();
-    assert!(pages.as_ref().is_some_and(|pages| pages.len() == 2));
-    if let Some(pages) = pages {
-        assert_eq!(encode_document(&pages, 1024), Err(PdfError::TooManyBytes));
+    assert!(
+        pages
+            .as_ref()
+            .is_some_and(|item_pages| item_pages.len() == 2)
+    );
+    if let Some(present_pages) = pages {
+        assert_eq!(
+            encode_document(&present_pages, 1024),
+            Err(PdfError::TooManyBytes)
+        );
     }
     assert!(PdfLimits::new(MAX_PDF_BYTES + 1, 64, 128).is_err());
     assert_eq!(PdfLimits::new(1024, 64, 128).ok().map(|_| ()), Some(()));
@@ -152,8 +177,8 @@ fn publisher_rejects_clipped_writer_shaped_streams_without_publishing()
     assert!(!directory.path().join("too-many-lines.pdf").exists());
 
     let too_wide = ["W".repeat(60)];
-    let one_page = [too_wide.as_slice()];
-    let clipped_horizontal = encode_document(&one_page, MAX_PDF_BYTES)?;
+    let next_one_page = [too_wide.as_slice()];
+    let clipped_horizontal = encode_document(&next_one_page, MAX_PDF_BYTES)?;
     assert!(matches!(
         publish_pdf(directory.path(), "too-wide-line.pdf", &clipped_horizontal),
         Err(super::PdfPublicationError::Pdf(PdfError::InvalidDocument))
@@ -170,8 +195,8 @@ fn pdf_page_stream_is_one_based_searchable_pdf_with_balanced_text_operators() {
     ];
     let pages = [lines.as_slice()];
     let output = encode_document(&pages, MAX_PDF_BYTES);
-    let output = output.as_ref().ok();
-    assert!(output.is_some_and(|bytes| {
+    let output_ref = output.as_ref().ok();
+    assert!(output_ref.is_some_and(|bytes| {
         bytes.starts_with(b"%PDF-1.4")
             && bytes.ends_with(b"%%EOF\n")
             && bytes
@@ -195,7 +220,12 @@ fn wrapping_keeps_the_separator_before_a_word_wider_than_a_line() {
 
 #[test]
 fn wrapping_does_not_flush_a_whitespace_only_line_between_long_words() -> Result<(), PdfError> {
-    let input = format!("{} {} {}", "x".repeat(204), "x".repeat(101), "x".repeat(103));
+    let input = format!(
+        "{} {} {}",
+        "x".repeat(204),
+        "x".repeat(101),
+        "x".repeat(103)
+    );
     let mut lines = Vec::new();
     super::content::push_wrapped(&mut lines, &input)?;
     assert_eq!(lines.len(), 5);

@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, RuntimeCatalogCompileError, Service, Shape, Target, reachability, resources,
+};
 use serde::Deserialize;
 
 const VISIT_LIMIT: usize = 65_536;
@@ -154,12 +156,12 @@ fn schedule(
         next.push(Node::Enter(element, prefix.to_owned(), true, depth));
     }
     shape.members()?.try_for_each(|member| {
-        let member = member?;
-        if references.contains(member.target) {
+        let resolved_member = member?;
+        if references.contains(resolved_member.target) {
             budget.visit()?;
             next.push(Node::Enter(
-                member.target,
-                join(prefix, member.name()?),
+                resolved_member.target,
+                join(prefix, resolved_member.name()?),
                 container,
                 depth.saturating_add(1),
             ));
@@ -177,9 +179,9 @@ fn append(
 ) -> Result<(), RuntimeCatalogCompileError> {
     for template in templates {
         let mut declaration = template.at(prefix);
-        declaration.invalid =
-            cut.or(declaration.invalid).or(container
-                .then_some("reference path traverses a container (requires E2.2 extraction)"));
+        declaration.invalid = cut.or(declaration.invalid).or_else(|| {
+            container.then_some("reference path traverses a container (requires E2.2 extraction)")
+        });
         push(declarations, declaration)?;
     }
     Ok(())
@@ -233,8 +235,12 @@ pub(super) fn direct(
     let mut declarations = Vec::new();
     collect(shape, resources, &mut declarations)?;
     for member in shape.members()? {
-        let member = member?;
-        arn(member.arn_reference()?, member.name()?, &mut declarations)?;
+        let resolved_member = member?;
+        arn(
+            resolved_member.arn_reference()?,
+            resolved_member.name()?,
+            &mut declarations,
+        )?;
     }
     Ok(declarations)
 }
@@ -253,7 +259,7 @@ fn collect(
     let structure = shape.kind()? == "structure";
     let names = shape
         .members()?
-        .map(|member| member.and_then(|member| member.name()))
+        .map(|member| member.and_then(|item_member| item_member.name()))
         .collect::<Result<BTreeSet<_>, _>>()?;
     references.into_iter().try_for_each(|reference| {
         if !structure && !reference.ids.is_empty() {
@@ -281,13 +287,13 @@ fn collect(
             .values()
             .next()
             .map_or_else(|| root(""), Clone::clone);
-        let members = structure.then_some(members);
+        let inner_members = structure.then_some(members);
         push(
             declarations,
             Declaration {
                 resource: reference.resource,
                 path,
-                members,
+                members: inner_members,
                 invalid,
                 origin: Origin::Smithy,
             },
@@ -301,12 +307,15 @@ fn arn(
     path: &str,
     declarations: &mut Vec<Declaration>,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    let Some(payload) = payload else {
+    let Some(present_payload) = payload else {
         return Ok(());
     };
-    let payload: serde_json::Value =
-        serde_json::from_str(payload).map_err(|_| RuntimeCatalogCompileError::Capability)?;
-    if let Some(resource) = payload.get("resource").and_then(serde_json::Value::as_str) {
+    let inner_payload: serde_json::Value = serde_json::from_str(present_payload)
+        .map_err(|_| RuntimeCatalogCompileError::Capability)?;
+    if let Some(resource) = inner_payload
+        .get("resource")
+        .and_then(serde_json::Value::as_str)
+    {
         push(
             declarations,
             Declaration {

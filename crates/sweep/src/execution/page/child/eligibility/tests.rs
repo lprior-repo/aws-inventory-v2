@@ -98,20 +98,20 @@ fn given_cross_account_topic_subscription_when_selected_then_exact_arn_is_bound(
         )?,
         Some(Value::Text(text.to_owned()))
     );
-    for text in [
+    for current_text in [
         "arn:aws:sns:us-east-1::topic:id",
         "arn:aws:sns:us-east-1:99:topic:id",
     ] {
         assert!(
             value(
-                &row(text)?,
+                &row(current_text)?,
                 &[FieldId::new(1)?],
                 "sns",
                 ArnResourceKind::SnsSubscription,
                 (Some(&account()?), &Region::parse("us-east-1")?)
             )
             .is_err(),
-            "{text}"
+            "{current_text}"
         );
     }
     Ok(())

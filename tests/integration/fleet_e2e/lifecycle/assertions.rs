@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, ensure};
+use base16ct::lower::encode_string as hex;
 use inventory_core::record::{MapRef, ValueRef};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -8,6 +9,7 @@ use sha2::{Digest, Sha256};
 use crate::fleet_e2e::{FIRST, SECOND, catalog, fixture::number, peer, read, state::Session};
 
 pub(crate) type Checkpoint = (String, Option<Vec<u8>>, i64, i64, i64, i64);
+type CheckpointRow = (Vec<u8>, String, Option<Vec<u8>>, i64, i64, i64, i64);
 
 pub(crate) fn exact_resume(script: &peer::Script) -> Result<()> {
     let history = script.history()?;
@@ -30,7 +32,7 @@ pub(crate) fn exact_resume(script: &peer::Script) -> Result<()> {
 }
 
 pub(crate) async fn checkpoint(session: &Session) -> Result<Checkpoint> {
-    let rows: Vec<(Vec<u8>, String, Option<Vec<u8>>, i64, i64, i64, i64)> = sqlx::query_as(
+    let rows: Vec<CheckpointRow> = sqlx::query_as(
         "SELECT w.scope_key,s.sweep_id,w.token,w.state,w.generation,w.lease_until,s.completed FROM inventory.sweeps s JOIN inventory.work_queue w USING(sweep_id) WHERE s.account=$1 ORDER BY s.started_at DESC,s.sweep_id DESC",
     )
     .bind(FIRST)
@@ -350,15 +352,15 @@ async fn verify_account_ec2_records(
     let records = lines.iter().skip(1);
     let mut found = BTreeSet::new();
     for line in records {
-        if text(&line, "kind")? != catalog::KIND {
+        if text(line, "kind")? != catalog::KIND {
             continue;
         }
-        let id = text(&line, "id")?;
+        let id = text(line, "id")?;
         let stored = expected
             .iter()
             .find(|row| row.id == id)
             .context("account export missing EC2 identity")?;
-        let record = decode_hex(text(&line, "record_cbor_hex")?)?;
+        let record = decode_hex(text(line, "record_cbor_hex")?)?;
         verify_record(&record, account, id, image)?;
         ensure!(
             record == stored.record,
@@ -486,20 +488,20 @@ fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
         .with_context(|| format!("missing export field {field}"))
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 fn decode_hex(value: &str) -> Result<Vec<u8>> {
     ensure!(
         value.len() <= 65_536 && value.len().is_multiple_of(2),
         "export record hex bounds"
     );
-    value
-        .as_bytes()
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| Ok(u8::from_str_radix(std::str::from_utf8(pair)?, 16)?))
-        .collect()
+    base16ct::mixed::decode_vec(value).context("invalid export record hex")
+}
+
+#[test]
+fn export_hex_checks_encoding_and_record_bounds() -> Result<()> {
+    ensure!(decode_hex("00aAFF")? == [0, 170, 255]);
+    ensure!(decode_hex(&"ab".repeat(32_768))?.len() == 32_768);
+    for invalid in ["abc", "+1", "zz", "é", &"00".repeat(32_769)] {
+        ensure!(decode_hex(invalid).is_err());
+    }
+    Ok(())
 }

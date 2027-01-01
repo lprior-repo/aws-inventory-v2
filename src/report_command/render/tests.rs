@@ -201,12 +201,15 @@ fn json_is_written_only_within_the_decoders_budget() -> TestResult {
     decode(std::str::from_utf8(&bytes)?)?;
     let full = scopes(&vec![ScopeOutcome::Unobserved; 4_096])?;
     let report_full = report(&selected, &full, None, None)?;
-    let view = build_view(&report_full, source_link(report_full.identity))?;
+    let resolved_view = build_view(&report_full, source_link(report_full.identity))?;
     assert_eq!(
-        refused_reason(render_json(&view, &report_full)),
+        refused_reason(render_json(&resolved_view, &report_full)),
         Some(Reason::OutputTooLarge)
     );
-    assert!(matches!(render_csv(&view, &report_full), Ok(Ok(_))));
+    assert!(matches!(
+        render_csv(&resolved_view, &report_full),
+        Ok(Ok(_))
+    ));
     Ok(())
 }
 
@@ -352,9 +355,12 @@ fn csv_bundle_holds_every_file_in_order() -> TestResult {
         )
     );
     let without = report_of_nothing_optional(&selected, &scopes)?;
-    let files = render_csv(&view, &without)?.map_err(|refusal| refusal.to_string())?;
+    let owned_files = render_csv(&view, &without)?.map_err(|refusal| refusal.to_string())?;
     assert_eq!(
-        files.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+        owned_files
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
         [
             "report.csv",
             "inventory.csv",
@@ -425,13 +431,13 @@ fn pdf_has_its_appendix_and_refuses_where_json_still_fits() -> TestResult {
     }
     let all = selected(&keys, &[Disposition::Deployed]);
     let large = report(&all, &scopes, None, None)?;
-    let view = build_view(&large, link)?;
+    let resolved_view = build_view(&large, link)?;
     assert_eq!(
-        refused_reason(render_pdf(&view, &large)),
+        refused_reason(render_pdf(&resolved_view, &large)),
         Some(Reason::OutputTooLarge)
     );
-    assert!(matches!(render_json(&view, &large), Ok(Ok(_))));
-    assert!(matches!(render_csv(&view, &large), Ok(Ok(_))));
+    assert!(matches!(render_json(&resolved_view, &large), Ok(Ok(_))));
+    assert!(matches!(render_csv(&resolved_view, &large), Ok(Ok(_))));
     Ok(())
 }
 

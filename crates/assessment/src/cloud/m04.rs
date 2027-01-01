@@ -406,9 +406,9 @@ fn project_resource(
         }
         return;
     }
-    if let Some(application) = application {
+    if let Some(present_application) = application {
         groups
-            .entry((application.to_owned(), category_value))
+            .entry((present_application.to_owned(), category_value))
             .or_default()
             .push(resource);
     }
@@ -437,8 +437,8 @@ pub fn group_application_facets(
             &mut unmapped,
         );
     }
-    for resources in groups.values_mut() {
-        resources.sort_by(|left, right| {
+    for current_resources in groups.values_mut() {
+        current_resources.sort_by(|left, right| {
             left.key
                 .provider()
                 .cmp(&right.key.provider())
@@ -457,11 +457,13 @@ pub fn group_application_facets(
     Ok(ApplicationGroups {
         groups: groups
             .into_iter()
-            .map(|((application, category), resources)| ApplicationGroup {
-                application,
-                category,
-                resources,
-            })
+            .map(
+                |((application, category), item_resources)| ApplicationGroup {
+                    application,
+                    category,
+                    resources: item_resources,
+                },
+            )
             .collect(),
         unassigned,
         scopes: snapshot.scopes,
@@ -470,6 +472,7 @@ pub fn group_application_facets(
     })
 }
 
+#[must_use]
 pub fn aws_snapshot(
     observations: &[TagObservation],
     scopes: &BTreeMap<String, ScopeOutcome>,
@@ -626,36 +629,37 @@ pub fn group_aws_applications(
     group_application_facets(aws_snapshot(observations, scopes), application_tag_key)
 }
 
+#[must_use]
 pub fn tags_from_json(
     provider: CloudProvider,
     raw: Option<&Value>,
 ) -> (TagCoverage, Vec<NativeTag>, Vec<NativeField>) {
-    let Some(raw) = raw else {
+    let Some(present_raw) = raw else {
         return (TagCoverage::Unobserved, Vec::new(), Vec::new());
     };
     let prefix = match provider {
         CloudProvider::Aws | CloudProvider::Azure => "tags",
         CloudProvider::Gcp => "labels",
     };
-    let Some(values) = raw.as_object() else {
+    let Some(values) = present_raw.as_object() else {
         return (
             TagCoverage::Failed,
             Vec::new(),
             vec![NativeField {
                 provider,
                 key: prefix.to_owned(),
-                value: raw.clone(),
+                value: present_raw.clone(),
             }],
         );
     };
     let mut tags = Vec::new();
     let mut native_fields = Vec::new();
     for (key, value) in values {
-        if let Some(value) = value.as_str() {
+        if let Some(present_value) = value.as_str() {
             tags.push(NativeTag {
                 provider,
                 key: key.clone(),
-                value: value.to_owned(),
+                value: present_value.to_owned(),
             });
         } else {
             native_fields.push(NativeField {

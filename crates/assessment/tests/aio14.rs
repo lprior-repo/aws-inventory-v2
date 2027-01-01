@@ -163,7 +163,7 @@ fn dated_signals_retain_instant_kind_source_and_target() {
     {
         assert_eq!(*event_arn, HEALTH_ARN);
         assert_eq!(region.as_str(), "us-east-1");
-        assert!(matches!(resources, Some(resources) if resources.is_empty()));
+        assert!(matches!(resources, Some(present_resources) if present_resources.is_empty()));
     } else {
         panic!("health target variant");
     }
@@ -551,9 +551,9 @@ fn tied_health_pages_have_permutation_invariant_calendar_order() {
     let forward = [change(2), change(1)];
     let reverse = [forward[1].clone(), forward[0].clone()];
 
-    for (change, page_number) in forward.iter().zip([2, 1]) {
+    for (current_change, page_number) in forward.iter().zip([2, 1]) {
         assert_eq!(
-            change.delivery(),
+            current_change.delivery(),
             HealthEventDelivery {
                 status_code: Some(HealthStatusCode::Open),
                 page: Some(HealthEventPage::new(page_number, 2).expect("valid page")),
@@ -655,10 +655,10 @@ fn tied_health_delivery_keys_order_by_resource_account_kind_and_page_total() {
             panic!("target is not a health change");
         };
         assert_eq!(*event_arn, HEALTH_ARN);
-        let Some(resources) = *resources else {
+        let Some(present_resources) = *resources else {
             panic!("health resources retained in calendar");
         };
-        let Some(target) = resources.first() else {
+        let Some(target) = present_resources.first() else {
             panic!("health resource retained in calendar");
         };
         assert_eq!(target.account.as_str(), account);
@@ -1084,10 +1084,10 @@ fn eks_calendar_retains_both_published_support_dates_and_identity() {
     let standard_signal =
         EksLifecycleSignal::new(&standard_only, "eks:1.98").expect("valid EKS source");
     let standard_lifecycle = [LifecycleSignal::Eks(&standard_signal)];
-    let result = calendar(&[], &standard_lifecycle, &[], &[]);
-    assert_eq!(result.dated().len(), 1);
-    assert_eq!(result.dated()[0].source_id, "eks:1.98");
-    let [missing] = result.undated() else {
+    let next_result = calendar(&[], &standard_lifecycle, &[], &[]);
+    assert_eq!(next_result.dated().len(), 1);
+    assert_eq!(next_result.dated()[0].source_id, "eks:1.98");
+    let [missing] = next_result.undated() else {
         panic!("expected one unknown extended-support date");
     };
     assert_eq!(missing.source_id, "eks:1.98");
@@ -1100,13 +1100,13 @@ fn eks_calendar_retains_both_published_support_dates_and_identity() {
         CalendarTarget::EksVersion(standard_only.version())
     );
     assert_eq!(missing.cause, UndatedCause::UnknownDate);
-    assert!(result.rejected().is_empty());
+    assert!(next_result.rejected().is_empty());
     assert_eq!(
-        result.dated()[0].kind,
+        next_result.dated()[0].kind,
         CalendarSignalKind::EksLifecycle(MilestoneKind::StandardSupportEnd)
     );
     assert_eq!(
-        result.dated()[0].date,
+        next_result.dated()[0].date,
         parse_date("2031-04-05").expect("standard support date")
     );
     assert!(matches!(
@@ -1116,8 +1116,8 @@ fn eks_calendar_retains_both_published_support_dates_and_identity() {
     let oversized_source_id = "x".repeat(MAX_SOURCE_ID_BYTES + 1);
     let exact = EksLifecycleSignal::new(&milestone, &oversized_source_id[..MAX_SOURCE_ID_BYTES])
         .expect("EKS admits the last supported source byte");
-    let lifecycle = [LifecycleSignal::Eks(&exact)];
-    let projected = calendar(&[], &lifecycle, &[], &[]);
+    let next_lifecycle = [LifecycleSignal::Eks(&exact)];
+    let projected = calendar(&[], &next_lifecycle, &[], &[]);
     let [standard, extended] = projected.dated() else {
         panic!("both EKS milestones must retain the source");
     };

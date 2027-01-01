@@ -1,5 +1,5 @@
 use super::{
-    BuildError, Entry,
+    BuildError,
     encoding::{header_size, unsigned_size},
 };
 use crate::record::{Key, KeyRef, MAX_DEPTH, MAX_RECORD_BYTES};
@@ -43,24 +43,4 @@ pub(super) fn key_size_ref(key: Option<KeyRef<'_>>) -> Result<usize, BuildError>
         Some(KeyRef::Field(field)) => Ok(unsigned_size(field.value())),
         None => Ok(0),
     }
-}
-
-pub(super) fn key_size(key: Option<&Key>) -> Result<usize, BuildError> {
-    match key {
-        Some(Key::Name(name)) => name
-            .len()
-            .checked_add(header_size(name.len()))
-            .ok_or(BuildError::Limit("buffer")),
-        Some(Key::Field(field)) => Ok(unsigned_size(field.value())),
-        None => Ok(0),
-    }
-}
-
-pub(super) fn entry_buffer_size(entries: &[Entry]) -> Result<usize, BuildError> {
-    entries.iter().try_fold(0_usize, |sum, entry| {
-        let key = key_size(entry.key.as_ref())?;
-        sum.checked_add(entry.bytes.len())
-            .and_then(|length| length.checked_add(key))
-            .ok_or(BuildError::Limit("buffer"))
-    })
 }

@@ -145,11 +145,11 @@ fn rate_for_usage_type(
     usage_type: Option<&str>,
     region: &str,
 ) -> Option<MonthlyRateEvidence> {
-    let region = Region::parse(region).ok()?;
+    let parsed_region = Region::parse(region).ok()?;
     let mut offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
-        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": region.as_str(), "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
+        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": parsed_region.as_str(), "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
         "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
             "sku": "WEB-S05",
             "offerTermCode": "TERM",
@@ -166,22 +166,25 @@ fn rate_for_usage_type(
             }}
         }}}}
     });
-    if let Some(usage_type) = usage_type {
+    if let Some(present_usage_type) = usage_type {
         let products = offer.get_mut("products")?.as_object_mut()?;
         let product = products.get_mut("WEB-S05")?.as_object_mut()?;
         let attributes = product.get_mut("attributes")?.as_object_mut()?;
-        attributes.insert("usagetype".to_owned(), serde_json::json!(usage_type));
+        attributes.insert(
+            "usagetype".to_owned(),
+            serde_json::json!(present_usage_type),
+        );
     }
     let bytes = serde_json::to_vec(&offer).ok()?;
-    let index = ingest_offer_file(Partition::Aws, region.clone(), &bytes).ok()?;
+    let index = ingest_offer_file(Partition::Aws, parsed_region.clone(), &bytes).ok()?;
     let at = PriceInstant::parse("2025-06-01T00:00:00Z").ok()?;
     let resolved = resolve_rate(
         &index,
         RateQuery {
-            region: &region,
+            region: &parsed_region,
             sku: "WEB-S05",
             dimensions: &[
-                ("regionCode", region.as_str()),
+                ("regionCode", parsed_region.as_str()),
                 ("servicecode", "AmazonEC2"),
                 ("volumeApiName", "gp3"),
                 ("usagetype", usage_type?),
@@ -194,7 +197,7 @@ fn rate_for_usage_type(
         },
     )
     .ok()?;
-    MonthlyRateEvidence::from_resolved(resolved, &region, at, "WEB-S05", VolumeApiName::Gp3)
+    MonthlyRateEvidence::from_resolved(resolved, &parsed_region, at, "WEB-S05", VolumeApiName::Gp3)
 }
 
 fn evidence(
@@ -928,15 +931,15 @@ fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>>
 
     let mut wrong_meter = case.valid;
     wrong_meter.volume_api_name = Some(VolumeApiName::Gp2);
-    let assessed = one(&case, wrong_meter)?;
+    let resolved_assessed = one(&case, wrong_meter)?;
     ensure!(matches!(
-        assessed.outcome,
+        resolved_assessed.outcome,
         Outcome::Match {
             component: Component::Unpriced(Unpriced::MissingRate),
             ..
         }
     ));
-    assert_header_only(&publish(&assessed)?)?;
+    assert_header_only(&publish(&resolved_assessed)?)?;
     Ok(())
 }
 
@@ -1449,16 +1452,19 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
 
         for assessment in &assessments {
-            let csv = savings::project_assessment_csv(
+            let next_csv = savings::project_assessment_csv(
                 assessment,
                 &view,
                 &safe,
                 projection_context("USD", BillingPeriod::Monthly),
             )?;
             if assessment.check == STOPPED {
-                ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
+                ensure_eq!(next_csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
             } else {
-                ensure_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_unclaimed_row}"));
+                ensure_eq!(
+                    next_csv,
+                    format!("{SAVINGS_CSV_HEADER}{expected_unclaimed_row}")
+                );
             }
         }
     }
@@ -1547,16 +1553,16 @@ proptest! {
                 component: Component::Priced { monthly_micros: expected_micros },
             }
         };
-        let stopped = assessments
+        let next_stopped = assessments
             .iter()
             .find(|item| item.check == STOPPED)
             .ok_or_else(|| TestCaseError::fail("stopped assessment missing"))?;
-        let unclaimed = assessments
+        let next_unclaimed = assessments
             .iter()
             .find(|item| item.check == UNCLAIMED)
             .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
-        prop_assert_eq!(stopped.outcome, stopped_expected);
-        prop_assert_eq!(unclaimed.outcome, unclaimed_expected);
+        prop_assert_eq!(next_stopped.outcome, stopped_expected);
+        prop_assert_eq!(next_unclaimed.outcome, unclaimed_expected);
 
         let expected_micros_u64 = u64::try_from(expected_micros)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1608,18 +1614,18 @@ proptest! {
             prop_assert_eq!(output.as_str(), expected);
         }
         if observed_days >= 31 {
-            let unclaimed = assessments
+            let unclaimed_candidate = assessments
                 .iter()
                 .find(|assessment| assessment.check == UNCLAIMED)
                 .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
             let unclaimed_finding =
-                try_property_case!(finding_for(unclaimed, expected_micros_u64));
-            let unclaimed_key = unclaimed.resource.clone();
+                try_property_case!(finding_for(unclaimed_candidate, expected_micros_u64));
+            let unclaimed_key = unclaimed_candidate.resource.clone();
             let unclaimed_view =
-                try_property_case!(view_for(unclaimed, &unclaimed_finding, &unclaimed_key));
+                try_property_case!(view_for(unclaimed_candidate, &unclaimed_finding, &unclaimed_key));
             let unclaimed_safe = try_property_case!(safe_report(&unclaimed_view));
             let independent_csv = try_property_case!(savings::project_assessment_csv(
-                unclaimed,
+                unclaimed_candidate,
                 &unclaimed_view,
                 &unclaimed_safe,
                 projection_context("USD", BillingPeriod::Monthly),
@@ -1644,7 +1650,7 @@ fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<
         ])?;
         ensure_eq!(assessments.len(), 2, "one item per scoped resource and ID");
         let own = assessments.first().ok_or("own assessment missing")?;
-        let other = assessments.get(1).ok_or("other assessment missing")?;
+        let resolved_other = assessments.get(1).ok_or("other assessment missing")?;
         let expected_rule_id = match case.check {
             STOPPED => "ebs.stopped_instance_retention",
             UNCLAIMED => "ebs.unclaimed_kubernetes_disk",
@@ -1652,10 +1658,10 @@ fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<
         ensure_eq!(own.rule_id(), expected_rule_id);
         ensure_eq!(own.evidence, case.valid);
         assert_priced(own)?;
-        ensure!(matches!(other.outcome, Outcome::NotAssessed(_)));
-        ensure_eq!(other.remediation(), None);
+        ensure!(matches!(resolved_other.outcome, Outcome::NotAssessed(_)));
+        ensure_eq!(resolved_other.remediation(), None);
         ensure_eq!(publish(own)?, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
-        assert_header_only(&publish(other)?)?;
+        assert_header_only(&publish(resolved_other)?)?;
     }
     Ok(())
 }
@@ -2023,7 +2029,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
         ] {
             let mut unsupported = case.valid;
             unsupported.monthly_rate = match currency {
-                Some(currency) => Some(monthly_rate(currency)?),
+                Some(present_currency) => Some(monthly_rate(present_currency)?),
                 None => None,
             };
             let unpriced = one(&case, unsupported)?;

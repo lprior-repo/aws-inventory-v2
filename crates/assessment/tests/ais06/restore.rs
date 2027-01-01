@@ -51,18 +51,18 @@ fn restore_preserves_links_and_replaces_only_after_success() -> Result<(), Box<d
         assert_eq!(snapshot, &expected);
     }
     for invalid in &invalid_images {
-        let mut restored = AuthoritySlot::default();
-        restore_into(&valid, &mut restored)?;
-        assert_eq!(restored.as_ref(), Some(&expected));
+        let mut next_restored = AuthoritySlot::default();
+        restore_into(&valid, &mut next_restored)?;
+        assert_eq!(next_restored.as_ref(), Some(&expected));
         assert_eq!(
-            restore_into(invalid, &mut restored),
+            restore_into(invalid, &mut next_restored),
             Err(AuthorityCodecError::Invalid(
                 "parent link scope index out of range"
             ))
         );
-        assert_eq!(restored.as_ref(), Some(&expected));
-        restore_into(&valid, &mut restored)?;
-        assert_eq!(restored.as_ref(), Some(&expected));
+        assert_eq!(next_restored.as_ref(), Some(&expected));
+        restore_into(&valid, &mut next_restored)?;
+        assert_eq!(next_restored.as_ref(), Some(&expected));
     }
 
     restore_into(&recovery, &mut restored)?;
@@ -844,16 +844,16 @@ fn restore_accepts_unrelated_live_owner_and_rejects_false_edge_owners() -> Resul
         parent_scope: 2,
         child_scope: 1,
     });
-    let owner_scope = alternate_owner
+    let next_owner_scope = alternate_owner
         .scopes
         .get_mut(2)
         .ok_or("missing alternate owner scope")?;
-    owner_scope.sweeps = vec![
+    next_owner_scope.sweeps = vec![
         complete_sweep(2, "first-miss", vec!["p"]),
         complete_sweep(3, "child-drain", vec!["p"]),
         complete_sweep(4, "owner-later", vec!["p"]),
     ];
-    owner_scope.members.push(ScopeMember {
+    next_owner_scope.members.push(ScopeMember {
         child_scope: 1,
         member_id: "unrelated",
         activated_sweep: "owner-later",
@@ -982,8 +982,8 @@ fn duplicate_scope_resource_wire(
         .map_err(|_| "resource row locator encoding failed")?;
     let mut prefix = encoder.into_writer();
     let resource_offset = prefix.len();
-    let mut encoder = minicbor::Encoder::new(prefix);
-    encoder
+    let mut next_encoder = minicbor::Encoder::new(prefix);
+    next_encoder
         .u32(1)
         .map_err(|_| "resource row locator encoding failed")?
         .i64(1)
@@ -995,11 +995,11 @@ fn duplicate_scope_resource_wire(
         .u8(0)
         .map_err(|_| "resource row locator encoding failed")?;
     if has_parent_identity {
-        encoder
+        next_encoder
             .null()
             .map_err(|_| "resource row locator encoding failed")?;
     }
-    prefix = encoder.into_writer();
+    prefix = next_encoder.into_writer();
     let resource_index = wire_field_index(bytes, &prefix, resource_offset)?;
     let mut duplicate = bytes.to_vec();
     let resource = duplicate
@@ -1078,8 +1078,8 @@ fn native_identity_locator(
         .map_err(|_| "identity locator encoding failed")?;
     let mut locator = encoder.into_writer();
     let identity_offset = locator.len();
-    let mut encoder = minicbor::Encoder::new(locator);
-    encoder
+    let mut next_encoder = minicbor::Encoder::new(locator);
+    next_encoder
         .array(4)
         .map_err(|_| "identity locator encoding failed")?
         .str(identity.account)
@@ -1090,7 +1090,7 @@ fn native_identity_locator(
         .map_err(|_| "identity locator encoding failed")?
         .str(identity.id)
         .map_err(|_| "identity locator encoding failed")?;
-    locator = encoder.into_writer();
+    locator = next_encoder.into_writer();
     Ok((locator, identity_offset))
 }
 
@@ -1679,7 +1679,7 @@ fn permute_membership_sweeps<'a>(
             let source_index = source_parent
                 .sweeps
                 .iter()
-                .position(|source| source.sweep_id == sweep.sweep_id)
+                .position(|item_source| item_source.sweep_id == sweep.sweep_id)
                 .ok_or("permuted sweep missing from source")?;
             sweep.sequence = *sequences
                 .get(source_index)

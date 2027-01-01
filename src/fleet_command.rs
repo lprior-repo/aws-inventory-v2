@@ -57,10 +57,10 @@ pub(super) async fn run(command: FleetCommand) -> Result<ExitCode> {
                 anyhow::bail!("fleet daemon requires Unix and --features fleet")
             }
         }
-        command => {
+        matched_command => {
             #[cfg(unix)]
             {
-                control::run(command).await
+                control::run(matched_command).await
             }
             #[cfg(not(unix))]
             {

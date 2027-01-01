@@ -114,7 +114,9 @@ async fn complete(store: &PgStore, sweep: &SweepId, at: i64) -> TestResult {
 
 fn stalest_seed(last: Vec<Option<inventory_engine::inventory::LastSweep>>) -> Vec<Option<Millis>> {
     last.into_iter()
-        .map(|sweep| sweep.map(|sweep| Millis::new(u64::try_from(sweep.ended_at_ms).unwrap_or(0))))
+        .map(|sweep| {
+            sweep.map(|item_sweep| Millis::new(u64::try_from(item_sweep.ended_at_ms).unwrap_or(0)))
+        })
         .collect()
 }
 

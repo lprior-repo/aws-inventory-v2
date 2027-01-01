@@ -165,15 +165,19 @@ impl RateDate {
         inventory_verus,
         verus_spec(result => ensures result.year == year && result.month == month && result.day == day)
     )]
+    #[must_use]
     pub const fn new(year: u16, month: u8, day: u8) -> Self {
         Self { year, month, day }
     }
+    #[must_use]
     pub const fn year(self) -> u16 {
         self.year
     }
+    #[must_use]
     pub const fn month(self) -> u8 {
         self.month
     }
+    #[must_use]
     pub const fn day(self) -> u8 {
         self.day
     }
@@ -205,14 +209,15 @@ impl RegionBinding {
         {
             return None;
         }
-        let mut region = [0; 64];
-        region.get_mut(..bytes.len())?.copy_from_slice(bytes);
+        let mut next_region = [0; 64];
+        next_region.get_mut(..bytes.len())?.copy_from_slice(bytes);
         Some(Self {
-            bytes: region,
+            bytes: next_region,
             length: u8::try_from(bytes.len()).ok()?,
         })
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         self.bytes
             .get(..usize::from(self.length))
@@ -221,13 +226,13 @@ impl RegionBinding {
     }
 
     pub(crate) fn matches(&self, value: &str) -> bool {
-        let value = value.as_bytes();
+        let inner_value = value.as_bytes();
         let length = usize::from(self.length);
-        length == value.len()
+        length == inner_value.len()
             && self
                 .bytes
                 .get(..length)
-                .is_some_and(|region| region == value)
+                .is_some_and(|region| region == inner_value)
     }
 }
 
@@ -365,6 +370,7 @@ fn region_binding_eq(left: RegionBinding, right: RegionBinding) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left == right)))]
+#[must_use]
 pub fn configuration_eq(left: LoadBalancerConfiguration, right: LoadBalancerConfiguration) -> bool {
     let scheme_eq = matches!(
         (left.scheme, right.scheme),
@@ -403,7 +409,7 @@ fn interval_eq(left: Interval, right: Interval) -> bool {
 fn option_interval_eq(left: Option<Interval>, right: Option<Interval>) -> bool {
     match (left, right) {
         (None, None) => true,
-        (Some(left), Some(right)) => interval_eq(left, right),
+        (Some(present_left), Some(present_right)) => interval_eq(present_left, present_right),
         _ => false,
     }
 }
@@ -528,6 +534,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_dates_spec(*interval)))]
+#[must_use]
 pub fn interval_dates(interval: &Interval) -> Option<(RateDate, RateDate)> {
     if interval.start_ms < 0 || interval.end_ms <= interval.start_ms {
         return None;
@@ -735,11 +742,12 @@ pub fn subject_facts<S: Copy + Ord + PartialEq>(
 ) -> SubjectFacts {
     let pair = observation.signal.and_then(|signal| signal.duplicate_pair);
     SubjectFacts {
-        pair_ids_equal: pair
-            .is_some_and(|pair| pair.first_load_balancer == pair.second_load_balancer),
-        subject_in_pair: pair.is_some_and(|pair| {
-            observation.subject == pair.first_load_balancer
-                || observation.subject == pair.second_load_balancer
+        pair_ids_equal: pair.is_some_and(|item_pair| {
+            item_pair.first_load_balancer == item_pair.second_load_balancer
+        }),
+        subject_in_pair: pair.is_some_and(|item_pair| {
+            observation.subject == item_pair.first_load_balancer
+                || observation.subject == item_pair.second_load_balancer
         }),
         configurations_equal: match pair {
             Some(DuplicatePairEvidence {
@@ -817,6 +825,7 @@ impl CheckId {
         Self::DuplicateOverlappingLoadBalancer,
     ];
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnreferencedSharedListener => "balancing.unreferenced_shared_listener",
@@ -826,6 +835,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn policy(self) -> Policy {
         let [listener, duplicate] = POLICIES;
         match self {
@@ -846,6 +856,7 @@ impl CheckId {
         result.lookback_ms as int == policy_core_spec(self).lookback_ms as int,
         result.price_unit == policy_core_spec(self).price_unit,
     ))]
+    #[must_use]
     pub const fn core(self) -> PolicyCore {
         match self {
             Self::UnreferencedSharedListener => PolicyCore {
@@ -1351,9 +1362,9 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
     facts: SubjectFacts,
 ) -> bool {
     let result = match signal {
-        Some(signal) => {
+        Some(present_signal) => {
             let unit_matches = matches!(
-                (signal.unit, policy.unit),
+                (present_signal.unit, policy.unit),
                 (
                     SignalUnit::ListenerReferences,
                     SignalUnit::ListenerReferences
@@ -1363,7 +1374,7 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
                 )
             );
             let state_matches = matches!(
-                (signal.state, policy.state),
+                (present_signal.state, policy.state),
                 (SignalState::Shared, SignalState::Shared)
                     | (SignalState::Unshared, SignalState::Unshared)
                     | (SignalState::Overlapping, SignalState::Overlapping)
@@ -1371,8 +1382,8 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
             );
             let evidence_matches = match (
                 policy.unit,
-                signal.listener_references,
-                signal.duplicate_pair,
+                present_signal.listener_references,
+                present_signal.duplicate_pair,
             ) {
                 (SignalUnit::ListenerReferences, Some(references), None) => {
                     references.rule_count == Some(0)
@@ -1396,7 +1407,8 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
                 }
                 _ => false,
             };
-            let threshold_result = threshold_met(signal.count, policy.threshold, policy.at_least);
+            let threshold_result =
+                threshold_met(present_signal.count, policy.threshold, policy.at_least);
             #[cfg(inventory_verus)]
             proof! {
                 reveal(decision::threshold_met_spec);
@@ -1409,7 +1421,7 @@ fn eligible_signal_matches<S: Copy + Ord + PartialEq>(
             unit_matches
                 && state_matches
                 && evidence_matches
-                && !signal.active_counterexample
+                && !present_signal.active_counterexample
                 && threshold_result
         }
         None => false,
@@ -1761,8 +1773,8 @@ fn matched<S: Copy + PartialEq>(
         PriceSelection::Conflict => UnpricedReason::ConflictingPrice,
         PriceSelection::One(price) => {
             #[cfg(not(any(inventory_verus, flux)))]
-            let price = *price;
-            price_fault(&observation, &price, facts)
+            let inner_price = *price;
+            price_fault(&observation, &inner_price, facts)
         }
     };
     #[cfg(any(inventory_verus, flux))]
@@ -1812,13 +1824,13 @@ pub fn classify<S: Copy + Ord + PartialEq>(
     observation: Observation<S>,
     price: Option<Price<S>>,
 ) -> Classification<S> {
-    let price_subject = price.map(|price| price.subject);
+    let price_subject = price.map(|inner_price| inner_price.subject);
     let facts = subject_facts(&observation, price_subject);
     let selection = match price {
         #[cfg(any(inventory_verus, flux))]
         Some(price) => PriceSelection::One(price),
         #[cfg(not(any(inventory_verus, flux)))]
-        Some(price) => PriceSelection::One(Box::new(price)),
+        Some(present_price) => PriceSelection::One(Box::new(present_price)),
         None => PriceSelection::Missing,
     };
     classify_selection(observation, selection, facts)
@@ -1901,10 +1913,10 @@ fn same_pair_evidence<S: Copy + Ord + PartialEq>(
                 let Some(mut left_signal) = normalized_left.signal else {
                     return false;
                 };
-                let mut left_pair = left_pair;
-                left_pair.first_load_balancer = right_pair.first_load_balancer;
-                left_pair.second_load_balancer = right_pair.second_load_balancer;
-                left_signal.duplicate_pair = Some(left_pair);
+                let mut inner_left_pair = left_pair;
+                inner_left_pair.first_load_balancer = right_pair.first_load_balancer;
+                inner_left_pair.second_load_balancer = right_pair.second_load_balancer;
+                left_signal.duplicate_pair = Some(inner_left_pair);
                 normalized_left.subject = normalized_right.subject;
                 normalized_left.signal = Some(left_signal);
                 normalized_left == normalized_right
@@ -1932,9 +1944,9 @@ fn same_key<S: Copy + Ord + PartialEq>(left: &Observation<S>, right: &Observatio
                 .as_ref()
                 .and_then(|signal| signal.duplicate_pair),
         ) {
-            (Some(left), Some(right)) => {
-                left.first_load_balancer == right.first_load_balancer
-                    && left.second_load_balancer == right.second_load_balancer
+            (Some(present_left), Some(present_right)) => {
+                present_left.first_load_balancer == present_right.first_load_balancer
+                    && present_left.second_load_balancer == present_right.second_load_balancer
             }
             _ => left.subject == right.subject,
         };

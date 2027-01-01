@@ -22,12 +22,15 @@ impl FieldRef {
         relation: impl Into<String>,
         column: impl Into<String>,
     ) -> Result<Self, MappingError> {
-        let relation = relation.into();
-        let column = column.into();
-        if !valid_identifier(&relation) || !valid_identifier(&column) {
+        let inner_relation = relation.into();
+        let inner_column = column.into();
+        if !valid_identifier(&inner_relation) || !valid_identifier(&inner_column) {
             return Err(MappingError::InvalidIdentifier);
         }
-        Ok(Self { relation, column })
+        Ok(Self {
+            relation: inner_relation,
+            column: inner_column,
+        })
     }
 }
 
@@ -49,10 +52,10 @@ impl RdsMapping {
         kind_value: impl Into<String>,
         resource_key: FieldRef,
     ) -> Result<Self, MappingError> {
-        let kind_value = kind_value.into();
-        if kind_value.is_empty()
-            || kind_value.len() > 64
-            || !kind_value.bytes().all(|byte| {
+        let inner_kind_value = kind_value.into();
+        if inner_kind_value.is_empty()
+            || inner_kind_value.len() > 64
+            || !inner_kind_value.bytes().all(|byte| {
                 byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':' | b'-' | b'.')
             })
         {
@@ -60,7 +63,7 @@ impl RdsMapping {
         }
         Ok(Self {
             kind,
-            kind_value,
+            kind_value: inner_kind_value,
             resource_key,
         })
     }
@@ -168,6 +171,7 @@ impl CurrencyCode {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == 1,))]
     #[cfg_attr(flux, flux::sig(fn(self: CurrencyCode) -> u8[1]))]
+    #[must_use]
     pub const fn code(self) -> u8 {
         1
     }
@@ -175,11 +179,13 @@ impl CurrencyCode {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result,))]
     #[cfg_attr(flux, flux::sig(fn(self: CurrencyCode) -> bool[true]))]
+    #[must_use]
     pub const fn is_usd(self) -> bool {
         true
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn as_bytes(self) -> [u8; 3] {
         *b"USD"
     }
@@ -235,7 +241,7 @@ fn parse_digits(bytes: &[u8]) -> Result<u32, PeriodError> {
             .ok_or(PeriodError::Invalid)?;
         value
             .checked_mul(10)
-            .and_then(|value| value.checked_add(digit))
+            .and_then(|item_value| item_value.checked_add(digit))
             .ok_or(PeriodError::Invalid)
     })
 }
@@ -255,18 +261,21 @@ pub struct QuestionContext {
 }
 
 impl QuestionContext {
+    #[must_use]
     pub const fn new(currency: Option<CurrencyCode>, period: Option<BillingPeriod>) -> Self {
         Self { currency, period }
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency,))]
+    #[must_use]
     pub const fn currency(self) -> Option<CurrencyCode> {
         self.currency
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period,))]
+    #[must_use]
     pub const fn period(self) -> Option<BillingPeriod> {
         self.period
     }
@@ -293,17 +302,20 @@ impl MoneyThreshold {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_minor,))]
     #[cfg_attr(flux, flux::sig(fn(self: MoneyThreshold) -> i64[ self.amount_minor ]))]
+    #[must_use]
     pub const fn amount_minor(self) -> i64 {
         self.amount_minor
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency,))]
+    #[must_use]
     pub const fn currency(self) -> CurrencyCode {
         self.currency
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (self.currency.code() == 1),))]
     #[cfg_attr(flux, flux::sig(fn(self: MoneyThreshold) -> bool[self.currency.code() == 1]))]
+    #[must_use]
     pub const fn is_usd(self) -> bool {
         self.currency.code() == 1
     }
@@ -403,21 +415,25 @@ record! {
 impl VisiblePlan {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.operation,))]
+    #[must_use]
     pub const fn operation(&self) -> Operation {
         self.operation
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
+    #[must_use]
     pub const fn threshold(&self) -> MoneyThreshold {
         self.threshold
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period,))]
+    #[must_use]
     pub const fn period(&self) -> BillingPeriod {
         self.period
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.billing,))]
+    #[must_use]
     pub fn billing(&self) -> &BillingConstraint {
         &self.billing
     }
@@ -428,6 +444,7 @@ impl VisiblePlan {
             (BillingConstraint::Unknown(_), None) => true,
             _ => false,
         },))]
+    #[must_use]
     pub fn amount_predicate(&self) -> Option<&AmountPredicate> {
         match &self.billing {
             BillingConstraint::Filter(billing) => Some(billing.amount()),
@@ -440,16 +457,19 @@ impl VisiblePlan {
 impl AmountPredicate {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.field,))]
+    #[must_use]
     pub fn field(&self) -> &FieldRef {
         &self.field
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.comparison,))]
+    #[must_use]
     pub const fn comparison(&self) -> ComparisonOperator {
         self.comparison
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
+    #[must_use]
     pub const fn threshold(&self) -> MoneyThreshold {
         self.threshold
     }
@@ -560,6 +580,7 @@ pub enum MappingError {
         PlanOutcome::Unsupported(UnsupportedReason::UnrecognizedIntent) => parse_intent(question) == IntentClass::Unsupported,
     },
 ))]
+#[must_use]
 pub fn plan_question(
     question: &str,
     context: &QuestionContext,
@@ -739,15 +760,15 @@ fn build_billing_constraint(
     threshold: MoneyThreshold,
 ) -> BillingConstraint {
     match source {
-        Some(source) => BillingConstraint::Filter(Box::new(BillingPredicate {
-            resource_key: source.resource_key.clone(),
+        Some(present_source) => BillingConstraint::Filter(Box::new(BillingPredicate {
+            resource_key: present_source.resource_key.clone(),
             amount: AmountPredicate {
-                field: source.amount_minor.clone(),
+                field: present_source.amount_minor.clone(),
                 comparison: ComparisonOperator::GreaterThan,
                 threshold,
             },
-            currency: source.currency.clone(),
-            period: source.period.clone(),
+            currency: present_source.currency.clone(),
+            period: present_source.period.clone(),
         })),
         None => BillingConstraint::Unknown(BillingUnknownReason::SourceUnavailable),
     }
@@ -755,9 +776,13 @@ fn build_billing_constraint(
 
 fn parse_intent(question: &str) -> IntentClass {
     let bounded = question.len() <= MAX_QUESTION_BYTES;
-    let question = question.trim();
-    let allowlisted = question.eq_ignore_ascii_case("unowned RDS above 500 monthly");
-    decision::classify_intent(bounded, allowlisted, ambiguous_period_phrase(question))
+    let trimmed_question = question.trim();
+    let allowlisted = trimmed_question.eq_ignore_ascii_case("unowned RDS above 500 monthly");
+    decision::classify_intent(
+        bounded,
+        allowlisted,
+        ambiguous_period_phrase(trimmed_question),
+    )
 }
 
 fn split_period_clause(question: &str) -> Option<(&str, &str)> {
@@ -789,15 +814,15 @@ fn ambiguous_period_phrase(question: &str) -> bool {
     if !intent.eq_ignore_ascii_case("unowned RDS above 500 monthly") {
         return false;
     }
-    let period = period.trim().trim_end_matches(['.', '!', '?']);
-    if is_month_name(period)
+    let trimmed_period = period.trim().trim_end_matches(['.', '!', '?']);
+    if is_month_name(trimmed_period)
         || ["last month", "this month", "next month"]
             .iter()
-            .any(|phrase| period.eq_ignore_ascii_case(phrase))
+            .any(|phrase| trimmed_period.eq_ignore_ascii_case(phrase))
     {
         return true;
     }
-    is_month_disjunction(period)
+    is_month_disjunction(trimmed_period)
 }
 
 fn is_month_disjunction(period: &str) -> bool {

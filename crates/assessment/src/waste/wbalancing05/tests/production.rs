@@ -132,20 +132,23 @@ fn production_report_keeps_the_listener_unpriced_and_prices_only_the_lb_componen
         .iter()
         .find(|item| item.id() == Listener)
         .required();
-    let Item::Assessed(listener_assessment) = listener_item else {
+    let Item::Assessed(assessed_listener_assessment) = listener_item else {
         fixture_failure("complete listener evidence must remain an assessed unpriced match");
     };
-    assert_eq!(listener_assessment.pricing, U::NoAvoidableCharge);
+    assert_eq!(assessed_listener_assessment.pricing, U::NoAvoidableCharge);
 
     let duplicate_item = report
         .items
         .iter()
         .find(|item| item.id() == Duplicate)
         .required();
-    let Item::Assessed(duplicate_assessment) = duplicate_item else {
+    let Item::Assessed(assessed_duplicate_assessment) = duplicate_item else {
         fixture_failure("duplicate footprint must remain an assessed result");
     };
-    assert_eq!(duplicate_assessment.pricing, U::MissingQuantityEvidence);
+    assert_eq!(
+        assessed_duplicate_assessment.pricing,
+        U::MissingQuantityEvidence
+    );
 }
 
 #[test]
@@ -208,10 +211,10 @@ fn real_consumer_rejects_forged_rate_then_preserves_unpriced_policy_outcome() {
 
     let recovered = assess_batch(&[evidence], &[valid]).required();
     assert_eq!(recovered, accepted);
-    let Item::Assessed(assessment) = &recovered.items.get(0).required() else {
+    let Item::Assessed(assessed_assessment) = &recovered.items.get(0).required() else {
         fixture_failure("recovered duplicate evidence remains assessed");
     };
-    assert_eq!(assessment.pricing, U::MissingQuantityEvidence);
+    assert_eq!(assessed_assessment.pricing, U::MissingQuantityEvidence);
     assert_eq!(recovered.items.len(), 1);
 }
 
@@ -242,17 +245,17 @@ fn stale_unverified_and_wrong_product_rates_are_typed_and_unpublishable() {
 
     let mut wrong_product = valid;
     wrong_product.rate_provenance.as_mut().required().product = PriceUnit::Other;
-    let Classification::Match(assessment) = classify(evidence, Some(wrong_product)) else {
+    let Classification::Match(match_assessment) = classify(evidence, Some(wrong_product)) else {
         fixture_failure("wrong product should match as unpriced");
     };
-    assert_eq!(assessment.pricing, U::ProductMismatch);
+    assert_eq!(match_assessment.pricing, U::ProductMismatch);
 
     let mut wrong_currency = valid;
     wrong_currency.rate_provenance.as_mut().required().currency = *b"EUR";
-    let Classification::Match(assessment) = classify(evidence, Some(wrong_currency)) else {
+    let Classification::Match(currency_verdict) = classify(evidence, Some(wrong_currency)) else {
         fixture_failure("wrong currency should match as unpriced");
     };
-    assert_eq!(assessment.pricing, U::CurrencyMismatch);
+    assert_eq!(currency_verdict.pricing, U::CurrencyMismatch);
 
     assert_eq!(
         adapt_with(
@@ -406,18 +409,18 @@ fn interval_dates_are_derived_and_full_coverage_is_required() {
         date: RateDate::new(2026, 12, 19),
         ..INTERVAL
     });
-    let pair = *pair;
-    evidence.signal.as_mut().required().duplicate_pair = Some(pair);
+    let inner_pair = *pair;
+    evidence.signal.as_mut().required().duplicate_pair = Some(inner_pair);
     let mut mislabeled = evidence;
     mislabeled.interval.as_mut().required().date = RateDate::new(2026, 12, 20);
-    let pair = mislabeled
+    let next_pair = mislabeled
         .signal
         .as_mut()
         .required()
         .duplicate_pair
         .as_mut()
         .required();
-    pair.configuration_window = mislabeled.interval;
+    next_pair.configuration_window = mislabeled.interval;
     let mut mislabeled_price = price(Duplicate, 7);
     mislabeled_price.interval = mislabeled.interval.required();
     mislabeled_price

@@ -209,13 +209,13 @@ pub fn resolve_rate<'a>(
         }
         position = position.saturating_add(1);
     }
-    let Some(position) = selected else {
+    let Some(present_position) = selected else {
         return Err(RateResolveError::Unpriced);
     };
-    let Some(rate) = rates.get(position) else {
+    let Some(rate) = rates.get(present_position) else {
         return Err(RateResolveError::Unpriced);
     };
-    let Some(metadata) = offer.rate_metadata(position) else {
+    let Some(metadata) = offer.rate_metadata(present_position) else {
         return Err(RateResolveError::Unpriced);
     };
     Ok(ResolvedRate {
@@ -260,21 +260,21 @@ fn rate_matches(rate: &IndexedRate, query: RateQuery<'_>) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 fn tier_range_contains(begin: &str, end: &str, tier: u64) -> bool {
-    let Ok(begin) = super::p01::DecimalScaled::parse(begin) else {
+    let Ok(parsed_begin) = super::p01::DecimalScaled::parse(begin) else {
         return false;
     };
-    let begin = begin.scaled_units();
-    let Some(tier) = i128::from(tier).checked_mul(10_000_000_000) else {
+    let inner_begin = parsed_begin.scaled_units();
+    let Some(converted_tier) = i128::from(tier).checked_mul(10_000_000_000) else {
         return false;
     };
     if end == "Inf" {
-        return tier >= begin;
+        return converted_tier >= inner_begin;
     }
-    let Ok(end) = super::p01::DecimalScaled::parse(end) else {
+    let Ok(parsed_end) = super::p01::DecimalScaled::parse(end) else {
         return false;
     };
-    let end = end.scaled_units();
-    tier >= begin && tier < end
+    let inner_end = parsed_end.scaled_units();
+    converted_tier >= inner_begin && converted_tier < inner_end
 }
 
 #[cfg_attr(flux, flux::sig(fn(already_selected: bool, candidate_matches: bool) -> bool[already_selected && candidate_matches]))]

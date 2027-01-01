@@ -127,9 +127,9 @@ pub(super) fn append<'a>(
             KMS_KEY => (&mut keys, kms_key(key, fields)),
             _ => continue,
         };
-        if let Some(name) = name {
+        if let Some(present_name) = name {
             index
-                .entry((account, region, name))
+                .entry((account, region, present_name))
                 .and_modify(|k| *k = None)
                 .or_insert(Some(key));
         }

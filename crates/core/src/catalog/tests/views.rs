@@ -30,14 +30,17 @@ fn shape_lookup_retains_kind_name_and_missing_index() -> TestResult {
     let service = Catalog::borrow(&bytes)?
         .service("Example")?
         .ok_or("service")?;
-    let shapes = service.shapes()?.collect::<Result<Vec<_>, _>>()?;
-    shapes.iter().enumerate().try_for_each(|(index, shape)| {
-        let found = service.shape(index)?.ok_or("missing indexed shape")?;
-        if found.name()? != shape.name()? || found.kind()? != shape.kind()? {
-            return Err("indexed shape differs from iterator item".into());
-        }
-        Ok::<(), Box<dyn std::error::Error>>(())
-    })?;
+    let collected_shapes = service.shapes()?.collect::<Result<Vec<_>, _>>()?;
+    collected_shapes
+        .iter()
+        .enumerate()
+        .try_for_each(|(index, shape)| {
+            let found = service.shape(index)?.ok_or("missing indexed shape")?;
+            if found.name()? != shape.name()? || found.kind()? != shape.kind()? {
+                return Err("indexed shape differs from iterator item".into());
+            }
+            Ok::<(), Box<dyn std::error::Error>>(())
+        })?;
     assert!(service.shape(usize::MAX)?.is_none());
     assert_eq!(service.shape(2)?.map(|s| s.name()).transpose()?, None);
     Ok(())
@@ -98,20 +101,20 @@ fn member_reads_present_null_default_and_client_optional() -> TestResult {
         (CatalogKey::Resources, Value::List(vec![])),
     ])?;
     let record = root(service, CATALOG_VERSION)?;
-    let service = Catalog::borrow(&record)?
+    let resolved_service = Catalog::borrow(&record)?
         .service("Example")?
         .ok_or("service")?;
-    let member = service
+    let next_member = resolved_service
         .shape(0)?
         .ok_or("shape")?
         .members()?
         .next()
         .ok_or("member")??;
     assert!(matches!(
-        member.default_value()?,
+        next_member.default_value()?,
         Some(crate::record::ValueRef::Null)
     ));
-    assert!(member.client_optional()?);
+    assert!(next_member.client_optional()?);
     Ok(())
 }
 #[test]
@@ -198,20 +201,20 @@ fn no_error_wrapping_validates_every_protocol_item_after_a_match() -> TestResult
         Err(CatalogError::Reference)
     ));
 
-    let bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
+    let next_bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
         "aws.protocols#restJson1".into(),
     )]))?;
-    let service = Catalog::borrow(&bytes)?
+    let resolved_service = Catalog::borrow(&next_bytes)?
         .service("Example")?
         .ok_or("service")?;
-    assert!(service.no_error_wrapping("aws.protocols#restJson1")?);
+    assert!(resolved_service.no_error_wrapping("aws.protocols#restJson1")?);
 
-    let bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
+    let pending_bytes = service_with_no_error_wrapping(Value::List(vec![Value::Text(
         "aws.protocols#restJson1".into(),
     )]))?;
-    let service = Catalog::borrow(&bytes)?
+    let service_ref = Catalog::borrow(&pending_bytes)?
         .service("Example")?
         .ok_or("service")?;
-    assert!(!service.no_error_wrapping("aws.protocols#restJson2")?);
+    assert!(!service_ref.no_error_wrapping("aws.protocols#restJson2")?);
     Ok(())
 }

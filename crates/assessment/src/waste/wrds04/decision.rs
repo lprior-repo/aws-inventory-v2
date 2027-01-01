@@ -56,6 +56,7 @@ pub struct SavingsRate {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl SavingsRate {
+    #[must_use]
     pub const fn unbound(usd_micros_per_unit: Option<i128>) -> Self {
         Self {
             usd_micros_per_unit,
@@ -100,6 +101,7 @@ pub enum Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl PolicySlot {
+    #[must_use]
     pub const fn check(self) -> CheckId {
         match self {
             Self::ServerlessMinimum => CheckId::OversizedServerlessMinimum,
@@ -107,6 +109,7 @@ impl PolicySlot {
         }
     }
 
+    #[must_use]
     pub const fn threshold(self) -> i128 {
         match self {
             Self::ServerlessMinimum => {
@@ -116,6 +119,7 @@ impl PolicySlot {
         }
     }
 
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ServerlessMinimum => "rds.oversized_serverless_minimum",
@@ -123,6 +127,7 @@ impl PolicySlot {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(self) -> &'static [u8] {
         match self {
             Self::ServerlessMinimum => b"rds.oversized_serverless_minimum",
@@ -133,6 +138,7 @@ impl PolicySlot {
 
 #[cfg(not(inventory_verus))]
 impl PolicySlot {
+    #[must_use]
     pub const fn policy_rule(self) -> &'static PolicyRule {
         match self {
             Self::ServerlessMinimum => &SERVERLESS_POLICY_RULE,
@@ -143,18 +149,21 @@ impl PolicySlot {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn slot(self) -> PolicySlot {
         match self {
             Self::OversizedServerlessMinimum => PolicySlot::ServerlessMinimum,
             Self::ProvisionedIopsHeadroom => PolicySlot::ProvisionedIops,
         }
     }
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             Self::OversizedServerlessMinimum => "rds.oversized_serverless_minimum",
             Self::ProvisionedIopsHeadroom => "rds.provisioned_iops_headroom",
         }
     }
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             Self::OversizedServerlessMinimum => b"rds.oversized_serverless_minimum",
@@ -564,6 +573,7 @@ pub fn checked_savings(units: i128, rate: i128) -> Option<i128> {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rate, threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     e: WorkloadEvidence,

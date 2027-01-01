@@ -150,12 +150,12 @@ async fn given_two_branches_when_pages_restart_then_each_keeps_its_context_curso
             assert!(!store.commit_page(checkpoint).await?.repeated_token);
         }
         store.close().await;
-        let store =
+        let next_store =
             crate::work_scope_routing::catalog_store::open_store(url, PgWriteConfig::default())
                 .await?;
         let mut branches = BTreeSet::new();
         for _ in 0..2 {
-            let lease = store
+            let lease = next_store
                 .claim(&sweep, 1000, 100)
                 .await?
                 .ok_or("resumed branch absent")?;
@@ -172,7 +172,7 @@ async fn given_two_branches_when_pages_restart_then_each_keeps_its_context_curso
             assert_eq!(DiscoveryContext::decode(lease.context())?, *expected);
             assert_eq!(lease.scope().context(), Some(expected.discriminator()?));
             assert_eq!(lease.token(), Some(branch.as_bytes()));
-            store
+            next_store
                 .commit_page(page(lease, Vec::new(), true, None, 1001))
                 .await?;
             branches.insert(branch);
@@ -181,10 +181,10 @@ async fn given_two_branches_when_pages_restart_then_each_keeps_its_context_curso
             branches,
             BTreeSet::from(["ACCOUNT".to_owned(), "RESOURCE".to_owned()])
         );
-        let summary = store.sweep_summary(&sweep).await?;
+        let summary = next_store.sweep_summary(&sweep).await?;
         assert_eq!(summary.complete_scopes, 2);
         assert_eq!(summary.partial_scopes, 0);
-        store.close().await;
+        next_store.close().await;
         Ok(())
     })
     .await
@@ -197,10 +197,10 @@ async fn complete_branch(
     rows: Vec<Observation>,
     at: i64,
 ) -> TestResult {
-    let sweep = SweepId::new(sweep.to_owned())?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
     let selected_scope = scope()?.with_branch(branch.to_owned())?;
-    let root = WorkSpec::new(sweep.clone(), selected_scope, None, Vec::new())?;
-    let roots = if sweep.as_str().starts_with("initial-") {
+    let root = WorkSpec::new(owned_sweep.clone(), selected_scope, None, Vec::new())?;
+    let roots = if owned_sweep.as_str().starts_with("initial-") {
         let other_branch = if branch == "ACCOUNT" {
             "RESOURCE"
         } else {
@@ -209,7 +209,7 @@ async fn complete_branch(
         vec![
             root.clone(),
             WorkSpec::new(
-                sweep.clone(),
+                owned_sweep.clone(),
                 scope()?.with_branch(other_branch.to_owned())?,
                 None,
                 Vec::new(),
@@ -221,7 +221,7 @@ async fn complete_branch(
     pages::create_planned_manifest(store, &roots).await?;
     store.seed_works(&[root]).await?;
     let lease = store
-        .claim(&sweep, at, 100)
+        .claim(&owned_sweep, at, 100)
         .await?
         .ok_or("branch scope absent")?;
     store
@@ -323,12 +323,12 @@ async fn complete_context(
     rows: Vec<Observation>,
     at: i64,
 ) -> TestResult {
-    let sweep = SweepId::new(sweep.to_owned())?;
-    let root = scoped_work(&sweep, "RESOURCE", ancestry)?;
+    let owned_sweep = SweepId::new(sweep.to_owned())?;
+    let root = scoped_work(&owned_sweep, "RESOURCE", ancestry)?;
     pages::create_planned_manifest(store, std::slice::from_ref(&root)).await?;
     store.seed_works(&[root]).await?;
     let lease = store
-        .claim(&sweep, at, 100)
+        .claim(&owned_sweep, at, 100)
         .await?
         .ok_or("contextual detail scope absent")?;
     store
@@ -362,22 +362,36 @@ async fn given_reordered_parent_context_when_detail_is_missing_twice_then_volati
         )
         .await?;
         store.close().await;
-        let store =
+        let next_store =
             crate::work_scope_routing::catalog_store::open_store(url, PgWriteConfig::default())
                 .await?;
-        complete_context(&store, "detail-missing-once", &reordered, Vec::new(), 300).await?;
+        complete_context(
+            &next_store,
+            "detail-missing-once",
+            &reordered,
+            Vec::new(),
+            300,
+        )
+        .await?;
         assert!(
-            projection_reads::projection_resource(&store, &resource("detail")?)
+            projection_reads::projection_resource(&next_store, &resource("detail")?)
                 .await?
                 .is_some()
         );
-        complete_context(&store, "detail-missing-twice", &reordered, Vec::new(), 400).await?;
+        complete_context(
+            &next_store,
+            "detail-missing-twice",
+            &reordered,
+            Vec::new(),
+            400,
+        )
+        .await?;
         assert!(
-            projection_reads::projection_resource(&store, &resource("detail")?)
+            projection_reads::projection_resource(&next_store, &resource("detail")?)
                 .await?
                 .is_none()
         );
-        store.close().await;
+        next_store.close().await;
         Ok(())
     })
     .await

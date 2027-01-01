@@ -341,8 +341,8 @@ fn cutover_index() -> (PriceIndex, Vec<u8>) {
     let dimension_key = format!("{term_key}.SharedRate");
     source["terms"]["OnDemand"][SKU][&term_key]["priceDimensions"][&dimension_key]["appliesTo"] =
         json!(["Windows"]);
-    let source = serde_json::to_vec(&source).expect("fixture offer serializes");
-    index_from_source(source)
+    let inner_source = serde_json::to_vec(&source).expect("fixture offer serializes");
+    index_from_source(inner_source)
 }
 
 #[test]

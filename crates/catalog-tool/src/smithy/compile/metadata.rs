@@ -259,8 +259,8 @@ fn optional_text_member(
     key: CatalogKey,
     out: &mut Vec<(CatalogKey, Value)>,
 ) -> Result<(), CompileError> {
-    if let Some(value) = value.get(field) {
-        push_text(out, key, as_text(value, name)?);
+    if let Some(present_value) = value.get(field) {
+        push_text(out, key, as_text(present_value, name)?);
     }
     Ok(())
 }

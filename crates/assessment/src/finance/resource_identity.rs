@@ -27,18 +27,22 @@ const MAX_REGION_BYTES: usize = 64;
 pub struct CurResourceKey(decision::KeyFields<AccountId, Region, ServiceId, ResourceId>);
 
 impl CurResourceKey {
+    #[must_use]
     pub fn account(&self) -> &AccountId {
         &self.0.account
     }
 
+    #[must_use]
     pub fn region(&self) -> &Region {
         &self.0.region
     }
 
+    #[must_use]
     pub fn service(&self) -> &ServiceId {
         &self.0.service
     }
 
+    #[must_use]
     pub fn resource_id(&self) -> &ResourceId {
         &self.0.resource_id
     }
@@ -55,6 +59,7 @@ pub(crate) fn canonical_cur_service_aliases(service: &str) -> Option<&'static [&
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[must_use]
 pub fn normalize_cur_resource_identity(
     account: &str,
     region: &str,
@@ -378,6 +383,7 @@ where
     line.usage_account().is_none()
         ==> result == CurResourceIdentity::Unmatched(UnmatchedReason::MissingAccount),
 ))]
+#[must_use]
 pub fn normalize_cur_line(line: &CurLine<'_>) -> CurResourceIdentity {
     let Some(account) = line.usage_account() else {
         return CurResourceIdentity::Unmatched(UnmatchedReason::MissingAccount);

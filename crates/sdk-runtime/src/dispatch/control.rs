@@ -252,11 +252,13 @@ impl Control {
         self.rate = rate.clamp(MIN_RATE.min(self.rate), MAX_RATE);
     }
 
-    fn saturated(&mut self, delta: Option<TcpCounters>) -> bool {
-        let Some(delta) = delta else {
+    fn saturated(&mut self, delta: Option<&TcpCounters>) -> bool {
+        let Some(present_delta) = delta else {
             return false;
         };
-        let sent = delta.out_segments.saturating_sub(delta.retransmitted);
+        let sent = present_delta
+            .out_segments
+            .saturating_sub(present_delta.retransmitted);
         if sent > self.peak.saturating_add(self.peak / PLATEAU_SHARE) {
             self.peak = sent;
             self.peak_rate = self.rate;
@@ -291,6 +293,19 @@ impl Control {
         }
     }
 
+    fn adjust_clear(&mut self, flow: u64, delta: Option<&TcpCounters>) {
+        if self.startup && self.saturated(delta) {
+            let reached = self.peak_rate.max(MIN_RATE.min(self.rate));
+            self.goal = share(flow, reached, self.rate);
+            self.startup = false;
+            self.rate = reached;
+        } else if self.startup || flow == 0 {
+            self.grow();
+        } else {
+            self.steer(flow);
+        }
+    }
+
     pub(super) fn adjust(&mut self, now: Instant, sample: Sample, waiting: usize) {
         let previous = self.rate;
         let delta = match (self.base, sample.tcp) {
@@ -311,10 +326,10 @@ impl Control {
             return;
         }
         let flow = self.observe(sample.written);
-        let lossy = delta.is_some_and(|delta| {
-            delta.retransmitted >= LOSS_FLOOR
-                && delta.retransmitted.saturating_mul(1_000)
-                    >= delta.out_segments.saturating_mul(LOSS_PERMILLE)
+        let lossy = delta.is_some_and(|inner_delta| {
+            inner_delta.retransmitted >= LOSS_FLOOR
+                && inner_delta.retransmitted.saturating_mul(1_000)
+                    >= inner_delta.out_segments.saturating_mul(LOSS_PERMILLE)
         });
         let verdict = self.verdict(sample.stalled, lossy);
         let recovered = now >= self.hold_until;
@@ -324,16 +339,7 @@ impl Control {
                 Verdict::Lossy if recovered => self.cut(now, flow, 7, 8),
                 Verdict::Behind => self.startup = false,
                 Verdict::Clear if recovered && self.limited => {
-                    if self.startup && self.saturated(delta) {
-                        let reached = self.peak_rate.max(MIN_RATE.min(self.rate));
-                        self.goal = share(flow, reached, self.rate);
-                        self.startup = false;
-                        self.rate = reached;
-                    } else if self.startup || flow == 0 {
-                        self.grow();
-                    } else {
-                        self.steer(flow);
-                    }
+                    self.adjust_clear(flow, delta.as_ref());
                 }
                 Verdict::Stalled | Verdict::Lossy | Verdict::Clear => {}
             }
@@ -344,8 +350,8 @@ impl Control {
             outstanding = self.outstanding, waiting, stalled = sample.stalled,
             peak = self.peak, peak_rate = self.peak_rate,
             flow, goal = self.goal, wall = self.wall,
-            out_segments = delta.map_or(0, |delta| delta.out_segments),
-            retransmitted = delta.map_or(0, |delta| delta.retransmitted));
+            out_segments = delta.map_or(0, |inner_delta| inner_delta.out_segments),
+            retransmitted = delta.map_or(0, |inner_delta| inner_delta.retransmitted));
         self.limited = false;
         self.released = 0;
         self.settled = 0;

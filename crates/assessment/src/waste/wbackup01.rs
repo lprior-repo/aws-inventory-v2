@@ -1171,6 +1171,7 @@ pub struct PreviousPublication {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_old_manual_spec(created, window_end, manual, protection)))]
+#[must_use]
 pub fn classify_old_manual(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -1223,6 +1224,7 @@ pub fn classify_old_manual(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unreferenced_ebs_spec(created, window_end, scope_complete, ami_referenced, volume_referenced, protection)))]
+#[must_use]
 pub fn classify_unreferenced_ebs(
     created: Observed<i64>,
     window_end: Observed<i64>,
@@ -1297,6 +1299,7 @@ pub fn classify_unreferenced_ebs(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decide_spec(check, facts)))]
+#[must_use]
 pub fn decide(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
     match check {
         CheckId::OldManualDbSnapshot => classify_old_manual(
@@ -1320,7 +1323,7 @@ pub fn decide(check: CheckId, facts: EvidenceFacts) -> CoreOutcome {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_i64_equal_spec(left, right)))]
 fn observed_i64_equal(left: Observed<i64>, right: Observed<i64>) -> bool {
     match (left, right) {
-        (Observed::Known(left), Observed::Known(right)) => left == right,
+        (Observed::Known(known_left), Observed::Known(known_right)) => known_left == known_right,
         (Observed::Missing, Observed::Missing) | (Observed::Partial, Observed::Partial) => true,
         (Observed::Known(_), Observed::Missing | Observed::Partial)
         | (Observed::Missing | Observed::Partial, Observed::Known(_))
@@ -1333,7 +1336,7 @@ fn observed_i64_equal(left: Observed<i64>, right: Observed<i64>) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_bool_equal_spec(left, right)))]
 fn observed_bool_equal(left: Observed<bool>, right: Observed<bool>) -> bool {
     match (left, right) {
-        (Observed::Known(left), Observed::Known(right)) => left == right,
+        (Observed::Known(known_left), Observed::Known(known_right)) => known_left == known_right,
         (Observed::Missing, Observed::Missing) | (Observed::Partial, Observed::Partial) => true,
         _ => false,
     }
@@ -1343,7 +1346,7 @@ fn observed_bool_equal(left: Observed<bool>, right: Observed<bool>) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == observed_i128_equal_spec(left, right)))]
 fn observed_i128_equal(left: Observed<i128>, right: Observed<i128>) -> bool {
     match (left, right) {
-        (Observed::Known(left), Observed::Known(right)) => left == right,
+        (Observed::Known(known_left), Observed::Known(known_right)) => known_left == known_right,
         (Observed::Missing, Observed::Missing) | (Observed::Partial, Observed::Partial) => true,
         _ => false,
     }
@@ -1397,6 +1400,7 @@ fn evidence_facts_equal(previous: EvidenceFacts, current: EvidenceFacts) -> bool
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == duplicate_decision_spec(previous, current, already_conflicting)))]
+#[must_use]
 pub fn decide_duplicate(
     previous: EvidenceFacts,
     current: EvidenceFacts,
@@ -1647,11 +1651,15 @@ pub(crate) fn decide_pack_admission(
 ) -> PackAdmission {
     match previous {
         None => PackAdmission::Admit,
-        Some(previous) => {
-            match decide_duplicate(previous.facts, current, previous.already_conflicting) {
+        Some(present_previous) => {
+            match decide_duplicate(
+                present_previous.facts,
+                current,
+                present_previous.already_conflicting,
+            ) {
                 DuplicateDecision::KeepExisting => PackAdmission::KeepExisting,
                 DuplicateDecision::MarkConflicting => {
-                    PackAdmission::MarkConflicting(previous.index)
+                    PackAdmission::MarkConflicting(present_previous.index)
                 }
             }
         }
@@ -1701,13 +1709,13 @@ fn observation_interval_matches(
     evidence_period: u64,
 ) -> bool {
     match window_end_epoch_day {
-        Observed::Known(window_end_epoch_day) => {
+        Observed::Known(known_window_end_epoch_day) => {
             let Ok(observed_day) = i64::try_from(flux_core::observed_at_epoch_day(observed_at_ms))
             else {
                 return false;
             };
             flux_core::interval_days_valid(
-                i128::from(window_end_epoch_day),
+                i128::from(known_window_end_epoch_day),
                 i128::from(observed_day),
                 i128::from(evidence_period),
             )
@@ -1749,6 +1757,7 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<NotAssessedRe
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
     let gate = classification_gate(
         check,
@@ -1797,6 +1806,7 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn evaluate_wbackup01(ev: &Wbackup01Evidence) -> CheckResult {
     classify(check_for_kind(ev.kind), ev)
 }

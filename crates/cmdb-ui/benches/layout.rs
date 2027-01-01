@@ -137,8 +137,8 @@ fn run_shape_bench(
         let graph = builder(n);
         let layout = DagLayout::compute(&graph);
         validate_layout(name, &layout, n, expect_back_edges);
-        group.bench_with_input(BenchmarkId::new(name, n), &graph, |b, graph| {
-            b.iter(|| DagLayout::compute(graph))
+        group.bench_with_input(BenchmarkId::new(name, n), &graph, |b, item_graph| {
+            b.iter(|| DagLayout::compute(item_graph))
         });
     }
     group.finish();

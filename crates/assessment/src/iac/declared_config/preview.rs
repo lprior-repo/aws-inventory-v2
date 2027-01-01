@@ -59,6 +59,7 @@ record! {
 }
 
 impl DeclaredConfigPreview {
+    #[must_use]
     pub fn identity(&self) -> DeclaredIdentity<'_> {
         let resource_id = self.physical_id.as_deref();
         let authority = match (self.deployable, &self.source, resource_id) {
@@ -91,10 +92,12 @@ impl DeclaredConfigPreview {
 pub struct DeclaredPhysicalId<'a>(&'a str);
 
 impl<'a> DeclaredPhysicalId<'a> {
+    #[must_use]
     pub fn new(value: &'a str) -> Self {
         Self(value)
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &'a str {
         self.0
     }
@@ -203,8 +206,8 @@ impl ConfigBudget {
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
         let remaining_nested_plaintext_bytes = properties
             .values()
-            .try_fold(remaining, |remaining, value| {
-                remaining_value_bytes(decoded, value, remaining)
+            .try_fold(remaining, |item_remaining, value| {
+                remaining_value_bytes(decoded, value, item_remaining)
             })
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
         Ok(Self {
@@ -223,7 +226,7 @@ impl ConfigBudget {
         let total_bytes = self
             .bytes
             .checked_add(bytes)
-            .filter(|bytes| *bytes <= MAX_PREVIEW_VALUE_BYTES)
+            .filter(|item_bytes| *item_bytes <= MAX_PREVIEW_VALUE_BYTES)
             .ok_or(UnknownReason::ValueLimitExceeded)?;
         self.nodes = nodes;
         self.bytes = total_bytes;
@@ -315,8 +318,8 @@ fn append_template_previews<T>(
             return Err(DeclaredConfigPreviewError::MalformedSource);
         }
         let budget = ConfigBudget::new(&decoded, properties)?;
-        if let Some(cdk_budget) = cdk_budget.as_deref_mut() {
-            cdk_budget.charge(properties, budget.bytes)?;
+        if let Some(present_cdk_budget) = cdk_budget.as_deref_mut() {
+            present_cdk_budget.charge(properties, budget.bytes)?;
         }
         let configuration = normalize_properties(
             &decoded,
@@ -369,9 +372,11 @@ impl CdkProjectionBudget {
             .remaining_value_nodes
             .checked_sub(properties.len())
             .and_then(|remaining| {
-                properties.values().try_fold(remaining, |remaining, value| {
-                    remaining_projected_cdk_nodes(value, 0, remaining)
-                })
+                properties
+                    .values()
+                    .try_fold(remaining, |item_remaining, value| {
+                        remaining_projected_cdk_nodes(value, 0, item_remaining)
+                    })
             })
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
         self.remaining_segments = remaining_segments;
@@ -382,19 +387,19 @@ impl CdkProjectionBudget {
 }
 
 fn remaining_projected_cdk_nodes(value: &Value, depth: usize, remaining: usize) -> Option<usize> {
-    let remaining = remaining.checked_sub(1)?;
+    let resolved_remaining = remaining.checked_sub(1)?;
     if depth >= MAX_PREVIEW_DEPTH {
-        return Some(remaining);
+        return Some(resolved_remaining);
     }
     let child_depth = depth.checked_add(1)?;
     let charge_child =
-        |remaining, child| remaining_projected_cdk_nodes(child, child_depth, remaining);
+        |item_remaining, child| remaining_projected_cdk_nodes(child, child_depth, item_remaining);
     match value {
-        Value::Array(values) => values.iter().try_fold(remaining, charge_child),
+        Value::Array(values) => values.iter().try_fold(resolved_remaining, charge_child),
         Value::Object(values) if encoded_unknown(values, Encoding::CloudFormation).is_none() => {
-            values.values().try_fold(remaining, charge_child)
+            values.values().try_fold(resolved_remaining, charge_child)
         }
-        _ => Some(remaining),
+        _ => Some(resolved_remaining),
     }
 }
 
@@ -579,19 +584,19 @@ fn preview_terraform_state(
                 indices.charge_deposed(instance.get("sensitive_attributes"))?;
                 continue;
             }
-            let instance = instance
+            let inner_instance = instance
                 .as_object()
                 .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
             let configuration = terraform::normalize_configuration(
                 &mut indices,
                 source,
                 resource_type,
-                terraform_attributes(instance)?,
-                instance.get("sensitive_attributes"),
+                terraform_attributes(inner_instance)?,
+                inner_instance.get("sensitive_attributes"),
             )?;
             output.push(DeclaredConfigPreview {
                 declaration_id: parsed.address().clone(),
-                physical_id: instance
+                physical_id: inner_instance
                     .get("id")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
@@ -656,9 +661,9 @@ fn preview_pulumi(
     let live = resources
         .iter()
         .filter(|row| row.get("delete").and_then(Value::as_bool) != Some(true));
-    let mut live = live;
+    let mut inner_live = live;
     for (urn, resource_type) in export.into_declarations() {
-        let row = live
+        let row = inner_live
             .next()
             .filter(|row| row.get("urn").and_then(Value::as_str) == Some(&urn))
             .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
@@ -684,7 +689,7 @@ fn preview_pulumi(
             source,
         });
     }
-    if live.next().is_some() {
+    if inner_live.next().is_some() {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
     Ok(output.into_boxed_slice())
@@ -716,9 +721,9 @@ fn normalize_properties<'a>(
 ) -> Result<DeclaredConfiguration, DeclaredConfigPreviewError> {
     let mut raw = BTreeMap::new();
     for (key, value) in properties {
-        let value = convert_value(decoded, value, encoding, 0, &mut budget)
+        let inner_value = convert_value(decoded, value, encoding, 0, &mut budget)
             .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
-        raw.insert(key.clone(), value);
+        raw.insert(key.clone(), inner_value);
     }
     normalize_declared_configuration_for_source(source, resource_type, raw)
         .map_err(DeclaredConfigPreviewError::Configuration)
@@ -757,9 +762,9 @@ fn convert_value(
             budget.include_node(0)?;
             Ok(RawValue::null())
         }
-        Value::Bool(value) => {
+        Value::Bool(bool_value) => {
             budget.include_node(0)?;
-            Ok(RawValue::boolean(*value))
+            Ok(RawValue::boolean(*bool_value))
         }
         Value::Number(_) if decoded.is_unsupported_number(value) => {
             budget.include_node(0)?;
@@ -777,7 +782,7 @@ fn convert_value(
                 token_bytes,
             ))
         }
-        Value::String(value) => convert_string(value, encoding, budget),
+        Value::String(string_value) => convert_string(string_value, encoding, budget),
         Value::Array(values) => convert_array(decoded, values, encoding, depth, budget),
     }
 }
@@ -802,14 +807,24 @@ fn remaining_value_bytes(decoded: &Decoded, value: &Value, remaining: usize) -> 
         Value::Null | Value::Bool(_) => Some(remaining),
         Value::Number(_) => remaining.checked_sub(decoded.number_token_bytes(value)?),
         Value::String(text) => remaining.checked_sub(text.len()),
-        Value::Array(values) => values.iter().try_fold(remaining, |remaining, value| {
-            remaining_value_bytes(decoded, value, remaining)
-        }),
-        Value::Object(values) => values
-            .iter()
-            .try_fold(remaining, |remaining, (key, value)| {
-                remaining_value_bytes(decoded, value, remaining.checked_sub(key.len())?)
-            }),
+        Value::Array(values) => {
+            values
+                .iter()
+                .try_fold(remaining, |matched_remaining, matched_value| {
+                    remaining_value_bytes(decoded, matched_value, matched_remaining)
+                })
+        }
+        Value::Object(values) => {
+            values
+                .iter()
+                .try_fold(remaining, |item_remaining, (key, item_value)| {
+                    remaining_value_bytes(
+                        decoded,
+                        item_value,
+                        item_remaining.checked_sub(key.len())?,
+                    )
+                })
+        }
     }
 }
 
@@ -859,8 +874,9 @@ fn convert_object(
             .checked_add(key.len())
             .filter(|bytes| *bytes <= MAX_PREVIEW_VALUE_BYTES)
             .ok_or(UnknownReason::ValueLimitExceeded)?;
-        let value = convert_value(decoded, value, encoding, depth.saturating_add(1), budget)?;
-        object.insert(key.clone(), value);
+        let resolved_value =
+            convert_value(decoded, value, encoding, depth.saturating_add(1), budget)?;
+        object.insert(key.clone(), resolved_value);
     }
     Ok(RawValue::object(object))
 }
@@ -879,10 +895,10 @@ fn convert_pulumi_envelope(
     budget: &mut ConfigBudget,
 ) -> Result<RawValue, UnknownReason> {
     budget.include_node(0)?;
-    let depth = depth.saturating_add(1);
+    let inner_depth = depth.saturating_add(1);
     match pulumi_envelope(signature, values) {
         Some(PulumiEnvelope::Plaintext(text)) => {
-            let state = inspect_pulumi_plaintext(text, decode_budget, depth, budget)?;
+            let state = inspect_pulumi_plaintext(text, decode_budget, inner_depth, budget)?;
             Ok(match state {
                 PlaintextEvidence::Null => RawValue::sensitive(Box::new(RawValue::null())),
                 PlaintextEvidence::NonNull => {
@@ -896,7 +912,7 @@ fn convert_pulumi_envelope(
                 decoded,
                 value,
                 Encoding::Pulumi(decode_budget),
-                depth,
+                inner_depth,
                 budget,
             )?;
             Ok(if sensitive {
@@ -1004,8 +1020,9 @@ fn inspect_plaintext_value(
         return Ok(Unknown(UnknownReason::NestingLimitExceeded));
     }
     let child_depth = depth.saturating_add(1);
-    let inspect_child =
-        |value: &Value| inspect_plaintext_value(decoded, value, decode_budget, child_depth, budget);
+    let inspect_child = |item_value: &Value| {
+        inspect_plaintext_value(decoded, item_value, decode_budget, child_depth, budget)
+    };
     match value {
         Value::Null => Ok(Null),
         Value::Number(_) if decoded.is_unsupported_number(value) => {
@@ -1025,13 +1042,20 @@ fn inspect_plaintext_value(
                         .ok_or(UnknownReason::ValueLimitExceeded)?;
                     inspect_pulumi_plaintext(text, decode_budget, child_depth, budget)
                 }
-                Some(PulumiEnvelope::Output { value, .. }) => {
-                    inspect_plaintext_value(decoded, value, decode_budget, child_depth, budget)
-                }
+                Some(PulumiEnvelope::Output {
+                    value: present_value,
+                    ..
+                }) => inspect_plaintext_value(
+                    decoded,
+                    present_value,
+                    decode_budget,
+                    child_depth,
+                    budget,
+                ),
                 None => Ok(Unknown(UnknownReason::UnsupportedExpression)),
             },
         },
-        _ => Ok(NonNull),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(NonNull),
     }
 }
 
@@ -1050,15 +1074,25 @@ fn inspect_plaintext_children<'a>(
 }
 
 fn remaining_pulumi_document_nodes(value: &Value, remaining: usize) -> Option<usize> {
-    let remaining = remaining.checked_sub(1)?;
+    let resolved_remaining = remaining.checked_sub(1)?;
     match value {
-        Value::Array(values) => values.iter().try_fold(remaining, |remaining, value| {
-            remaining_pulumi_document_nodes(value, remaining)
-        }),
-        Value::Object(values) => values.values().try_fold(remaining, |remaining, value| {
-            remaining_pulumi_document_nodes(value, remaining)
-        }),
-        _ => Some(remaining),
+        Value::Array(values) => {
+            values
+                .iter()
+                .try_fold(resolved_remaining, |matched_remaining, matched_value| {
+                    remaining_pulumi_document_nodes(matched_value, matched_remaining)
+                })
+        }
+        Value::Object(values) => {
+            values
+                .values()
+                .try_fold(resolved_remaining, |matched_remaining, matched_value| {
+                    remaining_pulumi_document_nodes(matched_value, matched_remaining)
+                })
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            Some(resolved_remaining)
+        }
     }
 }
 
@@ -1124,8 +1158,8 @@ fn scan_plaintext(
                     continue;
                 }
                 *remaining = remaining.checked_sub(1).ok_or(ValueLimitExceeded)?;
-                if let Some(container) = container {
-                    *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = container;
+                if let Some(present_container) = container {
+                    *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = present_container;
                     depth = depth.saturating_add(1);
                     PlaintextStep::FirstChild
                 } else {
@@ -1218,13 +1252,13 @@ fn skip_plaintext_whitespace(mut input: &[u8]) -> &[u8] {
 }
 
 fn skip_plaintext_number(input: &[u8]) -> Result<&[u8], UnknownReason> {
-    let input = match input {
+    let inner_input = match input {
         [b'-', rest @ ..] => rest,
         _ => input,
     };
-    let mut rest = match input {
+    let mut rest = match inner_input {
         [b'0', rest @ ..] => rest,
-        _ => skip_plaintext_digits(input)?,
+        _ => skip_plaintext_digits(inner_input)?,
     };
     if let [b'.', digits @ ..] = rest {
         rest = skip_plaintext_digits(digits)?;
@@ -1423,12 +1457,12 @@ mod tests {
             Err(DeclaredConfigError::ConfigurationLimitExceeded.into()),
         );
         let recovered = repeated_cdk_previews(32, &exact, &template(2_031, false))?;
-        let last = recovered
+        let next_last = recovered
             .last()
             .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-        assert_eq!(last.declaration_id(), "Stack32/Bucket");
+        assert_eq!(next_last.declaration_id(), "Stack32/Bucket");
         assert_eq!(
-            last.configuration().property("enabled"),
+            next_last.configuration().property("enabled"),
             Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(false))),
         );
         Ok(())
@@ -1615,8 +1649,8 @@ mod tests {
     fn pulumi_checkpoint_plaintexts_share_the_document_node_budget_across_resources()
     -> Result<(), DeclaredConfigPreviewError> {
         let items = MAX_PREVIEW_NODES.saturating_sub(20) / 2;
-        let resource = |name, items: usize| {
-            let plaintext = format!("[{}0]", "0,".repeat(items.saturating_sub(1)));
+        let resource = |name, next_items: usize| {
+            let plaintext = format!("[{}0]", "0,".repeat(next_items.saturating_sub(1)));
             json!({
                 "urn": format!("urn:pulumi:dev::project::aws:s3/bucket:Bucket::{name}"),
                 "type": "aws:s3/bucket:Bucket",
@@ -1804,7 +1838,7 @@ mod tests {
                 ConfiguredValue::Known(DeclaredValue::Boolean(true)),
             ),
         ]));
-        for (root, row, properties, valid) in [
+        for (root, row, current_properties, valid) in [
             ("", "", properties.as_str(), true),
             (r#""Transform":"Macro","#, "", properties.as_str(), false),
             (r#""Transform":["Macro"],"#, "", properties.as_str(), false),
@@ -1825,7 +1859,7 @@ mod tests {
             ("", "", properties.as_str(), true),
         ] {
             let template = format!(
-                r#"{{{root}"Resources":{{"Ref":{{{row}"Type":"AWS::S3::Bucket","Properties":{properties}}}}}}}"#,
+                r#"{{{root}"Resources":{{"Ref":{{{row}"Type":"AWS::S3::Bucket","Properties":{current_properties}}}}}}}"#,
             );
             let files = [ArtifactFile {
                 path: "template.json",
@@ -2001,12 +2035,16 @@ mod tests {
                     ("null", DeclaredPropertyValue::ExplicitNull),
                     ("omitted", DeclaredPropertyValue::Absent),
                 ] {
-                    let expected = if state_only {
+                    let inner_expected = if state_only {
                         DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression)
                     } else {
                         expected
                     };
-                    assert_eq!(configuration.property(key), Ok(expected), "{source}: {key}");
+                    assert_eq!(
+                        configuration.property(key),
+                        Ok(inner_expected),
+                        "{source}: {key}"
+                    );
                 }
             }
         }

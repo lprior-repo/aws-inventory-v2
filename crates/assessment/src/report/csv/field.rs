@@ -220,7 +220,10 @@ mod tests {
         let oversized = format!("{value}x");
         assert_eq!(oversized.len(), MAX_CSV_FIELD_BYTES + 1);
         let before = output.clone();
-        assert_eq!(encoded_field_len(&oversized), Err(FieldError::InputTooLarge));
+        assert_eq!(
+            encoded_field_len(&oversized),
+            Err(FieldError::InputTooLarge)
+        );
         assert_eq!(
             append_field(&mut output, &oversized),
             Err(FieldError::InputTooLarge)

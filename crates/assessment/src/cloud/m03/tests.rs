@@ -60,7 +60,9 @@ fn page_decision_keeps_first_page_and_denied_project_unknown() {
 fn request_token_is_opaque_bounded_and_encoded() {
     let request = build_gcp_list_request(PROJECT, Some("a+b/="), &[]);
     assert_eq!(
-        request.as_ref().map(|request| request.uri.as_str()),
+        request
+            .as_ref()
+            .map(|item_request| item_request.uri.as_str()),
         Ok(
             "https://cloudasset.googleapis.com/v1/projects/123456789012/assets?pageSize=500&contentType=RESOURCE&pageToken=a%2Bb%2F%3D"
         )
@@ -81,7 +83,7 @@ fn request_token_is_opaque_bounded_and_encoded() {
     assert_eq!(
         continuation
             .as_ref()
-            .map(|request| request.uri.ends_with("pageToken=b%2F%2B")),
+            .map(|item_request| item_request.uri.ends_with("pageToken=b%2F%2B")),
         Ok(true)
     );
 }

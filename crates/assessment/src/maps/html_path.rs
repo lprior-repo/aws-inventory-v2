@@ -41,6 +41,7 @@ impl<'a> HtmlPathSelection<'a> {
         self.graph
     }
 
+    #[must_use]
     pub fn result(&self) -> Option<&PathSearch<'a>> {
         match &self.outcome {
             SelectionOutcome::InvalidSelection(_) => None,
@@ -48,6 +49,7 @@ impl<'a> HtmlPathSelection<'a> {
         }
     }
 
+    #[must_use]
     pub fn endpoints(&self) -> Option<(&'a ResourceKey, &'a ResourceKey)> {
         match &self.outcome {
             SelectionOutcome::InvalidSelection(_) => None,
@@ -55,6 +57,7 @@ impl<'a> HtmlPathSelection<'a> {
         }
     }
 
+    #[must_use]
     pub fn invalid_endpoint(&self) -> Option<PathEndpoint> {
         match &self.outcome {
             SelectionOutcome::InvalidSelection(endpoint) => Some(*endpoint),
@@ -84,14 +87,14 @@ impl<'a> HtmlPathSelection<'a> {
         limits: super::path::PathLimits,
         result: PathSearch<'a>,
     ) -> Result<Self, PathError> {
-        let source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
-        let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
-        let authoritative = graph.explain_paths(source, target, limits)?;
+        let resolved_source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
+        let resolved_target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
+        let authoritative = graph.explain_paths(resolved_source, resolved_target, limits)?;
         let result_matches_search = result == authoritative;
         Ok(Self::from_authoritative_search(
             graph,
-            source,
-            target,
+            resolved_source,
+            resolved_target,
             result,
             result_matches_search,
         ))
@@ -134,6 +137,7 @@ impl<'a> HtmlPathPublication<'a> {
         Ok(())
     }
 
+    #[must_use]
     pub fn get(&self) -> Option<&HtmlPathSelection<'a>> {
         self.selection.as_ref()
     }
@@ -145,9 +149,9 @@ pub fn select_path<'a>(
     target: Option<&ResourceKey>,
     limits: super::path::PathLimits,
 ) -> Result<HtmlPathSelection<'a>, PathError> {
-    let source = source.and_then(|key| find_node(graph.nodes(), key));
-    let target = target.and_then(|key| find_node(graph.nodes(), key));
-    match decision::classify_selection(source.is_some(), target.is_some()) {
+    let inner_source = source.and_then(|key| find_node(graph.nodes(), key));
+    let inner_target = target.and_then(|key| find_node(graph.nodes(), key));
+    match decision::classify_selection(inner_source.is_some(), inner_target.is_some()) {
         decision::SelectionDecision::MissingSource => Ok(HtmlPathSelection {
             graph,
             outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Source),
@@ -159,11 +163,15 @@ pub fn select_path<'a>(
             result_matches_search: true,
         }),
         decision::SelectionDecision::Ready => {
-            let source = source.ok_or(PathError::SourceMissing)?;
-            let target = target.ok_or(PathError::TargetMissing)?;
-            let result = graph.explain_paths(source, target, limits)?;
+            let resolved_source = inner_source.ok_or(PathError::SourceMissing)?;
+            let resolved_target = inner_target.ok_or(PathError::TargetMissing)?;
+            let result = graph.explain_paths(resolved_source, resolved_target, limits)?;
             Ok(HtmlPathSelection::from_authoritative_search(
-                graph, source, target, result, true,
+                graph,
+                resolved_source,
+                resolved_target,
+                result,
+                true,
             ))
         }
     }
@@ -401,7 +409,7 @@ fn endpoint_identity<'a>(endpoint: Endpoint<'a>) -> RouteIdentity<'a> {
 fn route_edge<'a>(edge: &'a ReferenceOutcome<'a>) -> RouteEdge<'a> {
     let target = match edge.claimed_resolution() {
         Resolution::Resolved(target) => endpoint_identity(*target),
-        _ => endpoint_identity(edge.from()),
+        Resolution::Ambiguous(_) | Resolution::Unresolved => endpoint_identity(edge.from()),
     };
     RouteEdge {
         source: endpoint_identity(edge.from()),
@@ -446,8 +454,9 @@ fn render_path(
             route,
         }
     };
-    let route = publish_route(publication).map_err(|_| HtmlPathRenderError::InvalidPath)?;
-    render_route(output, path_index, &route)
+    let resolved_route =
+        publish_route(publication).map_err(|_| HtmlPathRenderError::InvalidPath)?;
+    render_route(output, path_index, &resolved_route)
 }
 
 fn render_route(

@@ -47,8 +47,8 @@ async fn status_branches_encode_tokens_decode_pages_and_persist_task_definition_
     })
     .await?;
     processed?;
-    let captured = captured?;
-    assert_encoded_requests(&captured, address)?;
+    let resolved_captured = captured?;
+    assert_encoded_requests(&resolved_captured, address)?;
     assert_persisted_arns(&store).await?;
     store.close().await;
     Ok(database.finish().await?)

@@ -64,7 +64,7 @@ async fn cooperative(
     let executor = context.bootstrap.executor;
     let activity = Activity::new(owned.len());
     let jobs = owned.iter().zip(widths).map(|(ledger, width)| {
-        let activity = &activity;
+        let activity_ref = &activity;
         async move {
             let task = Box::pin(run_active(
                 context,
@@ -75,7 +75,7 @@ async fn cooperative(
                     ledger,
                     all: owned,
                     concurrency: *width,
-                    activity: Some(activity),
+                    activity: Some(activity_ref),
                 },
             ));
             let result = std::panic::AssertUnwindSafe(task)
@@ -139,11 +139,11 @@ fn scoped(
         workers.try_reserve_exact(owned.len())?;
         let mut failure = None;
         for (ordinal, (ledger, width)) in owned.iter().zip(widths).enumerate() {
-            let activity = &activity;
+            let activity_ref = &activity;
             let builder = std::thread::Builder::new().name(format!("inventory-page-{ordinal}"));
             #[cfg(debug_assertions)]
-            let builder = builder.stack_size(DEBUG_PAGE_WORKER_STACK_SIZE);
-            let spawned = builder.spawn_scoped(scope, move || {
+            let inner_builder = builder.stack_size(DEBUG_PAGE_WORKER_STACK_SIZE);
+            let spawned = inner_builder.spawn_scoped(scope, move || {
                 let mut guard = CancelOnDrop::new(executor);
                 let result = handle.block_on(run_active(
                     context,
@@ -154,7 +154,7 @@ fn scoped(
                         ledger,
                         all: owned,
                         concurrency: *width,
-                        activity: Some(activity),
+                        activity: Some(activity_ref),
                     },
                 ));
                 if result.is_err() {

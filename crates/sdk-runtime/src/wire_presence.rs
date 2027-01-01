@@ -193,8 +193,8 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
     let mut result_depth: Option<usize> = None;
     let mut result_candidate = false;
     for token in Tokenizer::from(xml) {
-        let Ok(token) = token else { break };
-        match token {
+        let Ok(resolved_token) = token else { break };
+        match resolved_token {
             Token::ElementStart { local, .. } => {
                 let member_depth = if query_wrapped { result_depth } else { Some(1) };
                 if member_depth == Some(depth)

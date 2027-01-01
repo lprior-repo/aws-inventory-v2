@@ -52,12 +52,12 @@ async fn measure(
         .map_err(text)?;
     let create = started.elapsed().as_micros();
     store.close().await;
-    let started = Instant::now();
-    let store = PgStore::open(&database, config, runtime)
+    let next_started = Instant::now();
+    let next_store = PgStore::open(&database, config, runtime)
         .await
         .map_err(text)?;
-    let reopen = started.elapsed().as_micros();
-    store.close().await;
+    let reopen = next_started.elapsed().as_micros();
+    next_store.close().await;
     let mut connection = PgConnection::connect(url).await.map_err(text)?;
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT c.table_name::text, c.column_name::text FROM information_schema.columns c JOIN inventory.kinds k ON k.table_name = c.table_name::text WHERE c.table_schema = 'inventory' ORDER BY c.table_name, c.ordinal_position")
         .fetch_all(&mut connection).await.map_err(text)?;
@@ -68,19 +68,22 @@ async fn measure(
             kinds
         },
     );
-    let started = Instant::now();
+    let pending_started = Instant::now();
     stream::iter(kinds.iter())
         .map(Ok)
-        .try_fold(&mut connection, |connection, (table, columns)| async move {
-            let sql = insert_sql(table, columns);
-            connection
-                .prepare(AssertSqlSafe(sql).into_sql_str())
-                .await
-                .map_err(text)?;
-            Ok::<_, String>(connection)
-        })
+        .try_fold(
+            &mut connection,
+            |item_connection, (table, columns)| async move {
+                let sql = insert_sql(table, columns);
+                item_connection
+                    .prepare(AssertSqlSafe(sql).into_sql_str())
+                    .await
+                    .map_err(text)?;
+                Ok::<_, String>(item_connection)
+            },
+        )
         .await?;
-    let prepare = started.elapsed().as_micros();
+    let prepare = pending_started.elapsed().as_micros();
     connection.close().await.map_err(text)?;
     Ok((
         create,

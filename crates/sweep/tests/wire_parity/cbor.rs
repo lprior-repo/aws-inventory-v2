@@ -36,7 +36,7 @@ pub fn verify_cbor(
     let mut seen_keys = BTreeSet::new();
     let root_count = decoder.map()?;
     if let Some(total) = root_count {
-        if total as usize != members.len() {
+        if usize::try_from(total)? != members.len() {
             return Err(
                 format!("cbor body has {total} members, expected {}", members.len()).into(),
             );
@@ -129,7 +129,10 @@ fn cbor_eq(
         ShapeKind::Double => {
             let got = decoder.f64()?;
             let expected = float64_value(target, value)?;
-            if (got - expected).abs() > 1e-9 * expected.abs().max(1.0) {
+            if !got.is_finite()
+                || !expected.is_finite()
+                || (got - expected).abs() > 1e-9 * expected.abs().max(1.0)
+            {
                 return Err("cbor double mismatch".into());
             }
             Ok(())
@@ -148,8 +151,10 @@ fn cbor_eq(
             }
             let got = decoder.f64()?;
             let time = time_value(target, value)?;
-            let expected = time.seconds() as f64 + f64::from(time.nanoseconds()) / 1e9;
-            if (got - expected).abs() > 1e-6 {
+            let expected =
+                aws_smithy_types::DateTime::from_secs_and_nanos(time.seconds(), time.nanoseconds())
+                    .as_secs_f64();
+            if !got.is_finite() || !expected.is_finite() || (got - expected).abs() > 1e-6 {
                 return Err(format!("cbor timestamp mismatch: {got} vs {expected}").into());
             }
             Ok(())
@@ -199,7 +204,7 @@ fn cbor_eq(
             let items = list_items(target, value)?;
             let array_len = decoder.array()?;
             if let Some(len) = array_len {
-                if len as usize != items.len() {
+                if usize::try_from(len)? != items.len() {
                     return Err(
                         format!("cbor list has {len} items, expected {}", items.len()).into(),
                     );
@@ -227,7 +232,7 @@ fn cbor_eq(
             let entries = map_entries(target, value)?;
             let map_len = decoder.map()?;
             if let Some(len) = map_len {
-                if len as usize != entries.len() {
+                if usize::try_from(len)? != entries.len() {
                     return Err(
                         format!("cbor map has {len} entries, expected {}", entries.len()).into(),
                     );
@@ -255,7 +260,9 @@ fn cbor_eq(
             }
             Ok(())
         }
-        _ => Err(format!("unsupported cbor target {}", target.name).into()),
+        ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Document | ShapeKind::Other => {
+            Err(format!("unsupported cbor target {}", target.name).into())
+        }
     }
 }
 
@@ -273,7 +280,7 @@ fn cbor_structure(
     let mut seen_keys = BTreeSet::new();
     let count = decoder.map()?;
     if let Some(total) = count {
-        if total as usize != members.len() {
+        if usize::try_from(total)? != members.len() {
             return Err(format!(
                 "cbor structure has {total} members, expected {}",
                 members.len()

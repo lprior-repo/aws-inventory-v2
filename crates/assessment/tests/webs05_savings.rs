@@ -371,7 +371,9 @@ fn relation_assessment(
             observed_days,
             ..
         } => (check, observed_days),
-        _ => return Err("expected matched outcome".into()),
+        Outcome::NoMatch(_) | Outcome::NotAssessed(_) => {
+            return Err("expected matched outcome".into());
+        }
     };
     let evidence = match check {
         STOPPED => valid_stopped_evidence(observed_days)?,

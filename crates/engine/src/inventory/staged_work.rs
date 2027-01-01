@@ -43,6 +43,7 @@ pub struct StagedWork {
 }
 
 impl StagedWork {
+    #[must_use]
     pub fn new(account: AccountId, sweep: SweepId, limits: StageLimits) -> Self {
         Self {
             account,
@@ -111,11 +112,14 @@ impl StagedWork {
         if lease.scope().account() != &self.account || lease.sweep() != &self.sweep {
             return false;
         }
-        let item = match item {
-            WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item,
+        let inner_item = match item {
+            WorkCommit::Page(page_item)
+            | WorkCommit::PageWithExpectedChildren {
+                item: page_item, ..
+            } => page_item,
             WorkCommit::Finish(_) => return true,
         };
-        let page = &item.page;
+        let page = &inner_item.page;
         page.children
             .iter()
             .all(|child| child.scope().account() == &self.account && child.sweep() == &self.sweep)
@@ -138,6 +142,7 @@ pub struct PreparedStage<'a> {
 }
 
 impl PreparedStage<'_> {
+    #[must_use]
     pub fn item(&self) -> &WorkCommit {
         &self.item
     }

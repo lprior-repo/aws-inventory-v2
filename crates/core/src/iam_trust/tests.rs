@@ -92,9 +92,9 @@ fn given_statement_limit_when_summarized_then_only_the_bound_is_accepted() -> Te
         summarize(Some(&document.to_string()))?.len(),
         MAX_STATEMENTS
     );
-    let document = json!({"Statement": vec![json!({}); MAX_STATEMENTS.saturating_add(1)]});
+    let next_document = json!({"Statement": vec![json!({}); MAX_STATEMENTS.saturating_add(1)]});
     assert!(matches!(
-        summarize(Some(&document.to_string())),
+        summarize(Some(&next_document.to_string())),
         Err(TrustSummaryError::Statements)
     ));
     Ok(())
@@ -117,9 +117,9 @@ fn given_total_principal_limit_when_summarized_then_it_spans_all_statements() ->
     let statement = json!({"Principal": {"AWS": vec!["123456789012"; 128]}});
     let document = json!({"Statement": [statement.clone(), statement.clone()]});
     assert_eq!(summarize(Some(&document.to_string()))?.len(), 2);
-    let document = json!({"Statement": [statement.clone(), statement, {"Principal": "*"}]});
+    let document_copy = json!({"Statement": [statement.clone(), statement, {"Principal": "*"}]});
     assert!(matches!(
-        summarize(Some(&document.to_string())),
+        summarize(Some(&document_copy.to_string())),
         Err(TrustSummaryError::Principals)
     ));
     Ok(())

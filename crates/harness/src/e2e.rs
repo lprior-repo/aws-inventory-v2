@@ -16,6 +16,7 @@ use stack::Stack;
 use std::{collections::BTreeSet, path::PathBuf, time::Instant};
 use workflow::{Session, Stage};
 
+#[must_use]
 pub fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -34,8 +35,8 @@ pub async fn execute(args: RunArgs, admin: &str) -> Result<(), HarnessError> {
     let started = Instant::now();
     let session = start(args, admin).await;
     workflow::report("start", started, &session);
-    let session = session?;
-    workflow::drive(session).await
+    let resolved_session = session?;
+    workflow::drive(resolved_session).await
 }
 
 pub fn prepare_work(work: &std::path::Path) -> Result<(), HarnessError> {
@@ -154,7 +155,7 @@ fn first_failure(
     stage: Stage,
     failed: u64,
 ) -> Option<(Stage, u64)> {
-    recorded.or((failed != 0).then_some((stage, failed)))
+    recorded.or_else(|| (failed != 0).then_some((stage, failed)))
 }
 
 fn reject_recorded_failure(recorded: Option<(Stage, u64)>) -> Result<(), HarnessError> {

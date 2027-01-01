@@ -12,7 +12,7 @@ pub(in crate::inventory_seed) fn output_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<Vec<Selector>, SeedError> {
-    resolve_path(service, target, path).map(|(path, _)| path)
+    resolve_path(service, target, path).map(|(item_path, _)| item_path)
 }
 
 fn resolve_path(
@@ -20,13 +20,14 @@ fn resolve_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<(Vec<Selector>, Target), SeedError> {
-    path.parts()
-        .iter()
-        .try_fold((Vec::new(), target), |(mut path, target), part| {
-            let (selector, target) = select_target(service, target, part)?;
-            path.push(selector);
-            Ok((path, target))
-        })
+    path.parts().iter().try_fold(
+        (Vec::new(), target),
+        |(mut item_path, item_target), part| {
+            let (selector, resolved_target) = select_target(service, item_target, part)?;
+            item_path.push(selector);
+            Ok((item_path, resolved_target))
+        },
+    )
 }
 
 pub(super) fn text_path(
@@ -34,9 +35,9 @@ pub(super) fn text_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<Vec<Selector>, SeedError> {
-    let (path, target) = resolve_path(service, target, path)?;
-    text_target(service, target)?;
-    Ok(path)
+    let (resolved_path, resolved_target) = resolve_path(service, target, path)?;
+    text_target(service, resolved_target)?;
+    Ok(resolved_path)
 }
 
 pub(super) fn list_path(
@@ -44,9 +45,9 @@ pub(super) fn list_path(
     target: Target,
     path: &FieldPath,
 ) -> Result<(Vec<Selector>, Target), SeedError> {
-    let (path, target) = resolve_path(service, target, path)?;
+    let (resolved_path, resolved_target) = resolve_path(service, target, path)?;
     let missing = SeedError::Invalid("seed response identity path must select a modeled list");
-    let Target::Shape(index) = target else {
+    let Target::Shape(index) = resolved_target else {
         return Err(missing);
     };
     let shape = service.shape(index)?.ok_or(SeedError::Invalid(
@@ -55,7 +56,7 @@ pub(super) fn list_path(
     if shape.kind()? != "list" {
         return Err(missing);
     }
-    Ok((path, shape.element()?.ok_or(missing)?))
+    Ok((resolved_path, shape.element()?.ok_or(missing)?))
 }
 
 pub(super) fn text_target(service: Service<'_>, target: Target) -> Result<(), SeedError> {

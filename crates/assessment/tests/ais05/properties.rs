@@ -74,10 +74,10 @@ fn with_committed_target(
             let observation =
                 Observation::new(key, record, &Exclusions::none(), None).map_err(prop_failure)?;
             let facet = if matching && bound {
-                let record = matching_record(target).map_err(prop_failure)?;
-                let key = observation.key().clone();
+                let resolved_record = matching_record(target).map_err(prop_failure)?;
+                let key_copy = observation.key().clone();
                 Some(
-                    Observation::new(key, record, &Exclusions::none(), None)
+                    Observation::new(key_copy, resolved_record, &Exclusions::none(), None)
                         .map_err(prop_failure)?,
                 )
             } else {
@@ -238,10 +238,10 @@ proptest! {
             .map(|(index, _)| -> Result<Vec<u32>, TestCaseError> {
                 if field_mode {
                     let field = u32::try_from(index).map_err(prop_failure)?;
-                    let field = field
+                    let inner_field = field
                         .checked_add(200)
                         .ok_or_else(|| prop_failure("component field overflow"))?;
-                    Ok(vec![field])
+                    Ok(vec![inner_field])
                 } else {
                     Ok(Vec::new())
                 }
@@ -253,8 +253,8 @@ proptest! {
         let component_texts = field_texts.iter()
             .map(|value| value.as_deref().unwrap_or(&target_value));
         let components = component_paths.iter().zip(component_texts.clone())
-            .map(|(path, value)| {
-                ReferenceTerm::new(test_mode(mode_code), path, value).map_err(prop_failure)
+            .map(|(item_path, value)| {
+                ReferenceTerm::new(test_mode(mode_code), item_path, value).map_err(prop_failure)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let target = Reference::new(
@@ -338,12 +338,12 @@ proptest! {
         prop_assert_eq!(decoded.target().value(), target_value.as_str());
         prop_assert_eq!(decoded.target().candidate_kinds(), kind_refs.as_slice());
         prop_assert_eq!(decoded.target().components().len(), component_values.len());
-        for ((term, path), value) in decoded.target().components().iter()
+        for ((term, current_path), value) in decoded.target().components().iter()
             .zip(&component_paths).zip(component_texts)
         {
             prop_assert_eq!(term.mode(), test_mode(mode_code));
             prop_assert_eq!(term.value(), value);
-            prop_assert_eq!(term.path(), path.as_slice());
+            prop_assert_eq!(term.path(), current_path.as_slice());
         }
         match (resolution_kind, decoded.claimed_resolution()) {
             (0, Resolution::Resolved(to)) => prop_assert_eq!(*to, resolved_endpoint),
@@ -394,7 +394,7 @@ proptest! {
             let consume = |input: &[u8]| -> Result<(), TestCaseError> {
                 let verified = ReferenceSection::decode_with_evidence(input, evidence).map_err(prop_failure)?;
                 prop_assert_eq!(&verified, &section);
-                let [first_outcome, missing, second] = verified.entries() else {
+                let [first_outcome, next_missing, second] = verified.entries() else {
                     return Err(prop_failure("expected three verified section entries"));
                 };
                 let expected = match resolution_kind {
@@ -403,7 +403,7 @@ proptest! {
                     _ => ResolutionStatus::Unresolved,
                 };
                 prop_assert_eq!(first_outcome.resolution(), expected);
-                prop_assert_eq!(missing.resolution(), ResolutionStatus::Unresolved);
+                prop_assert_eq!(next_missing.resolution(), ResolutionStatus::Unresolved);
                 prop_assert_eq!(second.resolution(), ResolutionStatus::VerifiedResolved);
                 assert_section_edges(
                     &verified,
@@ -428,20 +428,20 @@ proptest! {
             );
             *section_bytes.last_mut().ok_or_else(|| prop_failure("missing evidence"))? = original;
             let no_grants = committed(entries, &[]).map_err(prop_failure)?;
-            let no_grants = no_grants.evidence(entries).map_err(prop_failure)?;
-            let without_grants = ReferenceOutcome::decode_with_evidence(&bytes, &no_grants);
+            let resolved_no_grants = no_grants.evidence(entries).map_err(prop_failure)?;
+            let without_grants = ReferenceOutcome::decode_with_evidence(&bytes, &resolved_no_grants);
             if resolution_kind == 0 {
                 prop_assert_eq!(without_grants, Err(CodecError::Resolution));
             } else {
-                let outcome = without_grants.map_err(prop_failure)?;
+                let resolved_outcome = without_grants.map_err(prop_failure)?;
                 let expected = if resolution_kind == 1 {
                     ResolutionStatus::UnverifiedClaim
                 } else {
                     ResolutionStatus::Unresolved
                 };
-                prop_assert_eq!(outcome.resolution(), expected);
-                prop_assert_eq!(outcome.evidence_keys(), key_refs.as_slice());
-                prop_assert!(outcome.edge().is_none());
+                prop_assert_eq!(resolved_outcome.resolution(), expected);
+                prop_assert_eq!(resolved_outcome.evidence_keys(), key_refs.as_slice());
+                prop_assert!(resolved_outcome.edge().is_none());
             }
             if resolution_kind == 0 {
                 let exact_id = resolved_endpoint.resource_key().map_err(prop_failure)?.id;

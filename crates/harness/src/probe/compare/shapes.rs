@@ -23,16 +23,16 @@ pub(super) fn missing(
     let mut visited = BTreeSet::new();
     (0..65_536)
         .find_map(|_| {
-            let Some((list, describe, path)) = pending.pop() else {
+            let Some((present_list, present_describe, path)) = pending.pop() else {
                 return Some(Ok(None));
             };
-            if let (Target::Shape(left), Target::Shape(right)) = (list, describe)
+            if let (Target::Shape(left), Target::Shape(right)) = (present_list, present_describe)
                 && !visited.insert((left, right))
             {
                 return None;
             }
-            match visit(service, list, describe, &path, &mut pending) {
-                Ok(Some(path)) => Some(Ok(Some(path))),
+            match visit(service, present_list, present_describe, &path, &mut pending) {
+                Ok(Some(present_path)) => Some(Ok(Some(present_path))),
                 Ok(None) => None,
                 Err(error) => Some(Err(error)),
             }
@@ -55,36 +55,43 @@ fn visit(
     let (Target::Shape(_), Target::Shape(_)) = (list, describe) else {
         return Ok(Some(path.to_owned()));
     };
-    let list = shape(service, list)?;
-    let describe = shape(service, describe)?;
-    if list.kind()? != describe.kind()? {
+    let resolved_list = shape(service, list)?;
+    let resolved_describe = shape(service, describe)?;
+    if resolved_list.kind()? != resolved_describe.kind()? {
         return Ok(Some(path.to_owned()));
     }
-    describe
+    resolved_describe
         .members()?
         .try_fold(None, |difference, member| {
-            let member = member?;
+            let resolved_member = member?;
             if difference.is_some() {
                 return Ok(difference);
             }
-            let matching = list
+            let matching = resolved_list
                 .members()?
                 .find_map(|candidate| match candidate {
-                    Ok(candidate) if candidate.id == member.id => Some(Ok(candidate)),
+                    Ok(resolved_candidate) if resolved_candidate.id == resolved_member.id => {
+                        Some(Ok(resolved_candidate))
+                    }
                     Ok(_) => None,
                     Err(error) => Some(Err(error)),
                 })
                 .transpose()?;
-            let path = format!("{path}.{}", member.name()?);
+            let resolved_path = format!("{path}.{}", resolved_member.name()?);
             match matching {
                 Some(candidate) => {
-                    push(pending, (candidate.target, member.target, path))?;
+                    push(
+                        pending,
+                        (candidate.target, resolved_member.target, resolved_path),
+                    )?;
                     Ok(None)
                 }
-                None => Ok(Some(path)),
+                None => Ok(Some(resolved_path)),
             }
         })
-        .and_then(|difference| containers(list, describe, path, pending, difference))
+        .and_then(|difference| {
+            containers(resolved_list, resolved_describe, path, pending, difference)
+        })
 }
 
 fn containers(
@@ -103,9 +110,12 @@ fn containers(
         (list.map_value()?, describe.map_value()?),
     ]
     .into_iter()
-    .try_for_each(|(list, describe)| {
-        if let (Some(list), Some(describe)) = (list, describe) {
-            push(pending, (list, describe, format!("{path}[]")))?;
+    .try_for_each(|(item_list_2, item_describe)| {
+        if let (Some(present_list), Some(present_describe)) = (item_list_2, item_describe) {
+            push(
+                pending,
+                (present_list, present_describe, format!("{path}[]")),
+            )?;
         }
         Ok::<_, ProbeError>(())
     })?;
@@ -164,7 +174,9 @@ fn path_target(
             shape(plan.service(), target)?
                 .members()?
                 .find_map(|member| match member {
-                    Ok(member) if member.id == *id => Some(Ok(member.target)),
+                    Ok(resolved_member) if resolved_member.id == *id => {
+                        Some(Ok(resolved_member.target))
+                    }
                     Ok(_) => None,
                     Err(error) => Some(Err(ProbeError::from(error))),
                 })
@@ -185,7 +197,7 @@ fn nested_item(
     let item_list = parent
         .members()?
         .find_map(|member| match member {
-            Ok(member) if member.id == items => Some(Ok(member.target)),
+            Ok(resolved_member) if resolved_member.id == items => Some(Ok(resolved_member.target)),
             Ok(_) => None,
             Err(error) => Some(Err(ProbeError::from(error))),
         })

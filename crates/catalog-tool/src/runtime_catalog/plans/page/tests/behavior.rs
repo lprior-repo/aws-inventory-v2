@@ -155,24 +155,24 @@ fn given_one_through_eight_reviewed_components_when_compiling_then_every_pair_su
     let registry = format!("{}\n", names.join("\n"));
     let paths = ["Name", "Type", "Id", "4", "5", "6", "7", "8"];
     for count in 1..=8 {
-        let paths = paths
+        let inner_paths = paths
             .iter()
             .take(count)
             .map(|suffix| (format!("Start{suffix}"), format!("Next{suffix}")))
             .collect::<Vec<_>>();
-        let pairs = paths
+        let pairs = inner_paths
             .iter()
             .map(|(input, output)| (input.as_str(), output.as_str(), false))
             .collect::<Vec<_>>();
         let compiled = compile_fixture_with_registry(&model, &pairs, &registry)?;
         assert_eq!(tokens(&compiled)?.len(), count);
     }
-    let paths = paths
+    let inner_paths = paths
         .iter()
         .chain(std::iter::once(&"9"))
         .map(|suffix| (format!("Start{suffix}"), format!("Next{suffix}")))
         .collect::<Vec<_>>();
-    let ninth = paths
+    let ninth = inner_paths
         .iter()
         .map(|(input, output)| (input.as_str(), output.as_str(), false))
         .collect::<Vec<_>>();

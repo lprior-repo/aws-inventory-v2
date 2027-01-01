@@ -62,9 +62,9 @@ pub(super) fn operation<'a>(service: Service<'a>, name: &str) -> Result<Operatio
     service
         .operations()?
         .try_fold(None, |found, operation| {
-            let operation = operation?;
-            Ok::<_, SeedError>(if operation.name()? == name {
-                Some(operation)
+            let resolved_operation = operation?;
+            Ok::<_, SeedError>(if resolved_operation.name()? == name {
+                Some(resolved_operation)
             } else {
                 found
             })
@@ -188,7 +188,7 @@ fn given_missing_identifier_producer_when_drafted_then_whole_step_is_commented_w
     let child =
         candidate(service, operation(service, "CreateChild")?, &identifiers)?.ok_or("candidate")?;
     let mut text = String::new();
-    append(&mut text, &mut Vec::new(), service, &child, &identifiers)?;
+    append(&mut text, &mut Vec::new(), &service, &child, &identifiers)?;
     assert_eq!(
         disabled_block(
             &text,
@@ -218,15 +218,15 @@ fn given_unique_earlier_producer_when_drafted_then_reference_and_seed_reader_agr
         candidate(service, operation(service, "CreateChild")?, &identifiers)?.ok_or("child")?;
     let mut text = String::from("format = 1\nservice = 'example'\n");
     let mut earlier = Vec::new();
-    append(&mut text, &mut earlier, service, &parent, &identifiers)?;
-    append(&mut text, &mut earlier, service, &child, &identifiers)?;
+    append(&mut text, &mut earlier, &service, &parent, &identifiers)?;
+    append(&mut text, &mut earlier, &service, &child, &identifiers)?;
     let document: Value = toml::from_str(&text)?;
-    let child = document
+    let next_child = document
         .get("step")
         .and_then(Value::as_array)
         .and_then(|steps| steps.get(1))
         .ok_or("child step")?;
-    let reference = child
+    let reference = next_child
         .get("input")
         .and_then(|input| input.get("ParentId"))
         .ok_or("reference")?;
@@ -260,7 +260,7 @@ fn given_sensitive_required_member_when_drafted_then_no_value_is_written() -> Te
     let secret = candidate(service, operation(service, "CreateSecret")?, &identifiers)?
         .ok_or("candidate")?;
     let mut text = String::from("format = 1\nservice = 'example'\n");
-    append(&mut text, &mut Vec::new(), service, &secret, &identifiers)?;
+    append(&mut text, &mut Vec::new(), &service, &secret, &identifiers)?;
     assert_eq!(
         disabled_block(&text, "sensitive member Secret").as_deref(),
         Some(
@@ -397,20 +397,20 @@ fn given_simple_escaped_character_class_when_drafted_then_only_legal_characters_
     );
     let template = values::string("topic", constraints, ValueConstraints::default())?;
     assert_eq!(expanded_strings(&template)?, vec![String::from("0001"); 10]);
-    let constraints = ValueConstraints {
+    let inner_constraints = ValueConstraints {
         pattern: Some("^[a-z]{4}$"),
         ..constraints
     };
     assert_eq!(
-        values::string("topic", constraints, ValueConstraints::default())?,
+        values::string("topic", inner_constraints, ValueConstraints::default())?,
         "inva"
     );
-    let constraints = ValueConstraints {
+    let inner_constraints_2 = ValueConstraints {
         pattern: Some(r"^[\w-]+$"),
-        ..constraints
+        ..inner_constraints
     };
     assert_eq!(
-        values::string("topic", constraints, ValueConstraints::default())?,
+        values::string("topic", inner_constraints_2, ValueConstraints::default())?,
         "inv1"
     );
     Ok(())
@@ -446,10 +446,12 @@ pub(super) fn expanded_strings(template: &str) -> Result<Vec<String>, Box<dyn st
     scenario
         .steps()
         .iter()
-        .map(|step| match &step.inputs.first().ok_or("input")?.value {
-            super::super::SeedInputValue::Text(text) => Ok(text.clone()),
-            _ => Err("expected text".into()),
-        })
+        .map(
+            |item_step| match &item_step.inputs.first().ok_or("input")?.value {
+                super::super::SeedInputValue::Text(text) => Ok(text.clone()),
+                _ => Err("expected text".into()),
+            },
+        )
         .collect()
 }
 
@@ -510,7 +512,7 @@ fn given_non_create_and_multiple_kinds_when_selected_then_only_preferred_kind_is
     assert!(!append(
         &mut text,
         &mut Vec::new(),
-        service,
+        &service,
         &ambiguous,
         &identifiers
     )?);
@@ -551,7 +553,7 @@ fn given_required_request_identity_and_account_scope_when_drafted_then_reader_pr
     assert!(append(
         &mut text,
         &mut Vec::new(),
-        service,
+        &service,
         &candidate,
         &identifiers
     )?);
@@ -646,7 +648,7 @@ fn given_echoed_output_identifier_when_drafted_then_required_input_uses_earlier_
     assert!(append(
         &mut text,
         &mut earlier,
-        service,
+        &service,
         &candidate,
         &identifiers
     )?);
@@ -695,7 +697,7 @@ fn given_list_request_identity_when_drafted_then_element_path_is_its_own_input()
     assert!(append(
         &mut text,
         &mut Vec::new(),
-        service,
+        &service,
         &candidate,
         &identifiers
     )?);
@@ -756,7 +758,7 @@ fn given_shape_list_and_nested_sensitive_inputs_when_drafted_then_every_step_is_
         assert!(!append(
             &mut text,
             &mut Vec::new(),
-            service,
+            &service,
             &candidate,
             &identifiers,
         )?);
@@ -844,7 +846,7 @@ fn given_symlink_destinations_when_guarded_then_checked_in_seeds_are_never_targe
     ] {
         let link = root.path().join(name);
         std::os::unix::fs::symlink(target, &link)?;
-        let output = suffix.map_or(link.clone(), |suffix| link.join(suffix));
+        let output = suffix.map_or_else(|| link.clone(), |suffix_copy| link.join(suffix_copy));
         let error = validate_output(&output).err().ok_or("expected an error")?;
         assert_eq!(
             error.to_string(),
@@ -914,25 +916,28 @@ fn given_depth_four_and_five_when_required_input_is_synthesized_then_only_depth_
             .and_then(Value::as_str),
         Some("inv-deep-{n}")
     );
-    let bytes = deep_fixture(5)?;
-    let service = Catalog::borrow(&bytes)?
+    let resolved_bytes = deep_fixture(5)?;
+    let resolved_service = Catalog::borrow(&resolved_bytes)?
         .service("example")?
         .ok_or("service")?;
-    let synthesis = values::Synthesis {
-        service,
+    let next_synthesis = values::Synthesis {
+        service: resolved_service,
         step: "deep",
         identifiers: &[],
         earlier: &[],
         own_input: None,
     };
-    let input = operation(service, "PutDeep")?.input()?;
-    let error = synthesis.input(input).err().ok_or("expected an error")?;
+    let resolved_input = operation(resolved_service, "PutDeep")?.input()?;
+    let error = next_synthesis
+        .input(resolved_input)
+        .err()
+        .ok_or("expected an error")?;
     assert_eq!(
         error.to_string(),
         "invalid emulator seed configuration: draft required input exceeds depth 4"
     );
     assert_eq!(
-        leaves(service, input, true)?
+        leaves(resolved_service, resolved_input, true)?
             .iter()
             .map(|leaf| leaf.path.as_str())
             .collect::<Vec<_>>(),

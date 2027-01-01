@@ -76,12 +76,12 @@ fn writer_skip_destroy_accepts_booleans_and_rejects_other_types() -> Result<(), 
     );
 
     for skip_destroy in [json!("true"), json!(0), json!([])] {
-        let bytes = encode_state(json!({
+        let next_bytes = encode_state(json!({
             "mode": "managed", "type": "aws_item", "name": "invalid_skip_destroy",
             "provider": "hashicorp/aws",
             "instances": [{"id": "item-id", "skip_destroy": skip_destroy}],
         }))?;
-        expect_error_after_success(&bytes, TfStateError::MalformedState)?;
+        expect_error_after_success(&next_bytes, TfStateError::MalformedState)?;
     }
     Ok(())
 }

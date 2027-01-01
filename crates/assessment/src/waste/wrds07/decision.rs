@@ -9,6 +9,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnmatchedReservedDb => "wrds07.unmatched_reserved_db",
@@ -383,6 +384,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e),
 ))]
+#[must_use]
 pub fn classify(check: CheckId, e: Evidence) -> Classification {
     let result = match check {
         CheckId::UnmatchedReservedDb => classify_unmatched(e, UNMATCHED_THRESHOLD_HOURS),
@@ -550,12 +552,13 @@ fn classify_stopped(e: Evidence, threshold: i128) -> Classification {
                     if !observation_window_valid {
                         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
                     } else {
-                        let status_age_valid = stopped_age_exceeds_threshold(status_age, threshold);
+                        let next_status_age_valid =
+                            stopped_age_exceeds_threshold(status_age, threshold);
                         #[cfg(inventory_verus)]
                         proof! {
                             assert(status_age_valid == (status_age > threshold));
                         }
-                        if !status_age_valid || !continuously_stopped {
+                        if !next_status_age_valid || !continuously_stopped {
                             Classification::NotEligible
                         } else {
                             match e.retained_storage_gib {

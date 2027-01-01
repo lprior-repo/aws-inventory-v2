@@ -68,6 +68,7 @@ impl<'view, 'data> ReportSections<'view, 'data> {
         Ok(Self { sections, coverage })
     }
 
+    #[must_use]
     pub fn is_green(&self) -> bool {
         self.coverage.is_green()
     }
@@ -87,7 +88,7 @@ pub fn select_sections<'view, 'data>(
     for section_id in requested {
         let section = view.section(section_id.name());
         let selection_code = match section {
-            Some(section) => decision::stage_selected(&mut selected, section),
+            Some(present_section) => decision::stage_selected(&mut selected, present_section),
             None => decision::selection_code(false),
         };
         if selection_code == decision::UNAVAILABLE {

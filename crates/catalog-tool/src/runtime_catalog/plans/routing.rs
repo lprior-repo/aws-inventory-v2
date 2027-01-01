@@ -211,8 +211,14 @@ fn compile_branch_bindings(
         .map(|(path, value)| {
             let target =
                 super::super::model_path::resolve(service, operation.input()?, path.as_str())?.1;
-            let value = super::fixed_input::compile(service, target, value, path.as_str())?;
-            super::binding_record(path, 2, (value, Value::Null, Value::Null), services)
+            let resolved_value =
+                super::fixed_input::compile(service, target, value, path.as_str())?;
+            super::binding_record(
+                path,
+                2,
+                (resolved_value, Value::Null, Value::Null),
+                services,
+            )
         })
         .chain(
             branch.bind.iter().map(|(path, binding)| {

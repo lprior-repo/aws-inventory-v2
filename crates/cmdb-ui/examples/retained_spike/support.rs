@@ -110,8 +110,8 @@ fn grid_data(count: usize, side: u16) -> Result<Vec<f32>, String> {
 }
 
 fn coordinate(value: Option<usize>) -> Result<f32, String> {
-    let value = value.ok_or("grid divisor is zero")?;
-    u16::try_from(value)
+    let resolved_value = value.ok_or("grid divisor is zero")?;
+    u16::try_from(resolved_value)
         .map(f32::from)
         .map_err(|e| e.to_string())
 }
@@ -130,14 +130,14 @@ pub(super) fn validate(cx: &Cx, vars: &DrawVars) -> bool {
         return false;
     };
     let layout = cx.layout_of(shader, LayoutKind::Instance, LayoutPacking::VertexFetch);
-    let Ok(layout) = layout else {
+    let Ok(resolved_layout) = layout else {
         eprintln!("layout error: {layout:?}");
         return false;
     };
-    println!("instance_layout={layout:?}");
-    let valid = layout.stride_words == 16
+    println!("instance_layout={resolved_layout:?}");
+    let valid = resolved_layout.stride_words == 16
         && FIELDS.iter().all(|(name, offset)| {
-            layout
+            resolved_layout
                 .field(*name)
                 .is_some_and(|field| field.offset_words == *offset)
         });

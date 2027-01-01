@@ -43,10 +43,10 @@ fn given_same_long_prefix_when_rendered_then_names_and_report_are_distinct() -> 
     let types = [first.as_str(), second.as_str()];
     let rows = render_names(&types, &Exceptions::none())?;
     let mut names = rows.iter().map(|(_, name)| name.as_str());
-    let first = names.next().ok_or("first name absent")?;
-    let second = names.next().ok_or("second name absent")?;
-    assert_eq!(first.get(..54), second.get(..54));
-    assert_ne!(first, second);
+    let resolved_first = names.next().ok_or("first name absent")?;
+    let resolved_second = names.next().ok_or("second name absent")?;
+    assert_eq!(resolved_first.get(..54), resolved_second.get(..54));
+    assert_ne!(resolved_first, resolved_second);
     let report = render_report(&types, &Exceptions::none())?;
     assert_eq!(
         report

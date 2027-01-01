@@ -72,10 +72,12 @@ impl SavingsRate {
     }
 }
 
+#[must_use]
 pub const fn threshold_for(check: CheckId) -> i128 {
     policy_rule_for(check).threshold
 }
 
+#[must_use]
 pub const fn policy_rule_for(check: CheckId) -> &'static PolicyRule {
     match check {
         CheckId::OversizedServerlessMinimum => &decision::SERVERLESS_POLICY_RULE,

@@ -45,6 +45,7 @@ pub enum CanonicalTagHistory<'history, 'tags> {
 }
 
 impl<'history, 'tags> CanonicalTagHistory<'history, 'tags> {
+    #[must_use]
     pub fn selected_history(&self) -> &'history TagHistory<'tags> {
         match self {
             Self::Published(history) | Self::Denied(history) => history,
@@ -68,9 +69,9 @@ pub fn reconcile_snapshot_history<'history, 'tags>(
         return Err(TagReconcileError::ResourceMismatch);
     }
     let same_sweep = dedicated.is_some_and(|(_, sweep)| sweep == listing_sweep);
-    let dedicated_at_ms = dedicated.map_or(listing.observed_at_ms(), |(history, _)| {
-        history.observed_at_ms()
-    });
+    let dedicated_at_ms = dedicated
+        .map(|(history, _)| history.observed_at_ms())
+        .unwrap_or_else(|| listing.observed_at_ms());
     let selection = decision::select_evidence_in_sweep(
         listing.source(),
         dedicated.map(|(history, _)| history.source()),
@@ -123,10 +124,12 @@ impl<'a> SweepTagHistory<'a> {
         Self { history, sweep }
     }
 
+    #[must_use]
     pub fn history(&self) -> &TagHistory<'a> {
         &self.history
     }
 
+    #[must_use]
     pub fn sweep_id(&self) -> &ResourceId {
         self.sweep.identity().sweep_id()
     }
@@ -202,7 +205,7 @@ fn project_page_tag_group(
         return Err(TagReconcileError::InvalidHistory);
     }
     let listing = select_listing(page_listing, page.observed_at_ms, sweep_id);
-    let Some(listing) = listing else {
+    let Some(present_listing) = listing else {
         if group
             .iter()
             .any(|observation| observation.source() == TagSource::Dedicated)
@@ -214,22 +217,22 @@ fn project_page_tag_group(
     };
     let detail = select_detail(
         page_detail,
-        &listing,
+        &present_listing,
         page.observed_at_ms,
         sweep_id,
         evidence,
     )?;
     match detail {
-        Some(detail) => {
-            output.push(reconcile_pair(&listing, &detail)?);
+        Some(present_detail) => {
+            output.push(reconcile_pair(&present_listing, &present_detail)?);
         }
         None => output.push(
-            listing
+            present_listing
                 .observation
-                .with_observed_at_ms(listing.observed_at_ms)
+                .with_observed_at_ms(present_listing.observed_at_ms)
                 .map_err(|_| TagReconcileError::InvalidHistory)?
                 .with_observed_sweep(
-                    inventory_core::inventory::ResourceId::parse(listing.sweep_id)
+                    inventory_core::inventory::ResourceId::parse(present_listing.sweep_id)
                         .map_err(|_| TagReconcileError::InvalidHistory)?,
                 ),
         ),
@@ -388,12 +391,12 @@ fn reconcile_pair(
         TagSource::Inline => (listing.observed_at_ms, listing.sweep_id),
         TagSource::Dedicated => (dedicated.observed_at_ms, dedicated.sweep_id),
     };
-    let observed_sweep =
+    let inner_observed_sweep =
         ResourceId::parse(observed_sweep).map_err(|_| TagReconcileError::InvalidHistory)?;
     Ok(observation
         .with_observed_at_ms(observed_at_ms)
         .map_err(|_| TagReconcileError::InvalidHistory)?
-        .with_observed_sweep(observed_sweep))
+        .with_observed_sweep(inner_observed_sweep))
 }
 
 fn tag_history<'a>(

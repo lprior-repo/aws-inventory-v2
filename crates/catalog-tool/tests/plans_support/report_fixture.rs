@@ -88,7 +88,7 @@ fn resource_and_other_shapes() -> serde_json::Map<String, Value> {
 
 fn object(shapes: Value) -> serde_json::Map<String, Value> {
     match shapes {
-        Value::Object(shapes) => shapes,
+        Value::Object(object_shapes) => object_shapes,
         _ => serde_json::Map::new(),
     }
 }

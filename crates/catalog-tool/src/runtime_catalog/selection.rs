@@ -82,7 +82,7 @@ fn shape<'a>(
     match target {
         Target::Shape(index) => service
             .shape(index)?
-            .ok_or(RuntimeCatalogCompileError::path("shape")),
+            .ok_or_else(|| RuntimeCatalogCompileError::path("shape")),
         _ => Err(RuntimeCatalogCompileError::path("shape")),
     }
 }

@@ -139,9 +139,9 @@ fn verified_with_path_options(
             }}
         })
     });
-    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
+    let resolved_cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
     parsed
-        .run_cases(&cases)?
+        .run_cases(&resolved_cases)?
         .verified_endpoint(Some("things"))
         .map_err(|error| format!("endpoint verification failed: {error:?}").into())
 }
@@ -183,8 +183,8 @@ fn inconsistent_sigv4_path_options_make_endpoint_unsupported() -> TestResult {
             }}
         })
     });
-    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
-    let run = parsed.run_cases(&cases)?;
+    let resolved_cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
+    let run = parsed.run_cases(&resolved_cases)?;
     assert_eq!(run.in_scope(), 2);
     assert_eq!(run.failed(), 0);
     assert!(matches!(
@@ -226,8 +226,8 @@ fn malformed_sigv4_path_option_makes_endpoint_unsupported() -> TestResult {
             }}
         })
     });
-    let cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
-    let run = parsed.run_cases(&cases)?;
+    let resolved_cases: Vec<catalog_tool::endpoints::Case> = serde_json::from_value(json!(cases))?;
+    let run = parsed.run_cases(&resolved_cases)?;
     assert_eq!(run.in_scope(), 2);
     assert_eq!(run.failed(), 0);
     assert!(matches!(
@@ -270,7 +270,9 @@ fn derive(url: Value, properties: Value) -> Result<DerivedEndpoint, Box<dyn std:
 
 fn signing(region: Value, name: Option<&str>) -> Value {
     let scheme = match name {
-        Some(name) => json!({"name":"sigv4","signingRegion":region,"signingName":name}),
+        Some(present_name) => {
+            json!({"name":"sigv4","signingRegion":region,"signingName":present_name})
+        }
         None => json!({"name":"sigv4","signingRegion":region}),
     };
     json!({"authSchemes":[scheme]})
@@ -296,9 +298,9 @@ fn modeled_error_text_is_not_typed_missing_parameter() -> TestResult {
         }
     );
     let misleading = error_rules("Not a Bucket problem");
-    let parsed = RuleSet::parse(Path::new("unsupported.json"), &misleading)?;
+    let parsed_parsed = RuleSet::parse(Path::new("unsupported.json"), &misleading)?;
     assert_eq!(
-        parsed.derive(Some("svc"))?,
+        parsed_parsed.derive(Some("svc"))?,
         DerivedEndpoint::Unsupported {
             reason: "Not a Bucket problem".into()
         }

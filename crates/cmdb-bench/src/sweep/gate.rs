@@ -34,6 +34,22 @@ mod tests {
     use super::*;
     use crate::sweep::summary::{parse, tests::valid};
 
+    fn without_key(text: &str, key: &str) -> String {
+        text.lines()
+            .map(|line| {
+                line.split_whitespace()
+                    .filter(|field| {
+                        field
+                            .split_once('=')
+                            .is_none_or(|(field_key, _)| field_key != key)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[test]
     fn every_run_requires_complete_coverage_and_a_measured_window() -> Result<(), String> {
         let text = valid()
@@ -74,20 +90,7 @@ mod tests {
             "work_remaining",
             "child_requests_skipped",
         ] {
-            let missing = text
-                .lines()
-                .map(|line| {
-                    line.split_whitespace()
-                        .filter(|field| {
-                            field
-                                .split_once('=')
-                                .is_none_or(|(field_key, _)| field_key != key)
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
+            let missing = without_key(&text, key);
             let parsed = parse(&missing);
             assert_eq!(
                 parsed.as_ref().err().map(String::as_str),

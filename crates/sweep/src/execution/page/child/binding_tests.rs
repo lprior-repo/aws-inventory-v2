@@ -197,7 +197,7 @@ fn given_a_kinesis_stream_when_building_mapped_config_input_then_only_its_arn_id
         .ok_or("StreamARN catalog field missing")?;
     assert!(matches!(
         request.root().get_field(id)?,
-        Some(inventory_core::record::ValueRef::Text(value)) if value == arn
+        Some(inventory_core::record::ValueRef::Text(text_value)) if text_value == arn
     ));
     Ok(())
 }

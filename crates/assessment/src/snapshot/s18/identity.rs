@@ -75,7 +75,7 @@ pub(super) fn same_identity(left: IdentityKey<'_>, right: IdentityKey<'_>) -> bo
         && left.kind == right.kind
         && left.name == right.name
         && match (left.qualifier, right.qualifier) {
-            (Some(left), Some(right)) => left == right,
+            (Some(present_left), Some(present_right)) => present_left == present_right,
             (None, None) => true,
             _ => false,
         }

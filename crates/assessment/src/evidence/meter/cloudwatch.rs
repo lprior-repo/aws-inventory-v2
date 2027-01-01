@@ -79,7 +79,7 @@ fn arn_period(remainder: &str) -> Result<Option<CloudWatchPeriod>, MeterError> {
     let mut fields = remainder.splitn(6, ':');
     let partition = fields.next().unwrap_or_default();
     let service = fields.next().unwrap_or_default();
-    let partition = match partition {
+    let inner_partition = match partition {
         "aws" => Partition::Aws,
         "aws-cn" => Partition::AwsCn,
         "aws-us-gov" => Partition::AwsUsGov,
@@ -93,7 +93,7 @@ fn arn_period(remainder: &str) -> Result<Option<CloudWatchPeriod>, MeterError> {
         || !service
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || c == b'-')
-        || (!region.is_empty() && !partition.accepts_region(region))
+        || (!region.is_empty() && !inner_partition.accepts_region(region))
         || (!account.is_empty()
             && (account.len() != 12 || !account.bytes().all(|digit| digit.is_ascii_digit())))
         || kind.trim().is_empty()
@@ -103,11 +103,11 @@ fn arn_period(remainder: &str) -> Result<Option<CloudWatchPeriod>, MeterError> {
     if !is_cloudwatch(service) {
         return Ok(None);
     }
-    let name = name.ok_or(MeterError::InvalidProvenance)?;
+    let resolved_name = name.ok_or(MeterError::InvalidProvenance)?;
     if region.is_empty()
         || account.is_empty()
-        || name.trim().is_empty()
-        || name.chars().any(char::is_control)
+        || resolved_name.trim().is_empty()
+        || resolved_name.chars().any(char::is_control)
     {
         return Err(MeterError::InvalidProvenance);
     }
@@ -125,18 +125,18 @@ fn source_period(source: &str) -> Result<Option<CloudWatchPeriod>, MeterError> {
         Some((prefix, operation)) => (prefix, Some(operation)),
         None => (source, None),
     };
-    let prefix = prefix.trim();
-    if prefix.eq_ignore_ascii_case("arn") {
+    let trimmed_prefix = prefix.trim();
+    if trimmed_prefix.eq_ignore_ascii_case("arn") {
         return arn_period(operation.ok_or(MeterError::InvalidProvenance)?);
     }
-    if !is_cloudwatch(prefix) {
+    if !is_cloudwatch(trimmed_prefix) {
         return Ok(None);
     }
     let period = match operation.map(str::trim) {
         None => CloudWatchPeriod::MetricQuery,
-        Some(operation)
-            if operation.eq_ignore_ascii_case("GetMetricData")
-                || operation.eq_ignore_ascii_case("GetMetricStatistics") =>
+        Some(present_operation)
+            if present_operation.eq_ignore_ascii_case("GetMetricData")
+                || present_operation.eq_ignore_ascii_case("GetMetricStatistics") =>
         {
             CloudWatchPeriod::MetricQuery
         }

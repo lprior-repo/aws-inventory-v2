@@ -15,6 +15,7 @@ pub enum CheckId {
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExcessReadUnits => "wdynamodb02.excess_read_units",
@@ -22,6 +23,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::ExcessReadUnits => ("cloudwatch:GetMetricStatistics", "RCU-hour"),
@@ -29,6 +31,7 @@ impl CheckId {
         }
     }
 
+    #[must_use]
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::ExcessReadUnits => b"wdynamodb02.excess_read_units",
@@ -65,10 +68,12 @@ pub struct DynamoDbRates {
 
 #[cfg(any(test, kani))]
 impl DynamoDbRates {
+    #[must_use]
     pub const fn resolved(usd_micros_per_unit_hour: i128) -> Self {
         Self::resolved_dimensions(usd_micros_per_unit_hour, usd_micros_per_unit_hour)
     }
 
+    #[must_use]
     pub const fn resolved_dimensions(read: i128, write: i128) -> Self {
         Self {
             usd_micros_per_rcu_hour: Some(read),
@@ -352,7 +357,7 @@ crate::waste::live_consumer::savings_recommendation!();
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
 #[cfg(not(inventory_verus))]
-fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
+const fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
     match classification {
         Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
             monthly_savings_micros: monthly_savings,
@@ -365,7 +370,8 @@ fn outcome_from_classification(classification: Classification) -> SavingsOutcome
 
 #[cfg(not(inventory_verus))]
 impl SavingsRecommendation<'_> {
-    pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
+    #[must_use]
+    pub const fn priced_monthly_savings_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced {
                 monthly_savings_micros,
@@ -376,6 +382,7 @@ impl SavingsRecommendation<'_> {
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &DynamoDbAssessment,
@@ -405,6 +412,7 @@ pub fn recommendations<'view>(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn current_recommendations<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &DynamoDbAssessment,
@@ -474,7 +482,8 @@ where
     result == threshold_classification_spec(cost, threshold),
     (cost == 0 && threshold == 0) ==> result == (Classification::BelowThreshold { monthly_cost: 0 }),
 ))]
-pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
+#[must_use]
+pub const fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     let result = if micros::meets_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
@@ -495,6 +504,7 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rates, threshold),
 ))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     e: DynamoDbEvidence,
@@ -526,7 +536,7 @@ pub fn classify(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == !quantities_valid_spec(e),
 ))]
-fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
+const fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
     matches!(e.provisioned_units, Some(units) if units < 0)
         || matches!(e.consumed_units, Some(units) if units < 0)
         || matches!(e.observation_hours, Some(hours) if hours < 0)
@@ -541,7 +551,7 @@ fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == resolved_rate_spec(dimension, rates),
 ))]
-fn resolved_rate(dimension: CapacityDimension, rates: DynamoDbRates) -> Option<i128> {
+const fn resolved_rate(dimension: CapacityDimension, rates: DynamoDbRates) -> Option<i128> {
     match dimension {
         CapacityDimension::Read => rates.usd_micros_per_rcu_hour,
         CapacityDimension::Write => rates.usd_micros_per_wcu_hour,
@@ -570,10 +580,7 @@ fn classify_dimension(
                         Classification::NotAssessed(NotAssessedReason::MissingObservationHours)
                     }
                     Some(observation_hours) => match e.lookback_hours {
-                        None => {
-                            Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
-                        }
-                        Some(0) => {
+                        None | Some(0) => {
                             Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
                         }
                         Some(lookback) => {
@@ -623,6 +630,7 @@ fn classify_dimension(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify_batch(
     view: Option<&AssessmentView<'_>>,
     inputs: &[DynamoDbInput],
@@ -664,13 +672,10 @@ pub fn classify_batch(
             let binding_valid = supported_kind
                 && result.evidence.deployed_resource_digest
                     == Some(*result.binding.resource.digest().as_bytes())
-                && view.is_some()
-                && view
-                    .map(|view| {
-                        finding_for_result(view, &result)
-                            .is_some_and(|finding| finding_scope_is_known(&finding))
-                    })
-                    .unwrap_or(true);
+                && view.is_some_and(|item_view| {
+                    finding_for_result(item_view, &result)
+                        .is_some_and(|finding| finding_scope_is_known(&finding))
+                });
             if !binding_valid
                 && matches!(
                     result.classification,
@@ -700,6 +705,7 @@ pub fn classify_batch(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let mut items = classify_batch(
         Some(view),

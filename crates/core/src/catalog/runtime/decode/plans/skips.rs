@@ -38,18 +38,18 @@ pub(super) fn read_indexed(
 }
 
 fn name(value: ValueRef<'_>) -> Result<&str, RuntimeCatalogError> {
-    let ValueRef::Text(value) = value else {
+    let ValueRef::Text(text_value) = value else {
         return Err(RuntimeCatalogError::Capability);
     };
-    if value.is_empty()
-        || value.len() > 256
-        || !value
+    if text_value.is_empty()
+        || text_value.len() > 256
+        || !text_value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
     {
         return Err(RuntimeCatalogError::Capability);
     }
-    Ok(value)
+    Ok(text_value)
 }
 
 pub(super) fn validate(plans: &[CallablePlan<'_>]) -> Result<(), RuntimeCatalogError> {

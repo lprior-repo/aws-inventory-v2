@@ -131,6 +131,7 @@ impl ActionPlanReport {
         std::sync::Arc::ptr_eq(&self.source_view_identity, view.provenance_identity())
     }
 
+    #[must_use]
     pub fn requires_review(&self) -> bool {
         !self.unprioritized.is_empty()
             || self

@@ -62,8 +62,8 @@ pub(crate) fn parse_args(args: &mut impl Iterator<Item = String>) -> Result<Comp
             Ok((files, options))
         },
     )?;
-    let mut files = files.into_iter();
-    match (files.next(), files.next(), files.next()) {
+    let mut files_iter = files.into_iter();
+    match (files_iter.next(), files_iter.next(), files_iter.next()) {
         (Some(before), Some(after), None) => Ok(CompareArgs {
             before,
             after,
@@ -323,7 +323,7 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
     report
         .lines
         .push("measurement\tbefore\tafter\tchange\tverdict".into());
-    before.rows.iter().try_fold(report, |mut report, row| {
+    before.rows.iter().try_fold(report, |mut item_report, row| {
         let found = after
             .rows
             .iter()
@@ -345,15 +345,15 @@ pub(crate) fn compare(before: &Table, after: &Table, options: &Options) -> Resul
             (_, _, true) => "regressed",
             (_, _, false) => "ok",
         };
-        report.regressed |= verdict == "regressed";
-        report.lines.push(format!(
+        item_report.regressed |= verdict == "regressed";
+        item_report.lines.push(format!(
             "{}\t{}\t{}\t{}\t{verdict}",
             row.name,
             baseline.median,
             measured.median,
             change(baseline.median, measured.median)
         ));
-        Ok(report)
+        Ok(item_report)
     })
 }
 #[cfg(test)]

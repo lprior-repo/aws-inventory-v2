@@ -362,9 +362,9 @@ fn negative_cost_is_invalid_cost_not_savings() {
         classify(CheckId::OversizedMemory, inst, cfg()),
         Classification::NotAssessed(NotAssessedReason::InvalidCost)
     );
-    let inst = mem_inst(256, Some(32), 50000, -25000);
+    let next_inst = mem_inst(256, Some(32), 50000, -25000);
     assert_eq!(
-        classify(CheckId::OversizedMemory, inst, cfg()),
+        classify(CheckId::OversizedMemory, next_inst, cfg()),
         Classification::NotAssessed(NotAssessedReason::InvalidCost)
     );
 }
@@ -376,9 +376,9 @@ fn overflow_is_not_assessed_not_panicked() {
         classify(CheckId::OversizedMemory, inst, cfg()),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
-    let inst = mem_inst(100, Some(i128::MAX), 50000, 25000);
+    let next_inst = mem_inst(100, Some(i128::MAX), 50000, 25000);
     assert_eq!(
-        classify(CheckId::OversizedMemory, inst, cfg()),
+        classify(CheckId::OversizedMemory, next_inst, cfg()),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
 }
@@ -449,16 +449,16 @@ fn each_check_is_independent_and_single() {
     );
     assert_eq!(accel, Classification::NotEligible);
 
-    let inst = accel_inst(4, Some(5), 60000, 40000);
-    let accel = classify(CheckId::UnderusedAccelerator, inst, cfg());
-    let mem = classify(CheckId::OversizedMemory, inst, cfg());
+    let next_inst = accel_inst(4, Some(5), 60000, 40000);
+    let next_accel = classify(CheckId::UnderusedAccelerator, next_inst, cfg());
+    let next_mem = classify(CheckId::OversizedMemory, next_inst, cfg());
     assert_eq!(
-        accel,
+        next_accel,
         Classification::Priced {
             monthly_savings: 20000
         }
     );
-    assert_eq!(mem, Classification::NotEligible);
+    assert_eq!(next_mem, Classification::NotEligible);
 }
 
 #[test]

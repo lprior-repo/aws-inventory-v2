@@ -230,29 +230,29 @@ fn typed_sensitive_paths_and_nested_check_results_fail_closed_without_leaking_va
     malformed["terraform_version"] = json!(false);
     malformed_cases.push(malformed);
 
-    let mut malformed = valid.clone();
-    malformed["check_results"] = json!({});
-    malformed_cases.push(malformed);
+    let mut malformed_copy = valid.clone();
+    malformed_copy["check_results"] = json!({});
+    malformed_cases.push(malformed_copy);
 
-    let mut malformed = valid.clone();
-    malformed["check_results"] = json!("not-an-array");
-    malformed_cases.push(malformed);
+    let mut cloned_case = valid.clone();
+    cloned_case["check_results"] = json!("not-an-array");
+    malformed_cases.push(cloned_case);
 
-    let mut malformed = valid.clone();
-    malformed["check_results"] = json!([42]);
-    malformed_cases.push(malformed);
+    let mut broken_json = valid.clone();
+    broken_json["check_results"] = json!([42]);
+    malformed_cases.push(broken_json);
 
-    let mut malformed = valid.clone();
-    malformed["check_results"] = json!([{"object_kind": "resource"}]);
-    malformed_cases.push(malformed);
+    let mut corrupt_copy = valid.clone();
+    corrupt_copy["check_results"] = json!([{"object_kind": "resource"}]);
+    malformed_cases.push(corrupt_copy);
 
-    let mut malformed = valid.clone();
-    malformed["check_results"][0]["instances"] = json!([{}]);
-    malformed_cases.push(malformed);
+    let mut invalid_clone = valid.clone();
+    invalid_clone["check_results"][0]["instances"] = json!([{}]);
+    malformed_cases.push(invalid_clone);
 
-    let mut malformed = valid.clone();
-    malformed["check_results"][0]["instances"][0]["address"] = json!(42);
-    malformed_cases.push(malformed);
+    let mut malformed_case = valid.clone();
+    malformed_case["check_results"][0]["instances"][0]["address"] = json!(42);
+    malformed_cases.push(malformed_case);
 
     for invalid in [
         json!(null),
@@ -260,23 +260,23 @@ fn typed_sensitive_paths_and_nested_check_results_fail_closed_without_leaking_va
         json!({"object_addr":" ", "status":"pass"}),
         json!({"object_addr":"aws_s3_bucket.assets[0]", "status":"fail", "failure_messages":[null]}),
     ] {
-        let mut malformed = valid.clone();
-        malformed["check_results"][0]["objects"] = json!([invalid]);
-        malformed_cases.push(malformed);
+        let mut corrupted_copy = valid.clone();
+        corrupted_copy["check_results"][0]["objects"] = json!([invalid]);
+        malformed_cases.push(corrupted_copy);
     }
 
-    let mut malformed = valid.clone();
-    malformed["resources"][0]["instances"][0]["sensitive_attributes"][0][1]["value"] =
+    let mut malformed_clone = valid.clone();
+    malformed_clone["resources"][0]["instances"][0]["sensitive_attributes"][0][1]["value"] =
         json!({"type": "number", "value": "not-a-number"});
-    malformed_cases.push(malformed);
+    malformed_cases.push(malformed_clone);
 
-    let mut malformed = valid.clone();
-    malformed["resources"][0]["instances"][0]["sensitive_attributes"][1][1]["value"] =
+    let mut raw_clone = valid.clone();
+    raw_clone["resources"][0]["instances"][0]["sensitive_attributes"][1][1]["value"] =
         json!({"type": "bool", "value": "true"});
-    malformed_cases.push(malformed);
+    malformed_cases.push(raw_clone);
 
-    for malformed in malformed_cases {
-        let bytes = malformed.to_string().into_bytes();
+    for current_malformed in malformed_cases {
+        let bytes = current_malformed.to_string().into_bytes();
         let rejected = classify_state_source(StateFileEvidence::Readable(&bytes));
         assert_eq!(
             rejected,

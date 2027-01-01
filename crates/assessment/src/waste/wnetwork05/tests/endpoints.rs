@@ -29,8 +29,8 @@ fn with_scope(change: impl FnOnce(&mut EndpointScope)) -> EndpointObservation {
     endpoint(|observation| {
         let scope = observation.endpoint_scope.as_mut();
         assert!(scope.is_some(), "endpoint fixture has scope evidence");
-        if let Some(scope) = scope {
-            change(scope);
+        if let Some(present_scope) = scope {
+            change(present_scope);
         }
     })
 }

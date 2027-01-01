@@ -120,11 +120,11 @@ impl App {
         };
         let sort = {
             let table = self.table(cx);
-            let Some(mut table) = table.borrow_mut::<ResourceTable>() else {
+            let Some(mut present_table) = table.borrow_mut::<ResourceTable>() else {
                 return;
             };
-            table.cycle_sort(cx, key);
-            table.sort()
+            present_table.cycle_sort(cx, key);
+            present_table.sort()
         };
         for &(id, column, label) in &SORT_HEADS {
             let mut head = self.ui.button(cx, id);
@@ -334,16 +334,16 @@ impl App {
                 || overview.is_some_and(|id| self.ui.button(cx, id).clicked(actions))
             {
                 let mut filter = self.filter(cx);
-                let class = if class == crate::data::RecordClass::WithoutBenchmarks
+                let inner_class = if class == crate::data::RecordClass::WithoutBenchmarks
                     && filter.class == class
                 {
                     crate::data::RecordClass::Deployed
                 } else {
                     class
                 };
-                if filter.class != class {
+                if filter.class != inner_class {
                     self.remember_location(cx);
-                    filter.class = class;
+                    filter.class = inner_class;
                     self.request_filter(cx, filter);
                 }
             }
@@ -411,11 +411,11 @@ impl App {
                     .table(cx)
                     .borrow::<ResourceTable>()
                     .and_then(|table| crate::chrome::chip_value(&table, controls, index));
-                if let Some(value) = value {
+                if let Some(present_value) = value {
                     let mut filter = self.filter(cx);
                     self.remember_location(cx);
                     let slot = controls.value_mut(&mut filter);
-                    *slot = (slot.as_ref() != Some(&value)).then_some(value);
+                    *slot = (slot.as_ref() != Some(&present_value)).then_some(present_value);
                     let input_value = controls.value(&filter).unwrap_or_default().to_owned();
                     self.request_filter(cx, filter.clone());
                     if self.filter(cx) == filter {
@@ -474,8 +474,11 @@ impl App {
             || value.changed(actions).is_some()
             || exact.changed(actions).is_some()
         {
-            let value = value.text();
-            let tag = tag_filter(&key.text(), exact.active(cx).then_some(value.as_str()));
+            let inner_value = value.text();
+            let tag = tag_filter(
+                &key.text(),
+                exact.active(cx).then_some(inner_value.as_str()),
+            );
             self.set_tag(cx, tag);
         }
     }
@@ -487,8 +490,8 @@ impl App {
         let Some(id) = crate::graph_view::click_id(&self.ui, cx, actions) else {
             return;
         };
-        if let Some(id) = id {
-            self.select_graph_resource(cx, &id);
+        if let Some(present_id) = id {
+            self.select_graph_resource(cx, &present_id);
         } else if self.explore_active() {
             self.explore_stack = None;
             let changed = self
@@ -792,8 +795,8 @@ impl App {
 }
 
 pub(super) fn exact_filter(value: &str) -> Option<String> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| value.to_owned())
+    let trimmed_value = value.trim();
+    (!trimmed_value.is_empty()).then(|| trimmed_value.to_owned())
 }
 
 pub(super) fn tag_filter(

@@ -42,19 +42,19 @@ async fn sweep(
     page.children = children(name)?;
     store.commit_page(page).await?;
     assert!(scopes_before_owner(pool, &id).await? > 1_000);
-    while let Some(lease) = store.claim(&id, at + 2, 10_000).await? {
+    while let Some(present_lease) = store.claim(&id, at + 2, 10_000).await? {
         at += 2;
-        let owner = lease
+        let next_owner = present_lease
             .scope()
             .parent()
             .is_some_and(|parent| parent.id.as_str() == OWNER);
-        let observations = if observe && owner {
+        let observations = if observe && next_owner {
             vec![observation("retired", [], Exclusions::default())?]
         } else {
             Vec::new()
         };
         store
-            .commit_page(terminal_page(lease, observations, at + 1))
+            .commit_page(terminal_page(present_lease, observations, at + 1))
             .await?;
     }
     let completed: i64 =

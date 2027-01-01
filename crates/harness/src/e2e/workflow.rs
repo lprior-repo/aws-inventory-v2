@@ -61,12 +61,12 @@ async fn stages(session: &mut impl Session) -> Result<(), HarnessError> {
         Stage::Resweep,
     ])
     .map(Ok::<_, HarnessError>)
-    .try_fold(session, |session, stage| async move {
+    .try_fold(session, |item_session, stage| async move {
         let started = Instant::now();
-        let result = session.stage(stage).await;
+        let result = item_session.stage(stage).await;
         report(stage.name(), started, &result);
         result?;
-        Ok(session)
+        Ok(item_session)
     })
     .await
     .map(|_| ())

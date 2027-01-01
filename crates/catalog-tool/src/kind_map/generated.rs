@@ -12,7 +12,7 @@ pub fn load(root: &Path, cfn: &[u8]) -> Result<KindMap, KindMapError> {
 pub(crate) fn load_base(root: &Path, cfn: &[u8]) -> Result<KindMap, KindMapError> {
     let path = root.join("catalog/kinds.generated.tsv");
     let bytes = read_bytes(&path, 2_097_152)?;
-    load_with_cfn(cfn, bytes.as_deref().map_or(&[], |bytes| bytes))
+    load_with_cfn(cfn, bytes.as_deref().map_or(&[], |item_bytes| item_bytes))
 }
 
 pub fn load_with_cfn(cfn: &[u8], generated: &[u8]) -> Result<KindMap, KindMapError> {
@@ -184,9 +184,9 @@ fn apply(map: &mut KindMap, row: Row, keys: &mut Keys, index: usize) -> Result<(
         return Err(row_error(index, "duplicate generated key"));
     }
     match row {
-        Row::Cfn(row) => map.entries.push(row),
-        Row::Api(row) => map.api_only.push(row),
-        Row::Operation(row) => map.operations.push(row),
+        Row::Cfn(cfn_row) => map.entries.push(cfn_row),
+        Row::Api(api_row) => map.api_only.push(api_row),
+        Row::Operation(operation_row) => map.operations.push(operation_row),
     }
     Ok(())
 }

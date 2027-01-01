@@ -11,6 +11,7 @@ const SPECIAL: &[(&str, &str)] = &[
     ("eusc-", "aws-eusc"),
 ];
 
+#[must_use]
 pub fn regional_partition(region: &str) -> Option<&'static str> {
     RegionId::is_valid(region).then(|| {
         SPECIAL
@@ -32,6 +33,7 @@ fn global<'a>(arn: &'a str, service: &str) -> Option<(&'a str, &'a str, &'a str)
     Some((partition, parts.next()?, parts.next()?))
 }
 
+#[must_use]
 pub fn organization_partition<'a>(arn: &'a str, member: &str) -> Option<&'a str> {
     let (partition, management, resource) = global(arn, "organizations")?;
     let (org, id) = resource.strip_prefix("account/o-")?.split_once('/')?;
@@ -52,6 +54,7 @@ pub struct IamIdentity<'a> {
     pub name_field: &'static str,
 }
 
+#[must_use]
 pub fn iam_identity<'a>(arn: &'a str, kind: &str, account: &str) -> Option<IamIdentity<'a>> {
     let (prefix, name_field, max_len) = match kind {
         "AWS::IAM::Role" => ("role", "RoleName", 64),
@@ -86,7 +89,7 @@ pub(super) fn consistent(
     root: MapRef<'_>,
     catalog: Catalog<'_>,
 ) -> Result<bool, ClassifyError> {
-    let arn = match field(root, "Arn", catalog)? {
+    let arn = match field(root, "Arn", &catalog)? {
         None if !stored.id.starts_with("arn:") => return Ok(true),
         None => stored.id,
         Some(ValueRef::Text(value)) if value == stored.id => value,
@@ -104,7 +107,7 @@ pub(super) fn consistent(
         ("Path", identity.path),
         (identity.name_field, identity.name),
     ] {
-        if let Some(value) = field(root, key, catalog)?
+        if let Some(value) = field(root, key, &catalog)?
             && !matches!(value, ValueRef::Text(actual) if actual == expected)
         {
             return Ok(false);
@@ -112,3 +115,6 @@ pub(super) fn consistent(
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -421,13 +421,13 @@ fn iac_i13_unsupported_source_values_are_unknown_and_success_recovers() -> Resul
             "known": false,
         },
     }))?;
-    let unknown =
+    let next_unknown =
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&unknown_pulumi))?;
-    let Some(preview) = unknown.first() else {
+    let Some(present_preview) = next_unknown.first() else {
         return Err("missing Pulumi unknown preview".into());
     };
     assert!(matches!(
-        preview.configuration().property("enabled"),
+        present_preview.configuration().property("enabled"),
         Ok(DeclaredPropertyValue::Unknown(
             &UnknownReason::UnsupportedExpression
         ))
@@ -761,15 +761,16 @@ fn iac_i13_previews_redact_terraform_and_pulumi_sensitive_values() -> Result<(),
             "plaintext": serde_json::to_string(SECRET_SENTINEL)?,
         },
     }))?;
-    let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&pulumi))?;
-    let Some(preview) = previews.first() else {
+    let resolved_previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&pulumi))?;
+    let Some(present_preview) = resolved_previews.first() else {
         return Err("expected a Pulumi declaration".into());
     };
     assert_eq!(
-        preview.configuration().property("secret"),
+        present_preview.configuration().property("secret"),
         Ok(DeclaredPropertyValue::Known(&DeclaredValue::Sensitive))
     );
-    assert!(!format!("{previews:?}").contains(SECRET_SENTINEL));
+    assert!(!format!("{resolved_previews:?}").contains(SECRET_SENTINEL));
     Ok(())
 }
 

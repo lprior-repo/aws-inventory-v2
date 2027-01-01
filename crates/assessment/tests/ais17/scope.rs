@@ -79,9 +79,10 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
         ScopeOutcome::Complete,
         SweepCompletion::Incomplete,
     )?;
-    let accepted = snapshot_file_with_sweep(std::slice::from_ref(&listing), incomplete_global)?;
+    let resolved_accepted =
+        snapshot_file_with_sweep(std::slice::from_ref(&listing), incomplete_global)?;
     check_eq!(
-        read_snapshot(&accepted)?.sweep_id().as_str(),
+        read_snapshot(&resolved_accepted)?.sweep_id().as_str(),
         "scope-incomplete-global",
     );
 
@@ -94,9 +95,10 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
 
     let foreign = AccountId::parse("210987654321")?;
     let foreign_sweep = sweep_record_for_account(&listing, "scope-foreign", 30, foreign)?;
-    let rejected = snapshot_file_with_sweep(std::slice::from_ref(&listing), foreign_sweep)?;
+    let resolved_rejected =
+        snapshot_file_with_sweep(std::slice::from_ref(&listing), foreign_sweep)?;
     check!(matches!(
-        read_snapshot(&rejected),
+        read_snapshot(&resolved_rejected),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
     ));
 
@@ -113,9 +115,10 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
         &[("team", "listing")],
     )?;
     let failed_local = multi_region_sweep(&remote_listing, "scope-local-failed", &remote)?;
-    let rejected = snapshot_file_with_sweep(std::slice::from_ref(&remote_listing), failed_local)?;
+    let rejection_verdict =
+        snapshot_file_with_sweep(std::slice::from_ref(&remote_listing), failed_local)?;
     check!(matches!(
-        read_snapshot(&rejected),
+        read_snapshot(&rejection_verdict),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
     ));
     Ok(())

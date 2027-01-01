@@ -28,7 +28,9 @@ impl Samples {
             return Value::Null;
         };
         match (json!(low).as_f64(), json!(high).as_f64()) {
-            (Some(low), Some(high)) => json!(f64::midpoint(low, high)),
+            (Some(present_low), Some(present_high)) => {
+                json!(f64::midpoint(present_low, present_high))
+            }
             _ => Value::Null,
         }
     }
@@ -87,62 +89,17 @@ pub fn parse(text: &str) -> Result<Run> {
             .as_object()
             .ok_or_else(|| format!("line {}: expected an object", i.saturating_add(1)))?;
         if let Some(bytes) = row.get("catalog_bytes") {
-            if row.get("file_io_excluded").and_then(Value::as_bool) != Some(true) {
-                return Err("missing or incompatible benchmark metadata".into());
-            }
-            let bytes = bytes
-                .as_u64()
-                .ok_or("catalog_bytes must be an unsigned integer")?;
-            let digest = row
-                .get("catalog_sha256")
-                .and_then(Value::as_str)
-                .filter(|s| {
-                    s.len() == 64
-                        && s.bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                })
-                .ok_or("missing or inconsistent catalog content digest")?;
-            if let Some((previous_bytes, previous_digest)) = &metadata {
-                if *previous_bytes != bytes {
-                    return Err("catalog size changed between samples".into());
-                }
-                if previous_digest != digest {
-                    return Err("missing or inconsistent catalog content digest".into());
-                }
-            } else {
-                metadata = Some((bytes, digest.to_owned()));
-            }
+            check_metadata(row, bytes, &mut metadata)?;
             seen = [HashSet::new(), HashSet::new()];
         }
         let phase = row.get("phase").and_then(Value::as_str);
-        for (((name, fields), samples), seen) in
+        for (((name, fields), samples), phase_seen) in
             PHASES.iter().zip(phases.iter_mut()).zip(seen.iter_mut())
         {
             if phase != Some(name) {
                 continue;
             }
-            let counts: serde_json::Map<String, Value> = fields
-                .iter()
-                .map(|field| {
-                    row.get(*field)
-                        .and_then(Value::as_u64)
-                        .map(|value| ((*field).into(), json!(value)))
-                        .ok_or_else(|| format!("{name}: missing or invalid count {field}"))
-                })
-                .collect::<Result<_>>()?;
-            let counts = Value::Object(counts);
-            if samples.ns.is_empty() {
-                samples.counts = counts;
-            } else if samples.counts != counts {
-                return Err(format!("{name}: output counts changed between samples"));
-            }
-            let elapsed = row
-                .get("elapsed_ns")
-                .and_then(Value::as_u64)
-                .filter(|&ns| ns > 0)
-                .ok_or_else(|| format!("{name}: nonpositive/noninteger duration"))?;
-            note_sample(name, row, seen)?;
-            samples.ns.push(elapsed);
+            record_sample(name, fields, row, samples, phase_seen)?;
         }
     }
     let (catalog_bytes, catalog_sha256) =
@@ -157,6 +114,71 @@ pub fn parse(text: &str) -> Result<Run> {
         catalog_sha256,
         phases,
     })
+}
+
+fn check_metadata(
+    row: &serde_json::Map<String, Value>,
+    raw_bytes: &Value,
+    metadata: &mut Option<(u64, String)>,
+) -> Result<()> {
+    if row.get("file_io_excluded").and_then(Value::as_bool) != Some(true) {
+        return Err("missing or incompatible benchmark metadata".into());
+    }
+    let bytes = raw_bytes
+        .as_u64()
+        .ok_or("catalog_bytes must be an unsigned integer")?;
+    let digest = row
+        .get("catalog_sha256")
+        .and_then(Value::as_str)
+        .filter(|s| {
+            s.len() == 64
+                && s.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .ok_or("missing or inconsistent catalog content digest")?;
+    if let Some((previous_bytes, previous_digest)) = metadata.as_ref() {
+        if *previous_bytes != bytes {
+            return Err("catalog size changed between samples".into());
+        }
+        if previous_digest != digest {
+            return Err("missing or inconsistent catalog content digest".into());
+        }
+    } else {
+        *metadata = Some((bytes, digest.to_owned()));
+    }
+    Ok(())
+}
+
+fn record_sample(
+    name: &str,
+    fields: &[&str],
+    row: &serde_json::Map<String, Value>,
+    samples: &mut Samples,
+    seen: &mut HashSet<u64>,
+) -> Result<()> {
+    let count_map: serde_json::Map<String, Value> = fields
+        .iter()
+        .map(|field| {
+            row.get(*field)
+                .and_then(Value::as_u64)
+                .map(|value| ((*field).into(), json!(value)))
+                .ok_or_else(|| format!("{name}: missing or invalid count {field}"))
+        })
+        .collect::<Result<_>>()?;
+    let counts = Value::Object(count_map);
+    if samples.ns.is_empty() {
+        samples.counts = counts;
+    } else if samples.counts != counts {
+        return Err(format!("{name}: output counts changed between samples"));
+    }
+    let elapsed = row
+        .get("elapsed_ns")
+        .and_then(Value::as_u64)
+        .filter(|&ns| ns > 0)
+        .ok_or_else(|| format!("{name}: nonpositive/noninteger duration"))?;
+    note_sample(name, row, seen)?;
+    samples.ns.push(elapsed);
+    Ok(())
 }
 
 fn note_sample(
@@ -182,19 +204,19 @@ pub fn compare(old: &Run, new: &Run, thresholds: [f64; 2]) -> Result<Value> {
     }
     let mut comparisons = serde_json::Map::new();
     let mut passed = true;
-    for (((name, _), old), (new, threshold)) in PHASES
+    for (((name, _), current_old), (current_new, threshold)) in PHASES
         .into_iter()
         .zip(&old.phases)
         .zip(new.phases.iter().zip(thresholds))
     {
-        if old.ns.len() != new.ns.len() {
+        if current_old.ns.len() != current_new.ns.len() {
             return Err(format!("{name}: sample counts differ"));
         }
-        if old.counts != new.counts {
+        if current_old.counts != current_new.counts {
             return Err(format!("{name}: semantic output counts differ"));
         }
-        let old_median = old.median();
-        let new_median = new.median();
+        let old_median = current_old.median();
+        let new_median = current_new.median();
         let (o, n) = (
             old_median.as_f64().ok_or("missing baseline median")?,
             new_median.as_f64().ok_or("missing candidate median")?,
@@ -205,7 +227,7 @@ pub fn compare(old: &Run, new: &Run, thresholds: [f64; 2]) -> Result<Value> {
         comparisons.insert(
             name.into(),
             json!({
-                "counts": old.counts,
+                "counts": current_old.counts,
                 "baseline_median_ns": old_median,
                 "candidate_median_ns": new_median,
                 "candidate_over_baseline": ratio,

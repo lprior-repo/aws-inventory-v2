@@ -368,6 +368,7 @@ pub const GP3_INCLUDED_THROUGHPUT_MBPS: i128 = 125;
 pub const GP3_INCLUDED_IOPS: i128 = 3000;
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn guidance_for(protection: ProtectionState) -> Guidance {
     match protection {
         ProtectionState::Unprotected => Guidance::Available,
@@ -391,31 +392,31 @@ fn classify_metric(
     if !obs.window_complete_30d {
         return Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete);
     }
-    let provisioned = match provisioned {
+    let inner_provisioned = match provisioned {
         Some(prov) => prov,
         None => return Disposition::NotAssessed(NotAssessedReason::MissingProvisionedQuantity),
     };
-    if provisioned < 0 || obs.p95 < 0 {
+    if inner_provisioned < 0 || obs.p95 < 0 {
         return Disposition::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if rate.is_some_and(|rate| rate < 0) {
+    if rate.is_some_and(|item_rate| item_rate < 0) {
         return Disposition::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    let removable = match flux_core::removable_units(provisioned, obs.p95, floor) {
+    let removable = match flux_core::removable_units(inner_provisioned, obs.p95, floor) {
         Some(removable) => removable,
         None => return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
     if removable == 0 {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
-    let rate = match rate {
-        Some(rate) => rate,
+    let inner_rate = match rate {
+        Some(present_rate) => present_rate,
         None => return Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote),
     };
     if quote != Some(removable) {
         return Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote);
     }
-    let savings = match flux_core::monthly_savings(removable, rate) {
+    let savings = match flux_core::monthly_savings(removable, inner_rate) {
         Some(savings) => savings,
         None => return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     };
@@ -430,6 +431,7 @@ fn classify_metric(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn classify(check: CheckId, ev: &Gp3VolumeEvidence) -> Disposition {
     if ev.volume_type != VolumeType::Gp3 {
         return Disposition::NotEligible;
@@ -482,6 +484,7 @@ fn economic_effect_for(
 }
 
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub fn evaluate_webs03(volumes: &[Gp3VolumeEvidence]) -> Vec<Finding> {
     try_evaluate_webs03(volumes).unwrap_or_default()
 }
@@ -862,9 +865,9 @@ mod tests {
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
-        let ev = throughput_evidence(Some(500), Some(obs(-5)));
+        let next_ev = throughput_evidence(Some(500), Some(obs(-5)));
         assert_eq!(
-            classify(CheckId::ExcessGp3Throughput, &ev),
+            classify(CheckId::ExcessGp3Throughput, &next_ev),
             Disposition::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
     }

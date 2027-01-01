@@ -668,13 +668,14 @@ fn same_physical_id_across_regions_requires_provider_scope() -> Result<(), Box<d
         let west_match = match_pulumi_export(&parsed, graph, &west_scope)?;
         let [
             PulumiResourceMatch::Linked {
-                inventory_resource, ..
+                inventory_resource: next_inventory_resource,
+                ..
             },
         ] = west_match.as_slice()
         else {
             return Err("expected exact west-region match".into());
         };
-        assert_eq!(inventory_resource.region.as_str(), "us-west-2");
+        assert_eq!(next_inventory_resource.region.as_str(), "us-west-2");
         Ok(())
     })
 }
@@ -702,13 +703,14 @@ fn same_physical_id_across_accounts_requires_provider_scope() -> Result<(), Box<
         let second_match = match_pulumi_export(&parsed, graph, &second_scope)?;
         let [
             PulumiResourceMatch::Linked {
-                inventory_resource, ..
+                inventory_resource: next_inventory_resource,
+                ..
             },
         ] = second_match.as_slice()
         else {
             return Err("expected exact second-account match".into());
         };
-        assert_eq!(inventory_resource.account.as_str(), "210987654321");
+        assert_eq!(next_inventory_resource.account.as_str(), "210987654321");
         Ok(())
     })
 }

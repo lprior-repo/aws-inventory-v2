@@ -18,6 +18,7 @@ pub enum ParquetSchemaVersion {
 }
 
 impl ParquetSchemaVersion {
+    #[must_use]
     pub const fn number(self) -> u16 {
         match self {
             Self::V1 => 1,
@@ -25,6 +26,7 @@ impl ParquetSchemaVersion {
         }
     }
 
+    #[must_use]
     pub const fn spec(self) -> ParquetSchemaSpec {
         match self {
             Self::V1 => PARQUET_SCHEMA_V1,
@@ -75,10 +77,12 @@ impl Column {
         Self::new(name, data_type, false, false)
     }
 
+    #[must_use]
     pub const fn is_nullable(&self) -> bool {
         self.nullable
     }
 
+    #[must_use]
     pub const fn is_unknown_capable(&self) -> bool {
         self.unknown_capable
     }
@@ -116,10 +120,12 @@ impl<'a> Schema<'a> {
         Ok(Self { version, columns })
     }
 
+    #[must_use]
     pub const fn version(&self) -> ParquetSchemaVersion {
         self.version
     }
 
+    #[must_use]
     pub const fn columns(&self) -> &'a [Column] {
         self.columns
     }
@@ -243,10 +249,12 @@ pub struct ParquetSchemaSpec {
 }
 
 impl ParquetSchemaSpec {
+    #[must_use]
     pub const fn version(&self) -> ParquetSchemaVersion {
         self.version
     }
 
+    #[must_use]
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         match family {
             SchemaFamily::Resource => self.resource,
@@ -432,10 +440,12 @@ pub fn project_view_with_resource_metadata_for_version<'view, 'data>(
 }
 
 impl<'view, 'data> ParquetBatch<'view, 'data> {
+    #[must_use]
     pub const fn schema_version(&self) -> ParquetSchemaVersion {
         self.version
     }
 
+    #[must_use]
     pub const fn schema(&self, family: SchemaFamily) -> Schema<'static> {
         self.version.spec().schema(family)
     }
@@ -702,6 +712,7 @@ pub struct ParquetResourceMetadata<'a> {
 }
 
 impl<'a> ParquetResourceMetadata<'a> {
+    #[must_use]
     pub const fn new(
         resource: &'a ResourceKey,
         identity: ResourceIdentityMetadata<'a>,
@@ -720,6 +731,7 @@ impl<'a> ParquetResourceMetadata<'a> {
         }
     }
 
+    #[must_use]
     pub const fn resource(&self) -> &'a ResourceKey {
         self.resource
     }
@@ -765,54 +777,71 @@ pub struct ParquetFindingRow<'a> {
 }
 
 impl<'a> ParquetFindingRow<'a> {
+    #[must_use]
     pub const fn section_id(&self) -> &'a str {
         self.section_id
     }
+    #[must_use]
     pub fn resource(&self) -> &'a ResourceKey {
         self.finding.resource()
     }
+    #[must_use]
     pub fn resource_account_id(&self) -> &'a str {
         self.resource().account.as_str()
     }
+    #[must_use]
     pub fn resource_region(&self) -> &'a str {
         self.resource().region.as_str()
     }
+    #[must_use]
     pub fn resource_kind(&self) -> &'a str {
         self.resource().kind.as_str()
     }
+    #[must_use]
     pub fn resource_id(&self) -> &'a str {
         self.resource().id.as_str()
     }
+    #[must_use]
     pub fn finding(&self) -> &'a Finding {
         self.finding.finding()
     }
+    #[must_use]
     pub fn rule_id(&self) -> &'a [u8] {
         self.finding.finding().rule_id()
     }
+    #[must_use]
     pub fn rule_version(&self) -> &'a [u8] {
         self.finding.finding().rule_version()
     }
+    #[must_use]
     pub fn subject_key(&self) -> &'a [u8] {
         self.finding.finding().subject_key()
     }
+    #[must_use]
     pub fn stable_id(&self) -> [u8; 32] {
         *self.finding.stable_id().as_bytes()
     }
+    #[must_use]
     pub fn period(&self) -> u64 {
         self.finding.finding().period()
     }
+    #[must_use]
     pub fn coverage_class(&self) -> CoverageClass {
         self.finding.coverage_class()
     }
+    #[must_use]
     pub fn reason_code(&self) -> ReasonCode {
         self.finding.finding().envelope().reason_code()
     }
+    #[must_use]
     pub fn confidence_permille(&self) -> u16 {
         self.finding.finding().envelope().confidence_permille()
     }
+    #[must_use]
     pub fn amount_basis(&self) -> AmountBasis {
         self.finding.amount_basis()
     }
+    #[must_use]
     pub fn amount_micros(&self) -> Option<u64> {
         match self.amount_basis() {
             AmountBasis::Gross { usd_micros }
@@ -822,21 +851,26 @@ impl<'a> ParquetFindingRow<'a> {
             AmountBasis::Absent => None,
         }
     }
+    #[must_use]
     pub fn eligibility(&self) -> Option<Eligibility> {
         known_eligibility(self.finding.finding().selected_context().eligibility())
     }
+    #[must_use]
     pub fn scope_id(&self) -> Option<ScopeId> {
         match self.finding.finding().selected_context().scope() {
             ResourceScope::Known(scope) => Some(scope),
             ResourceScope::Unknown => None,
         }
     }
+    #[must_use]
     pub fn evidence_source(&self) -> &'a [u8] {
         self.finding.finding().evidence_source()
     }
+    #[must_use]
     pub fn observed_at_ms(&self) -> u64 {
         self.finding.finding().envelope().observed_at_ms()
     }
+    #[must_use]
     pub fn next_action(&self) -> NextAction {
         self.finding.next_action()
     }

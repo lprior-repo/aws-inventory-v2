@@ -162,8 +162,8 @@ fn given_domain_association_and_archive_views_when_compiled_then_each_pair_has_o
             .ok_or("detail binding missing")?;
         let source_field = field(&compiled.fields, source)?;
         assert!(
-            matches!(&binding.source, BindingSource::Operation { service: parent_service, operation, path }
-            if parent_service.as_ref() == service && operation.as_ref() == list && path.as_ref() == [source_field])
+            matches!(&binding.source, BindingSource::Operation { service: parent_service, operation, path: next_path }
+            if parent_service.as_ref() == service && operation.as_ref() == list && next_path.as_ref() == [source_field])
         );
     }
     Ok(())

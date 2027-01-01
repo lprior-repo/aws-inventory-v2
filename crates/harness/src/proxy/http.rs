@@ -83,7 +83,9 @@ pub(crate) async fn head<R: AsyncRead + Unpin>(
 ) -> Result<Option<Vec<u8>>, ProxyError> {
     let mut bytes = Vec::new();
     super::reserve(&mut bytes, MAX_HEAD_BYTES.min(4096))?;
-    let end = tokio::time::Instant::now() + super::IDLE_TIMEOUT;
+    let end = tokio::time::Instant::now()
+        .checked_add(super::IDLE_TIMEOUT)
+        .ok_or(ProxyError::Timeout)?;
     for _ in 0..MAX_HEAD_BYTES {
         match tokio::time::timeout_at(end, reader.read_u8())
             .await

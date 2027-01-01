@@ -260,7 +260,7 @@ async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
             })
             .ok_or("worker output ended")??;
         let WorkerEvent::PageMore {
-            rows,
+            rows: next_rows,
             has_more,
             error: None,
             ..
@@ -269,8 +269,8 @@ async fn verify_pages(fixture: &pg::Fixture) -> TestResult {
             return Err(format!("unexpected page result: {:?}", output.event).into());
         };
         assert_eq!(has_more, expected == PAGE_LIMIT);
-        assert_eq!(rows.len(), expected);
-        actual.extend(rows.into_iter().map(|row| row.id));
+        assert_eq!(next_rows.len(), expected);
+        actual.extend(next_rows.into_iter().map(|row| row.id));
     }
     assert_eq!(actual, ids);
     Ok(())

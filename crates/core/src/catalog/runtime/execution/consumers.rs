@@ -76,7 +76,9 @@ impl Builder<'_, '_, '_> {
                     },
                 )
             }),
-            _ => Ok(()),
+            PlanPurpose::AccountIdentity { .. }
+            | PlanPurpose::RegionDiscovery { .. }
+            | PlanPurpose::EndpointDiscovery => Ok(()),
         }
     }
 

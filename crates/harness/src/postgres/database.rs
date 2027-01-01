@@ -111,10 +111,12 @@ impl TestDatabase {
         .await
     }
 
+    #[must_use]
     pub fn url(&self) -> &str {
         &self.url
     }
 
+    #[must_use]
     pub fn name(&self) -> &str {
         self.name.as_str()
     }

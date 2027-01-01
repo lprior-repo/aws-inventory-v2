@@ -10,26 +10,30 @@ pub(in crate::inventory) fn fields(record: &Record) -> Result<Fields, StoreError
     let pending = vec![(Vec::new(), ValueRef::Map(record.root()))];
     let result = (0..MAX_FIELDS).try_fold(
         (pending, BTreeMap::new()),
-        |(mut pending, mut result), _| {
-            let Some((path, value)) = pending.pop() else {
+        |(mut item_pending, mut result), _| {
+            let Some((path, value)) = item_pending.pop() else {
                 return std::ops::ControlFlow::Break(Ok(result));
             };
-            let step = visit(&mut pending, &mut result, path, value);
+            let step = visit(&mut item_pending, &mut result, path, value);
             match step {
-                Ok(()) => std::ops::ControlFlow::Continue((pending, result)),
+                Ok(()) => std::ops::ControlFlow::Continue((item_pending, result)),
                 Err(error) => std::ops::ControlFlow::Break(Err(error)),
             }
         },
     );
-    let mut result = match result {
-        std::ops::ControlFlow::Break(result) => result?,
-        std::ops::ControlFlow::Continue((pending, result)) if pending.is_empty() => result,
+    let mut inner_result = match result {
+        std::ops::ControlFlow::Break(break_result) => break_result?,
+        std::ops::ControlFlow::Continue((matched_pending, matched_result))
+            if matched_pending.is_empty() =>
+        {
+            matched_result
+        }
         std::ops::ControlFlow::Continue(_) => {
             return Err(StoreError::Invalid("facet field count exceeds bounds"));
         }
     };
-    result.remove(&Vec::new());
-    Ok(result)
+    inner_result.remove(&Vec::new());
+    Ok(inner_result)
 }
 
 fn visit<'a>(
@@ -68,11 +72,12 @@ pub(in crate::inventory) fn owned(
         return Err(StoreError::Invalid("facet ownership exceeds bounds"));
     }
     let next = paths.iter().skip(1).map(Some).chain(std::iter::once(None));
-    encode_paths(paths.iter().zip(next).filter_map(|(path, next)| {
+    encode_paths(paths.iter().zip(next).filter_map(|(path, item_next)| {
         let scalar = current
             .get(path)
             .is_some_and(|value| !matches!(value, Value::Map(_)));
-        (scalar || !next.is_some_and(|next| next.starts_with(path))).then_some(path.as_slice())
+        (scalar || !item_next.is_some_and(|following_path| following_path.starts_with(path)))
+            .then_some(path.as_slice())
     }))
 }
 
@@ -127,7 +132,7 @@ fn decode_paths(record: &Record, allow_root: bool) -> Result<BTreeSet<Path>, Sto
             let ValueRef::List(path) = entry? else {
                 return Err(StoreError::Invalid("facet path is not a list"));
             };
-            let path = path
+            let inner_path = path
                 .iter()?
                 .map(|key| match key? {
                     ValueRef::Int(value) => {
@@ -139,10 +144,12 @@ fn decode_paths(record: &Record, allow_root: bool) -> Result<BTreeSet<Path>, Sto
                     _ => Err(StoreError::Invalid("facet path component is invalid")),
                 })
                 .collect::<Result<Vec<_>, StoreError>>()?;
-            if (!allow_root && path.is_empty()) || path.len() > inventory_core::record::MAX_DEPTH {
+            if (!allow_root && inner_path.is_empty())
+                || inner_path.len() > inventory_core::record::MAX_DEPTH
+            {
                 return Err(StoreError::Invalid("facet path depth exceeds bounds"));
             }
-            Ok(path)
+            Ok(inner_path)
         })
         .collect()
 }
@@ -195,7 +202,7 @@ pub(in crate::inventory) fn record(fields: Fields) -> Result<Record, StoreError>
     entries
         .into_iter()
         .try_for_each(|(mut path, value)| -> Result<(), StoreError> {
-            let value = match nodes.remove(&path) {
+            let inner_value = match nodes.remove(&path) {
                 Some(children) => children,
                 None => value,
             };
@@ -207,7 +214,7 @@ pub(in crate::inventory) fn record(fields: Fields) -> Result<Record, StoreError>
                 .or_insert_with(|| Value::Map(BTreeMap::new()))
             {
                 Value::Map(parent) => {
-                    parent.insert(key, value);
+                    parent.insert(key, inner_value);
                 }
                 _ => {
                     return Err(StoreError::Invalid(

@@ -25,11 +25,11 @@ pub(super) fn finish(
             .iter()
             .map(|&operation| (operation, lowering::deferred(reason))),
     );
-    for (reason, operations) in denied {
+    for (current_reason, operations) in denied {
         approved.extend(
             operations
                 .iter()
-                .map(|&operation| (operation, lowering::denied(*reason))),
+                .map(|&operation| (operation, lowering::denied(*current_reason))),
         );
     }
     service(service_name, approved)
@@ -114,8 +114,9 @@ pub(super) fn bind(
     member: &str,
 ) -> Result<OperationOverlay, NameError> {
     value.class = Some(OverlayClass::Expand);
-    let (input, binding) = lowering::from_entry(MemberPath::new, path, input, parent, member)?;
-    value.bind.insert(input, binding);
+    let (resolved_input, binding) =
+        lowering::from_entry(MemberPath::new, path, input, parent, member)?;
+    value.bind.insert(resolved_input, binding);
     Ok(value)
 }
 

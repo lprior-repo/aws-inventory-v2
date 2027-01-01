@@ -36,6 +36,7 @@ pub enum CheckId {
 }
 
 impl CheckId {
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExtendedSupportPremium => "containers.extended_support_premium",
@@ -79,13 +80,15 @@ pub enum ObservedI128 {
 }
 
 impl ObservedI128 {
+    #[must_use]
     pub const fn from_option(value: Option<i128>) -> Self {
         match value {
-            Some(value) => Self::Present(value),
+            Some(present_value) => Self::Present(present_value),
             None => Self::Missing,
         }
     }
 
+    #[must_use]
     pub const fn as_option(self) -> Option<i128> {
         match self {
             Self::Missing => None,
@@ -115,13 +118,15 @@ pub enum ObservedInterval {
 }
 
 impl ObservedInterval {
+    #[must_use]
     pub const fn from_option(value: Option<ObservationInterval>) -> Self {
         match value {
-            Some(value) => Self::Present(value),
+            Some(present_value) => Self::Present(present_value),
             None => Self::Missing,
         }
     }
 
+    #[must_use]
     pub const fn as_option(self) -> Option<ObservationInterval> {
         match self {
             Self::Missing => None,
@@ -199,6 +204,7 @@ pub struct ContainerPolicy {
 impl ContainerPolicy {
     #[cfg_attr(flux, flux::sig(fn() -> ContainerPolicy[100 * USD_SCALE, 30]))]
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn default_policy() -> Self {
         Self {
             extended_support_flag_threshold_usd_scaled: 100 * USD_SCALE_VERUS,
@@ -228,6 +234,7 @@ pub struct ContainerRates {
 
 #[cfg(all(not(inventory_verus), not(flux)))]
 impl ContainerRates {
+    #[must_use]
     pub fn from_price_index(index: &PriceIndex, extended_support: ItemRateQuery<'_>) -> Self {
         Self {
             extended_support_premium_usd_scaled_per_hour: indexed_rate_units(
@@ -492,6 +499,7 @@ fn indexed_rate_units(index: &PriceIndex, query: ItemRateQuery<'_>) -> Option<i1
 impl ContainerRates {
     #[cfg_attr(flux, flux::sig(fn(premium_usd_scaled_per_hour: i128) -> ContainerRates[true]))]
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn resolved(premium_usd_scaled_per_hour: i128) -> Self {
         Self {
             extended_support_premium_usd_scaled_per_hour: Some(premium_usd_scaled_per_hour),
@@ -500,6 +508,7 @@ impl ContainerRates {
 
     #[cfg_attr(flux, flux::sig(fn() -> ContainerRates[false]))]
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[must_use]
     pub const fn unresolved() -> Self {
         Self {
             extended_support_premium_usd_scaled_per_hour: None,
@@ -667,6 +676,7 @@ pub(crate) fn observation_interval_valid(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, policy, rates),))]
+#[must_use]
 pub fn classify(
     check: CheckId,
     ev: ContainerEvidence,
@@ -862,6 +872,7 @@ pub(crate) fn savings_threshold(cost_usd_scaled: i128, threshold_usd_scaled: i12
     },
 ))]
 #[cfg_attr(flux, flux::sig(fn(cost_usd_scaled: i128, threshold_usd_scaled: i128) -> Classification[if cost_usd_scaled > 0 && cost_usd_scaled >= threshold_usd_scaled { 0 } else { 1 }, cost_usd_scaled]))]
+#[must_use]
 pub fn threshold_classification(
     cost_usd_scaled: i128,
     threshold_usd_scaled: i128,
@@ -877,6 +888,7 @@ pub fn threshold_classification(
     }
 }
 
+#[must_use]
 pub fn remediation(
     check: CheckId,
     ev: ContainerEvidence,
@@ -997,12 +1009,12 @@ impl<'view> ReportProjection<'view> {
             .map(|(finding, classification, amount)| {
                 let input = match classification {
                     Classification::Priced { .. } => {
-                        let amount = amount
+                        let inner_amount = amount
                             .as_deref()
                             .ok_or(ReportProjectionError::AmountBasisMismatch)?;
                         SavingsRecommendationInput::new(
                             *finding,
-                            Some(amount),
+                            Some(inner_amount),
                             "USD",
                             billing_period,
                         )
@@ -1351,7 +1363,7 @@ fn finding_is_current_admissible(
             | NotAssessedReason::MissingRate
             | NotAssessedReason::MissingDependencyScope,
         ) => SectionStatus::Partial,
-        _ => return false,
+        Classification::NotAssessed(_) | Classification::NotEligible => return false,
     };
     let Some(section_positions) = index.by_finding.get(&finding.finding().stable_id()) else {
         return false;
@@ -1586,7 +1598,7 @@ mod tests {
                 start_days_ago: hours.map_or(365, |value| {
                     value
                         .checked_sub(1i128)
-                        .and_then(|hours| hours.checked_div(24i128))
+                        .and_then(|item_hours| item_hours.checked_div(24i128))
                         .and_then(|days| days.checked_add(1i128))
                         .unwrap_or(365)
                         .max(365)
@@ -1942,10 +1954,10 @@ mod tests {
             policy: policy(),
             rates: no_rates(),
         }];
-        let unresolved = assess(&unresolved).unwrap();
-        assert_eq!(unresolved.total_savings, 0);
+        let inner_unresolved = assess(&unresolved).unwrap();
+        assert_eq!(inner_unresolved.total_savings, 0);
         assert_eq!(
-            unresolved.items[0].classification,
+            inner_unresolved.items[0].classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
 
@@ -1960,10 +1972,10 @@ mod tests {
             policy: policy(),
             rates: rates(),
         }];
-        let resolved = assess(&resolved).unwrap();
-        assert_eq!(resolved.total_savings, 100 * USD_SCALE);
+        let inner_resolved = assess(&resolved).unwrap();
+        assert_eq!(inner_resolved.total_savings, 100 * USD_SCALE);
         assert_eq!(
-            resolved.items[0].classification,
+            inner_resolved.items[0].classification,
             Classification::Priced {
                 monthly_savings_usd_scaled: 100 * USD_SCALE
             }
@@ -2373,14 +2385,14 @@ mod tests {
         cross_account.evidence.account_id = *b"210987654321";
         cross_account.identity.account_id = *b"210987654321";
         let [observation_0, observation_1, observation_2, observation_3] = observations;
-        let observations = [
+        let next_observations = [
             observation_0,
             observation_1,
             observation_2,
             observation_3,
             cross_account,
         ];
-        let report = assess(&observations).expect("assess");
+        let report = assess(&next_observations).expect("assess");
         assert_eq!(report.items.len(), 3);
         assert_eq!(report.total_savings, 400 * USD_SCALE);
         assert_eq!(report.items[0].identity.account_id, *b"123456789012");

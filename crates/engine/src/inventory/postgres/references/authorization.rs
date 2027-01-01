@@ -34,9 +34,9 @@ pub(super) async fn load(
             .get(proof)
             .ok_or(StoreError::Invalid("reference proof is absent"))?;
         let target = row.try_get("target_id")?;
-        for index in targets {
+        for current_index in targets {
             let reference = references
-                .get_mut(*index)
+                .get_mut(*current_index)
                 .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
             insert(reference, target)?;
         }
@@ -55,8 +55,8 @@ fn ordinal(row: &sqlx::postgres::PgRow) -> Result<usize, StoreError> {
 }
 
 fn insert(reference: &mut Reference, target: Option<&str>) -> Result<(), StoreError> {
-    let target = target.map(ResourceId::parse).transpose()?;
-    reference.grants.insert(target);
+    let parsed_target = target.map(ResourceId::parse).transpose()?;
+    reference.grants.insert(parsed_target);
     if reference.grants.len() > 4096 {
         return Err(StoreError::Invalid("reference grant count exceeds bounds"));
     }

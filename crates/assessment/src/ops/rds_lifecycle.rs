@@ -43,6 +43,7 @@ impl EngineId {
         Ok(Self(copy_validated(engine)?))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -65,6 +66,7 @@ impl EngineVersion {
         Ok(Self(copy_validated(version)?))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -95,32 +97,39 @@ pub struct RdsMilestone {
 }
 
 impl RdsMilestone {
+    #[must_use]
     pub fn engine(&self) -> &EngineId {
         &self.key.engine
     }
 
+    #[must_use]
     pub fn version(&self) -> &EngineVersion {
         &self.key.version
     }
 
+    #[must_use]
     pub fn kind(&self) -> MilestoneKind {
         milestone_kind(self.kind)
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.date.value()))]
+    #[must_use]
     pub fn date(&self) -> CalendarDate {
         self.date.date()
     }
 
+    #[must_use]
     pub fn source_id(&self) -> &str {
         &self.source_id
     }
 
+    #[must_use]
     pub fn standard_support_end(&self) -> Option<CalendarDate> {
         self.date_for(MilestoneKind::StandardSupportEnd)
     }
 
+    #[must_use]
     pub fn extended_support_end(&self) -> Option<CalendarDate> {
         self.date_for(MilestoneKind::ExtendedSupportEnd)
     }
@@ -342,11 +351,11 @@ fn rds_milestone_kind(kind: MilestoneKind) -> Option<RdsMilestoneKind> {
 ))]
 fn map_decision_error(error: MilestoneDecisionError<LifecycleInputError>) -> LifecycleInputError {
     match error {
-        MilestoneDecisionError::Key(error) => map_key_error(error),
+        MilestoneDecisionError::Key(key_error) => map_key_error(key_error),
         MilestoneDecisionError::UnsupportedMilestoneKind => {
             LifecycleInputError::UnsupportedMilestoneKind
         }
-        MilestoneDecisionError::InvalidDate(error) => error,
+        MilestoneDecisionError::InvalidDate(invalid_date_error) => invalid_date_error,
     }
 }
 

@@ -6,7 +6,7 @@ pub(super) fn validate(value: &SeedInputValue, position: usize) -> Result<usize,
     let mut count = 0_usize;
     (0..257)
         .find_map(|_| {
-            let Some((value, depth)) = pending.pop() else {
+            let Some((present_value, depth)) = pending.pop() else {
                 return Some(Ok(count));
             };
             if depth > MAX_BINDING_DEPTH {
@@ -15,9 +15,14 @@ pub(super) fn validate(value: &SeedInputValue, position: usize) -> Result<usize,
                 )));
             }
             count = count.saturating_add(1);
-            visit(value, position, depth.saturating_add(1), &mut pending)
-                .err()
-                .map(Err)
+            visit(
+                present_value,
+                position,
+                depth.saturating_add(1),
+                &mut pending,
+            )
+            .err()
+            .map(Err)
         })
         .ok_or(SeedError::Invalid("seed input exceeds node limit 256"))?
 }
@@ -30,18 +35,18 @@ fn visit<'a>(
 ) -> Result<(), SeedError> {
     match value {
         SeedInputValue::List(items) if items.len() <= 256 => {
-            pending.extend(items.iter().map(|value| (value, next)));
+            pending.extend(items.iter().map(|item_value| (item_value, next)));
             Ok(())
         }
         SeedInputValue::Structure(fields) if fields.len() <= 256 => {
             names(fields)?;
-            pending.extend(fields.iter().map(|(_, value)| (value, next)));
+            pending.extend(fields.iter().map(|(_, item_value)| (item_value, next)));
             Ok(())
         }
         SeedInputValue::List(_) | SeedInputValue::Structure(_) => {
             Err(SeedError::Invalid("seed container exceeds node limit"))
         }
-        value => scalar(value, position),
+        matched_value => scalar(matched_value, position),
     }
 }
 
@@ -78,9 +83,9 @@ fn scalar(value: &SeedInputValue, position: usize) -> Result<(), SeedError> {
                 .iter()
                 .try_for_each(|binding| source(position, binding.step, &binding.path))
         }
-        SeedInputValue::Literal(value) => super::super::literal::validate(value),
-        SeedInputValue::Text(value)
-            if value.is_empty() || value.len() > super::super::MAX_VALUE_BYTES =>
+        SeedInputValue::Literal(literal_value) => super::super::literal::validate(literal_value),
+        SeedInputValue::Text(text_value)
+            if text_value.is_empty() || text_value.len() > super::super::MAX_VALUE_BYTES =>
         {
             Err(SeedError::Invalid("seed literal exceeds its length bound"))
         }

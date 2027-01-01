@@ -76,15 +76,18 @@ fn check_supported_region(partition: &str, region_name: &str, empty: &Value) -> 
     check_equal(empty_page.next_token(), None)?;
 
     for other in PARTITIONS.into_iter().filter(|other| *other != partition) {
-        let arn = regional_arn(other, region_name);
-        check_equal(StackId::parse(&arn), Err(StackParseError::MalformedStackId))
-            .map_err(|error| format!("{arn}: {error}"))?;
-        let capture = captured_page(vec![stack_record(&arn, "CREATE_COMPLETE")], None);
+        let next_arn = regional_arn(other, region_name);
         check_equal(
-            parse_stack_list_response(&capture, scope.clone()),
+            StackId::parse(&next_arn),
             Err(StackParseError::MalformedStackId),
         )
-        .map_err(|error| format!("{arn} in {region_name}: {error}"))?;
+        .map_err(|error| format!("{next_arn}: {error}"))?;
+        let next_capture = captured_page(vec![stack_record(&next_arn, "CREATE_COMPLETE")], None);
+        check_equal(
+            parse_stack_list_response(&next_capture, scope.clone()),
+            Err(StackParseError::MalformedStackId),
+        )
+        .map_err(|error| format!("{next_arn} in {region_name}: {error}"))?;
     }
     Ok(())
 }

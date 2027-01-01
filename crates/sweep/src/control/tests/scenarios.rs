@@ -61,28 +61,28 @@ async fn complete_unfiltered_sweeps_retire_vanished_resources_but_filtered_sweep
     database.finish().await?;
     environment.peer.stop().await?;
 
-    let vanished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let environment = Environment::new(peer::Mode::Vanishing(vanished.clone())).await?;
-    let (store, database) = environment.store().await?;
-    environment
-        .run(&store, false, SweepControl::default())
+    let next_vanished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let environment_copy = Environment::new(peer::Mode::Vanishing(next_vanished.clone())).await?;
+    let (resolved_store, resolved_database) = environment_copy.store().await?;
+    environment_copy
+        .run(&resolved_store, false, SweepControl::default())
         .await?;
-    vanished.store(true, std::sync::atomic::Ordering::Release);
+    next_vanished.store(true, std::sync::atomic::Ordering::Release);
     for _ in 0..2 {
-        let filtered = environment
-            .run(&store, false, SweepControl::default())
+        let filtered = environment_copy
+            .run(&resolved_store, false, SweepControl::default())
             .await?;
         assert_eq!(filtered.work_remaining, 0);
     }
-    let after = crate::test_store::projection_resources(&store, None, 32).await?;
+    let after = crate::test_store::projection_resources(&resolved_store, None, 32).await?;
     assert!(
         after
             .iter()
             .any(|resource| resource.key.id.as_str().ends_with("queue-one"))
     );
-    store.close().await;
-    database.finish().await?;
-    environment.peer.stop().await
+    resolved_store.close().await;
+    resolved_database.finish().await?;
+    environment_copy.peer.stop().await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -695,11 +695,11 @@ async fn control_pre_cancelled_bootstrap_does_not_create_a_sweep() -> TestResult
 
 fn assert_cancelled(result: TestResult<SweepSummary>) -> TestResult {
     let error = result.err().ok_or("cancellation ignored")?;
-    let error = error
+    let inner_error = error
         .downcast_ref::<crate::SweepError>()
         .ok_or("cancellation error type lost")?;
     assert!(matches!(
-        error,
+        inner_error,
         crate::SweepError::Api(inventory_engine::limiter::ApiError::Cancelled)
     ));
     Ok(())

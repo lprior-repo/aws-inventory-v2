@@ -109,19 +109,20 @@ impl Revisions {
             Scope::Page => &self.page,
             Scope::Graph => &self.graph,
         };
-        let superseded = async {
-            loop {
-                let changed = self.changed.notified();
-                if current.load(Ordering::Acquire) != revision {
-                    break;
-                }
-                changed.await;
-            }
-        };
         tokio::select! {
             biased;
-            () = superseded => None,
+            () = self.wait_until_superseded(current, revision) => None,
             value = future => Some(value),
+        }
+    }
+
+    async fn wait_until_superseded(&self, current: &AtomicU64, revision: u64) {
+        loop {
+            let changed = self.changed.notified();
+            if current.load(Ordering::Acquire) != revision {
+                return;
+            }
+            changed.await;
         }
     }
 
@@ -166,8 +167,8 @@ impl Revisions {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let revision = self.page();
-        if let Some(page) = page {
-            if !matches!(page, WorkerEvent::Snapshot { error: None, .. }) {
+        if let Some(present_page) = page {
+            if !matches!(present_page, WorkerEvent::Snapshot { error: None, .. }) {
                 *delivery = EstateDelivery::default();
                 return None;
             }
@@ -210,6 +211,19 @@ impl Revisions {
     }
 }
 
+fn current_event(output: Output, revisions: &Revisions) -> Option<WorkerEvent> {
+    if revisions.accepts(&output) {
+        return Some(output.event);
+    }
+    let WorkerEvent::ExploreAnswer { ticket, .. } = output.event else {
+        return None;
+    };
+    Some(WorkerEvent::ExploreAnswer {
+        ticket,
+        outcome: super::ExploreOutcome::Superseded,
+    })
+}
+
 pub(super) fn current_events(
     outputs: impl Iterator<Item = Output>,
     revisions: &Revisions,
@@ -217,24 +231,10 @@ pub(super) fn current_events(
     let mut explore = Vec::new();
     let (status, graph, page, appended, estate, ontology) = outputs
         .take(EVENT_CAPACITY)
-        .filter_map(|output| {
-            if revisions.accepts(&output) {
-                Some(output)
-            } else if let WorkerEvent::ExploreAnswer { ticket, .. } = output.event {
-                Some(Output {
-                    revision: None,
-                    event: WorkerEvent::ExploreAnswer {
-                        ticket,
-                        outcome: super::ExploreOutcome::Superseded,
-                    },
-                })
-            } else {
-                None
-            }
-        })
+        .filter_map(|output| current_event(output, revisions))
         .fold(
             (None, None, None, None, None, None),
-            |(status, graph, page, appended, estate, ontology), output| {
+            |(status, graph, page, appended, estate, ontology), event| {
                 let rejected = matches!(
                     &page,
                     Some(
@@ -242,52 +242,52 @@ pub(super) fn current_events(
                             | WorkerEvent::Snapshot { error: Some(_), .. }
                     )
                 );
-                match output.event {
-                    event @ WorkerEvent::ExploreAnswer { .. } => {
+                match event {
+                    WorkerEvent::ExploreAnswer { .. } => {
                         explore.push(event);
                         (status, graph, page, appended, estate, ontology)
                     }
-                    event @ WorkerEvent::GraphStatus { .. } => {
+                    WorkerEvent::GraphStatus { .. } => {
                         (Some(event), graph, page, appended, estate, ontology)
                     }
-                    event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
+                    WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. } => {
                         (status, Some(event), page, appended, estate, ontology)
                     }
                     WorkerEvent::Snapshot { .. } if rejected => {
                         (status, graph, page, None, None, ontology)
                     }
-                    event @ (WorkerEvent::PortableRejected { .. }
-                    | WorkerEvent::Snapshot { error: Some(_), .. }) => {
+                    WorkerEvent::PortableRejected { .. }
+                    | WorkerEvent::Snapshot { error: Some(_), .. } => {
                         (status, graph, Some(event), None, None, ontology)
                     }
-                    event @ WorkerEvent::Snapshot { .. } => {
+                    WorkerEvent::Snapshot { .. } => {
                         (status, graph, Some(event), None, estate, ontology)
                     }
                     WorkerEvent::PageMore { .. } if rejected => {
                         (status, graph, page, None, None, ontology)
                     }
-                    event @ WorkerEvent::PageMore { .. } => {
+                    WorkerEvent::PageMore { .. } => {
                         (status, graph, page, Some(event), estate, ontology)
                     }
                     WorkerEvent::Estate { .. } if rejected => {
                         (status, graph, page, appended, None, ontology)
                     }
-                    event @ WorkerEvent::Estate { .. } => {
+                    WorkerEvent::Estate { .. } => {
                         (status, graph, page, appended, Some(event), ontology)
                     }
-                    event @ WorkerEvent::Ontology { .. } => {
+                    WorkerEvent::Ontology { .. } => {
                         (status, graph, page, appended, estate, Some(event))
                     }
                 }
             },
         );
-    let estate = revisions.deliver_estate(page.as_ref(), estate);
+    let estate_ref = revisions.deliver_estate(page.as_ref(), estate);
     status
         .into_iter()
         .chain(graph)
         .chain(page)
         .chain(appended)
-        .chain(estate)
+        .chain(estate_ref)
         .chain(ontology)
         .chain(explore)
         .collect()

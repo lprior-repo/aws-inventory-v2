@@ -125,23 +125,23 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                         },
                         usage,
                     );
-                    let Ok(quote) = quote else {
+                    let Ok(resolved_quote) = quote else {
                         return input.clone();
                     };
                     input
                         .clone()
-                        .with_proxy_item_price(quote, finding)
+                        .with_proxy_item_price(resolved_quote, finding)
                         .unwrap_or_else(|_| input.clone())
                 }
                 CheckId::IdleAuroraCluster => {
-                    let Ok(index) = offer_index(input.check, monthly_cost) else {
+                    let Ok(resolved_index) = offer_index(input.check, monthly_cost) else {
                         return input.clone();
                     };
                     let Ok(at) = PriceInstant::parse("2024-12-01T00:00:00Z") else {
                         return input.clone();
                     };
                     let quote = price_managed_db(
-                        &index,
+                        &resolved_index,
                         ManagedDbQuery {
                             engine: DatabaseEngine::AuroraMySql,
                             deployment: Deployment::Aurora,
@@ -155,12 +155,12 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                             at,
                         },
                     );
-                    let Ok(quote) = quote else {
+                    let Ok(resolved_quote) = quote else {
                         return input.clone();
                     };
                     input
                         .clone()
-                        .with_managed_db_price(quote, finding)
+                        .with_managed_db_price(resolved_quote, finding)
                         .unwrap_or_else(|_| input.clone())
                 }
             }
@@ -1479,11 +1479,14 @@ fn distinct_valid_prices_for_same_observation_are_rejected() {
         [priced[0].clone(), priced[1].clone()],
         [priced[1].clone(), priced[0].clone()],
     ] {
-        let assessment = super::assess_rds(&view, &ordered);
-        assert_eq!(assessment.items().len(), 1);
-        assert!(assessment.publication().is_empty());
-        assert_eq!(assessment.priced_total_monthly_savings(), 0);
-        assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+        let next_assessment = super::assess_rds(&view, &ordered);
+        assert_eq!(next_assessment.items().len(), 1);
+        assert!(next_assessment.publication().is_empty());
+        assert_eq!(next_assessment.priced_total_monthly_savings(), 0);
+        assert_eq!(
+            next_assessment.items()[0].priced_monthly_savings_micros(),
+            None
+        );
     }
 }
 

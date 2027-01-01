@@ -63,7 +63,7 @@ pub(crate) fn date_is_current_for_finding(finding: FindingView<'_>, date: PriceD
     });
     observed
         .zip(effective)
-        .is_some_and(|(observed, effective)| effective <= observed.date())
+        .is_some_and(|(item_observed, item_effective)| item_effective <= item_observed.date())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -80,7 +80,7 @@ fn positive_amount(
     let digits = amount.checked_ilog10().ok_or(AmountError::Invalid)?;
     let capacity = usize::try_from(digits.max(precision))
         .ok()
-        .and_then(|digits| digits.checked_add(2))
+        .and_then(|item_digits| item_digits.checked_add(2))
         .filter(|length| *length <= MAX_SAVINGS_AMOUNT_BYTES)
         .ok_or(AmountError::Invalid)?;
     let mut text = String::new();
@@ -121,7 +121,7 @@ pub(crate) fn encode_monthly_usd(
         .map_err(|_| EncodeError::Amount)?;
     encode_savings_csv(view, safe_report, &recommendations).map_err(|error| match error {
         SavingsProjectionError::OutputTooLarge => EncodeError::TooLarge,
-        error => EncodeError::Projection(error),
+        matched_error => EncodeError::Projection(matched_error),
     })
 }
 

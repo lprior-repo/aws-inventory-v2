@@ -56,7 +56,7 @@ impl Client {
             let response = protocol::read_json(&mut stream).await?;
             match response {
                 Response::Error { code } => Err(Error::Remote(code)),
-                response => Ok(response),
+                matched_response => Ok(matched_response),
             }
         };
         tokio::select! {
@@ -75,23 +75,24 @@ impl Client {
         if maximum.is_zero() || maximum > Duration::from_secs(604_800) {
             return Err(Error::Invalid("wait duration"));
         }
-        let work = async {
-            loop {
-                let Response::Job(job) = self
-                    .request(&Request::Job { id: id.clone() }, cancel)
-                    .await?
-                else {
-                    return Err(Error::Protocol("job response"));
-                };
-                if job.state.terminal() {
-                    return Ok(job);
-                }
-                tokio::select! {biased;()=cancel.cancelled()=>return Err(Error::Cancelled),()=tokio::time::sleep(self.options.poll_interval)=>{}}
-            }
-        };
-        tokio::time::timeout(maximum, work)
+        tokio::time::timeout(maximum, self.poll_until_terminal(id, cancel))
             .await
             .map_err(|_| Error::Deadline)?
+    }
+
+    async fn poll_until_terminal(&self, id: &Id, cancel: &CancellationToken) -> Result<Job> {
+        loop {
+            let Response::Job(job) = self
+                .request(&Request::Job { id: id.clone() }, cancel)
+                .await?
+            else {
+                return Err(Error::Protocol("job response"));
+            };
+            if job.state.terminal() {
+                return Ok(job);
+            }
+            tokio::select! {biased;()=cancel.cancelled()=>return Err(Error::Cancelled),()=tokio::time::sleep(self.options.poll_interval)=>{}}
+        }
     }
 
     /// Caller owns publication: on any failure the destination may contain a

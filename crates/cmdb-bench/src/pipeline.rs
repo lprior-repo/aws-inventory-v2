@@ -442,7 +442,7 @@ async fn commit(
     let continuation_digest = next_token
         .as_ref()
         .map(|token| <[u8; 32]>::from(Sha256::digest(token)));
-    let started = Instant::now();
+    let next_started = Instant::now();
     let result = store
         .commit_page(PageCommit {
             lease,
@@ -460,5 +460,5 @@ async fn commit(
     if result.repeated_token {
         return Err("deterministic distinct page token was repeated".into());
     }
-    Ok((result.stats, decode, started.elapsed()))
+    Ok((result.stats, decode, next_started.elapsed()))
 }

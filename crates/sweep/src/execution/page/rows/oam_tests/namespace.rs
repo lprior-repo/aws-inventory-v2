@@ -13,8 +13,8 @@ async fn decoy_page(
         .lookup("oam", "ListSinks")
         .ok_or("OAM sink plan absent")?;
     let observations = record
-        .map(|record| {
-            Observation::new(key.clone(), record, &Exclusions::none(), None)
+        .map(|item_record| {
+            Observation::new(key.clone(), item_record, &Exclusions::none(), None)
                 .map(|observation| observation.with_facet_precedence(plan.facet_precedence()))
         })
         .transpose()?

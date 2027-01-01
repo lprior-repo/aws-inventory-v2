@@ -77,9 +77,9 @@ fn decimal_digit(byte: u8) -> Option<u8> {
     },
 ))]
 fn decimal_pair(tens: u8, ones: u8) -> Option<u8> {
-    let tens = decimal_digit(tens)?;
-    let ones = decimal_digit(ones)?;
-    tens.checked_mul(10)?.checked_add(ones)
+    let resolved_tens = decimal_digit(tens)?;
+    let resolved_ones = decimal_digit(ones)?;
+    resolved_tens.checked_mul(10)?.checked_add(resolved_ones)
 }
 
 #[cfg_attr(flux, flux::sig(fn(year: u16, month: u8) -> Option<u8{v: 28 <= v && v <= 31}>))]

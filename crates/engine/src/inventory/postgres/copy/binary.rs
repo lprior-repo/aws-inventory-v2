@@ -19,10 +19,10 @@ pub(in crate::inventory::postgres) fn row(
     buffer: &mut Vec<u8>,
     fields: usize,
 ) -> Result<(), StoreError> {
-    let fields = i16::try_from(fields)
+    let converted_fields = i16::try_from(fields)
         .map_err(|_| StoreError::Invalid("too many PostgreSQL COPY columns"))?;
     reserve(buffer, size_of::<i16>())?;
-    buffer.extend_from_slice(&fields.to_be_bytes());
+    buffer.extend_from_slice(&converted_fields.to_be_bytes());
     Ok(())
 }
 
@@ -36,12 +36,14 @@ pub(in crate::inventory::postgres) fn field(
             buffer.extend_from_slice(&(-1_i32).to_be_bytes());
             Ok(())
         }
-        Field::Text(value) => payload(buffer, &[], value.as_bytes()),
-        Field::Bigint(value) => payload(buffer, &[], &value.to_be_bytes()),
-        Field::Double(value) => payload(buffer, &[], &value.to_be_bytes()),
-        Field::Boolean(value) => payload(buffer, &[], &[u8::from(value)]),
-        Field::Bytes(value) => payload(buffer, &[], value),
-        Field::Timestamp(value) => payload(buffer, &[], &timestamp(value)?.to_be_bytes()),
+        Field::Text(text_value) => payload(buffer, &[], text_value.as_bytes()),
+        Field::Bigint(bigint_value) => payload(buffer, &[], &bigint_value.to_be_bytes()),
+        Field::Double(double_value) => payload(buffer, &[], &double_value.to_be_bytes()),
+        Field::Boolean(boolean_value) => payload(buffer, &[], &[u8::from(boolean_value)]),
+        Field::Bytes(bytes_value) => payload(buffer, &[], bytes_value),
+        Field::Timestamp(timestamp_value) => {
+            payload(buffer, &[], &timestamp(timestamp_value)?.to_be_bytes())
+        }
     }
 }
 

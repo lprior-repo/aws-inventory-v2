@@ -13,14 +13,14 @@ pub(super) fn validate(checked: &CheckedOverlays) -> Result<(), CheckError> {
                     .flat_map(|service| service.callable())
                     .find(|consumer| consumes(consumer, parent.service(), child.as_str()));
                 match consumer {
-                    Some(consumer) => Err(CheckError::Invalid {
+                    Some(present_consumer) => Err(CheckError::Invalid {
                         service: parent.service().to_owned(),
                         operation: parent.operation().to_owned(),
                         key: "skip".to_owned(),
                         value: format!(
                             "{child} -> {}/{}",
-                            consumer.service(),
-                            consumer.operation()
+                            present_consumer.service(),
+                            present_consumer.operation()
                         ),
                         rule: "skip child has consumers",
                     }),
@@ -41,8 +41,11 @@ fn consumes(consumer: &CallableOperation, service: &str, child: &str) -> bool {
         });
     tags || policy::effective_bindings(plan).any(|binding| {
         let source = match binding {
-            Binding::Transformed { binding, .. } => binding.as_ref(),
-            binding => binding,
+            Binding::Transformed {
+                binding: matched_binding,
+                ..
+            } => matched_binding.as_ref(),
+            matched_binding => matched_binding,
         };
         match source {
             Binding::FromService {
@@ -54,7 +57,7 @@ fn consumes(consumer: &CallableOperation, service: &str, child: &str) -> bool {
                 consumer.service() == service
                     && alternatives
                         .iter()
-                        .any(|source| source.operation.as_str() == child)
+                        .any(|item_source| item_source.operation.as_str() == child)
             }
             Binding::From { operation, .. }
             | Binding::FromArn { operation, .. }

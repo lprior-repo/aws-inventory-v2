@@ -104,9 +104,11 @@ pub struct PriceDate {
     pub day: i128,
 }
 impl PriceDate {
+    #[must_use]
     pub const fn new(day: i128) -> Option<Self> {
         if day < 0 { None } else { Some(Self { day }) }
     }
+    #[must_use]
     pub const fn ordinal(self) -> i128 {
         self.day
     }
@@ -207,7 +209,9 @@ fn select_dimensions(dimensions: &[(String, String)], region: &str) -> Dimension
                 DirectoryTypeSelection::Absent => {
                     DirectoryTypeSelection::Single(parse_directory_edition(value))
                 }
-                _ => DirectoryTypeSelection::Duplicate,
+                DirectoryTypeSelection::Single(_) | DirectoryTypeSelection::Duplicate => {
+                    DirectoryTypeSelection::Duplicate
+                }
             };
         }
     }
@@ -226,8 +230,8 @@ impl DimensionSelection {
     ) -> Option<Option<DirectoryEdition>> {
         match expected {
             None => Some(None),
-            Some(expected) => match self.directory_type {
-                DirectoryTypeSelection::Single(Some(parsed)) if parsed == expected => {
+            Some(present_expected) => match self.directory_type {
+                DirectoryTypeSelection::Single(Some(parsed)) if parsed == present_expected => {
                     Some(Some(parsed))
                 }
                 _ => None,
@@ -238,10 +242,10 @@ impl DimensionSelection {
     fn is_unambiguous(self, service: PriceService, edition: Option<DirectoryEdition>) -> bool {
         match (service, edition) {
             (PriceService::WorkSpaces, None) => self.length == 1 && self.region_matches == 1,
-            (PriceService::DirectoryService, Some(edition)) => {
+            (PriceService::DirectoryService, Some(present_edition)) => {
                 self.length == 2
                     && self.region_matches == 1
-                    && self.directory_type == DirectoryTypeSelection::Single(Some(edition))
+                    && self.directory_type == DirectoryTypeSelection::Single(Some(present_edition))
             }
             _ => false,
         }
@@ -257,73 +261,88 @@ fn identity_position<T>(values: &[T], target: &T) -> Option<usize> {
 impl PriceQuote {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().0))]
+    #[must_use]
     pub const fn amount_micros(self) -> i128 {
         self.amount_micros
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().3))]
+    #[must_use]
     pub const fn service(self) -> PriceService {
         self.service
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().2))]
+    #[must_use]
     pub const fn unit(self) -> PriceUnit {
         self.unit
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().1))]
+    #[must_use]
     pub const fn currency(self) -> [u8; 3] {
         self.currency
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().4))]
+    #[must_use]
     pub const fn source_document_sha256(self) -> [u8; 32] {
         self.source_document_sha256
     }
+    #[must_use]
     pub const fn source_offer_ordinal(self) -> u32 {
         self.source_offer_ordinal
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().5))]
+    #[must_use]
     pub const fn source_date(self) -> PriceDate {
         self.source_date
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().6))]
+    #[must_use]
     pub const fn effective_date(self) -> PriceDate {
         self.effective_date
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().7))]
+    #[must_use]
     pub const fn assessment_date(self) -> PriceDate {
         self.assessment_date
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().8))]
+    #[must_use]
     pub const fn scope(self) -> [u8; 32] {
         self.scope
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().11))]
+    #[must_use]
     pub const fn period(self) -> u64 {
         self.period
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().10))]
+    #[must_use]
     pub const fn source_rate_ordinal(self) -> u32 {
         self.source_rate_ordinal
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().12))]
+    #[must_use]
     pub const fn directory_edition(self) -> Option<DirectoryEdition> {
         self.directory_edition
     }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.parts().14))]
+    #[must_use]
     pub const fn dimension_is_unambiguous(self) -> bool {
         self.dimension_is_unambiguous
     }
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn from_indexed_rate(
         index: &PriceIndex,
         resolved: ResolvedRate<'_>,
@@ -344,6 +363,7 @@ impl PriceQuote {
     }
 
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub fn from_indexed_directory_rate(
         index: &PriceIndex,
         resolved: ResolvedRate<'_>,
@@ -1641,6 +1661,7 @@ pub mod verus_defs {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::quantities_valid_spec(check, evidence)))]
+#[must_use]
 pub fn quantities_valid(check: CheckId, evidence: SubjectEvidence) -> bool {
     match check {
         CheckId::IdleWorkspace => true,
@@ -1661,6 +1682,7 @@ fn workspace_billing_matches(evidence: SubjectEvidence, rates: ResolvedRates) ->
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::check_accepts_kind_spec(check, kind)))]
+#[must_use]
 pub fn check_accepts_kind(check: CheckId, kind: SubjectKind) -> bool {
     matches!(
         (check, kind),
@@ -1671,6 +1693,7 @@ pub fn check_accepts_kind(check: CheckId, kind: SubjectKind) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::remediation_for_spec(check)))]
+#[must_use]
 pub fn remediation_for(check: CheckId) -> Remediation {
     match check {
         CheckId::IdleWorkspace => Remediation::StopWorkspace,
@@ -1693,6 +1716,7 @@ fn checked_mul(left: i128, right: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates, days: i128) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::classify_idle_workspace_spec(evidence, rates, days)))]
+#[must_use]
 pub fn classify_idle_workspace(
     evidence: SubjectEvidence,
     rates: ResolvedRates,
@@ -1934,6 +1958,7 @@ fn classify_unused_directory(evidence: SubjectEvidence, rates: ResolvedRates) ->
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == specs::classify_spec(check, evidence, rates)))]
+#[must_use]
 pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates) -> Classification {
     #[cfg(inventory_verus)]
     proof! {
@@ -2582,6 +2607,7 @@ impl CheckId {
             CheckId::UnusedDirectory => "wother04.unused_directory"@,
         },
     ))]
+    #[must_use]
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::IdleWorkspace => "wother04.idle_workspace",
@@ -2593,6 +2619,7 @@ impl CheckId {
 #[cfg(not(inventory_verus))]
 impl CheckId {
     #[cfg(not(inventory_verus))]
+    #[must_use]
     pub const fn eligible_kind(&self) -> &'static str {
         match self {
             CheckId::IdleWorkspace => "AWS::WorkSpaces::Workspace",
@@ -2638,6 +2665,7 @@ const UNUSED_DIRECTORY_SPEC: CheckSpec = CheckSpec {
 #[cfg(not(inventory_verus))]
 pub const CHECK_TABLE: [CheckSpec; 2] = [IDLE_WORKSPACE_SPEC, UNUSED_DIRECTORY_SPEC];
 #[cfg(not(inventory_verus))]
+#[must_use]
 pub const fn spec_for(check: CheckId) -> CheckSpec {
     match check {
         CheckId::IdleWorkspace => IDLE_WORKSPACE_SPEC,

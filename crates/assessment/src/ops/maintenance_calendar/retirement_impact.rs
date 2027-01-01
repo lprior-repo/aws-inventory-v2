@@ -52,12 +52,14 @@ impl<'notice, 'data> MaintenanceCalendarRetirementAssessment<'notice, 'data> {
             .filter(|entry| entry.kind == CalendarSignalKind::Retirement)
     }
 
+    #[must_use]
     pub fn retirement_notice_entry(&self, notice_id: &str) -> Option<&CalendarEntry<'notice>> {
         self.calendar.dated().iter().find(|entry| {
             entry.source_id == notice_id && entry.kind == CalendarSignalKind::Retirement
         })
     }
 
+    #[must_use]
     pub fn retirement_impact(&self, notice_id: &str) -> Option<&RetirementImpactReport<'data>> {
         self.retirements
             .findings

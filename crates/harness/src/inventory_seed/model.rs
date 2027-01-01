@@ -162,8 +162,11 @@ fn prepare_input<'a>(
     value: &SeedInputValue,
 ) -> Result<PreparedInput, SeedError> {
     let path = modeled_path(operation.service, operation.operation.input()?, field)?;
-    let value = prepare_value(operations, operation, field, value)?;
-    Ok(PreparedInput { path, value })
+    let resolved_value = prepare_value(operations, operation, field, value)?;
+    Ok(PreparedInput {
+        path,
+        value: resolved_value,
+    })
 }
 
 fn previous_output(
@@ -174,8 +177,11 @@ fn previous_output(
     let operation = operations
         .get(usize::from(step.0))
         .ok_or(SeedError::Invalid("seed binding source is missing"))?;
-    let path = output_path(operation.service, operation.operation.output()?, path)?;
-    Ok(PreparedInputValue::PreviousOutput { step, path })
+    let resolved_path = output_path(operation.service, operation.operation.output()?, path)?;
+    Ok(PreparedInputValue::PreviousOutput {
+        step,
+        path: resolved_path,
+    })
 }
 
 fn prepare_check(

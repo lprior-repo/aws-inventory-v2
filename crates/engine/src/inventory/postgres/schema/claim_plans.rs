@@ -28,8 +28,8 @@ async fn indexed_claim(eligible_state: i64) -> TestResult {
         let database = TestDatabase::create(&admin_url()?).await?;
         let plan = explain(database.url(), eligible_state, statement).await;
         database.finish().await?;
-        let plan = plan?;
-        let candidate = find_candidate(&plan).ok_or("missing claim candidate subplan")?;
+        let resolved_plan = plan?;
+        let candidate = find_candidate(&resolved_plan).ok_or("missing claim candidate subplan")?;
         let mut nodes = vec![candidate];
         let mut indexed = false;
         while let Some(node) = nodes.pop() {

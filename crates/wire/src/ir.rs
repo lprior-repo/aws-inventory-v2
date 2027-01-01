@@ -17,10 +17,12 @@ impl ShapeId {
         Self(index)
     }
 
+    #[must_use]
     pub const fn value(self) -> u32 {
         self.0
     }
 
+    #[must_use]
     pub fn index(self) -> usize {
         usize::try_from(self.0).unwrap_or(usize::MAX)
     }
@@ -50,6 +52,7 @@ pub struct ServiceIr {
 }
 
 impl ServiceIr {
+    #[must_use]
     pub fn operation(&self, name: &str) -> Option<&OperationIr> {
         self.operations
             .binary_search_by(|operation| operation.name.as_ref().cmp(name))
@@ -60,7 +63,7 @@ impl ServiceIr {
     pub fn shape(&self, id: ShapeId) -> Result<&ShapeIr, WireError> {
         self.shapes
             .get(id.index())
-            .ok_or(WireError::ShapeReference { shape: id.value() })
+            .ok_or_else(|| WireError::ShapeReference { shape: id.value() })
     }
 }
 
@@ -151,6 +154,7 @@ pub struct ElementIr {
 }
 
 impl ElementIr {
+    #[must_use]
     pub fn xml_name_or<'a>(&'a self, fallback: &'a str) -> &'a str {
         self.xml_name.as_deref().unwrap_or(fallback)
     }
@@ -184,10 +188,12 @@ pub struct ShapeIr {
 }
 
 impl ShapeIr {
+    #[must_use]
     pub fn member(&self, position: u32) -> Option<&MemberIr> {
         self.members.get(usize::try_from(position).ok()?)
     }
 
+    #[must_use]
     pub fn member_by_field(&self, field: FieldId) -> Option<(u32, &MemberIr)> {
         let index = self
             .members
@@ -196,6 +202,7 @@ impl ShapeIr {
         Some((u32::try_from(index).ok()?, self.members.get(index)?))
     }
 
+    #[must_use]
     pub fn member_by_name(&self, name: &str) -> Option<(u32, &MemberIr)> {
         self.lookup(&self.by_name, name, |member| member.name.as_ref())
     }
@@ -220,6 +227,7 @@ impl ShapeIr {
         }
     }
 
+    #[must_use]
     pub fn xml_name(&self) -> &str {
         self.xml_name.as_deref().unwrap_or(&self.name)
     }
@@ -296,6 +304,7 @@ impl MemberIr {
 }
 
 impl ShapeKind {
+    #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Blob => "blob",

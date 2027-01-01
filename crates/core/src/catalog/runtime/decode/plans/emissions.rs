@@ -22,7 +22,7 @@ pub(super) fn additional(
     };
     metadata::bounded(
         super::super::list_value(value)?,
-        |value| descriptor(version, value, service_name, service, operation),
+        |item_value| descriptor(version, item_value, service_name, service, operation),
         7,
     )
 }

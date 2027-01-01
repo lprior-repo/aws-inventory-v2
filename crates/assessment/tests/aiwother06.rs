@@ -211,12 +211,11 @@ fn bound_report<'a>(
             let finding = findings
                 .iter()
                 .find(|finding| finding.subject_key() == key.id.as_str().as_bytes());
-            let eligibility = finding
-                .map(|finding| finding.envelope().context().eligibility())
-                .unwrap_or(Eligibility::Eligible);
-            let evidence_source = finding
-                .map(|finding| finding.evidence_source())
-                .unwrap_or(source);
+            let eligibility = finding.map_or(Eligibility::Eligible, |inner_finding| {
+                inner_finding.envelope().context().eligibility()
+            });
+            let evidence_source =
+                finding.map_or(source, |inner_finding| inner_finding.evidence_source());
             ResourceCoverageEvidence::new(key, eligibility, true, evidence_source)
         })
         .collect();
@@ -226,8 +225,7 @@ fn bound_report<'a>(
             let evidence_source = findings
                 .iter()
                 .find(|finding| finding.subject_key() == key.id.as_str().as_bytes())
-                .map(|finding| finding.evidence_source())
-                .unwrap_or(source);
+                .map_or(source, |finding| finding.evidence_source());
             (key, evidence_source)
         })
         .collect();

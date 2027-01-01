@@ -27,8 +27,8 @@ fn timestamp(seconds: i64) -> Result<OffsetDateTime, time::error::ComponentRange
 }
 
 fn point(seconds: i64, usage: Option<&str>) -> Result<QuotaUsagePoint, Box<dyn Error>> {
-    let usage = usage.map(QuotaQuantity::parse).transpose()?;
-    Ok(QuotaUsagePoint::new(timestamp(seconds)?, usage))
+    let parsed_usage = usage.map(QuotaQuantity::parse).transpose()?;
+    Ok(QuotaUsagePoint::new(timestamp(seconds)?, parsed_usage))
 }
 
 #[test]

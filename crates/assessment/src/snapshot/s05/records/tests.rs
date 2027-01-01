@@ -106,20 +106,20 @@ fn snapshot(
     let authority = census::complete(record_count, 1);
     let offset = file.len();
     file.extend_from_slice(&authority.encode()?);
-    let authority = frame(SectionKind::Authority, 1, offset, &file)?;
-    let offset = file.len();
+    let resolved_authority = frame(SectionKind::Authority, 1, offset, &file)?;
+    let next_offset = file.len();
     let section = ReferenceSection::new(claims)?;
     section.encode(&mut Encoder::new(&mut file))?;
     let edges = frame(
         SectionKind::Edges,
         u32::try_from(section.entries().len())?,
-        offset,
+        next_offset,
         &file,
     )?;
-    let census_digests = [records.digest, authority.digest];
+    let census_digests = [records.digest, resolved_authority.digest];
     let directory = SectionDirectory::build(
         0x70,
-        vec![records, authority, edges],
+        vec![records, resolved_authority, edges],
         u64::try_from(file.len())?,
     )?;
     let header = directory.encode()?;
@@ -156,12 +156,13 @@ fn frame(
 fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestError> {
     let fixture = Fixture::new()?;
     let entries @ [a, b, c] = fixture.entries();
-    let (a, b, c) = (a.endpoint(), b.endpoint(), c.endpoint());
+    let (inner_a, inner_b, inner_c) = (a.endpoint(), b.endpoint(), c.endpoint());
     let target = target()?;
-    let key = ReferenceGrantKey::new(a, RELATION, SOURCE, &target)?;
-    let b_id = ResourceId::parse(b.id())?;
-    let c_id = ResourceId::parse(c.id())?;
-    let selected = |to| ReferenceOutcome::resolved(a, RELATION, SOURCE, target.clone(), to, &KEYS);
+    let key = ReferenceGrantKey::new(inner_a, RELATION, SOURCE, &target)?;
+    let b_id = ResourceId::parse(inner_b.id())?;
+    let c_id = ResourceId::parse(inner_c.id())?;
+    let selected =
+        |to| ReferenceOutcome::resolved(inner_a, RELATION, SOURCE, target.clone(), to, &KEYS);
     let valid = snapshot(
         &entries,
         &[ReferenceGrants {
@@ -169,13 +170,13 @@ fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestE
             kind_mask: 1,
             expected: &[Some(&b_id)],
         }],
-        vec![selected(b)?],
+        vec![selected(inner_b)?],
     )?;
     let evidence = valid.evidence(&entries)?;
     assert!(EndpointEvidenceSet::new(&entries, &valid.directory, &valid.file).is_err());
     let reloaded = valid.reload(&entries)?;
-    for key in KEYS {
-        let mut edges = reloaded.edges_for_evidence(key);
+    for current_key in KEYS {
+        let mut edges = reloaded.edges_for_evidence(current_key);
         let edge = edges.next().ok_or(CodecError::Resolution)?;
         assert_eq!(
             (
@@ -185,16 +186,17 @@ fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestE
                 edge.provenance(),
                 edge.evidence_keys(),
             ),
-            (a, b, RELATION, SOURCE, KEYS.as_slice()),
+            (inner_a, inner_b, RELATION, SOURCE, KEYS.as_slice()),
         );
         assert!(edges.next().is_none());
     }
     assert_eq!(
-        ReferenceOutcome::decode_with_evidence(&selected(c)?.encode_to_vec()?, &evidence),
+        ReferenceOutcome::decode_with_evidence(&selected(inner_c)?.encode_to_vec()?, &evidence),
         Err(CodecError::Resolution),
     );
-    let other_relation = ReferenceOutcome::resolved(a, "other", SOURCE, target.clone(), b, &KEYS)?
-        .encode_to_vec()?;
+    let other_relation =
+        ReferenceOutcome::resolved(inner_a, "other", SOURCE, target.clone(), inner_b, &KEYS)?
+            .encode_to_vec()?;
     assert_eq!(
         ReferenceOutcome::decode_with_evidence(&other_relation, &evidence),
         Err(CodecError::Resolution),
@@ -206,7 +208,7 @@ fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestE
             kind_mask: 1,
             expected: &[Some(&c_id)],
         }],
-        vec![selected(c)?],
+        vec![selected(inner_c)?],
     )?;
     assert_eq!(
         ReferenceSection::decode_from_snapshot_with_grants(
@@ -226,14 +228,14 @@ fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestE
 fn distinct_exact_grants_each_contribute_a_resolved_edge() -> Result<(), TestError> {
     let fixture = Fixture::new()?;
     let entries @ [a, b, c] = fixture.entries();
-    let (a, b, c) = (a.endpoint(), b.endpoint(), c.endpoint());
+    let (inner_a, inner_b, inner_c) = (a.endpoint(), b.endpoint(), c.endpoint());
     let target = target()?;
-    let key = ReferenceGrantKey::new(a, RELATION, SOURCE, &target)?;
-    let b_id = ResourceId::parse(b.id())?;
-    let c_id = ResourceId::parse(c.id())?;
-    let claims = [b, c]
+    let key = ReferenceGrantKey::new(inner_a, RELATION, SOURCE, &target)?;
+    let b_id = ResourceId::parse(inner_b.id())?;
+    let c_id = ResourceId::parse(inner_c.id())?;
+    let claims = [inner_b, inner_c]
         .into_iter()
-        .map(|to| ReferenceOutcome::resolved(a, RELATION, SOURCE, target.clone(), to, &KEYS))
+        .map(|to| ReferenceOutcome::resolved(inner_a, RELATION, SOURCE, target.clone(), to, &KEYS))
         .collect::<Result<Vec<_>, _>>()?;
     let snapshot = snapshot(
         &entries,
@@ -249,10 +251,17 @@ fn distinct_exact_grants_each_contribute_a_resolved_edge() -> Result<(), TestErr
         reloaded
             .edges_for_evidence("a")
             .map(|edge| edge.to())
-            .eq([b, c])
+            .eq([inner_b, inner_c])
     );
-    let ambiguous = ReferenceOutcome::ambiguous(a, RELATION, SOURCE, target, &[b, c], &KEYS)?
-        .encode_to_vec()?;
+    let ambiguous = ReferenceOutcome::ambiguous(
+        inner_a,
+        RELATION,
+        SOURCE,
+        target,
+        &[inner_b, inner_c],
+        &KEYS,
+    )?
+    .encode_to_vec()?;
     assert_eq!(
         ReferenceOutcome::decode_with_evidence(&ambiguous, &snapshot.evidence(&entries)?),
         Err(CodecError::Resolution),
@@ -264,10 +273,17 @@ fn distinct_exact_grants_each_contribute_a_resolved_edge() -> Result<(), TestErr
 fn no_grant_preserves_ambiguity_without_verifying_a_resolved_claim() -> Result<(), TestError> {
     let fixture = Fixture::new()?;
     let entries @ [a, b, c] = fixture.entries();
-    let (a, b, c) = (a.endpoint(), b.endpoint(), c.endpoint());
+    let (inner_a, inner_b, inner_c) = (a.endpoint(), b.endpoint(), c.endpoint());
     let target = target()?;
-    let key = ReferenceGrantKey::new(a, RELATION, SOURCE, &target)?;
-    let claim = ReferenceOutcome::ambiguous(a, RELATION, SOURCE, target, &[b, c], &KEYS)?;
+    let key = ReferenceGrantKey::new(inner_a, RELATION, SOURCE, &target)?;
+    let claim = ReferenceOutcome::ambiguous(
+        inner_a,
+        RELATION,
+        SOURCE,
+        target,
+        &[inner_b, inner_c],
+        &KEYS,
+    )?;
     let granted = snapshot(
         &entries,
         &[ReferenceGrants {
@@ -278,18 +294,21 @@ fn no_grant_preserves_ambiguity_without_verifying_a_resolved_claim() -> Result<(
         vec![claim.clone()],
     )?;
     let verified = granted.reload(&entries)?;
-    let [verified] = verified.entries() else {
+    let [inner_verified] = verified.entries() else {
         return Err(CodecError::Resolution.into());
     };
-    assert_eq!(verified.resolution(), ResolutionStatus::VerifiedAmbiguous);
-    assert!(verified.edge().is_none());
+    assert_eq!(
+        inner_verified.resolution(),
+        ResolutionStatus::VerifiedAmbiguous
+    );
+    assert!(inner_verified.edge().is_none());
     let valid = snapshot(&entries, &[], vec![claim])?;
     let evidence = valid.evidence(&entries)?;
     let reloaded = valid.reload(&entries)?;
     let [outcome] = reloaded.entries() else {
         return Err(CodecError::Resolution.into());
     };
-    let ambiguous: Resolution<'_> = Resolution::Ambiguous(Box::new([b, c]));
+    let ambiguous: Resolution<'_> = Resolution::Ambiguous(Box::new([inner_b, inner_c]));
     assert_eq!(outcome.claimed_resolution(), &ambiguous);
     assert_eq!(outcome.resolution(), ResolutionStatus::UnverifiedClaim);
     assert!(outcome.edge().is_none());
@@ -299,11 +318,12 @@ fn no_grant_preserves_ambiguity_without_verifying_a_resolved_claim() -> Result<(
         KIND,
         RelationTargetMode::CanonicalId,
         &[],
-        b.id(),
+        inner_b.id(),
         &[KIND],
     )?;
     let singleton =
-        ReferenceOutcome::resolved(a, RELATION, SOURCE, canonical, b, &KEYS)?.encode_to_vec()?;
+        ReferenceOutcome::resolved(inner_a, RELATION, SOURCE, canonical, inner_b, &KEYS)?
+            .encode_to_vec()?;
     assert_eq!(
         ReferenceOutcome::decode_with_evidence(&singleton, &evidence),
         Err(CodecError::Resolution),
@@ -359,7 +379,7 @@ fn exact_id_requires_a_selector_match_and_uniqueness_across_admitted_kinds() -> 
             &KEYS,
         );
         match expected {
-            Some(to) => assert_eq!(outcome?.edge().map(|edge| edge.to()), Some(to)),
+            Some(present_to) => assert_eq!(outcome?.edge().map(|edge| edge.to()), Some(present_to)),
             None => assert_eq!(outcome, Err(CodecError::Resolution)),
         }
     }
@@ -417,15 +437,21 @@ fn pinned_reload_requires_both_exact_ambiguity_and_unique_sibling() -> Result<()
     let complete = snapshot(&entries, &grants, vec![resolved.clone(), ambiguous.clone()])?;
     let assert_complete = || -> Result<(), TestError> {
         let reloaded = complete.reload(&entries)?;
-        let [resolved, ambiguous] = reloaded.entries() else {
+        let [next_resolved, next_ambiguous] = reloaded.entries() else {
             return Err(CodecError::Resolution.into());
         };
-        let Resolution::Ambiguous(found) = ambiguous.claimed_resolution() else {
+        let Resolution::Ambiguous(found) = next_ambiguous.claimed_resolution() else {
             return Err(CodecError::Resolution.into());
         };
         assert_eq!(found.as_ref(), candidates.as_slice());
-        assert_eq!(ambiguous.resolution(), ResolutionStatus::VerifiedAmbiguous);
-        assert_eq!(resolved.resolution(), ResolutionStatus::VerifiedResolved);
+        assert_eq!(
+            next_ambiguous.resolution(),
+            ResolutionStatus::VerifiedAmbiguous
+        );
+        assert_eq!(
+            next_resolved.resolution(),
+            ResolutionStatus::VerifiedResolved
+        );
         for key in KEYS {
             let mut edges = reloaded.edges_for_evidence(key);
             let edge = edges.next().ok_or(CodecError::Resolution)?;
@@ -528,12 +554,12 @@ fn granted_scan_precharges_each_admitted_kind_even_if_no_rows_match() -> Result<
         ));
         assert_eq!(budget.remaining(), short);
 
-        let mut budget = ScanBudget(cost);
+        let mut next_budget = ScanBudget(cost);
         assert!(matches!(
-            granted_scan(&target, &evidence, mask, Some("missing"), &mut budget),
+            granted_scan(&target, &evidence, mask, Some("missing"), &mut next_budget),
             Ok(CensusScan::Zero),
         ));
-        assert_eq!(budget.remaining(), 0);
+        assert_eq!(next_budget.remaining(), 0);
     }
     Ok(())
 }
@@ -567,7 +593,7 @@ fn complete_verification_charges_each_pinned_cohort_at_exact_boundary() -> Resul
         ),
     ];
     grants.sort_unstable_by_key(|(key, _)| *key);
-    let grants = grants.map(|(key, expected)| ReferenceGrants {
+    let inner_grants = grants.map(|(key, expected)| ReferenceGrants {
         key,
         kind_mask: 0b11,
         expected,
@@ -576,7 +602,7 @@ fn complete_verification_charges_each_pinned_cohort_at_exact_boundary() -> Resul
         ReferenceOutcome::unresolved(a.endpoint(), RELATION, SOURCE, target.clone(), &KEYS)?,
         ReferenceOutcome::unresolved(b.endpoint(), RELATION, SOURCE, target, &KEYS)?,
     ];
-    let pinned = snapshot(&entries, &grants, claims)?;
+    let pinned = snapshot(&entries, &inner_grants, claims)?;
     let evidence = pinned.evidence(&entries)?;
     let section = pinned.reload(&entries)?;
     let grant_index = evidence.grants.as_ref().ok_or(CodecError::Resolution)?;

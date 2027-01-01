@@ -77,14 +77,16 @@ fn carrier_artifact(
         return Err("missing plan list".into());
     };
     let (service_key, operation_key) = (key(1)?, key(2)?);
-    let (service, operation) = (Value::Text(service.into()), Value::Text(operation.into()));
+    let (text_service, text_operation) =
+        (Value::Text(service.into()), Value::Text(operation.into()));
     let index = plans
         .iter()
         .position(|plan| {
             let Value::Map(map) = plan else {
                 return false;
             };
-            map.get(&service_key) == Some(&service) && map.get(&operation_key) == Some(&operation)
+            map.get(&service_key) == Some(&text_service)
+                && map.get(&operation_key) == Some(&text_operation)
         })
         .ok_or("missing carrying plan")?;
     let mut plan = plans.remove(index);
@@ -99,11 +101,11 @@ fn carrier_artifact(
 }
 
 fn map_value(entries: Vec<(u32, Value)>) -> TestResult<Value> {
-    let entries = entries
+    let inner_entries = entries
         .into_iter()
         .map(|(id, value)| Ok((key(id)?, value)))
         .collect::<TestResult<BTreeMap<_, _>>>()?;
-    Ok(Value::Map(entries))
+    Ok(Value::Map(inner_entries))
 }
 
 fn skips(names: impl IntoIterator<Item = &'static str>) -> Value {

@@ -55,8 +55,8 @@ impl<'catalog> Probe<'_, 'catalog> {
                 (String::new(), Vec::new()),
                 |(mut report, mut evidence), (row, result)| async move {
                     report.push_str(&row);
-                    if let Some(result) = result {
-                        evidence.push(result);
+                    if let Some(present_result) = result {
+                        evidence.push(present_result);
                     }
                     Ok::<_, ProbeError>((report, evidence))
                 },
@@ -76,11 +76,11 @@ impl<'catalog> Probe<'_, 'catalog> {
                 "compare-pair requires service/Parent/Child",
             ));
         };
-        let parent = self
+        let inner_parent = self
             .catalog
             .lookup(service, parent)
             .ok_or(ProbeError::Invalid("comparison parent is not callable"))?;
-        let child = self
+        let inner_child = self
             .catalog
             .lookup(service, child)
             .ok_or(ProbeError::Invalid("comparison child is not callable"))?;
@@ -92,13 +92,17 @@ impl<'catalog> Probe<'_, 'catalog> {
         compare_plans(
             self.catalog,
             pair,
-            parent,
-            child,
+            inner_parent,
+            inner_child,
             |parent_branch, child_branch| {
-                Ok(
-                    ProbeSession::new(self.catalog, self.context, self.executor, parent, scope)?
-                        .for_branches(parent_branch, child_branch),
-                )
+                Ok(ProbeSession::new(
+                    self.catalog,
+                    self.context,
+                    self.executor,
+                    inner_parent,
+                    scope,
+                )?
+                .for_branches(parent_branch, child_branch))
             },
         )
         .await
@@ -250,12 +254,12 @@ fn result_row(
                 (0, UnverifiedReason::Unbound) => {
                     "child binding is not exclusive to the parent branch".into()
                 }
-                (count, UnverifiedReason::Empty) => {
-                    format!("compared {count} before an empty branch variant")
+                (matched_count, UnverifiedReason::Empty) => {
+                    format!("compared {matched_count} before an empty branch variant")
                 }
-                (count, UnverifiedReason::Unbound) => {
+                (matched_count, UnverifiedReason::Unbound) => {
                     format!(
-                        "compared {count} before a child branch not bound exclusively to the parent"
+                        "compared {matched_count} before a child branch not bound exclusively to the parent"
                     )
                 }
             };
@@ -291,9 +295,9 @@ fn selector(plan: &CallablePlan<'_>) -> Result<String, ProbeError> {
         ItemPlan::Root => Ok("$".into()),
         ItemPlan::Path(path) | ItemPlan::Select { path, .. } => item_path(plan, path),
         ItemPlan::Nested { parents, items, .. } => {
-            let parents = item_path(plan, parents)?;
+            let resolved_parents = item_path(plan, parents)?;
             let item = plan.service().field_name(*items)?;
-            Ok(format!("{parents}.{item}"))
+            Ok(format!("{resolved_parents}.{item}"))
         }
     }
 }

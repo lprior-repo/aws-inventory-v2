@@ -32,7 +32,7 @@ fn default_field(
         .map(|value| {
             value
                 .into_iter()
-                .map(|value| (CatalogKey::DefaultValue, value))
+                .map(|item_value| (CatalogKey::DefaultValue, item_value))
                 .collect()
         })
 }

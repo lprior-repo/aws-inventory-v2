@@ -484,12 +484,12 @@ fn missing_or_unbound_price_is_explicitly_unpriced() {
                 7 => invalid.rate_minor_per_hour = -1,
                 _ => unreachable!(),
             }
-            let result = evaluate(id, observation(id), Some(invalid));
-            let Evaluation::Match(matched) = result else {
+            let next_result = evaluate(id, observation(id), Some(invalid));
+            let Evaluation::Match(match_matched) = next_result else {
                 panic!("expected match");
             };
-            assert_eq!(matched.decision, PriceDecision::Unpriced(reason));
-            assert_eq!(result.savings_minor(), None);
+            assert_eq!(match_matched.decision, PriceDecision::Unpriced(reason));
+            assert_eq!(next_result.savings_minor(), None);
         }
     }
 }
@@ -504,8 +504,8 @@ fn savings_are_rate_derived_and_credible_zero_price_is_not_unknown() {
 
         let mut free = price(id);
         free.rate_minor_per_hour = 0;
-        let result = evaluate(id, observation(id), Some(free));
-        assert_eq!(result.savings_minor(), Some(0));
+        let next_result = evaluate(id, observation(id), Some(free));
+        assert_eq!(next_result.savings_minor(), Some(0));
         let mut missing = observation(id);
         missing.metrics = None;
         assert_eq!(evaluate(id, missing, Some(free)).savings_minor(), None);
@@ -786,7 +786,7 @@ mod real_price_consumer {
         });
         assert!(matches!(error, Err(FixedAssessmentError::ServiceMismatch)));
 
-        let error = assess_fixed(FixedAssessmentInput {
+        let next_error = assess_fixed(FixedAssessmentInput {
             id: NAT,
             subject: Subject {
                 region: "us-west-2",
@@ -796,6 +796,9 @@ mod real_price_consumer {
             index: &index,
             query,
         });
-        assert!(matches!(error, Err(FixedAssessmentError::RegionMismatch)));
+        assert!(matches!(
+            next_error,
+            Err(FixedAssessmentError::RegionMismatch)
+        ));
     }
 }

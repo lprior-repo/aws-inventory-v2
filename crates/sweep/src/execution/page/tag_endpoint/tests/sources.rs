@@ -56,7 +56,9 @@ fn map_record(fields: &catalog_tool::smithy::Registry, body: &Json) -> TestResul
         let values = tags
             .iter()
             .map(|(key, value)| match value {
-                Json::String(value) => Ok((Key::Name(key.clone()), Value::Text(value.clone()))),
+                Json::String(string_value) => {
+                    Ok((Key::Name(key.clone()), Value::Text(string_value.clone())))
+                }
                 _ => Err("tag map values must be strings".into()),
             })
             .collect::<TestResult<BTreeMap<_, _>>>()?;

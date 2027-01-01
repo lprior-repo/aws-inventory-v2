@@ -32,7 +32,9 @@ fn parent_output(step: &PreparedStep<'_>) -> Result<Record, SeedError> {
         .iter()
         .map(|selector| match selector {
             Selector::Field(field) => Ok(*field),
-            _ => Err(SeedError::Invalid("expected modeled response fields")),
+            Selector::Name(_) | Selector::Index(_) => {
+                Err(SeedError::Invalid("expected modeled response fields"))
+            }
         })
         .collect::<Result<Vec<_>, _>>()?;
     sdk::input_record([(fields, Value::Text("vpc-observed".into()))])
@@ -75,13 +77,13 @@ fn given_toml_lists_and_structures_when_prepared_then_sdk_input_preserves_modele
         &FieldPath::new(&["TagSpecifications", "0", "Tags", "0", "Value"])?,
     )?;
     assert_eq!(text_path(record.root(), &path)?, "vpc-observed");
-    let path = output_path(
+    let next_path = output_path(
         step.operation.service,
         step.operation.operation.input()?,
         &FieldPath::new(&["SecurityGroupIds"])?,
     )?;
     assert_eq!(
-        value_path(record.root(), &path)?.to_value()?,
+        value_path(record.root(), &next_path)?.to_value()?,
         Value::List(vec![
             Value::Text("sg-first".into()),
             Value::Text("sg-second".into()),

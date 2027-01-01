@@ -244,9 +244,9 @@ fn rates_in_a_nonmatching_product_remain_a_regional_miss() {
     assert!(empty_index.sku("S", &DIMENSIONS).is_none());
 
     let reentry = single_rate_offer(REENTRY_PUBLICATION, r#""USD":"3""#);
-    let mut active = active;
-    activate(&mut active, &reentry).expect("valid offer reenters after regional miss");
-    let replacement = active.expect("reentry offer is active");
+    let mut inner_active = active;
+    activate(&mut inner_active, &reentry).expect("valid offer reenters after regional miss");
+    let replacement = inner_active.expect("reentry offer is active");
     assert_eq!(replacement.publication_timestamp(), REENTRY_PUBLICATION);
     assert_eq!(replacement.products().len(), 1);
     assert_single_usd_rate(&replacement, 30_000_000_000);
@@ -326,16 +326,16 @@ fn sku_dispatch_limit_counts_empty_term_maps_across_term_types() {
     }
     source.push_str(r#","S":{"sku":"S","attributes":{"regionCode":"us-east-1"}}},"terms":{"0":{"#);
     for sku in 0..999 {
-        let sku = sku.to_string();
+        let owned_sku = sku.to_string();
         let (_, group) = super::publication::aws_scope::term_group(
-            &sku,
+            &owned_sku,
             "T",
             "2026-01-01T00:00:00Z",
             "Hrs",
             "1",
             &[],
         );
-        write!(source, r#""{sku}":{group},"#).expect("write regional rate");
+        write!(source, r#""{owned_sku}":{group},"#).expect("write regional rate");
     }
     source.push_str(r#""S":{"#);
     write_term_start(&mut source, 0);

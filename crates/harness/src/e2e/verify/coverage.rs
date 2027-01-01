@@ -114,6 +114,36 @@ impl Coverage {
         sweep_contexts: &BTreeSet<(String, String)>,
         enabled_regions: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, BTreeSet<ScopeKey>>, HarnessError> {
+        let operations = self.selected_scope_operations(expected, &selection)?;
+        let accounts: BTreeSet<_> = sweep_contexts
+            .iter()
+            .map(|(account, _)| account.as_str())
+            .chain(
+                expected
+                    .values()
+                    .flatten()
+                    .map(|(account, _, _)| account.as_str()),
+            )
+            .collect();
+        let mut obligations = BTreeMap::new();
+        for operation in operations {
+            let plans = self.scope_plans.get(&operation).ok_or_else(|| {
+                HarnessError::invalid(format!(
+                    "callable operation has no planned scopes: {operation}"
+                ))
+            })?;
+            let scopes =
+                operation_scopes(&operation, plans, &accounts, enabled_regions, home_region)?;
+            obligations.insert(operation, scopes);
+        }
+        Ok(obligations)
+    }
+
+    fn selected_scope_operations(
+        &self,
+        expected: &super::Keys,
+        selection: &super::coverage_status::Selection<'_>,
+    ) -> Result<BTreeSet<String>, HarnessError> {
         let expected_operations: BTreeSet<_> = if selection.requested.is_empty() {
             self.scope_plans.keys().cloned().collect()
         } else {
@@ -149,57 +179,46 @@ impl Coverage {
                 "selection contains no planned callable scope obligations",
             ));
         }
-        operations
-            .into_iter()
-            .try_fold(BTreeMap::new(), |mut obligations, operation| {
-                let scopes = obligations
-                    .entry(operation.clone())
-                    .or_insert_with(BTreeSet::new);
-                let plans = self.scope_plans.get(&operation).ok_or_else(|| {
-                    HarnessError::invalid(format!(
-                        "callable operation has no planned scopes: {operation}"
-                    ))
-                })?;
-                let accounts: BTreeSet<_> = sweep_contexts
-                    .iter()
-                    .map(|(account, _)| account.clone())
-                    .chain(
-                        expected
-                            .values()
-                            .flatten()
-                            .map(|(account, _, _)| account.clone()),
-                    )
-                    .collect();
-                if accounts.is_empty() {
-                    return Err(HarnessError::invalid(format!(
-                        "oracle identities absent for {operation}"
-                    )));
-                }
-                if plans.iter().any(|plan| plan.scope == PlanScope::Region) {
-                    if enabled_regions.is_empty() {
-                        return Err(HarnessError::invalid(
-                            "validated enabled-region universe is empty",
-                        ));
-                    }
-                    enabled_regions.iter().try_for_each(|region| {
-                        inventory_core::inventory::RegionId::parse(region)
-                            .map(|_| ())
-                            .map_err(scope_error("validated enabled region"))
-                    })?;
-                }
-                for plan in plans {
-                    for account in &accounts {
-                        insert_planned_scopes(scopes, plan, account, enabled_regions, home_region)?;
-                    }
-                }
-                if scopes.is_empty() {
-                    return Err(HarnessError::invalid(format!(
-                        "callable operation has no applicable scope context: {operation}"
-                    )));
-                }
-                Ok(obligations)
-            })
+        Ok(operations)
     }
+}
+
+fn operation_scopes(
+    operation: &str,
+    plans: &[ScopePlan],
+    accounts: &BTreeSet<&str>,
+    enabled_regions: &BTreeSet<String>,
+    home_region: &str,
+) -> Result<BTreeSet<ScopeKey>, HarnessError> {
+    let mut scopes = BTreeSet::new();
+    if accounts.is_empty() {
+        return Err(HarnessError::invalid(format!(
+            "oracle identities absent for {operation}"
+        )));
+    }
+    if plans.iter().any(|plan| plan.scope == PlanScope::Region) {
+        if enabled_regions.is_empty() {
+            return Err(HarnessError::invalid(
+                "validated enabled-region universe is empty",
+            ));
+        }
+        enabled_regions.iter().try_for_each(|region| {
+            inventory_core::inventory::RegionId::parse(region)
+                .map(|_| ())
+                .map_err(scope_error("validated enabled region"))
+        })?;
+    }
+    for plan in plans {
+        for account in accounts {
+            insert_planned_scopes(&mut scopes, plan, account, enabled_regions, home_region)?;
+        }
+    }
+    if scopes.is_empty() {
+        return Err(HarnessError::invalid(format!(
+            "callable operation has no applicable scope context: {operation}"
+        )));
+    }
+    Ok(scopes)
 }
 
 fn insert_planned_scopes(
@@ -229,12 +248,12 @@ fn insert_planned_scopes(
 }
 
 fn make_scope(plan: &ScopePlan, account: &str, region: &str) -> Result<ScopeKey, HarnessError> {
-    let account = AccountId::parse(account).map_err(scope_error("oracle account"))?;
-    let region = Region::parse(region).map_err(scope_error("planned region"))?;
+    let parsed_account = AccountId::parse(account).map_err(scope_error("oracle account"))?;
+    let parsed_region = Region::parse(region).map_err(scope_error("planned region"))?;
     let service = ServiceId::parse(&plan.service).map_err(scope_error("catalog service"))?;
     let operation =
         OperationId::parse(&plan.operation).map_err(scope_error("catalog operation"))?;
-    let scope = ScopeKey::new(account, region, service, operation, None)
+    let scope = ScopeKey::new(parsed_account, parsed_region, service, operation, None)
         .map_err(scope_error("planned scope"))?;
     plan.branch.as_ref().map_or(Ok(scope.clone()), |branch| {
         scope
@@ -251,9 +270,9 @@ fn scope_error(
 
 fn load(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Coverage, SeedError> {
     let bytes = directory::read_bounded(catalog, 67_108_864)?;
-    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
-    let callable = callable_kinds(&catalog);
-    let scope_plans = scope_plans(&catalog);
+    let resolved_catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let callable = callable_kinds(&resolved_catalog);
+    let scope_plans = scope_plans(&resolved_catalog);
     let files = directory::select(directory::files(seeds)?, services)?;
     files.into_iter().try_fold(
         Coverage {
@@ -263,7 +282,7 @@ fn load(catalog: &Path, seeds: &Path, services: &[String]) -> Result<Coverage, S
             steps: BTreeMap::new(),
         },
         |mut coverage, path| {
-            recipe_kinds(&catalog, &path, &mut coverage)?;
+            recipe_kinds(&resolved_catalog, &path, &mut coverage)?;
             Ok(coverage)
         },
     )
@@ -335,16 +354,19 @@ fn add_root_scope_plan(
         plans,
         plan.service_name(),
         plan.operation_name(),
-        branch.map_or(plan.scope(), |branch| branch.scope),
-        branch.map(|branch| branch.discriminator.as_ref()),
+        match branch {
+            Some(present_branch) => present_branch.scope,
+            None => plan.scope(),
+        },
+        branch.map(|item_branch| item_branch.discriminator.as_ref()),
     );
 }
 
 fn dependent(source: &BindingSource) -> bool {
-    let mut source = source;
+    let mut inner_source = source;
     loop {
-        match source {
-            BindingSource::Transformed { source: inner, .. } => source = inner.as_ref(),
+        match inner_source {
+            BindingSource::Transformed { source: inner, .. } => inner_source = inner.as_ref(),
             BindingSource::Account
             | BindingSource::AccountList
             | BindingSource::Region
