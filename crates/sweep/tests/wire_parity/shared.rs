@@ -132,15 +132,39 @@ pub fn int_value(target: &ShapeIr, value: &Value) -> TestResult<i64> {
 
 pub fn float32_value(target: &ShapeIr, value: &Value) -> TestResult<f32> {
     match value {
-        Value::Float(number) => Ok(number.to_f64() as f32),
+        Value::Float(number) => exact_float32(number.to_f64()),
         _ => Err(format!("{} member value is not a float", target.name).into()),
     }
+}
+
+fn exact_float32(value: f64) -> TestResult<f32> {
+    let narrowed = aws_smithy_types::Number::Float(value).to_f32_lossy();
+    if !value.is_finite() || f64::from(narrowed) != value {
+        return Err(
+            format!("fixture {value} is not exactly representable as a finite float").into(),
+        );
+    }
+    Ok(narrowed)
+}
+
+#[test]
+fn float_fixture_cannot_silently_round_or_overflow() -> TestResult {
+    assert_eq!(exact_float32(1.25)?, 1.25);
+    for value in [16_777_217.0, f64::MAX, f64::INFINITY, f64::NAN] {
+        assert!(exact_float32(value).is_err());
+    }
+    Ok(())
 }
 
 pub fn float64_value(target: &ShapeIr, value: &Value) -> TestResult<f64> {
     match value {
         Value::Float(number) => Ok(number.to_f64()),
-        Value::Int(number) => Ok(*number as f64),
+        Value::Int(number) => {
+            use aws_smithy_types::Number;
+            let integer =
+                u64::try_from(*number).map_or_else(|_| Number::NegInt(*number), Number::PosInt);
+            Ok(f64::try_from(integer)?)
+        }
         _ => Err(format!("{} member value is not a float", target.name).into()),
     }
 }

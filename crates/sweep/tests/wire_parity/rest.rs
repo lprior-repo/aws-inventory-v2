@@ -573,9 +573,9 @@ fn form_expectation(
         | ShapeKind::Short
         | ShapeKind::Integer
         | ShapeKind::Long
-        | ShapeKind::IntEnum => Ok(super::form::ScalarExpectation::Number(
-            int_value(&target, value)? as f64,
-        )),
+        | ShapeKind::IntEnum => Ok(super::form::ScalarExpectation::Integer(int_value(
+            &target, value,
+        )?)),
         ShapeKind::Float => Ok(super::form::ScalarExpectation::Number(f64::from(
             float32_value(&target, value)?,
         ))),

@@ -22,6 +22,7 @@ pub struct FormSlot<'a> {
 
 pub enum ScalarExpectation {
     Text(String),
+    Integer(i64),
     Number(f64),
     Bytes(Vec<u8>),
     Empty,
@@ -38,11 +39,23 @@ impl ScalarExpectation {
                 }
                 Ok(())
             }
+            Self::Integer(expected) => {
+                if got.parse::<i64>() != Ok(*expected) {
+                    return Err(format!(
+                        "form numeric value for {key} mismatch: {got:?} vs {expected}"
+                    )
+                    .into());
+                }
+                Ok(())
+            }
             Self::Number(expected) => {
                 let parsed: f64 = got
                     .parse()
                     .map_err(|_| format!("form value for {key} is not numeric: {got:?}"))?;
-                if (parsed - expected).abs() > 1e-9 * expected.abs().max(1.0) {
+                if !parsed.is_finite()
+                    || !expected.is_finite()
+                    || (parsed - expected).abs() > 1e-9 * expected.abs().max(1.0)
+                {
                     return Err(format!(
                         "form numeric value for {key} mismatch: {got:?} vs {expected:?}"
                     )
@@ -65,6 +78,21 @@ impl ScalarExpectation {
             }
         }
     }
+}
+
+#[test]
+fn wire_numbers_reject_adjacent_large_integers_and_nonfinite_input() -> TestResult {
+    let integer = ScalarExpectation::Integer(9_007_199_254_740_993);
+    integer.matches("9007199254740993", "id")?;
+    for invalid in ["9007199254740992", "9007199254740993.0", "NaN", "inf"] {
+        assert!(integer.matches(invalid, "id").is_err());
+    }
+    assert!(
+        ScalarExpectation::Number(1.25)
+            .matches("NaN", "value")
+            .is_err()
+    );
+    Ok(())
 }
 
 pub fn verify_form(
@@ -268,7 +296,7 @@ fn form_expectation(
         | ShapeKind::Short
         | ShapeKind::Integer
         | ShapeKind::Long
-        | ShapeKind::IntEnum => Ok(ScalarExpectation::Number(int_value(&target, value)? as f64)),
+        | ShapeKind::IntEnum => Ok(ScalarExpectation::Integer(int_value(&target, value)?)),
         ShapeKind::Float => Ok(ScalarExpectation::Number(f64::from(float32_value(
             &target, value,
         )?))),
