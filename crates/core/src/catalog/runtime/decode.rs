@@ -72,128 +72,119 @@ pub(crate) fn read<'a>(
     bytes: &'a [u8],
     catalog: Catalog<'a>,
 ) -> Result<Decoded<'a>, RuntimeCatalogError> {
-    let root = catalog.root;
-    let extension_id = FieldId::new(60_000)?;
-    let extension = match root.get_field(extension_id)? {
-        Some(ValueRef::Map(value)) => value,
-        Some(_) => return Err(RuntimeCatalogError::Capability),
-        None => return Err(RuntimeCatalogError::MissingExtension),
-    };
-    let fields = FieldPositions::read(extension)?;
-    let version = integer_value(fields.value(extension, 1)?)?;
-    validate_version(version)?;
+    let extension = Extension::read(catalog.root)?;
+    let parallel = std::thread::available_parallelism().is_ok_and(|count| count.get() > 1);
+    decode(bytes, catalog, extension, parallel)
+}
 
-    let provenance = provenance::read(map(fields.value(extension, 7)?)?)?;
-    let plans_list = list_value(fields.value(extension, 2)?)?;
-    let schemas_list = list_value(fields.value(extension, 3)?)?;
-    let relations_list = list_value(fields.value(extension, 4)?)?;
-    let coverage_list = list_value(fields.value(extension, 5)?)?;
-    let decisions_list = list_value(fields.value(extension, 6)?)?;
-    let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
-    let (
-        services,
-        schema_data,
-        relations,
-        coverage,
-        provenance_inputs_res,
-        provenance_models_res,
-        only_fields_res,
-    ) = if workers >= 2 {
-        std::thread::scope(|scope| {
-            let val_in =
-                scope.spawn(|| provenance::validate_inputs(extension, &fields, &provenance));
-            let val_mod = scope.spawn(|| provenance::validate_models(bytes, catalog, &provenance));
-            let schemas_h = scope.spawn(|| schemas::read(schemas_list));
-            let meta_h = scope.spawn(|| {
-                let relations = metadata::relations(relations_list);
-                let coverage = metadata::coverage(coverage_list);
-                let only = metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7]);
-                (relations, coverage, only)
-            });
-            let services = services::Services::open(catalog);
-            let prov_in = val_in
-                .join()
-                .unwrap_or(Err(RuntimeCatalogError::Capability));
-            let prov_mod = val_mod
-                .join()
-                .unwrap_or(Err(RuntimeCatalogError::Capability));
-            let schema_data = schemas_h
-                .join()
-                .unwrap_or(Err(RuntimeCatalogError::Capability));
-            let (relations, coverage, only_fields_res) = meta_h.join().unwrap_or((
-                Err(RuntimeCatalogError::Capability),
-                Err(RuntimeCatalogError::Capability),
-                Err(RuntimeCatalogError::Capability),
-            ));
-            (
-                services,
-                schema_data,
-                relations,
-                coverage,
-                prov_in,
-                prov_mod,
-                only_fields_res,
-            )
+struct Extension<'a> {
+    map: MapRef<'a>,
+    fields: FieldPositions,
+    version: i64,
+    provenance: super::CatalogSourceProvenance,
+    plans: ListRef<'a>,
+    schemas: ListRef<'a>,
+    relations: ListRef<'a>,
+    coverage: ListRef<'a>,
+    decisions: ListRef<'a>,
+}
+
+impl<'a> Extension<'a> {
+    fn read(root: MapRef<'a>) -> Result<Self, RuntimeCatalogError> {
+        let extension = match root.get_field(FieldId::new(60_000)?)? {
+            Some(ValueRef::Map(value)) => value,
+            Some(_) => return Err(RuntimeCatalogError::Capability),
+            None => return Err(RuntimeCatalogError::MissingExtension),
+        };
+        let fields = FieldPositions::read(extension)?;
+        let version = integer_value(fields.value(extension, 1)?)?;
+        validate_version(version)?;
+        let section = |id| list_value(fields.value(extension, id)?);
+        Ok(Self {
+            map: extension,
+            version,
+            provenance: provenance::read(map(fields.value(extension, 7)?)?)?,
+            plans: section(2)?,
+            schemas: section(3)?,
+            relations: section(4)?,
+            coverage: section(5)?,
+            decisions: section(6)?,
+            fields,
         })
-    } else {
-        (
-            services::Services::open(catalog),
-            schemas::read(schemas_list),
-            metadata::relations(relations_list),
-            metadata::coverage(coverage_list),
-            provenance::validate_inputs(extension, &fields, &provenance),
-            provenance::validate_models(bytes, catalog, &provenance),
-            metadata::only_fields(extension, &[1, 2, 3, 4, 5, 6, 7]),
-        )
-    };
+    }
+}
+
+fn decode<'a>(
+    bytes: &'a [u8],
+    catalog: Catalog<'a>,
+    extension: Extension<'a>,
+    parallel: bool,
+) -> Result<Decoded<'a>, RuntimeCatalogError> {
+    let (services, schema_data, metadata, inputs, models) = std::thread::scope(|scope| {
+        let inputs = schedule(scope, parallel, || {
+            provenance::validate_inputs(extension.map, &extension.fields, &extension.provenance)
+        });
+        let models = schedule(scope, parallel, || {
+            provenance::validate_models(bytes, catalog, &extension.provenance)
+        });
+        let schemas = schedule(scope, parallel, || schemas::read(extension.schemas));
+        let metadata = schedule(scope, parallel, || {
+            let relations = metadata::relations(extension.relations)?;
+            let coverage = metadata::coverage(extension.coverage)?;
+            let fields = metadata::only_fields(extension.map, &[1, 2, 3, 4, 5, 6, 7]);
+            Ok((relations, coverage, fields))
+        });
+        let services = services::Services::open(catalog);
+        (services, schemas(), metadata(), inputs(), models())
+    });
     let services = services?;
-    let (plans, decisions) = if workers >= 2 {
-        std::thread::scope(|scope| {
-            let dec_h = scope.spawn(|| metadata::decisions_parsed(decisions_list, &services));
-            let plans = plans::read(version, &services, plans_list);
-            let dec = dec_h.join().unwrap_or(Err(RuntimeCatalogError::Capability));
-            (plans, dec)
-        })
-    } else {
-        (
-            plans::read(version, &services, plans_list),
-            metadata::decisions_parsed(decisions_list, &services),
-        )
-    };
+    let (plans, decisions) = std::thread::scope(|scope| {
+        let decisions = schedule(scope, parallel, || {
+            metadata::decisions_parsed(extension.decisions, &services)
+        });
+        let plans = plans::read(extension.version, &services, extension.plans);
+        (plans, decisions())
+    });
     let plans = plans?;
-    let schema_data = schema_data?;
-    let relations = relations?;
-    let coverage = coverage?;
+    let schemas::SchemaData {
+        schemas,
+        name_paths,
+    } = schema_data?;
+    let (relations, coverage, fields) = metadata?;
     let decisions = decisions?;
     metadata::validate_decision_plans(&decisions, &plans)?;
-    provenance_inputs_res?;
-    provenance_models_res?;
-    only_fields_res?;
-    let schemas = schema_data.schemas;
-    validate_links(
-        &plans,
-        &schemas,
-        &schema_data.name_paths,
-        &relations,
-        &coverage,
-    )?;
-    plans::validate_model_links(
-        &plans,
-        &schemas,
-        &schema_data.name_paths,
-        &relations,
-        &coverage,
-    )?;
+    inputs?;
+    models?;
+    fields?;
+    plans::validate_model_links(&plans, &schemas, &name_paths, &relations, &coverage)?;
     Ok(Decoded {
         services: services.into_views(),
         plans,
         schemas,
-        provenance,
-        name_paths: schema_data.name_paths,
+        provenance: extension.provenance,
+        name_paths,
         relations,
         coverage,
         decisions,
     })
+}
+
+fn schedule<'scope, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    parallel: bool,
+    task: impl FnOnce() -> Result<T, RuntimeCatalogError> + Copy + Send + 'scope,
+) -> impl FnOnce() -> Result<T, RuntimeCatalogError> + 'scope {
+    let handle = if parallel {
+        std::thread::Builder::new().spawn_scoped(scope, task).ok()
+    } else {
+        None
+    };
+    move || match handle {
+        Some(worker) => worker
+            .join()
+            .unwrap_or(Err(RuntimeCatalogError::Capability)),
+        None => task(),
+    }
 }
 
 fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
@@ -205,50 +196,28 @@ fn validate_version(version: i64) -> Result<(), RuntimeCatalogError> {
     }
 }
 
-fn validate_links(
-    plans: &[CallablePlan<'_>],
-    schemas: &[Arc<KindSchema>],
-    names: &[super::KindNamePath],
-    relations: &[super::RelationshipPlan],
-    coverage: &[super::KindCoverage],
-) -> Result<(), RuntimeCatalogError> {
-    let mut schema_kinds = std::collections::HashSet::new();
-    schema_kinds
-        .try_reserve(schemas.len())
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for schema in schemas {
-        schema_kinds.insert(schema.kind().as_str());
+#[test]
+fn extension_workers_preserve_pinned_catalog_order() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = super::test_support::base()?;
+    let catalog = Catalog::borrow(bytes)?;
+    let run = |parallel| decode(bytes, catalog, Extension::read(catalog.root)?, parallel);
+    let inline = run(false)?;
+    let concurrent = run(true)?;
+    assert!(!inline.plans.is_empty());
+    assert!(inline.plans.iter().any(|plan| {
+        plan.service_name() == "ec2" && plan.operation_name() == "DescribeInstances"
+    }));
+    assert_eq!(inline.plans.len(), concurrent.plans.len());
+    for (left, right) in inline.plans.iter().zip(concurrent.plans.iter()) {
+        assert_eq!(left.service_name(), right.service_name());
+        assert_eq!(left.operation_name(), right.operation_name());
+        assert_eq!(left.kind(), right.kind());
     }
-    let mut mapped_kinds = std::collections::HashSet::new();
-    mapped_kinds
-        .try_reserve(coverage.len())
-        .map_err(|_| RuntimeCatalogError::Bounds)?;
-    for entry in coverage {
-        if entry.mapped
-            && let Some(kind) = entry.kind.as_ref()
-        {
-            mapped_kinds.insert(kind.as_str());
-        }
-    }
-    if schema_kinds != mapped_kinds {
-        return Err(RuntimeCatalogError::Capability);
-    }
-    if plans
-        .iter()
-        .any(|plan| !schema_kinds.contains(plan.kind().as_str()))
-        || names
-            .iter()
-            .any(|entry| !schema_kinds.contains(entry.kind.as_str()))
-        || relations.iter().any(|entry| {
-            !schema_kinds.contains(entry.source_kind.as_str())
-                || entry
-                    .target_kinds
-                    .iter()
-                    .any(|kind| !schema_kinds.contains(kind.as_str()))
-        })
-    {
-        return Err(RuntimeCatalogError::Capability);
-    }
+    assert_eq!(inline.schemas, concurrent.schemas);
+    assert_eq!(inline.name_paths, concurrent.name_paths);
+    assert_eq!(inline.relations, concurrent.relations);
+    assert_eq!(inline.coverage, concurrent.coverage);
+    assert_eq!(inline.decisions, concurrent.decisions);
     Ok(())
 }
 
