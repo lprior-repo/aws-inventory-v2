@@ -50,7 +50,9 @@ pub fn assert_value(expression: Value, expected: Value) -> TestResult {
             assert_eq!(resolve(&document, json!({}))?, result(&value));
             Ok(())
         }
-        _ => Err("unsupported assertion value".into()),
+        Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            Err("unsupported assertion value".into())
+        }
     }
 }
 

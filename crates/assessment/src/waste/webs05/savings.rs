@@ -164,7 +164,7 @@ pub const fn priced_monthly_micros(outcome: Outcome) -> Option<i128> {
                 None
             }
         }
-        _ => None,
+        Outcome::Match { .. } | Outcome::NoMatch(_) | Outcome::NotAssessed(_) => None,
     }
 }
 

@@ -86,11 +86,11 @@ pub(super) fn is_dependent(source: &BindingSource) -> Result<bool, ExecutionInde
 pub(super) fn producers(value: Dependency<'_>) -> impl Iterator<Item = Producer<'_>> {
     let single = match &value {
         Dependency::Producer(producer) => Some(*producer),
-        _ => None,
+        Dependency::Alternatives(_) | Dependency::AnyProducer | Dependency::Independent => None,
     };
     let alternatives = match value {
         Dependency::Alternatives(alternatives) => alternatives,
-        _ => &[],
+        Dependency::Producer(_) | Dependency::AnyProducer | Dependency::Independent => &[],
     };
     single
         .into_iter()

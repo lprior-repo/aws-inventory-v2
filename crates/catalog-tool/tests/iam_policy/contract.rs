@@ -429,7 +429,9 @@ fn actions(policy: &Value) -> Result<BTreeSet<String>, Box<dyn Error>> {
                 })
         }
         Value::Object(_) => document_actions(policy),
-        _ => Err("policy must be an object or array".into()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            Err("policy must be an object or array".into())
+        }
     }
 }
 
@@ -450,7 +452,9 @@ fn document_actions(document: &Value) -> Result<BTreeSet<String>, Box<dyn Error>
                     names.insert(value.as_str().ok_or("non-string IAM action")?.to_owned());
                     Ok::<(), Box<dyn Error>>(())
                 })?,
-                _ => return Err("unsupported IAM Action shape".into()),
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => {
+                    return Err("unsupported IAM Action shape".into());
+                }
             }
             Ok(names)
         })

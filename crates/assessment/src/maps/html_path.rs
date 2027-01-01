@@ -409,7 +409,7 @@ fn endpoint_identity<'a>(endpoint: Endpoint<'a>) -> RouteIdentity<'a> {
 fn route_edge<'a>(edge: &'a ReferenceOutcome<'a>) -> RouteEdge<'a> {
     let target = match edge.claimed_resolution() {
         Resolution::Resolved(target) => endpoint_identity(*target),
-        _ => endpoint_identity(edge.from()),
+        Resolution::Ambiguous(_) | Resolution::Unresolved => endpoint_identity(edge.from()),
     };
     RouteEdge {
         source: endpoint_identity(edge.from()),

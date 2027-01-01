@@ -402,7 +402,7 @@ impl Evaluation {
                 decision: PriceDecision::Priced(price),
                 ..
             }) => price.amount_minor(),
-            _ => None,
+            Self::Match(_) | Self::NoMatch(_) | Self::Unknown(_) => None,
         }
     }
 }
@@ -729,7 +729,7 @@ impl<'a> Assessment<'a> {
     pub fn savings_minor(self) -> Option<i128> {
         match self {
             Self::Match { matched, .. } => matched.decision_savings(),
-            _ => None,
+            Self::Unknown { .. } | Self::NoMatch { .. } => None,
         }
     }
 }
@@ -739,7 +739,7 @@ impl Match {
     pub fn decision_savings(self) -> Option<i128> {
         match self.decision {
             PriceDecision::Priced(price) => price.amount_minor(),
-            _ => None,
+            PriceDecision::Unpriced(_) | PriceDecision::CleanupBlocked(_) => None,
         }
     }
 }
@@ -890,7 +890,7 @@ pub fn assess_fixed<'a>(
         {
             matched
         }
-        _ => {
+        Evaluation::Match(_) | Evaluation::NoMatch(_) | Evaluation::Unknown(_) => {
             return Ok(assess(AssessmentInput {
                 id: input.id,
                 subject: input.subject,

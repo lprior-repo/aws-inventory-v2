@@ -96,7 +96,9 @@ fn render_scalar(shape: &ShapeIr, value: &Value, out: &mut String) -> TestResult
         Value::Text(text) => write!(out, "{text:?}")?,
         Value::Bytes(bytes) => write!(out, "b{bytes:?}")?,
         Value::Time(time) => write!(out, "t{}.{}", time.seconds(), time.nanoseconds())?,
-        _ => return Err(format!("{} holds {value:?}", shape.name).into()),
+        Value::List(_) | Value::Map(_) => {
+            return Err(format!("{} holds {value:?}", shape.name).into());
+        }
     }
     Ok(())
 }

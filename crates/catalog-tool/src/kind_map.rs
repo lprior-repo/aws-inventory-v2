@@ -37,7 +37,10 @@ mod operation_rows;
 mod operations;
 mod validation;
 use operations::validate as validate_operations;
-use validation::*;
+use validation::{
+    row_error, valid_cfn_type, valid_kind, valid_label, valid_operation, valid_path, valid_reason,
+    valid_service,
+};
 const MAX_BYTES: usize = 2_097_152;
 const MAX_ROWS: usize = 10_000;
 #[derive(Debug, Error)]

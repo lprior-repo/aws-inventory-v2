@@ -544,7 +544,7 @@ impl NamedValue {
         match self {
             Self::Region { value, .. } => value.as_str().len(),
             Self::Text { value, .. } => value.len(),
-            _ => 0,
+            Self::Integer { .. } | Self::Boolean { .. } | Self::TimestampMillis { .. } => 0,
         }
     }
 }

@@ -475,7 +475,7 @@ impl PageStage {
                 .next_token
                 .as_ref()
                 .map(|token| lease.provisional_continuation(token.clone())),
-            _ => None,
+            Self::Commit { .. } | Self::Finalize { .. } | Self::Failure { .. } => None,
         }
     }
 }

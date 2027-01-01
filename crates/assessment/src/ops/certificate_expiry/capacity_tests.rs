@@ -121,7 +121,7 @@ fn parse_with_refusal(
             assert_eq!(count, 2, "{refusal:?}");
             match refusal {
                 ReservationRefusal::Batch => usize::MAX,
-                _ => count,
+                ReservationRefusal::FirstIdentity | ReservationRefusal::SecondIdentity => count,
             }
         },
         |bytes| {

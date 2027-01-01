@@ -82,7 +82,9 @@ fn same_region_relationship_preserves_identity_and_topology()
         edge.from().resource_key()?,
         match edge.claimed_resolution() {
             Resolution::Resolved(endpoint) => endpoint.resource_key()?,
-            _ => return Err("same-region evidence lost its resolved target".into()),
+            Resolution::Ambiguous(_) | Resolution::Unresolved => {
+                return Err("same-region evidence lost its resolved target".into());
+            }
         },
     ];
     let edges = [edge];

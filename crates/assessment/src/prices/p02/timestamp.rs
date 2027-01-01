@@ -1,4 +1,4 @@
-use super::*;
+use super::{OfferListError, PriceDate, PriceInstant};
 use std::ops::Range;
 
 pub(super) fn parse_publication_date(value: &str) -> Result<PriceDate, OfferListError> {

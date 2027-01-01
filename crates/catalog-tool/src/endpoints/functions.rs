@@ -29,7 +29,7 @@ impl Function {
     pub const fn arity(self) -> usize {
         match self {
             Self::IsSet | Self::Not | Self::Partition => 1,
-            _ => 2,
+            Self::BooleanEquals | Self::StringEquals | Self::GetAttr | Self::HostLabel => 2,
         }
     }
 }

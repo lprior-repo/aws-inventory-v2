@@ -209,7 +209,9 @@ fn select_dimensions(dimensions: &[(String, String)], region: &str) -> Dimension
                 DirectoryTypeSelection::Absent => {
                     DirectoryTypeSelection::Single(parse_directory_edition(value))
                 }
-                _ => DirectoryTypeSelection::Duplicate,
+                DirectoryTypeSelection::Single(_) | DirectoryTypeSelection::Duplicate => {
+                    DirectoryTypeSelection::Duplicate
+                }
             };
         }
     }

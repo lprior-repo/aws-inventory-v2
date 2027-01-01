@@ -274,7 +274,7 @@ fn parse_index<'a>(
             _ => return Err(DeclaredConfigPreviewError::MalformedSource),
         },
         Value::String(key) => return Ok(PathStep::Attribute(key)),
-        _ => value,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => value,
     };
     if indices.decoded.is_unsupported_number(key) {
         return Err(DeclaredConfigPreviewError::MalformedSource);
@@ -517,7 +517,7 @@ fn charge_state_nodes(
                 let child = sensitivity.and_then(|selected| selected.indices.get(&index));
                 charge_state_nodes(matched_value, inner_depth, budget, child)
             }),
-        _ => Ok(()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
     }
 }
 

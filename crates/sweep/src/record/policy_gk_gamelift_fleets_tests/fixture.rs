@@ -158,6 +158,8 @@ pub(super) fn json_value(value: ValueRef<'_>, fields: &smithy::Registry) -> Test
                 })
                 .collect::<TestResult<_>>()?,
         )),
-        _ => Err("unexpected non-metadata value in GameLift container fleet".into()),
+        ValueRef::Null | ValueRef::Bytes(_) => {
+            Err("unexpected non-metadata value in GameLift container fleet".into())
+        }
     }
 }

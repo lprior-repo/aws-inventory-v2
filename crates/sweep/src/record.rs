@@ -272,7 +272,9 @@ fn template_text(
         let value = match part {
             IdentityPart::Literal(value) => Cow::Borrowed(value.as_str()),
             IdentityPart::Field(path) => required_text(record, path)?,
-            _ => Cow::Borrowed(context_text(context, part)?),
+            IdentityPart::Partition | IdentityPart::Account | IdentityPart::Region => {
+                Cow::Borrowed(context_text(context, part)?)
+            }
         };
         if text.len().saturating_add(value.len()) > 4096 {
             return Err(SweepError::Operation(
@@ -301,7 +303,9 @@ fn context_text<'a>(
         IdentityPart::Partition => Ok("aws"),
         IdentityPart::Account => Ok(operation_context.account.as_str()),
         IdentityPart::Region => Ok(region),
-        _ => Err(SweepError::Operation("invalid identity context part")),
+        IdentityPart::Literal(_) | IdentityPart::Field(_) => {
+            Err(SweepError::Operation("invalid identity context part"))
+        }
     }
 }
 

@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    Model, OperationOverlay, Violation, ViolationRule, check_paths, root_selection, violation,
+};
 use crate::plans::model::{ShapeRef, shape_type, target};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

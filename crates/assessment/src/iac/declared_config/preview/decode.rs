@@ -114,7 +114,7 @@ impl NumberIndex<'_> {
             Value::Object(values) => values
                 .values()
                 .try_for_each(|matched_value| self.visit(matched_value)),
-            _ => Ok(()),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
         }
     }
 }

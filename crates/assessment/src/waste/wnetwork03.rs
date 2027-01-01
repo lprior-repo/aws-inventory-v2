@@ -962,7 +962,7 @@ pub fn evaluate(observation: Observation, rule: Rule) -> Evaluation {
             bytes: observation.bytes,
             series: observation.series,
         }),
-        _ => None,
+        Decision::NoMatch | Decision::Unknown(_) => None,
     };
     #[cfg(inventory_verus)]
     proof! {

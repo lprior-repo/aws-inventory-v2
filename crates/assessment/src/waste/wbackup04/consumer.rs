@@ -227,7 +227,9 @@ fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>
         {
             observation.source
         }
-        _ => return Err(PublishError::EvidenceSourceMismatch),
+        CheckId::UnneededWarmTier | CheckId::LegalHoldExcludedCleanup => {
+            return Err(PublishError::EvidenceSourceMismatch);
+        }
     };
     let envelope = Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, scope)?,

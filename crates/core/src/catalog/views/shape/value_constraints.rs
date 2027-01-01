@@ -66,7 +66,7 @@ fn parse(value: ValueRef<'_>) -> Result<ValueConstraints<'_>, CatalogError> {
         let (key, _) = entry?;
         match key {
             KeyRef::Field(id) if (1..=6).contains(&id.value()) => Ok(()),
-            _ => Err(invalid()),
+            KeyRef::Field(_) | KeyRef::Name(_) => Err(invalid()),
         }
     })?;
     let min_length = length(fields, 1)?;

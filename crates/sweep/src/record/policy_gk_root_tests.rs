@@ -184,7 +184,9 @@ async fn consume(
         RuntimeProtocol::AwsJson10 => "application/x-amz-json-1.0",
         RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
         RuntimeProtocol::RestJson1 => "application/json",
-        _ => return Err("unsupported SDK root fixture protocol".into()),
+        RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => {
+            return Err("unsupported SDK root fixture protocol".into());
+        }
     };
     let mut headers = http::HeaderMap::new();
     headers.insert(

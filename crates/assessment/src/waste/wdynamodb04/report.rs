@@ -57,7 +57,7 @@ fn recommendation_json(recommendation: &HygieneRecommendation<'_>) -> Value {
         "classification": match recommendation.classification {
             super::Classification::ReviewReplica => "review_replica",
             super::Classification::ReviewStream => "review_stream",
-            _ => "not_eligible",
+            super::Classification::NotEligible | super::Classification::NotAssessed(_) => "not_eligible",
         },
         "evidence": {
             "resource_kind": match evidence.resource_kind {

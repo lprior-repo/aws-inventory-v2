@@ -230,7 +230,7 @@ fn validate_response_fields(
                 }
             }
             Json::Array(values) => pending.extend(values),
-            _ => {}
+            Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) => {}
         }
     }
     Ok(())

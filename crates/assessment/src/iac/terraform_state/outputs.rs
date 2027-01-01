@@ -125,7 +125,7 @@ impl<'a> Schema<'a> {
                 _ => None,
             },
             Value::Array(parts) => self.compile_composite(parts, next),
-            _ => None,
+            Value::Null | Value::Boolean | Value::Number(_) | Value::Object(_) => None,
         }
     }
 
@@ -154,11 +154,13 @@ impl<'a> Schema<'a> {
             [Value::String(kind), Value::Object(types)] if kind == "object" => {
                 self.compile_object(types, &[], depth).map(CtyType::Object)
             }
-            [Value::String(kind), Value::Object(types), Value::Array(optional)]
-                if kind == "object" =>
-            {
-                self.compile_object(types, optional, depth).map(CtyType::Object)
-            }
+            [
+                Value::String(kind),
+                Value::Object(types),
+                Value::Array(optional),
+            ] if kind == "object" => self
+                .compile_object(types, optional, depth)
+                .map(CtyType::Object),
             _ => None,
         }
     }
@@ -281,7 +283,9 @@ fn contains_dynamic(schema: &Schema<'_>, ty: &CtyType<'_>) -> bool {
             .elements
             .get(*index)
             .is_some_and(|element| contains_dynamic(schema, element)),
-        CtyType::Tuple(types) => types.iter().any(|matched_ty| contains_dynamic(schema, matched_ty)),
+        CtyType::Tuple(types) => types
+            .iter()
+            .any(|matched_ty| contains_dynamic(schema, matched_ty)),
         CtyType::Object(object) => object
             .attributes
             .iter()
@@ -311,7 +315,13 @@ fn append_type_signature(
         let Some(resolved_ty) = resolved_schema.compile(descriptor, next) else {
             return false;
         };
-        return append_type_signature(&resolved_schema, &resolved_ty, present_value, next, signature);
+        return append_type_signature(
+            &resolved_schema,
+            &resolved_ty,
+            present_value,
+            next,
+            signature,
+        );
     }
     if matches!(value, Value::Null) {
         return append_declared_type(schema, ty, depth, signature);
@@ -330,7 +340,11 @@ fn append_type_signature(
             };
             if !push_signature_byte(
                 signature,
-                if *kind == SequenceKind::List { b'l' } else { b'e' },
+                if *kind == SequenceKind::List {
+                    b'l'
+                } else {
+                    b'e'
+                },
             ) {
                 return false;
             }
@@ -356,10 +370,9 @@ fn append_type_signature(
             {
                 return false;
             }
-            types
-                .iter()
-                .zip(items)
-                .all(|(item_ty, item)| append_type_signature(schema, item_ty, item, next, signature))
+            types.iter().zip(items).all(|(item_ty, item)| {
+                append_type_signature(schema, item_ty, item, next, signature)
+            })
         }
         CtyType::Object(object) => {
             let Some(items) = value.as_object() else {
@@ -378,10 +391,7 @@ fn append_type_signature(
                 .all(|(index, attribute)| {
                     let item = items.get(attribute.name).unwrap_or(&null);
                     push_signature_bytes(signature, attribute.name.as_bytes())
-                        && push_signature_byte(
-                            signature,
-                            u8::from(object.is_optional(index)),
-                        )
+                        && push_signature_byte(signature, u8::from(object.is_optional(index)))
                         && append_type_signature(schema, &attribute.ty, item, next, signature)
                 })
         }
@@ -408,7 +418,11 @@ fn append_declared_type(
             };
             push_signature_byte(
                 signature,
-                if *kind == SequenceKind::List { b'l' } else { b'e' },
+                if *kind == SequenceKind::List {
+                    b'l'
+                } else {
+                    b'e'
+                },
             ) && append_declared_type(schema, element, next, signature)
         }
         CtyType::Map(index) => {
@@ -434,10 +448,7 @@ fn append_declared_type(
                     .enumerate()
                     .all(|(index, attribute)| {
                         push_signature_bytes(signature, attribute.name.as_bytes())
-                            && push_signature_byte(
-                                signature,
-                                u8::from(object.is_optional(index)),
-                            )
+                            && push_signature_byte(signature, u8::from(object.is_optional(index)))
                             && append_declared_type(schema, &attribute.ty, next, signature)
                     })
         }
@@ -716,7 +727,11 @@ mod tests {
         ];
         for &(bytes, accepted) in cases {
             let output = inspect(bytes).ok();
-            assert_eq!(output.as_ref().map(valid_output), Some(accepted), "{bytes:?}");
+            assert_eq!(
+                output.as_ref().map(valid_output),
+                Some(accepted),
+                "{bytes:?}"
+            );
         }
     }
 
@@ -743,7 +758,11 @@ mod tests {
         ];
         for &(bytes, accepted) in cases {
             let output = inspect(bytes).ok();
-            assert_eq!(output.as_ref().map(valid_output), Some(accepted), "{bytes:?}");
+            assert_eq!(
+                output.as_ref().map(valid_output),
+                Some(accepted),
+                "{bytes:?}"
+            );
         }
     }
 

@@ -318,7 +318,7 @@ pub(crate) fn pricing_request_gate(
                             Err(PricingGateError::MissingReaderRole)
                         }
                     },
-                    _ => {
+                    ResourceKind::Proxy | ResourceKind::Other => {
                         #[cfg(inventory_verus)]
                         proof! {
                             assert(evidence.deployed_resource_digest == Some(request_resource_digest));

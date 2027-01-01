@@ -1,4 +1,4 @@
-use super::*;
+use super::{ResourceSource, RuntimeCatalogCompileError, Scope, ServiceIndex, Value, map, path};
 
 pub(super) fn relation(
     services: &ServiceIndex<'_>,

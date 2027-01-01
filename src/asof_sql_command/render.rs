@@ -12,7 +12,7 @@ pub(super) fn render_local_result(
         ),
         q03::QueryOutcome::Cancelled => anyhow::anyhow!("local as-of SQL was cancelled"),
         q03::QueryOutcome::Rejected(error) => anyhow::anyhow!("local as-of SQL rejected: {error}"),
-        _ => anyhow::anyhow!("local as-of SQL returned no source provenance"),
+        q03::QueryOutcome::Complete { .. } | q03::QueryOutcome::Truncated { .. } => anyhow::anyhow!("local as-of SQL returned no source provenance"),
     })?;
     let (columns, rows, status) = match outcome {
         q03::QueryOutcome::Complete { columns, rows, .. } => (columns, rows, "complete"),

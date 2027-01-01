@@ -106,7 +106,7 @@ fn check_scalar(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
         ValueRef::Time(time) if depth < MAX_DEPTH => 2_usize
             .checked_add(len(time.seconds()))?
             .checked_add(len(time.nanoseconds()))?,
-        _ => return None,
+        ValueRef::Time(_) | ValueRef::List(_) | ValueRef::Map(_) => return None,
     };
     width(d, start, size)
 }

@@ -321,7 +321,7 @@ fn valid_request_id(id: &Value) -> bool {
     match id {
         Value::String(value) => !value.is_empty() && value.len() <= MAX_REQUEST_ID_BYTES,
         Value::Number(_) => true,
-        _ => false,
+        Value::Null | Value::Bool(_) | Value::Array(_) | Value::Object(_) => false,
     }
 }
 

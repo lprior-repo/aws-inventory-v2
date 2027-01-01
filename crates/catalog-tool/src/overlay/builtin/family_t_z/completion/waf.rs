@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    Identity, NameError, Scope, ServiceOverlay, child, correlated, insert, inventory, path, token,
+};
 use crate::overlay::{ExecutionBranch, FixedValue};
 use std::collections::BTreeMap;
 

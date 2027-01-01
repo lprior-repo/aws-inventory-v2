@@ -367,7 +367,7 @@ impl ResultRow<'_> {
     fn savings(&self) -> Option<SavingsClaim> {
         match self.disposition {
             Disposition::Finding { savings, .. } => savings,
-            _ => None,
+            Disposition::NoFinding | Disposition::NotAssessed(_) => None,
         }
     }
 

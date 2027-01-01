@@ -119,7 +119,7 @@ impl Classification {
     pub const fn monthly_savings(self) -> Option<i128> {
         match self {
             Classification::Priced { monthly_savings } => Some(monthly_savings),
-            _ => None,
+            Classification::NotAssessed(_) | Classification::NotEligible => None,
         }
     }
 }
@@ -1039,7 +1039,7 @@ fn adverse_reason_priority(reason: NotAssessedReason) -> Option<u8> {
         NotAssessedReason::MissingRate => Some(8),
         NotAssessedReason::MissingDurationArchitectureQuote => Some(9),
         NotAssessedReason::ArithmeticOverflow => Some(10),
-        _ => None,
+        NotAssessedReason::MissingSubject | NotAssessedReason::ConflictingEvidence => None,
     }
 }
 
@@ -1179,7 +1179,7 @@ where
         let blocked = classification == Classification::NotEligible;
         let not_assessed = match classification {
             Classification::NotAssessed(reason) => Some(reason),
-            _ => None,
+            Classification::Priced { .. } | Classification::NotEligible => None,
         };
         items.push(LambdaResult {
             input,

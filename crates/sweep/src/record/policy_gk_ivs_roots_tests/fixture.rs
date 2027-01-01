@@ -107,6 +107,8 @@ pub(super) fn json_value(value: Value, fields: &smithy::Registry) -> TestResult<
                 })
                 .collect::<TestResult<_>>()?,
         )),
-        _ => Err("unexpected non-metadata value in IVS resource".into()),
+        Value::Null | Value::Float(_) | Value::Bytes(_) | Value::Time(_) => {
+            Err("unexpected non-metadata value in IVS resource".into())
+        }
     }
 }

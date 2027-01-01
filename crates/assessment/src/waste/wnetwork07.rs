@@ -203,7 +203,7 @@ impl Assessment {
             Decision::Priced { amount_minor } | Decision::BelowThreshold { amount_minor } => {
                 Some(amount_minor)
             }
-            _ => None,
+            Decision::Unpriced(_) | Decision::NoMatch | Decision::Unknown(_) => None,
         }
     }
 }
@@ -710,7 +710,9 @@ pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
         Decision::Priced { .. } if evidence.retention_required => Guidance::BlockedByRetention,
         Decision::Priced { .. } => Guidance::ReviewRemediation,
         Decision::Unpriced(_) => Guidance::NeedsPricing,
-        _ => Guidance::None,
+        Decision::BelowThreshold { .. } | Decision::NoMatch | Decision::Unknown(_) => {
+            Guidance::None
+        }
     }
 }
 

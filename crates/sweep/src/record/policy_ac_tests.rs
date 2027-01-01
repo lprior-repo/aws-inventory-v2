@@ -38,7 +38,9 @@ fn replay_response(plan: &CallablePlan<'_>, body: &Json) -> TestResult<ReplayRes
         RuntimeProtocol::AwsJson11 => "application/x-amz-json-1.1",
         RuntimeProtocol::RpcV2Cbor => "application/cbor",
         RuntimeProtocol::RestJson1 => "application/json",
-        _ => return Err("root replay requires JSON or CBOR response".into()),
+        RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => {
+            return Err("root replay requires JSON or CBOR response".into());
+        }
     };
     let mut headers = http::HeaderMap::new();
     headers.insert(

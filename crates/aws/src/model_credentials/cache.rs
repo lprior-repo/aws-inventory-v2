@@ -111,7 +111,7 @@ impl Cache {
             State::Failed { failure, retry_at } if now.monotonic < *retry_at => {
                 Err(failure.error())
             }
-            _ => Ok(None),
+            State::Empty | State::Ready(_) | State::Failed { .. } => Ok(None),
         }
     }
 

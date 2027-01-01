@@ -180,7 +180,7 @@ pub(super) fn shape<'a>(
 ) -> Result<Shape<'a>, RuntimeCatalogError> {
     match target {
         Target::Shape(index) => service.shape(index)?.ok_or(RuntimeCatalogError::Capability),
-        _ => Err(RuntimeCatalogError::Capability),
+        Target::Prelude(_) => Err(RuntimeCatalogError::Capability),
     }
 }
 

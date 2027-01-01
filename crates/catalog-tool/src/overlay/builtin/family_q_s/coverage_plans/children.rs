@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    FixedValue, Identity, IdentityField, NameError, ServiceOverlay, arn, inherited, list, parent,
+    path, put, qualified,
+};
 use crate::overlay::{
     IdentityBranch, IdentityChoice, IdentityLeaf, IdentityPredicate, KindClassification,
 };

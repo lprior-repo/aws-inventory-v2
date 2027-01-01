@@ -381,7 +381,7 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
         .iter()
         .find_map(|item| match item {
             AggregatedItem::Aggregate(group) if group.count() == 2 => Some(group),
-            _ => None,
+            AggregatedItem::Individual(_) | AggregatedItem::Aggregate(_) => None,
         })
         .ok_or("expected same-scope group")?;
     assert!(
@@ -863,7 +863,7 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
         {
             Some(group)
         }
-        _ => None,
+        AggregatedItem::Individual(_) | AggregatedItem::Aggregate(_) => None,
     });
     assert!(bucket_group.is_some_and(|group| group.count() == 2));
     assert!(bucket_group.is_some_and(|group| group.summary().unresolved_edges == 0));
@@ -877,7 +877,7 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
         {
             Some(group)
         }
-        _ => None,
+        AggregatedItem::Individual(_) | AggregatedItem::Aggregate(_) => None,
     });
     assert!(ec2_group.is_some_and(|group| group.count() == 3));
     assert!(ec2_group.is_some_and(|group| group.summary().unresolved_edges == 2));

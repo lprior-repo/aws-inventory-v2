@@ -45,7 +45,7 @@ pub fn policy_info(id: CheckId) -> PolicyInfo {
                 "AWS::ElasticLoadBalancingV2::LoadBalancer/type=application"
             }
             BalancerKind::Network => "AWS::ElasticLoadBalancingV2::LoadBalancer/type=network",
-            _ => "none",
+            BalancerKind::Gateway | BalancerKind::Unknown => "none",
         },
         aws_source: "AWS CloudWatch",
         units: "Count summed over every bucket in the window",

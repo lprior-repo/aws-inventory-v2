@@ -725,7 +725,7 @@ impl Assessment {
     pub const fn finding(&self) -> Option<&Finding> {
         match self {
             Self::Priced { finding, .. } | Self::Unpriced { finding, .. } => Some(finding),
-            _ => None,
+            Self::BelowThreshold { .. } | Self::NotAssessed { .. } | Self::NoMatch => None,
         }
     }
 

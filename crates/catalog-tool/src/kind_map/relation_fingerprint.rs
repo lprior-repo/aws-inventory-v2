@@ -104,7 +104,7 @@ fn legacy_fields(row: &ReviewedRelation) -> Option<(&str, &str, &str)> {
         ReviewedRelationSource::Request(ReviewedValuePath::Fields(source)) => {
             Some(("request_relation", source, target))
         }
-        _ => None,
+        ReviewedRelationSource::SelectedOutput(_) | ReviewedRelationSource::Request(_) => None,
     }
 }
 

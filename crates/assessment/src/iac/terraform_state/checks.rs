@@ -12,7 +12,7 @@ pub(super) fn valid_check_results(value: &Value<'_>) -> bool {
     match value {
         Value::Null => true,
         Value::Array(results) => results.iter().all(valid_check_result),
-        _ => false,
+        Value::Boolean | Value::Number(_) | Value::String(_) | Value::Object(_) => false,
     }
 }
 
@@ -249,7 +249,7 @@ fn valid_check_failure_messages(value: &Value<'_>) -> bool {
         Value::Array(messages) => messages
             .iter()
             .all(|message| matches!(message, Value::String(_))),
-        _ => false,
+        Value::Boolean | Value::Number(_) | Value::String(_) | Value::Object(_) => false,
     }
 }
 

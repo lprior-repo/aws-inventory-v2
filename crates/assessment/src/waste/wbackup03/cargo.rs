@@ -782,7 +782,7 @@ pub(crate) fn derive_active_schedule_pairs(
 
 #[cfg(not(inventory_verus))]
 mod schedule_pair_identity {
-    use super::*;
+    use super::{BackupSchedulePair, DerivedSchedulePair, Observed, derive_active_schedule_pairs};
 
     fn schedule_identity_bytes(pair: &BackupSchedulePair) -> Vec<u8> {
         let mut identity = Vec::new();
@@ -945,7 +945,14 @@ pub(crate) fn classify_duplicate_schedules(
 
 #[cfg(not(inventory_verus))]
 mod native {
-    use super::*;
+    use super::{
+        AMI_CHAIN_SOURCE, CheckId, CheckResult, CoreOutcome, DUPLICATE_SCHEDULE_COUNT,
+        DUPLICATE_SCHEDULE_LOOKBACK_DAYS, Disposition, EconomicEffect, EvidenceSummary,
+        FindingClass, FindingReason, MissingField, NoEconomicClaimReason, NoFindingReason,
+        NotAssessedReason, Observed, PLAN_SCHEDULE_SOURCE, PredicateObserved, Remediation,
+        ResourceKind, STALE_AMI_AGE_DAYS, Wbackup03Evidence, classify_duplicate_schedules,
+        classify_stale_ami_chain, newest_epoch_day, policy_for, schedule_pair_identity,
+    };
 
     fn finding_reason_for(check: CheckId) -> FindingReason {
         match check {
@@ -1167,7 +1174,7 @@ mod native {
                         if scopes_complete {
                             match schedule_count {
                                 Observed::Known(n) if n >= 0 => Some(n),
-                                _ => None,
+                                Observed::Known(_) | Observed::Missing | Observed::Partial => None,
                             }
                         } else {
                             None

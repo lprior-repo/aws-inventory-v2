@@ -116,7 +116,9 @@ pub fn changed_positions(rows: &[Row], within: ChangedWithin, now_ms: i64) -> Ve
         .enumerate()
         .filter(|(_, row)| match within {
             ChangedWithin::Any => true,
-            _ => row_bucket(row, now_ms).is_some_and(|bucket| within.admits(bucket)),
+            ChangedWithin::Day | ChangedWithin::Week | ChangedWithin::Month => {
+                row_bucket(row, now_ms).is_some_and(|bucket| within.admits(bucket))
+            }
         })
         .map(|(index, _)| index)
         .collect()

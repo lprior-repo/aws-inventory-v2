@@ -867,7 +867,7 @@ fn validate_timestamp_unit(unit: TimestampUnit, timestamp_ms: i64) -> Result<(),
         TimestampUnit::Seconds if timestamp_ms % 1_000 != 0 => {
             Err(MeterError::SecondsNotAligned(timestamp_ms))
         }
-        _ => Ok(()),
+        TimestampUnit::Seconds | TimestampUnit::Millis => Ok(()),
     }
 }
 

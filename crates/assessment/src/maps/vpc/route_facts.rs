@@ -616,13 +616,13 @@ fn validate_non_authoritative_association(
     match evidence.subnet_id {
         RouteTextEvidence::Ambiguous => return Err(RouteFactReason::AmbiguousAssociationSubnet),
         RouteTextEvidence::Malformed => return Err(RouteFactReason::MalformedAssociationSubnet),
-        _ => {}
+        RouteTextEvidence::Missing | RouteTextEvidence::Invalid | RouteTextEvidence::Value(_) => {}
     }
     match evidence.association_id {
         RouteTextEvidence::Invalid => return Err(RouteFactReason::InvalidAssociationId),
         RouteTextEvidence::Ambiguous => return Err(RouteFactReason::AmbiguousAssociationId),
         RouteTextEvidence::Malformed => return Err(RouteFactReason::MalformedRecord),
-        _ => {}
+        RouteTextEvidence::Missing | RouteTextEvidence::Value(_) => {}
     }
     let state = evidence.association_state;
     if matches!(

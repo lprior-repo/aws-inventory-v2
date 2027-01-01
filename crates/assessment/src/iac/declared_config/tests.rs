@@ -179,7 +179,9 @@ fn source_specific_resource_type_validation_preserves_format_parity() {
     ] {
         let raw = match &expected {
             ConfiguredValue::Unknown(_) => RawValue::terraform_expression("${var.value}"),
-            _ => RawValue::boolean(true),
+            ConfiguredValue::Absent | ConfiguredValue::ExplicitNull | ConfiguredValue::Known(_) => {
+                RawValue::boolean(true)
+            }
         };
         assert_eq!(
             super::parse_declared_value_for_source(

@@ -69,7 +69,7 @@ fn collect_targets(root: &Value, pending: &mut Vec<String>) {
             Value::Array(array) => array
                 .iter()
                 .for_each(|matched_value| values.push(matched_value)),
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
 }

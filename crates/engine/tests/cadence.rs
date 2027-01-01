@@ -88,7 +88,7 @@ impl Sim {
             .into_iter()
             .filter_map(|event| match event {
                 Event::Start { profile, at } => Some((profile, at)),
-                _ => None,
+                Event::End { .. } | Event::Sleep { .. } => None,
             })
             .collect()
     }

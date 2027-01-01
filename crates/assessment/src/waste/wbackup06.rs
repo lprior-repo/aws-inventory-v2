@@ -935,7 +935,7 @@ pub fn priced_component(finding: &Finding) -> Option<i128> {
             outcome: Classification::Priced { monthly_savings },
             ..
         } => Some(*monthly_savings),
-        _ => None,
+        Finding::Match { .. } | Finding::NoMatch { .. } | Finding::Unknown { .. } => None,
     }
 }
 

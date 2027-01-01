@@ -3068,7 +3068,7 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
         let invalid_batch = Batch {
             items: vec![Item::Assessed(Box::new(match invalid_classification {
                 Classification::Match(match_assessment) => match_assessment,
-                _ => {
+                Classification::NoMatch | Classification::Unknown(_) => {
                     return Err(std::io::Error::other("invalid evidence was not assessed").into());
                 }
             }))],

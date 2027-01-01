@@ -765,7 +765,7 @@ fn sources_for_subject(check_id: CheckId, subject: Subject<'_>) -> &'static [&'s
             "global-accelerator:ListListeners",
             "cloudwatch:GetMetricData",
         ],
-        _ => policy(check_id).sources(),
+        CheckId::FirewallEndpoint | CheckId::Accelerator => policy(check_id).sources(),
     }
 }
 
@@ -1302,7 +1302,7 @@ impl<'a> Assessment<'a> {
         let amount = match self.decision {
             CoreDecision::Priced { amount } | CoreDecision::BelowThreshold { amount } => amount,
             CoreDecision::CredibleZero => 0,
-            _ => return None,
+            CoreDecision::NoMatch(_) | CoreDecision::NotAssessed(_) => return None,
         };
         match (self.subject, self.interval, self.price) {
             (Some(subject), Some(interval), Some(PriceEvidence::Bound(price)))

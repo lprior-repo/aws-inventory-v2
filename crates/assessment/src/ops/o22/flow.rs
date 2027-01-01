@@ -842,7 +842,7 @@ fn publish(
                     })
                 }
                 QueryCompletion::Unavailable(reason) if failure.is_none() => failure = Some(reason),
-                _ => {}
+                QueryCompletion::Complete | QueryCompletion::Unavailable(_) => {}
             }
         }
         if let Some(reason) = failure {

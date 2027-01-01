@@ -232,7 +232,7 @@ fn append_verified_membership(
     let related = match direction {
         CapacityDirection::Outgoing if from == resource.key => to,
         CapacityDirection::Incoming if to == resource.key => from,
-        _ => {
+        CapacityDirection::Outgoing | CapacityDirection::Incoming => {
             unresolved.push(UnresolvedCapacity {
                 resource: resource.key.clone(),
                 unit: Some(resource.unit),

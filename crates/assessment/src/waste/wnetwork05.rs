@@ -1068,7 +1068,7 @@ impl<'a> Assessment<'a> {
     pub fn subject(&self) -> Option<&'a str> {
         match self {
             Self::Match { evidence, .. } => Some(evidence.subject),
-            _ => None,
+            Self::Unknown { .. } | Self::NoMatch { .. } => None,
         }
     }
 
@@ -1083,7 +1083,7 @@ impl<'a> Assessment<'a> {
                 decision: CostDecision::CredibleZero,
                 ..
             } => Some(0),
-            _ => None,
+            Self::Match { .. } | Self::Unknown { .. } | Self::NoMatch { .. } => None,
         }
     }
 

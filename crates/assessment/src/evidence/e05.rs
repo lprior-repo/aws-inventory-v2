@@ -76,7 +76,9 @@ impl Recommendation<'_> {
     fn measured(&self) -> Option<Money> {
         match self.estimate {
             Estimate::Uncertain(_) => None,
-            _ => self.verified,
+            Estimate::Gross(_) | Estimate::Incremental(_) | Estimate::Breakdown { .. } => {
+                self.verified
+            }
         }
     }
 

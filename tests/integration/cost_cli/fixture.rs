@@ -86,7 +86,9 @@ fn schema(variant: Variant) -> String {
             fields.push("OPTIONAL BYTE_ARRAY line_item_unblended_cost (STRING);".to_owned())
         }
         Variant::NoCost => {}
-        _ => fields.push("OPTIONAL DOUBLE line_item_unblended_cost;".to_owned()),
+        Variant::Documented | Variant::Micros | Variant::NoOptional => {
+            fields.push("OPTIONAL DOUBLE line_item_unblended_cost;".to_owned())
+        }
     }
     fields.push("OPTIONAL DOUBLE line_item_net_unblended_cost;".to_owned());
     if variant != Variant::NoOptional {

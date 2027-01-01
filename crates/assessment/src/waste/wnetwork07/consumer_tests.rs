@@ -315,7 +315,7 @@ fn evaluate_scope_case(
             interval: short_interval,
             ..base
         },
-        _ => base,
+        ScopeCase::Region | ScopeCase::Interval | ScopeCase::InvalidUsage => base,
     };
     let usage_scope = match case {
         ScopeCase::Region => Scope {
@@ -333,7 +333,7 @@ fn evaluate_scope_case(
             },
             ..base
         },
-        _ => base,
+        ScopeCase::Resource | ScopeCase::ObservationRegion | ScopeCase::InvalidUsage => base,
     };
     let hours = if matches!(case, ScopeCase::InvalidUsage) {
         -super::super::HOUR_SCALE

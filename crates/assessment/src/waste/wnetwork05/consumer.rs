@@ -50,7 +50,9 @@ pub fn assess_report<'a>(
         } => total
             .checked_add(u128::from(*amount_micro_usd))
             .ok_or(NetworkReportError::SavingsOverflow),
-        _ => Ok(total),
+        Assessment::Match { .. } | Assessment::Unknown { .. } | Assessment::NoMatch { .. } => {
+            Ok(total)
+        }
     })?;
     Ok(NetworkReport {
         items,
@@ -201,7 +203,7 @@ fn publication_facts(
                         reason: NoMatchReason::ActiveCounterexample,
                         ..
                     } => (true, unknown),
-                    _ => (active, unknown),
+                    Assessment::Match { .. } | Assessment::NoMatch { .. } => (active, unknown),
                 }
             });
         active && !unknown

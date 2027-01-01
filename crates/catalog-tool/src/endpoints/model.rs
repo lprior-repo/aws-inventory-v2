@@ -148,7 +148,7 @@ pub(super) fn guard(value: &Value, depth: usize, steps: &mut usize) -> Result<()
             o.values()
                 .try_for_each(|v| guard(v, depth.saturating_add(1), steps))
         }
-        _ => Ok(()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
     }
 }
 

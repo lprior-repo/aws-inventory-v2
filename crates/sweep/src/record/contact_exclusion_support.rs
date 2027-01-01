@@ -178,7 +178,7 @@ pub(super) fn source_has(value: &Json, path: &[&str]) -> bool {
                 || object.values().any(|child| source_has(child, path))
         }
         Json::Array(items) => items.iter().any(|item| source_has(item, path)),
-        _ => false,
+        Json::Null | Json::Bool(_) | Json::Number(_) => false,
     }
 }
 

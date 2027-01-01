@@ -1,4 +1,4 @@
-use super::*;
+use super::{CheckId, Observed, ProtectionState, ResourceKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FindingClass {

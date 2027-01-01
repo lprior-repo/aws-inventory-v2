@@ -123,7 +123,9 @@ fn binding_json(value: ValueRef<'_>, fields: &catalog_tool::smithy::Registry) ->
                 })
                 .collect::<TestResult<_>>()?,
         )),
-        _ => Err("unsupported value in synthetic binding request".into()),
+        ValueRef::Null | ValueRef::Bytes(_) | ValueRef::Time(_) => {
+            Err("unsupported value in synthetic binding request".into())
+        }
     }
 }
 

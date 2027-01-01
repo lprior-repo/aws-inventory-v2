@@ -149,7 +149,7 @@ pub(super) fn validate_leaf(leaf: &IdentityLeaf) -> Result<(), NameError> {
         IdentityLeaf::Template(template) => valid_text(template, 4096),
         IdentityLeaf::Key(fields) if !fields.is_empty() && fields.len() <= 8 => Ok(()),
         IdentityLeaf::Fields(fields) => validate_fields(fields),
-        _ => Err(NameError {
+        IdentityLeaf::OwnedArn { .. } | IdentityLeaf::Key(_) => Err(NameError {
             value: "identity fields".to_owned(),
         }),
     }

@@ -356,7 +356,9 @@ fn cbor_fixture(encoder: &mut minicbor::Encoder<Vec<u8>>, value: &serde_json::Va
         serde_json::Value::Bool(bool_value) => {
             encoder.bool(*bool_value)?;
         }
-        _ => return Err("unsupported CBOR fixture value".into()),
+        serde_json::Value::Null | serde_json::Value::Array(_) => {
+            return Err("unsupported CBOR fixture value".into());
+        }
     }
     Ok(())
 }

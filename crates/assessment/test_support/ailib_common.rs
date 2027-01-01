@@ -58,7 +58,7 @@ pub(crate) fn expected_result_columns(question: Question) -> Vec<library::Result
             name,
             scalar_type: match scalar {
                 ScalarType::Integer => "integer",
-                _ => "text",
+                ScalarType::Boolean | ScalarType::Text | ScalarType::TimestampMillis => "text",
             },
             nullable,
         })

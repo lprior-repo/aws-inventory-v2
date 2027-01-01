@@ -10,7 +10,7 @@ use crate::{
     overlay::{Binding, ServiceOverlay},
     plans::{self, Model},
 };
-use rows::*;
+use rows::{append_cycles, finish};
 use std::collections::{BTreeMap, BTreeSet};
 mod operation;
 type OperationRows = (

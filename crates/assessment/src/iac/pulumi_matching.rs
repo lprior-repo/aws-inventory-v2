@@ -366,7 +366,9 @@ fn unresolved_candidate_decision<'declaration, 'inventory>(
         decision::CandidateDecision::AmbiguousInventoryIdentity => {
             PulumiUnresolvedReason::AmbiguousInventoryIdentity
         }
-        _ => PulumiUnresolvedReason::UnknownId,
+        decision::CandidateDecision::Linked | decision::CandidateDecision::UnknownId => {
+            PulumiUnresolvedReason::UnknownId
+        }
     };
     unresolved(declaration, reason)
 }

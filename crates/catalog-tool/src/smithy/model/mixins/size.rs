@@ -61,7 +61,7 @@ fn json_node<'a>(
         serde_json::Value::String(text) => add_size(bytes, string_size(text)?)?,
         serde_json::Value::Array(items) => stack.extend(items),
         serde_json::Value::Object(items) => push_object(items, stack, bytes)?,
-        _ => {}
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
     }
     Ok(())
 }

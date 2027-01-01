@@ -20,7 +20,7 @@ fn source_fields(row: &ReviewedRelation) -> Option<&str> {
     match &row.source {
         ReviewedRelationSource::SelectedOutput(ReviewedValuePath::Fields(path))
         | ReviewedRelationSource::Request(ReviewedValuePath::Fields(path)) => Some(path),
-        _ => None,
+        ReviewedRelationSource::SelectedOutput(_) | ReviewedRelationSource::Request(_) => None,
     }
 }
 

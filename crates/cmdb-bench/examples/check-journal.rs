@@ -84,7 +84,7 @@ fn key_count(value: &Value) -> usize {
             .values()
             .map(key_count)
             .fold(fields.len(), usize::saturating_add),
-        _ => 0,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => 0,
     }
 }
 

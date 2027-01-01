@@ -191,7 +191,7 @@ pub(super) fn filter_row_admission(value: SqlValue<'_>) -> Result<bool, ()> {
     match value {
         SqlValue::Boolean(admitted) => Ok(admitted),
         SqlValue::Null => Ok(false),
-        _ => Err(()),
+        SqlValue::Integer(_) | SqlValue::Text(_) | SqlValue::TimestampMillis(_) => Err(()),
     }
 }
 

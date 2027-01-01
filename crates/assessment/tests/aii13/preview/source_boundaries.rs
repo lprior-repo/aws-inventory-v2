@@ -144,7 +144,7 @@ fn assert_boolean_property(
             )),
             "{source:?}: state does not establish configured {property}"
         ),
-        _ => assert_eq!(
+        Source::CloudFormation | Source::Cdk | Source::Pulumi => assert_eq!(
             actual,
             Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(
                 expected
@@ -368,9 +368,11 @@ fn iac_i13_preview_rejects_a_malformed_late_batch_row_and_recovers() -> Result<(
             Source::OpenTofu => Err(DeclaredConfigPreviewError::OpenTofu(
                 TfStateError::MalformedState,
             )),
-            _ => Err(DeclaredConfigPreviewError::Configuration(
-                DeclaredConfigError::DuplicatePropertyPath,
-            )),
+            Source::CloudFormation | Source::Cdk | Source::Pulumi => {
+                Err(DeclaredConfigPreviewError::Configuration(
+                    DeclaredConfigError::DuplicatePropertyPath,
+                ))
+            }
         };
         let valid = source.document(source.resource_type(), ENABLED);
         let accepted = source.preview(valid.as_bytes())?;
@@ -698,7 +700,7 @@ fn iac_i13_pulumi_computed_placeholder_and_state_only_values_are_unknown()
                 )),
                 "{source:?}: computed placeholder or state-only evidence"
             ),
-            _ => assert_eq!(
+            Source::CloudFormation | Source::Cdk => assert_eq!(
                 value,
                 Ok(DeclaredPropertyValue::Known(&placeholder_text)),
                 "{source:?}: placeholder text in non-Pulumi format"
@@ -715,7 +717,7 @@ fn iac_i13_pulumi_computed_placeholder_and_state_only_values_are_unknown()
                 )),
                 "{source:?}: state does not establish configuration after placeholder"
             ),
-            _ => assert_eq!(
+            Source::CloudFormation | Source::Cdk | Source::Pulumi => assert_eq!(
                 source.configuration(&recovered)?.property("value"),
                 Ok(DeclaredPropertyValue::Known(&after_value)),
                 "{source:?}: known input recovers after placeholder"
@@ -736,7 +738,7 @@ fn iac_i13_preview_unsupported_numbers_only_invalidate_the_containing_property()
             Source::Terraform | Source::OpenTofu => {
                 DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression)
             }
-            _ => explicit,
+            Source::CloudFormation | Source::Cdk | Source::Pulumi => explicit,
         };
         let valid = source.document(source.resource_type(), r#"{"scalar":0.5}"#);
         let accepted = source.preview(valid.as_bytes())?;
@@ -1137,7 +1139,7 @@ fn iac_i13_terraform_preview_rejects_invalid_deposed_type() {
                 DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState)
             }
             Source::OpenTofu => DeclaredConfigPreviewError::OpenTofu(TfStateError::MalformedState),
-            _ => continue,
+            Source::CloudFormation | Source::Cdk | Source::Pulumi => continue,
         };
         assert_eq!(
             source.preview(document.as_bytes()),
@@ -1157,7 +1159,7 @@ fn iac_i13_terraform_preview_rejects_repeated_live_address() {
                 DeclaredConfigPreviewError::Terraform(TfStateError::InvalidIdentity)
             }
             Source::OpenTofu => DeclaredConfigPreviewError::OpenTofu(TfStateError::InvalidIdentity),
-            _ => continue,
+            Source::CloudFormation | Source::Cdk | Source::Pulumi => continue,
         };
         assert_eq!(
             source.preview(document.as_bytes()),

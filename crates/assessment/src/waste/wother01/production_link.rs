@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BoundClassification, CacheInput, CheckId, Classification, Evidence, RedshiftInput,
+    UnpricedReason, classify_cache, classify_redshift, valid_region_id, window_end,
+};
 
 // =====================================================================
 use crate::evidence::fact::FindingLog;

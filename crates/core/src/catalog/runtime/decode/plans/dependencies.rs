@@ -103,7 +103,7 @@ impl CallablePlan<'_> {
                     .and_then(|target| super::tags::target_kind(self.service(), target).ok())
                     == Some("structure")
             }
-            _ => false,
+            ItemPlan::Select { .. } | ItemPlan::Nested { .. } => false,
         }
     }
 }
@@ -362,7 +362,9 @@ fn arn_sentinel(branch: &IdentityBranchPlan, branches: &[IdentityBranchPlan]) ->
     };
     branches.iter().any(|other| match &other.identity {
         IdentityLeafPlan::Arn(arn) | IdentityLeafPlan::OwnedArn { path: arn, .. } => arn == path,
-        _ => false,
+        IdentityLeafPlan::Template(_) | IdentityLeafPlan::Key(_) | IdentityLeafPlan::Fields(_) => {
+            false
+        }
     })
 }
 
@@ -382,7 +384,7 @@ fn leaf_arn(identity: &IdentityLeafPlan) -> bool {
                     .sum::<usize>()
                     >= 5
         }
-        _ => false,
+        IdentityLeafPlan::Key(_) | IdentityLeafPlan::Fields(_) => false,
     }
 }
 

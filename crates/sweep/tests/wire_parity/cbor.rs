@@ -260,7 +260,9 @@ fn cbor_eq(
             }
             Ok(())
         }
-        _ => Err(format!("unsupported cbor target {}", target.name).into()),
+        ShapeKind::BigInteger | ShapeKind::BigDecimal | ShapeKind::Document | ShapeKind::Other => {
+            Err(format!("unsupported cbor target {}", target.name).into())
+        }
     }
 }
 

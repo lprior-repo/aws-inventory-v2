@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    AdmissionTimeout, Arc, AsyncRead, AsyncWrite, AtomicBool, BoxError, ConnectFuture, Connected,
+    Connection, ConnectionMarker, ConnectionState, Duration, Extensions, HyperTcpConnector,
+    IdleRegistry, Instant, LazyLock, Mutex, NEXT_CONNECTION_ID, Ordering, Pin, Poll,
+    PoolGeneration, Read, ReadBuf, ReadBufCursor, Semaphore, Service, SocketTelemetry, TaskContext,
+    TcpStream, TokioIo, Uri, Weak, Write, acquire_permit_with_timeout, deadline, demand, dial,
+    ensure_pool_current, fmt, io, lock, origin_key, poll_fn, u64_or_max,
+};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug)]

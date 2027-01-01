@@ -1055,7 +1055,7 @@ fn inspect_plaintext_value(
                 None => Ok(Unknown(UnknownReason::UnsupportedExpression)),
             },
         },
-        _ => Ok(NonNull),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(NonNull),
     }
 }
 
@@ -1090,7 +1090,9 @@ fn remaining_pulumi_document_nodes(value: &Value, remaining: usize) -> Option<us
                     remaining_pulumi_document_nodes(matched_value, matched_remaining)
                 })
         }
-        _ => Some(resolved_remaining),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+            Some(resolved_remaining)
+        }
     }
 }
 

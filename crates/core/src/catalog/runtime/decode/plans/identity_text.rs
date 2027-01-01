@@ -51,7 +51,7 @@ pub(super) fn compile<'a>(
                         .ok_or(RuntimeCatalogError::Capability)?,
                 ),
                 Target::Prelude("string") => None,
-                _ => return Err(RuntimeCatalogError::Capability),
+                Target::Prelude(_) => return Err(RuntimeCatalogError::Capability),
             };
             IdentityTextOperand::compile(
                 ContextSource::SelectedItem,

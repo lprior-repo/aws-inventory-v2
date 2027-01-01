@@ -124,7 +124,9 @@ fn state_code(state: JobState) -> ExitCode {
     match state {
         JobState::Complete => ExitCode::SUCCESS,
         JobState::Cancelled => ExitCode::from(130),
-        _ => ExitCode::from(2),
+        JobState::Queued | JobState::Running | JobState::Partial | JobState::Failed => {
+            ExitCode::from(2)
+        }
     }
 }
 

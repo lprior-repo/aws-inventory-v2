@@ -127,7 +127,7 @@ impl ProjectedField<'_> {
     pub fn as_text(&self) -> Option<&str> {
         match self.value {
             FieldValue::Text(value) => value,
-            _ => None,
+            FieldValue::Integer(_) | FieldValue::Boolean(_) | FieldValue::Timestamp(_) => None,
         }
     }
 
@@ -135,7 +135,7 @@ impl ProjectedField<'_> {
     pub fn as_integer(&self) -> Option<i64> {
         match self.value {
             FieldValue::Integer(value) => value,
-            _ => None,
+            FieldValue::Text(_) | FieldValue::Boolean(_) | FieldValue::Timestamp(_) => None,
         }
     }
 }

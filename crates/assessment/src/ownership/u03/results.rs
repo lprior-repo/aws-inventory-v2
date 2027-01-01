@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    InheritanceCandidate, InheritanceHop, InheritanceUnknownReason, Relation, TagSource,
+    UnknownEvidence, UnknownEvidenceKind, UnknownReason, WalkResult, traversal,
+};
 
 pub(super) fn canonicalize(result: &mut WalkResult) {
     result.candidates.sort_by(candidate_order);

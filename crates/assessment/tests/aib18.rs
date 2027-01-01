@@ -387,7 +387,9 @@ fn assert_multi_currency_and_credits(
     for line in report.contributions() {
         let matched = match line.attribution() {
             Attribution::Matched(resource) if *resource == identity => line,
-            _ => return Err("multi-currency line failed attribution".into()),
+            Attribution::Matched(_) | Attribution::Unresolved(_) => {
+                return Err("multi-currency line failed attribution".into());
+            }
         };
         if line.source_row_number() != 12 {
             assignments.push(ownership_assignment(
@@ -480,7 +482,9 @@ fn assert_conflict_then_recompute(
     for line in report.contributions() {
         let matched = match line.attribution() {
             Attribution::Matched(resource) if *resource == identity => line,
-            _ => return Err("recompute line failed attribution".into()),
+            Attribution::Matched(_) | Attribution::Unresolved(_) => {
+                return Err("recompute line failed attribution".into());
+            }
         };
         assignments.push(ownership_assignment(
             matched,

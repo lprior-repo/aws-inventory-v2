@@ -453,7 +453,9 @@ fn show_notes_say_detail_is_not_stored() {
             Question::ByState => {
                 assert!(note.is_some_and(|matched_note| matched_note.contains("not observed")))
             }
-            _ => assert!(note.is_none()),
+            Question::Identifiers | Question::CountByAccount | Question::CountByRegion => {
+                assert!(note.is_none())
+            }
         }
         assert!(notes.get("inputs").is_some());
     }

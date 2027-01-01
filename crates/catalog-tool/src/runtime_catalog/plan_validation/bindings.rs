@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    OperationOverlay, RuntimeCatalogCompileError, Service, Target, map_path_error, model_path,
+    validate_binding_alternatives,
+};
 use crate::overlay::Binding;
 use crate::overlay::MemberPath;
 

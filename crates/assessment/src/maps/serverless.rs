@@ -525,7 +525,9 @@ fn trigger_target_state(
         ),
         Resolution::Ambiguous(candidates) if candidates.contains(&endpoint) => (false, true),
         Resolution::Unresolved if unresolved_reference_matches(edge, endpoint) => (false, true),
-        _ => (false, false),
+        Resolution::Resolved(_) | Resolution::Ambiguous(_) | Resolution::Unresolved => {
+            (false, false)
+        }
     }
 }
 

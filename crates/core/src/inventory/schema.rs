@@ -20,7 +20,7 @@ impl ScalarType {
     pub fn physical_columns(self) -> usize {
         match self {
             Self::Real | Self::Timestamp => 2,
-            _ => 1,
+            Self::Bool | Self::Integer | Self::Text | Self::Blob => 1,
         }
     }
 }

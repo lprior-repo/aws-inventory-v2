@@ -1,4 +1,4 @@
-use super::*;
+use super::{BTreeSet, Error};
 use serde_json::json;
 
 pub(super) const SIZE_LIMIT: usize = 6144;

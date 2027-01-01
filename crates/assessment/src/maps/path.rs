@@ -405,7 +405,9 @@ impl<'g, 'a> SearchState<'g, 'a> {
         ) {
             ClaimDecision::Resolved => match edge.claimed_resolution() {
                 Resolution::Resolved(endpoint) => *endpoint,
-                _ => return Err(PathError::TraversalInvariant),
+                Resolution::Ambiguous(_) | Resolution::Unresolved => {
+                    return Err(PathError::TraversalInvariant);
+                }
             },
             ClaimDecision::Ambiguous => {
                 self.record_unresolved(

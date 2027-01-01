@@ -617,7 +617,9 @@ fn terraform_and_opentofu_captures_preserve_resource_identity() -> Result<(), Bo
                 Some(&exact),
                 &mut visit_exact,
             )?,
-            _ => return Err("unexpected state source kind".into()),
+            SourceKind::CloudFormation | SourceKind::Cdk | SourceKind::Pulumi => {
+                return Err("unexpected state source kind".into());
+            }
         }
         assert_eq!(exact_visits, 1);
 
@@ -672,7 +674,9 @@ fn terraform_and_opentofu_captures_preserve_resource_identity() -> Result<(), Bo
                     Some(mismatched),
                     &mut visit_rejected,
                 )?,
-                _ => return Err("unexpected state source kind".into()),
+                SourceKind::CloudFormation | SourceKind::Cdk | SourceKind::Pulumi => {
+                    return Err("unexpected state source kind".into());
+                }
             }
             assert_eq!(rejected_visits, 1);
 
@@ -702,7 +706,9 @@ fn terraform_and_opentofu_captures_preserve_resource_identity() -> Result<(), Bo
                     Some(&exact),
                     &mut visit_recovered,
                 )?,
-                _ => return Err("unexpected state source kind".into()),
+                SourceKind::CloudFormation | SourceKind::Cdk | SourceKind::Pulumi => {
+                    return Err("unexpected state source kind".into());
+                }
             }
             assert_eq!(recovered_visits, 1);
         }
@@ -734,7 +740,9 @@ fn terraform_and_opentofu_captures_preserve_resource_identity() -> Result<(), Bo
                 None,
                 &mut visit_unknown,
             )?,
-            _ => return Err("unexpected state source kind".into()),
+            SourceKind::CloudFormation | SourceKind::Cdk | SourceKind::Pulumi => {
+                return Err("unexpected state source kind".into());
+            }
         }
         assert_eq!(unknown_visits, 1);
 

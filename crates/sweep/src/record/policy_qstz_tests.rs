@@ -283,7 +283,9 @@ fn empty_response(plan: &CallablePlan<'_>) -> TestResult<Vec<u8>> {
             Ok(format!("<{}Response/>", plan.operation_name()).into_bytes())
         }
         RuntimeProtocol::RestXml => Ok(format!("<{}Result/>", plan.operation_name()).into_bytes()),
-        _ => Err("unsupported qstz SDK fixture protocol".into()),
+        RuntimeProtocol::RpcV2Cbor | RuntimeProtocol::Ec2Query => {
+            Err("unsupported qstz SDK fixture protocol".into())
+        }
     }
 }
 

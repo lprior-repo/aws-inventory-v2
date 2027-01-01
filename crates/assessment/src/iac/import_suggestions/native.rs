@@ -604,7 +604,7 @@ fn assess_pulumi<'a>(
 ) -> Result<NativeAssessment, ImportSuggestionError> {
     let artifact = match evidence {
         PulumiExportEvidence::Supplied(artifact) => Some(artifact),
-        _ => None,
+        PulumiExportEvidence::NotSupplied | PulumiExportEvidence::ReadFailed => None,
     };
     let outcome = ingest_pulumi_export(evidence, graph, provider_scopes);
     let coverage = source_coverage(outcome.coverage());
@@ -782,7 +782,7 @@ fn assess_terraform<'a>(
     let coverage = SourceCoverage::from_terraform(&outcome);
     let capture = match &outcome {
         TerraformCoverage::Complete(capture) => Some(capture),
-        _ => None,
+        TerraformCoverage::Unobserved(_) | TerraformCoverage::Failed(_) => None,
     };
     let previews = match bytes {
         Some(present_bytes) => preview_declared_configurations(match format {

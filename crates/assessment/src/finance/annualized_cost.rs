@@ -323,7 +323,7 @@ pub fn annualize<'a>(
         FxRate::Verified { rates, verifier } => {
             rates.iter().all(|rate| verifier.verify(rate).is_ok())
         }
-        _ => true,
+        FxRate::NotRequired | FxRate::Missing { .. } => true,
     };
     let mut results = Vec::new();
     if results.try_reserve_exact(trend.series().len()).is_err() {

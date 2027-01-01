@@ -296,7 +296,9 @@ fn sweep_section(
     }
     let sweep_error = |error| match error {
         SweepCodecError::Bounds | SweepCodecError::Bytes => Refusal::Bounds,
-        _ => Refusal::Invalid,
+        SweepCodecError::Invalid | SweepCodecError::Allocation | SweepCodecError::Encode => {
+            Refusal::Invalid
+        }
     };
     let identity = SweepIdentity::new(SweepIdentityInput {
         partition,

@@ -35,7 +35,9 @@ impl Frame<'_> {
         match self {
             Self::Items(_, reachability) => reachability,
             Self::MapValue { .. } => Reachability::Reachable,
-            _ => Reachability::Opaque,
+            Self::MapKey { .. } | Self::Array | Self::IndefMapKey | Self::IndefMapValue => {
+                Reachability::Opaque
+            }
         }
     }
 }

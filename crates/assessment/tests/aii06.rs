@@ -38,7 +38,7 @@ fn json_value_count(value: &Value) -> usize {
     match value {
         Value::Array(values) => 1 + values.iter().map(json_value_count).sum::<usize>(),
         Value::Object(fields) => 1 + fields.values().map(json_value_count).sum::<usize>(),
-        _ => 1,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => 1,
     }
 }
 

@@ -322,7 +322,7 @@ fn write_timestamp_value(
         .map_err(|error| EncodeError::invalid(format!("failed to format timestamp: {error}")))?;
     match smithy {
         Format::EpochSeconds => out.extend_from_slice(formatted.as_bytes()),
-        _ => {
+        Format::DateTime | Format::DateTimeWithOffset | Format::HttpDate => {
             out.push(b'"');
             out.extend_from_slice(formatted.as_bytes());
             out.push(b'"');

@@ -88,7 +88,7 @@ fn compile_projection(
             )?;
             Some((3, Value::Text(key.clone())))
         }
-        _ => {
+        ResourceProjection::IamTrustSummary(_) | ResourceProjection::SensitiveDigest(_) => {
             model_path::string_target(service, target)?;
             None
         }

@@ -442,7 +442,9 @@ impl Status<'_> {
             Self::Pending => StatusRank::Pending,
             Self::Mismatch => StatusRank::Mismatch,
             Self::Missing => StatusRank::Missing,
-            _ => StatusRank::Missing,
+            Self::Verified(_) | Self::Empty | Self::Rejected(_) | Self::NotRun => {
+                StatusRank::Missing
+            }
         }
     }
 }

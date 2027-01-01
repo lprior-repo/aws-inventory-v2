@@ -152,7 +152,9 @@ fn bind_item(observation: &Observation, decision: Decision) -> Result<WasteItem,
             CheckId::NonprodOffHoursLb => "confirm nonproduction schedule before stopping",
         }),
         Decision::Blocked(_) => None,
-        _ => return Err(UnknownReason::ConflictingEvidence),
+        Decision::NoMatch(_) | Decision::Unknown(_) => {
+            return Err(UnknownReason::ConflictingEvidence);
+        }
     };
     Ok(WasteItem {
         check: observation.check,

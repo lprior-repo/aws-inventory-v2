@@ -224,9 +224,9 @@ fn map_source(map: MapRef<'_>, kind: SelectionKind) -> Result<Source<'_>, SweepE
         SelectionKind::MapKeys | SelectionKind::MapValues | SelectionKind::MapEntries => {
             Ok(Source::Map(map, kind))
         }
-        _ => Err(SweepError::Operation(
-            "response value does not match its compiled item selector",
-        )),
+        SelectionKind::List | SelectionKind::Structure | SelectionKind::Scalar => Err(
+            SweepError::Operation("response value does not match its compiled item selector"),
+        ),
     }
 }
 
@@ -251,7 +251,9 @@ fn map_record<'a>(
             (Key::Name("$value".to_owned()), value.to_value()?),
         ])))?
         .into()),
-        _ => Err(SweepError::Operation("invalid map selector")),
+        SelectionKind::List | SelectionKind::Structure | SelectionKind::Scalar => {
+            Err(SweepError::Operation("invalid map selector"))
+        }
     }
 }
 

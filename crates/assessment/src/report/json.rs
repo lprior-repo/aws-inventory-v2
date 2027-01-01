@@ -444,7 +444,7 @@ fn canonicalize_json_keys(value: &mut Value) {
                 object.sort_keys();
                 pending.extend(object.values_mut());
             }
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
         }
     }
 }

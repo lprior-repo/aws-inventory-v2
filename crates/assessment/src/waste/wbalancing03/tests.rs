@@ -188,7 +188,7 @@ fn priced(request: Request, amount: &str) -> Result<ProductionPrice, Box<dyn Err
 fn priced_amount(assessment: Assessment) -> Option<i128> {
     match assessment.decision {
         Decision::Priced(component) => Some(component.amount_minor),
-        _ => None,
+        Decision::Unpriced(_) | Decision::Unknown(_) | Decision::NoMatch(_) => None,
     }
 }
 

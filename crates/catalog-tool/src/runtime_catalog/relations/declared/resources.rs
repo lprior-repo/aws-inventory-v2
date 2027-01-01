@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, ResourceSource, RuntimeCatalogCompileError, Service, Shape,
+    ValidationContext,
+};
 
 pub(super) struct Resource<'s, 'p> {
     pub identifiers: BTreeSet<&'s str>,

@@ -1,5 +1,9 @@
 use super::super::{ApplicationGroup, MAX_SIMILAR_NAME_REJECTIONS};
-use super::*;
+use super::{
+    AppError, ApplicationEvidenceGap, ApplicationGroupingOutcome, ApplicationMembershipInput,
+    ApplicationProvenance, ApplicationRejection, BTreeMap, BTreeSet, CatalogCoverage,
+    EnvironmentId, GroupAccumulator, ServiceId,
+};
 use inventory_core::inventory::ResourceKey;
 
 pub(super) fn append_similar_name_rejections(

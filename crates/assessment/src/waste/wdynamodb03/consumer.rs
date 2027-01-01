@@ -14,7 +14,10 @@ use crate::waste::live_consumer::{self, format_priced_amount};
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
 
-use super::*;
+use super::{
+    CheckId, Disposition, DynamoDbEvidence, DynamoDbRates, EconomicEffect, NoEconomicClaimReason,
+    NoFindingReason, NotAssessedReason, evaluate,
+};
 
 #[cfg(not(inventory_verus))]
 const DYNAMODB_TABLE_KIND: &str = "AWS::DynamoDB::Table";

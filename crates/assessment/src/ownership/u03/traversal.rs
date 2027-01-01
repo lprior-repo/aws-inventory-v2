@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    AllowedRelation, ApplicationMatch, InheritanceEdge, InheritanceError, InheritanceHop,
+    InheritanceQuery, InheritanceRelation, InheritanceUnknownReason, MAX_INHERITANCE_OUTPUT_ITEMS,
+    MAX_INHERITANCE_STATES, Relation, ResourceKey, ScopeOutcome, ServiceOwnerDirectoryFact,
+    UnknownEvidence, UnknownEvidenceKind, VecDeque, WalkResult, WalkState, charge_work, decision,
+};
 
 pub(super) struct TraversalContext<'a> {
     directory_index: &'a [&'a ServiceOwnerDirectoryFact],

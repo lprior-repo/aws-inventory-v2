@@ -1,6 +1,7 @@
 use super::{
+    ColumnSchema, EvalError, MAX_AST_DEPTH, MAX_AST_NODES, MAX_BIND_VALUES, MAX_CTES, MAX_JOINS,
+    MAX_OUTPUT_COLUMNS, MAX_SQL_BYTES, Scalar, ScalarType, SnapshotSchema,
     types::{RelationSchema, valid_identifier},
-    *,
 };
 use sha2::Digest;
 use sqlparser::{
@@ -482,7 +483,7 @@ fn validate_ast_limits(limits: AstLimits) -> Result<AstLimits, QueryReject> {
 fn map_parse_error(error: ParserError, _: usize) -> QueryReject {
     match error {
         ParserError::RecursionLimitExceeded => QueryReject::NestingLimit,
-        _ => QueryReject::Parse,
+        ParserError::TokenizerError(_) | ParserError::ParserError(_) => QueryReject::Parse,
     }
 }
 
@@ -991,7 +992,9 @@ fn compile_projection(
                     }
                 }
             }
-            _ => return Err(QueryReject::UnsupportedAstNode),
+            ast::SelectItem::QualifiedWildcard(..) | ast::SelectItem::Wildcard(_) => {
+                return Err(QueryReject::UnsupportedAstNode);
+            }
         }
         if output.len() > MAX_OUTPUT_COLUMNS {
             return Err(QueryReject::InvalidProjection);
@@ -1597,7 +1600,7 @@ fn constrain_expression(
             argument: Some(argument),
             ..
         } => constrain_expression(argument, expected, plan, types, conflicts),
-        _ => {}
+        ExprPlan::Column { .. } | ExprPlan::Literal(_) | ExprPlan::Function { .. } => {}
     }
 }
 

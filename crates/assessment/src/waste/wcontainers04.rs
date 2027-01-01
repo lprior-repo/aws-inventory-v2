@@ -1363,7 +1363,7 @@ fn finding_is_current_admissible(
             | NotAssessedReason::MissingRate
             | NotAssessedReason::MissingDependencyScope,
         ) => SectionStatus::Partial,
-        _ => return false,
+        Classification::NotAssessed(_) | Classification::NotEligible => return false,
     };
     let Some(section_positions) = index.by_finding.get(&finding.finding().stable_id()) else {
         return false;

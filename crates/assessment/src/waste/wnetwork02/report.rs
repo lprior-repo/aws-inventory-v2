@@ -151,7 +151,7 @@ pub fn project_fixed_savings<'a>(
                 },
             ..
         } => Some(price),
-        _ => None,
+        Assessment::Match { .. } | Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
     };
     let daily = priced
         .map(|price| daily_amount(price, policy(input.id).lookback_hours))
@@ -160,7 +160,7 @@ pub fn project_fixed_savings<'a>(
     let period = match assessment {
         Assessment::Match { matched, .. } => u64::try_from(matched.evidence.interval.end_hour)
             .map_err(|_| ReportError::InvalidPeriod)?,
-        _ => 0,
+        Assessment::Unknown { .. } | Assessment::NoMatch { .. } => 0,
     };
     let scope = format!("aws/{}", input.subject.account);
     let basis = match daily {

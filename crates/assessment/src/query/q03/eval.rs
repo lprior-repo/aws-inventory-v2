@@ -1004,7 +1004,9 @@ fn boolean_operand(value: Scalar) -> Result<Option<bool>, EvalError> {
     match value {
         Scalar::Null => Ok(None),
         Scalar::Boolean(boolean_value) => Ok(Some(boolean_value)),
-        _ => Err(EvalError::TypeMismatch),
+        Scalar::Integer(_) | Scalar::Text(_) | Scalar::TimestampMillis(_) => {
+            Err(EvalError::TypeMismatch)
+        }
     }
 }
 

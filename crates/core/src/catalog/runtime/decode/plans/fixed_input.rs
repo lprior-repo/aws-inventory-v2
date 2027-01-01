@@ -136,7 +136,7 @@ fn read<'a>(
             );
             None
         }
-        _ => return Err(RuntimeCatalogError::Capability),
+        ValueRef::Null | ValueRef::Float(_) => return Err(RuntimeCatalogError::Capability),
     };
     if let Some(present_value) = scalar {
         output.push(present_value);

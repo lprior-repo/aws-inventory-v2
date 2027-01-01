@@ -627,7 +627,11 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 mod public {
-    use super::*;
+    use super::{
+        Amount, AwsSource, BalancingLog, BalancingPrice, CheckId, Classification, Component,
+        MatchedFinding, Observation, PriceEvidence, Provenance, Scope, Unit, UnknownReason,
+        classify, expected_hours_scaled, generation, policy,
+    };
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
         FactError, Finding, ReasonCode, ResourceScope,
@@ -654,7 +658,7 @@ mod public {
                     amount: Amount::Priced { usd_micros },
                     ..
                 }) => Some(usd_micros),
-                _ => None,
+                Self::Matched(_) | Self::NotMatched | Self::Unknown(_) | Self::Excluded(_) => None,
             }
         }
     }

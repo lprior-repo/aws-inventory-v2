@@ -32,7 +32,9 @@ fn parent_output(step: &PreparedStep<'_>) -> Result<Record, SeedError> {
         .iter()
         .map(|selector| match selector {
             Selector::Field(field) => Ok(*field),
-            _ => Err(SeedError::Invalid("expected modeled response fields")),
+            Selector::Name(_) | Selector::Index(_) => {
+                Err(SeedError::Invalid("expected modeled response fields"))
+            }
         })
         .collect::<Result<Vec<_>, _>>()?;
     sdk::input_record([(fields, Value::Text("vpc-observed".into()))])

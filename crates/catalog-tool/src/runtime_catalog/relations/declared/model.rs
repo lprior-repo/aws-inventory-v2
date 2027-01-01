@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    BTreeMap, BTreeSet, RuntimeCatalogCompileError, Service, Shape, Target, reachability, resources,
+};
 use serde::Deserialize;
 
 const VISIT_LIMIT: usize = 65_536;
