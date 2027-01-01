@@ -51,8 +51,7 @@ pub(crate) fn draw_segment(
     let (along, span) = (draw_line.along, draw_line.span);
     let remap = flowing && (first != 0.0 || last != 1.0);
     if remap {
-        draw_line.along =
-            super::super::view::f32_of(f64::from(along) + f64::from(span) * first);
+        draw_line.along = super::super::view::f32_of(f64::from(along) + f64::from(span) * first);
         draw_line.span = super::super::view::f32_of(f64::from(span) * (last - first));
     }
     draw_line.draw(cx);
