@@ -48,11 +48,15 @@ impl ExploreGraph {
                 && stack.kind == group.kind
         });
         let held = group.members.len();
-        let shown = group
-            .members
-            .iter()
-            .filter(|member| self.drawn(member.as_str()))
-            .count();
+        let shown = if self.drawn(id) && !self.hidden_relations.contains(&group.relation) {
+            group
+                .members
+                .iter()
+                .filter(|member| self.drawn(member.as_str()))
+                .count()
+        } else {
+            0
+        };
         let (total, partial) = match stack {
             Some((_, stack)) => (stack.total.unwrap_or(held).max(held), stack.partial),
             None => (held, false),
@@ -143,6 +147,45 @@ mod tests {
         }
         if row.arrow() != "→" {
             return Err("an outgoing group should point right".to_owned());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn neighbour_shown_counts_respect_relation_and_endpoint_visibility() -> Result<(), String> {
+        let hood = neighbourhood(
+            "root",
+            vec![node("root", "Root"), node("n0", "Subnet")],
+            vec![link("root", "n0", "uses"), link("n0", "root", "owns")],
+        );
+        let mut graph = explored(&hood);
+        for (hide_relation, hide_root, hide_member, uses, owns) in [
+            (false, false, false, 1, 1),
+            (true, false, false, 0, 1),
+            (false, true, false, 0, 0),
+            (false, false, true, 0, 0),
+            (false, false, false, 1, 1),
+        ] {
+            graph.set_relation_hidden("uses", hide_relation);
+            graph.set_kind_hidden("Root", hide_root);
+            graph.set_kind_hidden("Subnet", hide_member);
+            let rows = graph.neighbour_rows("root");
+            let visible = graph.visible();
+            for (relation, expected) in [("uses", uses), ("owns", owns)] {
+                let row = rows
+                    .iter()
+                    .find(|row| row.relation == relation)
+                    .ok_or("missing relationship group")?;
+                assert_eq!((row.shown, row.total), (expected, 1));
+                assert_eq!(
+                    visible
+                        .edges
+                        .iter()
+                        .filter(|edge| edge.relation == relation)
+                        .count(),
+                    expected
+                );
+            }
         }
         Ok(())
     }
