@@ -90,6 +90,6 @@ fn insert(
             Ok(())
         }
         std::collections::btree_map::Entry::Occupied(entry) if entry.get() == &value => Ok(()),
-        _ => Err(ContextError::Invalid),
+        std::collections::btree_map::Entry::Occupied(_) => Err(ContextError::Invalid),
     }
 }

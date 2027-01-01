@@ -60,11 +60,11 @@ fn parallel_entries<'a>(
     catalog_input: impl std::borrow::Borrow<Catalog<'a>>,
     workers: usize,
 ) -> Result<Vec<Entry<'a>>, CatalogError> {
-    let catalog = catalog_input.borrow();
     use std::sync::{
         OnceLock,
         atomic::{AtomicUsize, Ordering},
     };
+    let catalog = catalog_input.borrow();
     if workers <= 1 {
         return serial_entries(catalog);
     }

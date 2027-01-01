@@ -95,8 +95,8 @@ fn for_each_parent(
     source: &BindingSource,
     mut add: impl FnMut(StageId) -> Result<(), ExecutionIndexError>,
 ) -> Result<(), ExecutionIndexError> {
-    for producer in producers(dependency(source)?) {
-        let resolved_plan = stages.resolve(catalog, producer)?;
+    for producer in producers(&dependency(source)?) {
+        let resolved_plan = Stages::resolve(catalog, producer)?;
         for parent in stages.for_plan(resolved_plan).iter().filter(|parent| {
             producer.branch.is_none_or(|branch| {
                 parent

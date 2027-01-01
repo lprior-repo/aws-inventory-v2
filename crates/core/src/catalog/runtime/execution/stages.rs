@@ -111,7 +111,6 @@ impl<'a> Stages<'a> {
     }
 
     pub(super) fn resolve(
-        &self,
         catalog: &RuntimeCatalog<'_>,
         producer: Producer<'_>,
     ) -> Result<PlanId, ExecutionIndexError> {

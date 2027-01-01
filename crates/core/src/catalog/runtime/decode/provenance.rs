@@ -15,7 +15,7 @@ pub(super) fn validate_inputs(
     Ok(())
 }
 
-pub(crate) fn compiled_inputs_sha256(
+pub(in crate::catalog::runtime) fn compiled_inputs_sha256(
     extension: MapRef<'_>,
 ) -> Result<[u8; 32], RuntimeCatalogError> {
     let fields = FieldPositions::read(extension)?;

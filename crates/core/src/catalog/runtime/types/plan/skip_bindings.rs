@@ -19,12 +19,10 @@ impl CallablePlan<'_> {
                     return None;
                 }
                 let mut sources = producers(&binding.source);
-                match sources.next() {
-                    None => Some(bound),
-                    Some(key) => (key == parent_key
-                        && sources.all(|present_key| present_key == parent_key))
-                    .then_some(true),
-                }
+                sources.next().map_or(Some(bound), |key| {
+                    (key == parent_key && sources.all(|present_key| present_key == parent_key))
+                        .then_some(true)
+                })
             });
         bound == Some(true)
     }

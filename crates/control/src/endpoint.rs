@@ -123,7 +123,7 @@ async fn handshake(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result
     Ok(())
 }
 
-pub(crate) enum Listener {
+pub enum Listener {
     #[cfg(unix)]
     Unix {
         listener: tokio::net::UnixListener,
@@ -169,7 +169,7 @@ impl Listener {
     }
 }
 
-pub(crate) enum Stream {
+pub enum Stream {
     #[cfg(unix)]
     Unix(tokio::net::UnixStream),
     #[cfg(windows)]

@@ -80,7 +80,7 @@ impl<'p, 'a> Index<'p, 'a> {
             for emission in plan.resource_emissions().iter() {
                 self.add_source(emission.kind(), plan, emission, emits)?;
                 if let Some(classification) = emission.classification() {
-                    for (_, kind) in classification.variants.iter() {
+                    for (_, kind) in &classification.variants {
                         self.add_source(kind, plan, emission, emits)?;
                     }
                 }

@@ -121,8 +121,8 @@ impl From<minicbor::decode::Error> for RecordError {
     }
 }
 
-impl From<minicbor::encode::Error<RecordError>> for RecordError {
-    fn from(error: minicbor::encode::Error<RecordError>) -> Self {
+impl From<minicbor::encode::Error<Self>> for RecordError {
+    fn from(error: minicbor::encode::Error<Self>) -> Self {
         let Some(present_error) = error.into_write() else {
             return Self::Encode;
         };

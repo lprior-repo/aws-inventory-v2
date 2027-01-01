@@ -72,14 +72,11 @@ pub(super) fn is_dependent(source: &BindingSource) -> Result<bool, ExecutionInde
     dependency(source).map(|value| !matches!(value, Dependency::Independent))
 }
 
-pub(super) fn producers(value: Dependency<'_>) -> impl Iterator<Item = Producer<'_>> {
-    let single = match &value {
-        Dependency::Producer(producer) => Some(*producer),
-        Dependency::Alternatives(_) | Dependency::AnyProducer | Dependency::Independent => None,
-    };
-    let alternatives = match value {
-        Dependency::Alternatives(alternatives) => alternatives,
-        Dependency::Producer(_) | Dependency::AnyProducer | Dependency::Independent => &[],
+pub(super) fn producers<'a>(value: &Dependency<'a>) -> impl Iterator<Item = Producer<'a>> {
+    let (single, alternatives): (Option<Producer<'_>>, &[BindingAlternativePlan]) = match *value {
+        Dependency::Producer(producer) => (Some(producer), &[]),
+        Dependency::Alternatives(alternatives) => (None, alternatives),
+        Dependency::AnyProducer | Dependency::Independent => (None, &[]),
     };
     single
         .into_iter()

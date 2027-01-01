@@ -21,7 +21,7 @@ pub(super) fn compile<'a>(
     let mut lists = Vec::new();
     match identity {
         IdentityPlan::Choice(IdentityChoicePlan::PreferArn { fallback, .. }) => {
-            leaf(&mut lists, fallback)
+            leaf(&mut lists, fallback);
         }
         IdentityPlan::Choice(IdentityChoicePlan::Discriminated(branches)) => {
             for branch in branches {

@@ -117,7 +117,7 @@ pub(in crate::catalog::runtime::decode) fn validate(
     }
     for relation in relations {
         index.lookup(&relation.source_kind)?;
-        for kind in relation.target_kinds.iter() {
+        for kind in &relation.target_kinds {
             index.lookup(kind)?;
         }
     }
@@ -146,7 +146,7 @@ pub(in crate::catalog::runtime::decode) fn validate(
     let parallel = schemas.len() >= 64
         && std::thread::available_parallelism().is_ok_and(|count| count.get() > 1);
     if parallel {
-        let (left, right) = schemas.split_at(schemas.len() / 2);
+        let (left, right) = schemas.split_at(usize::midpoint(0, schemas.len()));
         let (r_left, r_right, r_names, r_rels) = std::thread::scope(|scope| {
             let right_schemas = super::super::schedule(scope, true, || check_schemas(right));
             let names_job = super::super::schedule(scope, true, check_names);
@@ -186,10 +186,10 @@ fn validate_relation(
     if !supported {
         return Err(RuntimeCatalogError::Capability);
     }
-    for kind in relation.target_kinds.iter() {
+    for kind in &relation.target_kinds {
         let target = index.lookup(kind)?;
         validate_target(target, relation.target_mode, &relation.target_path)?;
-        for component in relation.components.iter() {
+        for component in &relation.components {
             validate_target(target, component.target_mode, &component.target_path)?;
         }
     }

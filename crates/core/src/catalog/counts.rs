@@ -5,6 +5,8 @@ use std::fmt::Write;
 
 const AWS_QUERY_COMPATIBLE: &str = "aws.protocols#awsQueryCompatible";
 
+const LIST_DESCRIBE_ROOT: u8 = 0b1100;
+
 const FIELDS: [&str; 15] = [
     "services",
     "operations",
@@ -59,10 +61,7 @@ impl<'a> Counts<'a> {
         Ok(output)
     }
     fn count(&self, name: &str) -> usize {
-        match self.values.get(name) {
-            Some(n) => *n,
-            None => 0,
-        }
+        self.values.get(name).map_or(0, |count| *count)
     }
     fn add(&mut self, name: &'static str, n: usize) -> Result<(), CatalogError> {
         let value = self
@@ -86,7 +85,7 @@ impl<'a> Counts<'a> {
         let root = service.operations()?.try_fold(false, |root, operation| {
             let flags = operation?.flags()?;
             self.add_operation(flags)?;
-            Ok::<_, CatalogError>(root || flags & 12 == 12)
+            Ok::<_, CatalogError>(root || flags & LIST_DESCRIBE_ROOT == LIST_DESCRIBE_ROOT)
         })?;
         self.add("services_with_root", usize::from(root))?;
         self.add_shapes(service, names)
@@ -118,7 +117,10 @@ impl<'a> Counts<'a> {
         ]
         .into_iter()
         .try_for_each(|(name, mask)| self.add(name, usize::from(flags & mask != 0)))?;
-        self.add("list_describe_root", usize::from(flags & 12 == 12))
+        self.add(
+            "list_describe_root",
+            usize::from(flags & LIST_DESCRIBE_ROOT == LIST_DESCRIBE_ROOT),
+        )
     }
     fn add_protocols(&mut self, service: &Service<'a>) -> Result<(), CatalogError> {
         let mut compatible = service.aws_query_compatible()?;

@@ -210,7 +210,7 @@ fn pagination_tokens(parts: &PlanParts<'_>) -> Result<(), RuntimeCatalogError> {
         token_kind(&parts.service, request.target, token.value_type)?;
         match token.selection {
             crate::catalog::runtime::TokenSelection::Value => {
-                token_kind(&parts.service, response.target, token.value_type)?
+                token_kind(&parts.service, response.target, token.value_type)?;
             }
             crate::catalog::runtime::TokenSelection::LastListItem => {
                 if token.value_type != TokenType::String

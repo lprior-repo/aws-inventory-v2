@@ -195,7 +195,7 @@ pub(super) fn validate_parents(
         accepted
             .try_reserve_exact(endpoint.parents.len())
             .map_err(|_| RuntimeCatalogError::Bounds)?;
-        for source in endpoint.parents.iter() {
+        for source in &endpoint.parents {
             let parent = indices
                 .get(child.service_name(), source.operation.as_ref())
                 .and_then(|index| plans.get(index))

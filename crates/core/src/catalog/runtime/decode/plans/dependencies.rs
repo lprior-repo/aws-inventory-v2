@@ -354,9 +354,8 @@ fn sentinels(identity: &super::IdentityPlan) -> impl Iterator<Item = &IdentityBr
 
 fn arn_domain(identity: &super::IdentityPlan) -> bool {
     match identity {
-        super::IdentityPlan::Arn(_) => true,
+        IdentityPlan::Arn(_) | IdentityPlan::MapArn { .. } => true,
         IdentityPlan::Template(parts) => arn_template(parts),
-        super::IdentityPlan::MapArn { .. } => true,
         super::IdentityPlan::Choice(IdentityChoicePlan::PreferArn { fallback, .. }) => {
             leaf_arn(fallback)
         }

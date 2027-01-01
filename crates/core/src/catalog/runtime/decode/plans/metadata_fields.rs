@@ -57,9 +57,9 @@ pub(super) fn endpoint(
         url,
         signing_region,
         signing_name,
-        path_mode,
         signing_mode,
         payload_header_policy,
+        path_mode,
         class,
         exceptions,
     })

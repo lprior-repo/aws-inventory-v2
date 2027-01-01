@@ -85,15 +85,15 @@ fn account(value: &str) -> bool {
 }
 
 fn regional(value: &str) -> bool {
-    if value.len() > 64 {
-        return false;
-    }
     enum Part {
         Start,
         Letter,
         Separator,
         InternalHyphens,
         Number,
+    }
+    if value.len() > 64 {
+        return false;
     }
     let mut part = Part::Start;
     for byte in value.bytes() {

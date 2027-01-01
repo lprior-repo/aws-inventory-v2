@@ -123,7 +123,7 @@ impl<'a> Catalog<'a> {
     }
 
     pub fn field_id(self, name: &str) -> Result<Option<FieldId>, CatalogError> {
-        for index in 0..self.field_offsets.len() / 8 {
+        for index in 0..self.field_offsets.as_chunks::<8>().0.len() {
             let value = u32::try_from(index)
                 .map_err(|_| CatalogError::Overflow)?
                 .checked_add(1)

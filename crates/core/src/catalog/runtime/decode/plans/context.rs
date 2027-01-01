@@ -242,7 +242,9 @@ fn mark_ancestors(
     Ok(())
 }
 
-pub(crate) fn producers(source: &BindingSource) -> impl Iterator<Item = (&str, &str)> {
+pub(in crate::catalog::runtime) fn producers(
+    source: &BindingSource,
+) -> impl Iterator<Item = (&str, &str)> {
     let inner_source = base(source);
     let single = match inner_source {
         BindingSource::Operation {

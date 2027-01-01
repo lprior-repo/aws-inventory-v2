@@ -98,10 +98,7 @@ fn longest_path_depths(parents: &[Vec<usize>]) -> Result<Vec<u16>, RuntimeCatalo
                 .checked_add(1)
                 .ok_or(RuntimeCatalogError::Bounds)?;
             let depth = depths.get_mut(*child).ok_or(RuntimeCatalogError::Bounds)?;
-            *depth = Some(match *depth {
-                Some(current) => current.max(candidate),
-                None => candidate,
-            });
+            *depth = Some(depth.map_or(candidate, |current| current.max(candidate)));
             let indegree = indegrees
                 .get_mut(*child)
                 .ok_or(RuntimeCatalogError::Bounds)?;

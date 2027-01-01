@@ -174,8 +174,8 @@ pub(super) fn element_of(shape: &Shape<'_>) -> Result<Target, RuntimeCatalogErro
     shape.element()?.ok_or(RuntimeCatalogError::Capability)
 }
 
-pub(super) fn list_element<'a>(
-    service: &Service<'a>,
+pub(super) fn list_element(
+    service: &Service<'_>,
     target: Target,
 ) -> Result<Target, RuntimeCatalogError> {
     element_of(&shape(service, target)?)

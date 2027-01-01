@@ -117,7 +117,7 @@ pub(in crate::catalog::runtime::decode::plans) fn validate_identity(
                         }
                     }
                     IdentityPredicatePlan::TextEquals { path, .. } => {
-                        text(&parts.service, tags::resolve(&parts.service, item, path)?)?
+                        text(&parts.service, tags::resolve(&parts.service, item, path)?)?;
                     }
                     IdentityPredicatePlan::RequestTextEquals { path, .. } => text(
                         &parts.service,

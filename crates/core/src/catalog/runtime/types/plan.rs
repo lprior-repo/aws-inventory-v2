@@ -14,7 +14,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct EndpointTemplate {
+pub(in crate::catalog::runtime) struct EndpointTemplate {
     pub(crate) url: String,
     pub(crate) signing_region: String,
     pub(crate) signing_name: String,
@@ -26,7 +26,7 @@ pub(crate) struct EndpointTemplate {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct EndpointException {
+pub(in crate::catalog::runtime) struct EndpointException {
     pub(crate) region: String,
     pub(crate) url: String,
     pub(crate) signing_name: String,
@@ -133,10 +133,11 @@ fn is_s3_object_endpoint(url: &str) -> bool {
 }
 
 fn substitute_region(value: &str, region: &str) -> Result<String, RuntimeCatalogError> {
+    const REGION_PLACEHOLDER: &str = "{region}";
     if value.len() > 16_384 || region.len() > 63 {
         return Err(RuntimeCatalogError::Bounds);
     }
-    let replaced = value.replace("{region}", region);
+    let replaced = value.replace(REGION_PLACEHOLDER, region);
     if replaced.len() > 16_384 || replaced.contains('{') || replaced.contains('}') {
         return Err(RuntimeCatalogError::Endpoint);
     }
@@ -199,7 +200,7 @@ mod legacy_endpoint_policy_tests {
 }
 
 #[derive(Clone)]
-pub(crate) struct PlanParts<'a> {
+pub(in crate::catalog::runtime) struct PlanParts<'a> {
     pub(crate) service_name: Box<str>,
     pub(crate) operation_name: Box<str>,
     pub(crate) quota_group: Option<Box<str>>,
@@ -300,7 +301,7 @@ impl<'a> CallablePlan<'a> {
             .and_then(|stage| stage.emission)
             .unwrap_or_else(|| self.emission())
     }
-    pub(crate) const fn new(parts: PlanParts<'a>) -> Self {
+    pub(in crate::catalog::runtime) const fn new(parts: PlanParts<'a>) -> Self {
         Self { parts }
     }
 

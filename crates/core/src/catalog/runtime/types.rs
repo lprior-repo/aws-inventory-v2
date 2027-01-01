@@ -15,10 +15,10 @@ pub use capabilities::{
 pub use emission::ResourceEmissionPlan;
 pub use emissions::ResourceEmissions;
 pub use fixed_input::BindingValue;
-pub(crate) use identity_text::IdentityPatternCache;
+pub(super) use identity_text::IdentityPatternCache;
 pub use identity_text::{IdentityTextOperand, IdentityTextPlan};
 pub use plan::CallablePlan;
-pub(crate) use plan::{EndpointException, EndpointTemplate, PlanParts};
+pub(super) use plan::{EndpointException, EndpointTemplate, PlanParts};
 pub use provenance::{CatalogSourceProvenance, ModelSourceProvenance};
 pub use routing::{ExecutionBranch, RequestRouting};
 pub use row_policy::{
@@ -249,7 +249,7 @@ pub enum BindingSource {
         path: Box<[FieldId]>,
     },
     Transformed {
-        source: Box<BindingSource>,
+        source: Box<Self>,
         transform: BindingTransform,
     },
 }

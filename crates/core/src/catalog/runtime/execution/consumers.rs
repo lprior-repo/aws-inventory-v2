@@ -97,7 +97,7 @@ impl Builder<'_, '_, '_> {
             return push(&mut self.wildcards, id, self.limit, "consumer links");
         }
         for binding in bindings() {
-            for producer in producers(dependency(&binding.source)?) {
+            for producer in producers(&dependency(&binding.source)?) {
                 self.add(id, &producer)?;
             }
         }
@@ -109,31 +109,28 @@ impl Builder<'_, '_, '_> {
         consumer: PlanId,
         producer: &Producer<'_>,
     ) -> Result<(), ExecutionIndexError> {
-        let plan = self.stages.resolve(self.catalog, *producer)?;
+        let plan = Stages::resolve(self.catalog, *producer)?;
         self.reserve_link()?;
-        match producer.branch {
-            Some(branch) => {
-                let stage = self
-                    .stages
-                    .find(plan, Some(branch))
-                    .and_then(StageId::index)
-                    .ok_or(ExecutionIndexError::MissingProducer)?;
-                push(
-                    &mut self.branches,
-                    (stage, consumer),
-                    self.limit,
-                    "consumer links",
-                )
-            }
-            None => {
-                let index = plan.index().ok_or(ExecutionIndexError::Inconsistent)?;
-                push(
-                    &mut self.plans,
-                    (index, consumer),
-                    self.limit,
-                    "consumer links",
-                )
-            }
+        if let Some(branch) = producer.branch {
+            let stage = self
+                .stages
+                .find(plan, Some(branch))
+                .and_then(StageId::index)
+                .ok_or(ExecutionIndexError::MissingProducer)?;
+            push(
+                &mut self.branches,
+                (stage, consumer),
+                self.limit,
+                "consumer links",
+            )
+        } else {
+            let index = plan.index().ok_or(ExecutionIndexError::Inconsistent)?;
+            push(
+                &mut self.plans,
+                (index, consumer),
+                self.limit,
+                "consumer links",
+            )
         }
     }
 

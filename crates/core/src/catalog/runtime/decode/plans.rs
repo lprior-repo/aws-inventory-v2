@@ -12,7 +12,7 @@ mod bindings;
 mod bounds;
 mod capabilities;
 mod context;
-pub(crate) use context::producers;
+pub(in crate::catalog::runtime) use context::producers;
 mod dependencies;
 mod emissions;
 mod fixed_input;

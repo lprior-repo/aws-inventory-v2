@@ -106,7 +106,7 @@ fn read_next<'a>(
         previous,
     } = *frame
     {
-        read_key(d, current, remaining, &previous)?;
+        read_key(d, current, remaining, previous.as_ref())?;
         return Ok(false);
     }
     let reachability = frame.reachability();
@@ -119,14 +119,14 @@ fn read_key<'a>(
     d: &mut Decoder<'a>,
     frame: &mut Frame<'a>,
     remaining: u64,
-    previous: &Option<KeyRef<'a>>,
+    previous: Option<&KeyRef<'a>>,
 ) -> Result<(), RecordError> {
     let offset = d.position();
     let key = readers::read_key(d)?;
     match previous.map(|item_previous| item_previous.cmp(&key)) {
         Some(Ordering::Equal) => return Err(RecordError::DuplicateKey { offset }),
         Some(Ordering::Greater) => return Err(RecordError::KeyOutOfOrder { offset }),
-        _ => {}
+        Some(Ordering::Less) | None => {}
     }
     *frame = Frame::MapValue {
         remaining,
@@ -183,10 +183,8 @@ fn read_item<'a>(
     };
     let found = d.datatype()?;
     let frame = if matches!(found, Type::Array | Type::ArrayIndef) {
-        match d.array()? {
-            Some(n) => Frame::Items(n, resolved_reachability),
-            None => Frame::Array,
-        }
+        d.array()?
+            .map_or(Frame::Array, |n| Frame::Items(n, resolved_reachability))
     } else if matches!(found, Type::Map | Type::MapIndef) {
         map_frame(d.map()?, d.position(), resolved_reachability)?
     } else {

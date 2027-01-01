@@ -131,7 +131,7 @@ pub struct DiscoveryContext {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FrameNode {
-    previous: Option<Arc<FrameNode>>,
+    previous: Option<Arc<Self>>,
     frame: DiscoveryFrame,
 }
 
