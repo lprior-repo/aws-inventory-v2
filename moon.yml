@@ -32,6 +32,7 @@ tasks:
     options:
       runInCI: false
   release:
+    deps: [titania-release]
     command: [cargo, build, --locked, --release, --features, fleet]
     inputs: ['@group(workspace)']
     options:
@@ -78,6 +79,38 @@ tasks:
     options:
       cache: false
       runInCI: false
+  titania-doctor:
+    command: [python3, '-B', scripts/titania/gate.py, doctor, --scope, release]
+    options:
+      runInCI: false
+  titania-wiring-tests:
+    command: [python3, '-B', scripts/titania/test_gate.py]
+    options:
+      runInCI: true
+  titania-strict:
+    command: [python3, '-B', scripts/lint-max/tiger/check.py, --strict]
+    options:
+      runInCI: false
+  titania-kani:
+    command: [python3, '-B', scripts/titania/gate.py, extended, kani]
+    options:
+      runInCI: false
+  titania-mutants:
+    command: [python3, '-B', scripts/titania/gate.py, extended, mutants]
+    options:
+      runInCI: false
+  titania-formal:
+    command: [bash, scripts/titania/formal.sh]
+    options:
+      runInCI: false
+  titania-prepush:
+    command: [python3, '-B', scripts/titania/gate.py, check, --scope, prepush]
+    options:
+      runInCI: false
+  titania-release:
+    command: [python3, '-B', scripts/titania/gate.py, --all]
+    options:
+      runInCI: true
   tiger-tests:
     command: [python3, '-B', scripts/lint-max/tiger/test_check.py]
     inputs: ['scripts/lint-max/tiger/**/*']

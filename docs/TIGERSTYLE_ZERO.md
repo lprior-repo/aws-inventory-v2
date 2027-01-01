@@ -5,6 +5,29 @@ check. Passing the regression ceiling alone does not finish the migration. The i
 snapshot at `34ae46e5c` covers 2,262 files with 11,411 findings. The reviewed ceiling
 remains 11,826. The snapshot is a work inventory, not a replacement lint budget.
 
+## Local Titania enforcement
+
+Run `moon run aws-inventory:titania-doctor` from a bootstrapped checkout, then
+`moon run aws-inventory:titania-release` (or `titania --all` with the local
+launcher installed). Doctor checks tool availability, not project compliance.
+The release gate stops on the first failure. Strict TigerStyle runs before the
+regression gate and native lanes. Use `moon run aws-inventory:titania-ast-grep`
+to inspect the separate AST results even when strict TigerStyle is failing.
+
+Use `titania-check` built with `cargo build --locked --release -p titania-check`
+from a clean Titania checkout. The verified revision is `ef361c347f9b9d187fa094450e9086c42f095071`.
+The nightly-2026-08-21 Dylint plugin must be installed beside that executable.
+The ten standard lanes, policy audit and receipt checks use this unmodified CLI.
+Only Kani and cargo-mutants use `titania-extended`, a separate build of the same
+revision that writes their otherwise unscoped outcomes to `.titania/out/extended/`.
+Missing, stale or skipped proof evidence is not a pass. Formal checks also need
+the pinned Verus distribution and Rust 1.100.1.
+
+The pre-push hook checks the exact outgoing commit in a clean worktree. Main and
+tags require release scope; other code branches require prepush scope. Only a
+successful full run publishes `.titania/out/release-verified.json`. Do not use a
+native receipt alone as proof that supplemental checks passed.
+
 ## Work queue
 
 Use `python3 -B scripts/lint-max/tiger/check.py --strict` to locate open work by

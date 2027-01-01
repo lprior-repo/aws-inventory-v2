@@ -1,4 +1,13 @@
 #!/usr/bin/env sh
+_titania_refs=$(cat) || exit 1
+if [ -n "$_titania_refs" ]; then
+  printf '%s\n' "$_titania_refs" | python3 -B scripts/titania/gate.py hook || exit $?
+  exec 0<<EOF
+$_titania_refs
+EOF
+fi
+unset _titania_refs
+
 # --- BEGIN BEADS INTEGRATION v1.5.1 ---
 # This section is managed by beads. Do not remove these markers.
 _bd_exit=0

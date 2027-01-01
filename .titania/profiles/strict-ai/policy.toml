@@ -1,0 +1,9 @@
+[lints]
+
+[thresholds]
+
+[architecture]
+core_dirs = ["src/core", "src/domain", "crates/*-core/src", "crates/core/src"]
+infra_crates = ["tokio", "axum", "sqlx", "reqwest"]
+
+[supply_chain]

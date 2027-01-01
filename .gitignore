@@ -1,4 +1,8 @@
 /target/
+/.titania/out/
+/.titania/hermetic/
+/mutants.out/
+/mutants.out.old/
 /aws-inventory-uring/target/
 /crates/assessment/target/
 target/tla/
