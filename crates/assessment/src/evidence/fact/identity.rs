@@ -112,9 +112,14 @@ impl EvidenceContext {
         }
     }
 
-    read_fields! {
-        value eligibility: Eligibility;
-        value scope: ResourceScope;
+    #[must_use]
+    pub fn eligibility(&self) -> Eligibility {
+        self.eligibility
+    }
+
+    #[must_use]
+    pub fn scope(&self) -> ResourceScope {
+        self.scope
     }
 }
 
