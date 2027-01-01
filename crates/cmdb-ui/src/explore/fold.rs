@@ -195,6 +195,9 @@ impl ExploreGraph {
                 continue;
             }
 
+            if !existing && held_room == 0 && total.is_none() {
+                continue;
+            }
             let reserve = usize::from(!existing);
             if budget < reserve {
                 result.limit_reached = true;
@@ -696,6 +699,24 @@ mod tests {
             !graph.nodes.contains_key("new003"),
             "the remainder past the cap must not be stored"
         );
+    }
+
+    #[test]
+    fn given_full_held_cap_when_merging_unknown_group_then_no_empty_stack() {
+        let mut graph = ExploreGraph::default();
+        graph.seed(&fan("hub", "n", "Node", MAX_HELD - 1));
+        assert_eq!(graph.held(), MAX_HELD);
+        assert!(graph.visible().nodes.iter().any(|node| node.id == "n000"));
+
+        let merge = graph.merge(&fan("n000", "x", "Other", 13));
+
+        assert!(merge.limit_reached);
+        assert!(graph.truncated);
+        assert_eq!(graph.held(), MAX_HELD);
+        let visible = graph.visible();
+        let stack = "stack:n000:uses:out:Other";
+        assert!(!visible.nodes.iter().any(|node| node.id == stack));
+        assert!(!visible.edges.iter().any(|edge| edge.from == stack || edge.to == stack));
     }
 
     #[test]
