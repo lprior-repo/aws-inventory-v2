@@ -20,23 +20,28 @@ impl<T: Copy + Ord> Adjacency<T> {
         ranges.try_reserve_exact(count)?;
         let mut entries = Vec::new();
         entries.try_reserve_exact(rows.len())?;
-        let mut rows_iter = rows.into_iter().peekable();
-        for key in 0..count {
-            let start = entries.len();
-            while rows_iter.peek().is_some_and(|row| row.0 == key) {
-                if let Some((_, entry)) = rows_iter.next() {
-                    entries.push(entry);
-                }
+        ranges.resize(count, 0..0);
+        for (key, entry) in rows {
+            let range = ranges
+                .get_mut(key)
+                .ok_or(ExecutionIndexError::Inconsistent)?;
+            if range.start == range.end {
+                range.start = entries.len();
             }
-            ranges.push(start..entries.len());
+            entries.push(entry);
+            range.end = entries.len();
         }
         Ok(Self { ranges, entries })
     }
 
     pub(super) fn get(&self, key: Option<usize>) -> &[T] {
-        key.and_then(|item_key| self.ranges.get(item_key))
-            .and_then(|range| self.entries.get(range.clone()))
-            .unwrap_or(&[])
+        let Some(range) = key.and_then(|item_key| self.ranges.get(item_key)) else {
+            return &[];
+        };
+        let Some(entries) = self.entries.get(range.start..range.end) else {
+            return &[];
+        };
+        entries
     }
 
     pub(super) const fn len(&self) -> usize {

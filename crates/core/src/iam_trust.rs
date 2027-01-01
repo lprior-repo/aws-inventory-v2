@@ -1,4 +1,6 @@
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(test)]
+use serde_json::json;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -82,14 +84,14 @@ fn check_principal_count(summaries: &[Value]) -> Result<(), TrustSummaryError> {
     Ok(())
 }
 
-fn checked_text(value: &str) -> Result<String, TrustSummaryError> {
+fn checked_text(value: &str) -> Result<&str, TrustSummaryError> {
     if value.is_empty() || value.len() > MAX_IDENTIFIER_BYTES || value.contains('\0') {
         return Err(TrustSummaryError::Reference);
     }
-    Ok(value.to_owned())
+    Ok(value)
 }
 
-fn string_values(value: Option<&Value>, limit: usize) -> Result<Vec<String>, TrustSummaryError> {
+fn string_values(value: Option<&Value>, limit: usize) -> Result<Vec<&str>, TrustSummaryError> {
     match value {
         None => Ok(Vec::new()),
         Some(Value::String(string_value)) => Ok(vec![checked_text(string_value)?]),
@@ -106,11 +108,12 @@ fn string_values(value: Option<&Value>, limit: usize) -> Result<Vec<String>, Tru
     }
 }
 
-fn principals(value: Option<&Value>) -> Result<BTreeMap<&str, Vec<String>>, TrustSummaryError> {
+fn principals(value: Option<&Value>) -> Result<BTreeMap<&str, Vec<&str>>, TrustSummaryError> {
     match value {
-        Some(Value::String(string_value)) if string_value == "*" => {
-            Ok(BTreeMap::from([("AWS", vec![string_value.clone()])]))
-        }
+        Some(Value::String(string_value)) if string_value == "*" => Ok(BTreeMap::from([(
+            "AWS",
+            string_values(value, MAX_PRINCIPALS)?,
+        )])),
         Some(Value::Object(values)) => ["AWS", "Service", "Federated", "CanonicalUser"]
             .into_iter()
             .try_fold(BTreeMap::new(), |mut result, kind| {
@@ -139,18 +142,34 @@ fn summarize_statement(statement: &Value) -> Result<Value, TrustSummaryError> {
     if condition_count > 4_096 {
         return Err(TrustSummaryError::Conditions);
     }
-    let condition_keys: Vec<&str> = conditions.map_or_else(Vec::new, |values| {
-        values.keys().map(String::as_str).collect()
-    });
-    Ok(json!({
-        "effect": object.get("Effect").and_then(Value::as_str),
-        "actions": string_values(object.get("Action"), 64)?,
-        "principals": principals(object.get("Principal"))?,
-        "has_not_principal": object.contains_key("NotPrincipal"),
-        "has_not_action": object.contains_key("NotAction"),
-        "condition_operators": condition_keys,
-        "condition_values_omitted": object.contains_key("Condition"),
-    }))
+    let actions = string_values(object.get("Action"), 64)?;
+    let principal_values = Value::from_iter(principals(object.get("Principal"))?);
+    let condition_keys = conditions
+        .into_iter()
+        .flat_map(|values| values.keys())
+        .map(|key| Value::from(key.as_str()))
+        .collect();
+    Ok(Value::from_iter([
+        (
+            "effect",
+            Value::from(object.get("Effect").and_then(Value::as_str)),
+        ),
+        ("actions", Value::from(actions)),
+        ("principals", principal_values),
+        (
+            "has_not_principal",
+            Value::Bool(object.contains_key("NotPrincipal")),
+        ),
+        (
+            "has_not_action",
+            Value::Bool(object.contains_key("NotAction")),
+        ),
+        ("condition_operators", Value::Array(condition_keys)),
+        (
+            "condition_values_omitted",
+            Value::Bool(object.contains_key("Condition")),
+        ),
+    ]))
 }
 
 #[cfg(test)]

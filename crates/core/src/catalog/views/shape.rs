@@ -158,21 +158,15 @@ impl<'a> Shape<'a> {
     pub fn members(
         self,
     ) -> Result<impl Iterator<Item = Result<Member<'a>, CatalogError>> + 'a, CatalogError> {
-        let mut members = optional_list(self.map, CatalogKey::Members)?;
+        let members = optional_list(self.map, CatalogKey::Members)?;
         let mut previous = None;
-        Ok(std::iter::from_fn(move || {
-            let value = members.as_mut()?.next()?;
-            Some(
-                read_member(value, self.count, self.field_names, self.field_offsets).and_then(
-                    |member| {
-                        if previous.is_some_and(|id| id >= member.id) {
-                            return Err(CatalogError::Reference);
-                        }
-                        previous = Some(member.id);
-                        Ok(member)
-                    },
-                ),
-            )
+        Ok(members.into_iter().flatten().map(move |value| {
+            let member = read_member(value, self.count, self.field_names, self.field_offsets)?;
+            if previous.is_some_and(|id| id >= member.id) {
+                return Err(CatalogError::Reference);
+            }
+            previous = Some(member.id);
+            Ok(member)
         }))
     }
 

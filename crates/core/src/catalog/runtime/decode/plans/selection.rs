@@ -102,14 +102,16 @@ pub(super) fn source(tag: i64) -> Result<ContextSource, RuntimeCatalogError> {
 fn nested_source(fields: MapRef<'_>) -> Result<super::BindingPlan, RuntimeCatalogError> {
     let value = metadata::field(fields, 3)?;
     let inner = super::map(value)?;
-    if !matches!(metadata::integer(inner, 2)?, 4..=8) {
+    let source_type = metadata::integer(inner, 2)?;
+    if !matches!(source_type, 4..=8) {
         return Err(RuntimeCatalogError::Capability);
     }
-    let nested = super::binding(value)?;
-    if nested.path != metadata::id_path(metadata::list(fields, 1)?)? {
+    let path = metadata::id_path(metadata::list(inner, 1)?)?;
+    let source = super::bindings::transform_input(inner, source_type)?;
+    if path != metadata::id_path(metadata::list(fields, 1)?)? {
         return Err(RuntimeCatalogError::Capability);
     }
-    Ok(nested)
+    Ok(super::BindingPlan { path, source })
 }
 
 pub(super) fn transformed(fields: MapRef<'_>) -> Result<BindingSource, RuntimeCatalogError> {

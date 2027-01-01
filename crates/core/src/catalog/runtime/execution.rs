@@ -219,7 +219,7 @@ impl<'a, 'catalog> ExecutionIndex<'a, 'catalog> {
         self.listed_details.clear();
         self.listed_details.try_reserve_exact(count)?;
         self.listed_details.resize(count, false);
-        loop {
+        for _ in 0..pending.len() {
             let before = pending.len();
             pending
                 .retain(|&(_, ordinal, id, stage)| self.retain_pending_detail(ordinal, id, stage));

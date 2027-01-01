@@ -239,36 +239,21 @@ fn build_relation_buckets(
         return Ok(Box::default());
     }
     let mut ranges: Vec<(&Kind, u32, u32)> = Vec::new();
-    let mut start = 0_usize;
-    while start < sorted_relations.len() {
-        let first_pos = *sorted_relations
-            .get(start)
-            .ok_or(RuntimeCatalogError::Bounds)?;
+    for (offset, &pos) in sorted_relations.iter().enumerate() {
         let kind = &relations
-            .get(first_pos)
+            .get(pos)
             .ok_or(RuntimeCatalogError::Bounds)?
             .source_kind;
-        let mut end = start.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
-        while end < sorted_relations.len() {
-            let pos = *sorted_relations
-                .get(end)
-                .ok_or(RuntimeCatalogError::Bounds)?;
-            if relations
-                .get(pos)
-                .is_some_and(|relation| &relation.source_kind == kind)
-            {
-                end = end.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
-            } else {
-                break;
-            }
+        let start = u32::try_from(offset).map_err(|_| RuntimeCatalogError::Bounds)?;
+        if start == EMPTY {
+            return Err(RuntimeCatalogError::Bounds);
         }
-        let s = u32::try_from(start)
-            .ok()
-            .filter(|&val| val != EMPTY)
-            .ok_or(RuntimeCatalogError::Bounds)?;
-        let e = u32::try_from(end).map_err(|_| RuntimeCatalogError::Bounds)?;
-        ranges.push((kind, s, e));
-        start = end;
+        let end = start.checked_add(1).ok_or(RuntimeCatalogError::Bounds)?;
+        if let Some((_, _, previous_end)) = ranges.last_mut().filter(|range| range.0 == kind) {
+            *previous_end = end;
+        } else {
+            ranges.push((kind, start, end));
+        }
     }
     let cap = table_capacity(ranges.len())?;
     let mut buckets = Vec::new();

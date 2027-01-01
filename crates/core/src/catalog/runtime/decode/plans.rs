@@ -48,7 +48,9 @@ use crate::{
     inventory::Kind,
     record::{Exclusions, FieldId, ValueRef},
 };
-use bindings::{binding, bindings};
+#[cfg(test)]
+use bindings::binding;
+use bindings::bindings;
 use bounds::{optional_u32, positive_u32};
 pub(super) fn read<'a>(
     version: i64,

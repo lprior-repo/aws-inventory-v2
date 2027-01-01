@@ -20,9 +20,7 @@ pub(super) fn binding<'a>(
     let source_type = metadata::integer(fields, 2)?;
     let source = match source_type {
         0..=3 => basic(fields, source_type)?,
-        4 => operation(fields)?,
-        5..=7 => selection::binding(fields)?,
-        8 => operation_arn(fields)?,
+        4..=8 => transform_input(fields, source_type)?,
         9 => selection::transformed(fields)?,
         10 => selection::url_binding(fields)?,
         11 => {
@@ -39,6 +37,18 @@ pub(super) fn binding<'a>(
         _ => return Err(RuntimeCatalogError::Capability),
     };
     Ok(BindingPlan { path, source })
+}
+
+pub(super) fn transform_input(
+    fields: MapRef<'_>,
+    source_type: i64,
+) -> Result<BindingSource, RuntimeCatalogError> {
+    match source_type {
+        4 => operation(fields),
+        5..=7 => selection::binding(fields),
+        8 => operation_arn(fields),
+        _ => Err(RuntimeCatalogError::Capability),
+    }
 }
 
 fn basic(fields: MapRef<'_>, source_type: i64) -> Result<BindingSource, RuntimeCatalogError> {

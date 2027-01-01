@@ -247,26 +247,26 @@ impl DiscoveryContext {
         path: &[FieldId],
     ) -> Result<Option<ValueRef<'a>>, ContextError> {
         let mut current = self.tail.as_deref();
-        let frame = loop {
-            let Some(node) = current else { break None };
+        for _ in 0..MAX_DISCOVERY_FRAMES {
+            let Some(node) = current else { return Ok(None) };
             let frame = &node.frame;
             if frame.service.as_str() == service
                 && frame.operation.as_str() == operation
                 && (branch.is_none() || frame.branch.as_deref() == branch)
             {
-                break Some(frame);
+                let record = match source {
+                    ContextSource::SelectedItem => &frame.selected,
+                    ContextSource::Response => &frame.response,
+                    ContextSource::Request => &frame.request,
+                };
+                return projection::value(record, path);
             }
             current = node.previous.as_deref();
-        };
-        let Some(present_frame) = frame else {
-            return Ok(None);
-        };
-        let record = match source {
-            ContextSource::SelectedItem => &present_frame.selected,
-            ContextSource::Response => &present_frame.response,
-            ContextSource::Request => &present_frame.request,
-        };
-        projection::value(record, path)
+        }
+        if current.is_some() {
+            return Err(ContextError::Bounds);
+        }
+        Ok(None)
     }
 }
 
