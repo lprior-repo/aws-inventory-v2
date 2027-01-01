@@ -77,19 +77,67 @@ const OVERVIEW_TAG_TIPS: [(&[LiveId], &[LiveId]); 8] = [
     (ids!(overview_tag_7_row), ids!(overview_tag_7_name)),
 ];
 
-const ESTATE_CHIPS: [(&[LiveId], &[LiveId]); CHIP_SLOTS] = [
-    (ids!(estate_service_0), ids!(estate_swatch_0)),
-    (ids!(estate_service_1), ids!(estate_swatch_1)),
-    (ids!(estate_service_2), ids!(estate_swatch_2)),
-    (ids!(estate_service_3), ids!(estate_swatch_3)),
-    (ids!(estate_service_4), ids!(estate_swatch_4)),
-    (ids!(estate_service_5), ids!(estate_swatch_5)),
-    (ids!(estate_service_6), ids!(estate_swatch_6)),
-    (ids!(estate_service_7), ids!(estate_swatch_7)),
-    (ids!(estate_service_8), ids!(estate_swatch_8)),
-    (ids!(estate_service_9), ids!(estate_swatch_9)),
-    (ids!(estate_service_10), ids!(estate_swatch_10)),
-    (ids!(estate_service_11), ids!(estate_swatch_11)),
+const ESTATE_CHIPS: [(&[LiveId], &[LiveId], &[LiveId]); CHIP_SLOTS] = [
+    (
+        ids!(estate_service_0),
+        ids!(estate_swatch_0),
+        ids!(estate_service_row_0),
+    ),
+    (
+        ids!(estate_service_1),
+        ids!(estate_swatch_1),
+        ids!(estate_service_row_1),
+    ),
+    (
+        ids!(estate_service_2),
+        ids!(estate_swatch_2),
+        ids!(estate_service_row_2),
+    ),
+    (
+        ids!(estate_service_3),
+        ids!(estate_swatch_3),
+        ids!(estate_service_row_3),
+    ),
+    (
+        ids!(estate_service_4),
+        ids!(estate_swatch_4),
+        ids!(estate_service_row_4),
+    ),
+    (
+        ids!(estate_service_5),
+        ids!(estate_swatch_5),
+        ids!(estate_service_row_5),
+    ),
+    (
+        ids!(estate_service_6),
+        ids!(estate_swatch_6),
+        ids!(estate_service_row_6),
+    ),
+    (
+        ids!(estate_service_7),
+        ids!(estate_swatch_7),
+        ids!(estate_service_row_7),
+    ),
+    (
+        ids!(estate_service_8),
+        ids!(estate_swatch_8),
+        ids!(estate_service_row_8),
+    ),
+    (
+        ids!(estate_service_9),
+        ids!(estate_swatch_9),
+        ids!(estate_service_row_9),
+    ),
+    (
+        ids!(estate_service_10),
+        ids!(estate_swatch_10),
+        ids!(estate_service_row_10),
+    ),
+    (
+        ids!(estate_service_11),
+        ids!(estate_swatch_11),
+        ids!(estate_service_row_11),
+    ),
 ];
 
 fn style_scope_chip(cx: &mut Cx, mut chip: ButtonRef, active: bool) {
@@ -896,8 +944,9 @@ impl App {
         self.ui
             .label(cx, ids!(estate_scope))
             .set_text(cx, &scope_line(scope.as_deref()));
-        for (index, (chip_id, swatch_id)) in ESTATE_CHIPS.iter().enumerate() {
+        for (index, (chip_id, swatch_id, row_id)) in ESTATE_CHIPS.iter().enumerate() {
             let chip = chips.get(index);
+            self.ui.view(cx, row_id).set_visible(cx, chip.is_some());
             let mut dot = self.ui.view(cx, swatch_id);
             dot.set_visible(cx, chip.is_some());
             if let Some(chip) = chip {
@@ -1030,7 +1079,7 @@ impl App {
             return;
         }
         let mut clicked = None;
-        for (index, (chip_id, _)) in ESTATE_CHIPS.iter().enumerate() {
+        for (index, (chip_id, _, _)) in ESTATE_CHIPS.iter().enumerate() {
             if self.ui.button(cx, chip_id).clicked(actions) {
                 clicked = Some(index);
                 break;
@@ -1058,7 +1107,7 @@ impl App {
     }
 
     fn handle_estate_service_tips(&mut self, cx: &mut Cx, actions: &Actions) {
-        for (index, (chip_id, _)) in ESTATE_CHIPS.iter().enumerate() {
+        for (index, (chip_id, _, _)) in ESTATE_CHIPS.iter().enumerate() {
             let chip = self.ui.button(cx, chip_id);
             let view = self.ui.view(cx, chip_id);
             let request = if view.finger_hover_in(actions).is_some() {
