@@ -234,22 +234,7 @@ fn report_claim_uses_exactly_the_resolved_price_offer_and_period() -> Result<(),
         .ok_or("gp3 price dimension")?;
     let evidence_reference = EvidenceReference::from_bytes(*index.source_sha256());
     let price_source = price_evidence_source(&index, CheckId::LegacyMagneticRateGap, &region);
-    let volume = VolumeEvidence {
-        volume_id: VolumeId(SUBJECT_VOLUME_ID),
-        volume_type: VolumeType::Standard,
-        provisioned_gib: 100,
-        guest_filesystem: None,
-        supported_target_gib: None,
-        documented_performance: Some(true),
-        attached: Some(false),
-        mounted: Some(false),
-        in_ami_chain: Some(false),
-        stopped_recovery_asset: Some(false),
-        kubernetes_claim: Some(false),
-        compliance_retention: Some(false),
-        lookback_hours: 24,
-        protection: Protection::Unprotected,
-    };
+    let volume = standard_volume();
     let emitted = finding_for(CheckId::LegacyMagneticRateGap, volume, rates, 100);
     ensure(
         emitted.priced_monthly == Some(2_000_000),
@@ -352,6 +337,13 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
         "hourly input unit must not invalidate monthly target price",
     )?;
 
+    verify_wrong_region_rates(at, &oversized_volume)
+}
+
+fn verify_wrong_region_rates(
+    at: PriceInstant,
+    oversized_volume: &VolumeEvidence,
+) -> Result<(), Box<dyn Error>> {
     let wrong_region = Region::parse("us-west-2")?;
     let regional_index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let next_rates = EbsRates::from_price_index(&regional_index, &wrong_region, at);
@@ -367,7 +359,7 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
     ensure(
         classify(
             CheckId::OversizedFilesystem,
-            oversized_volume,
+            *oversized_volume,
             next_rates,
             100,
         ) == Classification::NotAssessed(NotAssessedReason::MissingTargetRate),
@@ -1657,95 +1649,8 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
     )?;
     let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
-    let wrong_amount = current_savings_recommendation(
-        &view,
-        &identity(),
-        SECTION_ID,
-        "USD",
-        BillingPeriod::Monthly,
-        pricing_authority(
-            CheckId::LegacyMagneticRateGap,
-            VolumeEvidence {
-                provisioned_gib: 101,
-                ..standard_volume()
-            },
-        )?,
-        &mut amount,
-    );
-    ensure(
-        wrong_amount == Err(IntakeError::UnbackedSavings),
-        "amount mismatch must reject the savings projection",
-    )?;
-    let wrong_scope = current_savings_recommendation(
-        &view,
-        &identity(),
-        SECTION_ID,
-        "USD",
-        BillingPeriod::Monthly,
-        pricing_authority(
-            CheckId::LegacyMagneticRateGap,
-            VolumeEvidence {
-                volume_id: VolumeId(22),
-                ..standard_volume()
-            },
-        )?,
-        &mut amount,
-    );
-    ensure(
-        wrong_scope == Err(IntakeError::UnbackedSavings),
-        "scope mismatch must reject the savings projection",
-    )?;
-
-    let wrong_region_key = ResourceKey {
-        region: Region::parse("us-west-2")?,
-        ..key.clone()
-    };
-    let wrong_region_view = view_for(
-        &finding,
-        &wrong_region_key,
-        &source,
-        SectionStatus::Complete,
-    )?;
-    let wrong_region = current_savings_recommendation(
-        &wrong_region_view,
-        &identity(),
-        SECTION_ID,
-        "USD",
-        BillingPeriod::Monthly,
-        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-        &mut amount,
-    );
-    ensure(
-        wrong_region == Err(IntakeError::UnbackedSavings),
-        "region mismatch must reject the savings projection",
-    )?;
-
-    let wrong_kind_key = ResourceKey {
-        kind: Kind::parse("AWS::RDS::DBInstance")?,
-        ..key.clone()
-    };
-    let wrong_kind_view = view_for(&finding, &wrong_kind_key, &source, SectionStatus::Complete)?;
-    let wrong_kind = current_savings_recommendation(
-        &wrong_kind_view,
-        &identity(),
-        SECTION_ID,
-        "USD",
-        BillingPeriod::Monthly,
-        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
-        &mut amount,
-    );
-    ensure(
-        wrong_kind == Err(IntakeError::UnbackedSavings),
-        "resource kind mismatch must reject the savings projection",
-    )?;
-
-    let wrong_id_key = ResourceKey {
-        id: ResourceId::parse("vol-0abc1235")?,
-        ..key.clone()
-    };
-    if view_for(&finding, &wrong_id_key, &source, SectionStatus::Complete).is_ok() {
-        return Err("a finding cannot bind to a resource ID different from its subject".into());
-    }
+    verify_volume_mismatches(&view, &mut amount)?;
+    verify_resource_mismatches(&finding, &key, &source, &mut amount)?;
 
     let recovered = current_savings_recommendation(
         &view,
@@ -1760,6 +1665,107 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         recovered.amount().map(SavingsAmount::as_str) == Some("2.000000"),
         "valid evidence must recover the exact savings amount",
     )?;
+    Ok(())
+}
+
+fn verify_volume_mismatches(
+    view: &AssessmentView<'_>,
+    amount: &mut String,
+) -> Result<(), Box<dyn Error>> {
+    let wrong_amount = current_savings_recommendation(
+        view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(
+            CheckId::LegacyMagneticRateGap,
+            VolumeEvidence {
+                provisioned_gib: 101,
+                ..standard_volume()
+            },
+        )?,
+        amount,
+    );
+    ensure(
+        wrong_amount == Err(IntakeError::UnbackedSavings),
+        "amount mismatch must reject the savings projection",
+    )?;
+    let wrong_scope = current_savings_recommendation(
+        view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(
+            CheckId::LegacyMagneticRateGap,
+            VolumeEvidence {
+                volume_id: VolumeId(22),
+                ..standard_volume()
+            },
+        )?,
+        amount,
+    );
+    ensure(
+        wrong_scope == Err(IntakeError::UnbackedSavings),
+        "scope mismatch must reject the savings projection",
+    )?;
+
+    Ok(())
+}
+
+fn verify_resource_mismatches(
+    finding: &Finding,
+    key: &ResourceKey,
+    source: &[u8],
+    amount: &mut String,
+) -> Result<(), Box<dyn Error>> {
+    let wrong_region_key = ResourceKey {
+        region: Region::parse("us-west-2")?,
+        ..key.clone()
+    };
+    let wrong_region_view = view_for(finding, &wrong_region_key, source, SectionStatus::Complete)?;
+    let wrong_region = current_savings_recommendation(
+        &wrong_region_view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        amount,
+    );
+    ensure(
+        wrong_region == Err(IntakeError::UnbackedSavings),
+        "region mismatch must reject the savings projection",
+    )?;
+
+    let wrong_kind_key = ResourceKey {
+        kind: Kind::parse("AWS::RDS::DBInstance")?,
+        ..key.clone()
+    };
+    let wrong_kind_view = view_for(finding, &wrong_kind_key, source, SectionStatus::Complete)?;
+    let wrong_kind = current_savings_recommendation(
+        &wrong_kind_view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        amount,
+    );
+    ensure(
+        wrong_kind == Err(IntakeError::UnbackedSavings),
+        "resource kind mismatch must reject the savings projection",
+    )?;
+
+    let wrong_id_key = ResourceKey {
+        id: ResourceId::parse("vol-0abc1235")?,
+        ..key.clone()
+    };
+    if view_for(finding, &wrong_id_key, source, SectionStatus::Complete).is_ok() {
+        return Err("a finding cannot bind to a resource ID different from its subject".into());
+    }
+
     Ok(())
 }
 

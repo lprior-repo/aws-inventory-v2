@@ -29,6 +29,39 @@ pub fn compile_fixture(
 ) -> TestResult<Vec<u8>> {
     let root = tempfile::tempdir()?;
     let source = root.path().join("source");
+    write_model(&source, scalar, singleton)?;
+    let plan = operation_plan(identity, mode, modes, self_binding)?;
+    let policies = [overlay::ServiceOverlay::new(
+        "things",
+        vec![("ListThings", plan)],
+    )?];
+    let checked = overlay::check_policies(
+        &source,
+        &policies,
+        &catalog_tool::classes::DenyList::builtin(),
+    )?;
+    let fields = smithy::Registry::parse("Count\nFlag\nItems\nMode\nModes\nName\nOtherName\n")?;
+    let base = smithy::build_catalog(&source, &fields, "identity-fixture")?;
+    let kinds = kind_map::MappingSource {
+        api_only: &[kind_map::ApiOnlyMapping {
+            kind: "AWS::ApiOnly::Identity",
+            reason: "Identity fixture",
+        }],
+        operations: &[kind_map::OperationMapping {
+            service: "things",
+            operation: "ListThings",
+            kind: "AWS::ApiOnly::Identity",
+        }],
+        ..kind_map::MappingSource::default()
+    }
+    .compile(&names::Exceptions::none())?;
+    let endpoints = BTreeMap::from([("things".to_owned(), endpoint()?)]);
+    Ok(runtime_catalog::augment(
+        &base, &checked, &kinds, &endpoints,
+    )?)
+}
+
+fn write_model(source: &Path, scalar: bool, singleton: bool) -> TestResult {
     let model_dir = source.join("models/things/service/2020-01-01");
     fs::create_dir_all(&model_dir)?;
     let target = if scalar { "n#Choice" } else { "n#Thing" };
@@ -42,6 +75,15 @@ pub fn compile_fixture(
         model
     };
     fs::write(model_dir.join("model.json"), inner_model)?;
+    Ok(())
+}
+
+fn operation_plan(
+    identity: overlay::Identity,
+    mode: &str,
+    modes: Option<&[&str]>,
+    self_binding: Option<overlay::ContextSource>,
+) -> TestResult<overlay::OperationOverlay> {
     let mut plan = overlay::OperationOverlay::default();
     plan.class = Some(overlay::OverlayClass::Enumerate);
     plan.scope = Some(overlay::Scope::Region);
@@ -73,34 +115,7 @@ pub fn compile_fixture(
             ),
         );
     }
-    let policies = [overlay::ServiceOverlay::new(
-        "things",
-        vec![("ListThings", plan)],
-    )?];
-    let checked = overlay::check_policies(
-        &source,
-        &policies,
-        &catalog_tool::classes::DenyList::builtin(),
-    )?;
-    let fields = smithy::Registry::parse("Count\nFlag\nItems\nMode\nModes\nName\nOtherName\n")?;
-    let base = smithy::build_catalog(&source, &fields, "identity-fixture")?;
-    let kinds = kind_map::MappingSource {
-        api_only: &[kind_map::ApiOnlyMapping {
-            kind: "AWS::ApiOnly::Identity",
-            reason: "Identity fixture",
-        }],
-        operations: &[kind_map::OperationMapping {
-            service: "things",
-            operation: "ListThings",
-            kind: "AWS::ApiOnly::Identity",
-        }],
-        ..kind_map::MappingSource::default()
-    }
-    .compile(&names::Exceptions::none())?;
-    let endpoints = BTreeMap::from([("things".to_owned(), endpoint()?)]);
-    Ok(runtime_catalog::augment(
-        &base, &checked, &kinds, &endpoints,
-    )?)
+    Ok(plan)
 }
 
 fn endpoint() -> TestResult<endpoints::VerifiedEndpoint> {

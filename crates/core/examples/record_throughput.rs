@@ -5,17 +5,17 @@ use std::{error::Error, hint::black_box, time::Instant};
 
 type Outcome<T> = Result<T, Box<dyn Error>>;
 
-fn build(count: u32, value: ValueRef<'_>) -> Outcome<Record> {
+fn build(count: u32, value: &ValueRef<'_>) -> Outcome<Record> {
     let mut builder = RecordBuilder::new(MAX_RECORD_BYTES, MAX_RECORD_BYTES, MAX_DEPTH)?;
     builder.begin_map(None)?;
     for id in 1..=count {
-        builder.scalar(Some(KeyRef::Field(FieldId::new(id)?)), value)?;
+        builder.scalar(Some(KeyRef::Field(FieldId::new(id)?)), *value)?;
     }
     builder.end()?;
     Ok(builder.finish()?)
 }
 
-fn sample(label: &str, count: u32, value: ValueRef<'_>) -> Outcome<()> {
+fn sample(label: &str, count: u32, value: &ValueRef<'_>) -> Outcome<()> {
     let iterations = 262_144_u32.checked_div(count).ok_or("zero fields")?;
     let reference = build(count, value)?;
     let start = Instant::now();
@@ -35,9 +35,9 @@ fn sample(label: &str, count: u32, value: ValueRef<'_>) -> Outcome<()> {
 
 fn main() -> Outcome<()> {
     for count in [16, 256, 4096] {
-        sample("int", count, ValueRef::Int(65_536))?;
-        sample("small", count, ValueRef::Text("us-east-1"))?;
-        sample("large", count, ValueRef::Bytes(&[42; 128]))?;
+        sample("int", count, &ValueRef::Int(65_536))?;
+        sample("small", count, &ValueRef::Text("us-east-1"))?;
+        sample("large", count, &ValueRef::Bytes(&[42; 128]))?;
     }
     Ok(())
 }

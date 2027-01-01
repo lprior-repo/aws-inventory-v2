@@ -39,14 +39,8 @@ async fn given_two_owned_parents_when_native_child_pages_resume_then_every_child
         let child = plan(&catalog, case.service, case.child)?;
         let (request, wire) = scenario.request(root, &root_lease).await?;
         if case.service == "medialive" {
-            assert_source_fields(
-                &case.roots,
-                &request,
-                &catalog,
-                root,
-                child,
-                root_lease.scope(),
-            )?;
+            assert_index_link(&catalog, root, child, root_lease.scope().branch())?;
+            assert_source_fields(&case.roots, &request, root, child, root_lease.scope())?;
         }
         if case.child == "ListWorkflowVersions" {
             assert!(native_input(&wire)?.contains("type=PRIVATE"));
@@ -64,19 +58,11 @@ async fn given_two_owned_parents_when_native_child_pages_resume_then_every_child
     }
     Ok(())
 }
-fn assert_source_fields(
-    response: &Json,
-    request: &inventory_core::record::Record,
-    catalog: &RuntimeCatalog<'_>,
-    root: &CallablePlan<'_>,
-    child: &CallablePlan<'_>,
-    scope: &inventory_core::inventory::ScopeKey,
-) -> TestResult {
-    let parent_branch = scope.branch();
-    assert_index_link(catalog, root, child, parent_branch)?;
 
-    let fields = crate::sdk_test_support::production_fields()?;
-    let resolved_response = crate::sdk_test_support::record_from_json(&fields, response)?;
+fn source_binding_path<'a>(
+    root: &CallablePlan<'_>,
+    child: &'a CallablePlan<'_>,
+) -> TestResult<&'a [inventory_core::record::FieldId]> {
     let source_path = child
         .bindings()
         .iter()
@@ -93,6 +79,36 @@ fn assert_source_fields(
             _ => None,
         })
         .ok_or("child has no matching operation source binding")?;
+    Ok(source_path)
+}
+
+fn assert_source_value(
+    current_projected: &dyn inventory_core::record::RecordRead,
+    source_path: &[inventory_core::record::FieldId],
+) -> TestResult {
+    let (_, value) =
+        crate::execution::page::child::binding::row_value(current_projected, source_path)?;
+    assert!(
+        matches!(
+            &value,
+            Some(inventory_core::record::Value::Text(text)) if !text.is_empty()
+        ),
+        "root item omitted or emptied child source binding: {value:?}"
+    );
+    Ok(())
+}
+
+fn assert_source_fields(
+    response: &Json,
+    request: &inventory_core::record::Record,
+    root: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
+    scope: &inventory_core::inventory::ScopeKey,
+) -> TestResult {
+    let parent_branch = scope.branch();
+    let fields = crate::sdk_test_support::production_fields()?;
+    let resolved_response = crate::sdk_test_support::record_from_json(&fields, response)?;
+    let source_path = source_binding_path(root, child)?;
     let items =
         crate::execution::page::child::record::item_records(&resolved_response, root.items())?;
     assert_eq!(items.len(), 2, "root item plan {:?}", root.items());
@@ -143,15 +159,7 @@ fn assert_source_fields(
             )?,
             "child row policy rejected root item"
         );
-        let (_, value) =
-            crate::execution::page::child::binding::row_value(current_projected, source_path)?;
-        assert!(
-            matches!(
-                &value,
-                Some(inventory_core::record::Value::Text(text)) if !text.is_empty()
-            ),
-            "root item omitted or emptied child source binding: {value:?}"
-        );
+        assert_source_value(current_projected, source_path)?;
     }
     Ok(())
 }

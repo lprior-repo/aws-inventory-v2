@@ -597,7 +597,7 @@ fn fallback_status_message(status: Option<StatusCode>, fallback: String) -> Stri
 }
 
 fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
-    use aws_runtime::retries::classifiers::{THROTTLING_ERRORS, TRANSIENT_ERRORS};
+    use aws_runtime::retries::classifiers::THROTTLING_ERRORS;
     let inner_code = code.map(normalized_code);
     if status == Some(StatusCode::TOO_MANY_REQUESTS)
         || inner_code.is_some_and(|item_code| {
@@ -618,6 +618,12 @@ fn classify(status: Option<StatusCode>, code: Option<&str>) -> SdkErrorKind {
     if status == Some(StatusCode::NOT_IMPLEMENTED) {
         return SdkErrorKind::UnsupportedType;
     }
+    classify_service_error(status, inner_code)
+}
+
+fn classify_service_error(status: Option<StatusCode>, inner_code: Option<&str>) -> SdkErrorKind {
+    use aws_runtime::retries::classifiers::TRANSIENT_ERRORS;
+
     match inner_code {
         Some(
             "AccessDenied"

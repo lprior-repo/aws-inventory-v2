@@ -198,3 +198,6 @@ mod tests {
         assert!(visited.into_iter().eq(0..2560));
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

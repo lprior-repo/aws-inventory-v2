@@ -395,3 +395,6 @@ mod cloudwatch_alarm_name_regression {
         );
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -365,3 +365,6 @@ fn validate_query_prefix(sql: &str) -> Result<(), SqlError> {
         "only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted",
     ))
 }
+
+#[cfg(test)]
+mod invariant_tests;

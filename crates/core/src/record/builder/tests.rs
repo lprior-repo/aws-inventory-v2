@@ -379,6 +379,24 @@ fn compare_stream(keys: &[Key], seed: u64) -> TestResult {
     Ok(())
 }
 
+fn compare_duplicate_replays(keys: &[Key], seed: u64) -> TestResult {
+    let mut replay = Vec::new();
+    for key in keys {
+        replay.push(key.clone());
+        if replay.len() == keys.len() || replay.len().is_power_of_two() {
+            let mut duplicate = replay.clone();
+            duplicate.push(key.clone());
+            compare_stream(&duplicate, seed)?;
+        }
+    }
+    for key in keys {
+        replay.push(key.clone());
+        compare_stream(&replay, seed)?;
+        replay.pop();
+    }
+    Ok(())
+}
+
 #[test]
 fn seeded_dense_sparse_and_named_runs_match_reference_at_each_transition() -> TestResult {
     for seed in [0x1234_5678_9abc_def0, 0xdead_beef, 0x715a_08f2] {
@@ -386,20 +404,7 @@ fn seeded_dense_sparse_and_named_runs_match_reference_at_each_transition() -> Te
             for dense in [count / 3, count - 2, count] {
                 let keys = seeded_keys(count, dense, seed)?;
                 compare_stream(&keys, seed)?;
-                let mut replay = Vec::new();
-                for key in &keys {
-                    replay.push(key.clone());
-                    if replay.len() == keys.len() || replay.len().is_power_of_two() {
-                        let mut duplicate = replay.clone();
-                        duplicate.push(key.clone());
-                        compare_stream(&duplicate, seed)?;
-                    }
-                }
-                for key in &keys {
-                    replay.push(key.clone());
-                    compare_stream(&replay, seed)?;
-                    replay.pop();
-                }
+                compare_duplicate_replays(&keys, seed)?;
             }
         }
     }
@@ -449,36 +454,45 @@ fn sibling_maps_reuse_parent_keys_without_sharing_membership() -> TestResult {
     Ok(())
 }
 
+fn check_parent_duplicate(
+    keys: &[Key],
+    repeated: &KeyRef<'_>,
+    container_first: bool,
+) -> TestResult {
+    let mut stream = builder(65_536, 512, 2)?;
+    stream.begin_map(None)?;
+    for entry in keys {
+        let key = borrowed_key(entry);
+        if container_first && &key == repeated {
+            stream.begin_list(Some(key))?;
+            stream.scalar(None, ValueRef::Null)?;
+            stream.end()?;
+        } else {
+            stream.scalar(Some(key), ValueRef::Bool(true))?;
+        }
+    }
+    let result = if container_first {
+        stream.scalar(Some(*repeated), ValueRef::Null)
+    } else {
+        stream.begin_map(Some(*repeated))?;
+        stream.scalar(Some(*repeated), ValueRef::Null)?;
+        stream.end()
+    };
+    assert!(matches!(
+        result,
+        Err(BuildError::State("duplicate map key"))
+    ));
+    assert_terminal(stream);
+    Ok(())
+}
+
 #[test]
 fn closed_child_entries_participate_in_parent_duplicate_checks() -> TestResult {
     let keys = seeded_keys(129, 31, 0xc001_cafe)?;
     for probe in [0, 31, 128] {
         let repeated = borrowed_key(keys.get(probe).ok_or("missing parent key")?);
         for container_first in [false, true] {
-            let mut stream = builder(65_536, 512, 2)?;
-            stream.begin_map(None)?;
-            for key in &keys {
-                let key = borrowed_key(key);
-                if container_first && key == repeated {
-                    stream.begin_list(Some(key))?;
-                    stream.scalar(None, ValueRef::Null)?;
-                    stream.end()?;
-                } else {
-                    stream.scalar(Some(key), ValueRef::Bool(true))?;
-                }
-            }
-            let result = if container_first {
-                stream.scalar(Some(repeated), ValueRef::Null)
-            } else {
-                stream.begin_map(Some(repeated))?;
-                stream.scalar(Some(repeated), ValueRef::Null)?;
-                stream.end()
-            };
-            assert!(matches!(
-                result,
-                Err(BuildError::State("duplicate map key"))
-            ));
-            assert_terminal(stream);
+            check_parent_duplicate(&keys, &repeated, container_first)?;
         }
     }
     Ok(())

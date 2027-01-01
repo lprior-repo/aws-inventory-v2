@@ -117,3 +117,6 @@ pub(crate) fn add(counter: &AtomicU64, value: u64) {
 pub(crate) fn maximum(counter: &AtomicU64, value: usize) {
     counter.fetch_max(u64::try_from(value).unwrap_or(u64::MAX), Ordering::Relaxed);
 }
+
+#[cfg(test)]
+mod invariant_tests;

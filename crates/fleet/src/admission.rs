@@ -125,3 +125,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

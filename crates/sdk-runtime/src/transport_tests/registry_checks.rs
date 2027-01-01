@@ -363,6 +363,46 @@ fn eviction_wakers_can_synchronously_cancel_another_request() -> TestResult {
     Ok(())
 }
 
+fn register_worker_sockets(
+    client_ref: &SdkHttpClient,
+    barrier_ref: &std::sync::Barrier,
+    worker: i32,
+) -> Result<Vec<Arc<ConnectionState>>, &'static str> {
+    let mut held = Vec::new();
+    barrier_ref.wait();
+    for round in 0..128 {
+        let host = format!("https://{worker}-{round}.test");
+        let (_, activity) = client_ref
+            .idle
+            .client_for_request(&host, &client_ref.factory);
+        let (_, cancelled) = client_ref
+            .idle
+            .client_for_request(&host, &client_ref.factory);
+        let pool = lock(client_ref.idle.state_for(&host))
+            .clients
+            .get(host.as_str())
+            .map(|c| Arc::clone(&c.pool))
+            .ok_or("active pool missing")?;
+        let socket = Arc::new(ConnectionState::in_pool(Some(Arc::clone(&pool))));
+        let marker = client_ref.idle.register_connection(host.into(), &socket);
+        marker.report(round % 2 == 0);
+        drop(cancelled);
+        std::thread::yield_now();
+        if pool.retired() {
+            return Err("retired an active pool");
+        }
+        if socket.closing.load(Ordering::Acquire) {
+            return Err("closed an active socket");
+        }
+        if round % 3 == 0 {
+            activity.finish();
+        }
+        drop(activity);
+        held.push(socket);
+    }
+    Ok(held)
+}
+
 #[test]
 fn sharded_registration_and_eviction_never_close_active_sockets() -> TestResult {
     let client = build_sdk_client(HttpClientOptions {
@@ -376,41 +416,7 @@ fn sharded_registration_and_eviction_never_close_active_sockets() -> TestResult 
             .map(|worker| {
                 let client_ref = &client;
                 let barrier_ref = &barrier;
-                scope.spawn(move || {
-                    let mut held = Vec::new();
-                    barrier_ref.wait();
-                    for round in 0..128 {
-                        let host = format!("https://{worker}-{round}.test");
-                        let (_, activity) = client_ref
-                            .idle
-                            .client_for_request(&host, &client_ref.factory);
-                        let (_, cancelled) = client_ref
-                            .idle
-                            .client_for_request(&host, &client_ref.factory);
-                        let pool = lock(client_ref.idle.state_for(&host))
-                            .clients
-                            .get(host.as_str())
-                            .map(|c| Arc::clone(&c.pool))
-                            .ok_or("active pool missing")?;
-                        let socket = Arc::new(ConnectionState::in_pool(Some(Arc::clone(&pool))));
-                        let marker = client_ref.idle.register_connection(host.into(), &socket);
-                        marker.report(round % 2 == 0);
-                        drop(cancelled);
-                        std::thread::yield_now();
-                        if pool.retired() {
-                            return Err("retired an active pool");
-                        }
-                        if socket.closing.load(Ordering::Acquire) {
-                            return Err("closed an active socket");
-                        }
-                        if round % 3 == 0 {
-                            activity.finish();
-                        }
-                        drop(activity);
-                        held.push(socket);
-                    }
-                    Ok::<_, &'static str>(held)
-                })
+                scope.spawn(move || register_worker_sockets(client_ref, barrier_ref, worker))
             })
             .collect::<Vec<_>>();
         barrier.wait();

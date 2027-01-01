@@ -17,6 +17,35 @@ use inventory_relationships::neighborhood::{IAM_ROLE, View as KindView};
 use inventory_relationships::tags::TagQuery;
 use paging::{MEMBERS, TYPES};
 
+fn incomplete_suffix(truncated: bool) -> &'static str {
+    if truncated { " · incomplete" } else { "" }
+}
+
+fn panel_switch_label(members: bool) -> &'static str {
+    if members {
+        "Relationships"
+    } else {
+        "Resources"
+    }
+}
+
+fn relation_touches(model: &OntologyModel, slot: usize, center: &str) -> bool {
+    model
+        .relations
+        .get(slot)
+        .is_some_and(|relation| relation.from_kind == center || relation.to_kind == center)
+}
+
+fn resource_button_label(row: &Row, prefix: &str, paired: bool) -> String {
+    let caption = compact_resource_name(row);
+    if paired {
+        let kind = crate::explore::panel::kind_label(&row.kind);
+        format!("{prefix}{kind} · {caption}")
+    } else {
+        format!("{prefix}{caption}")
+    }
+}
+
 macro_rules! paths {
     ($($id:ident),* $(,)?) => {
         [$(ids!($id)),*]
@@ -480,17 +509,13 @@ impl App {
                         "relationship type",
                         "relationship types",
                     );
-                    let suffix = if model.truncated {
-                        " · incomplete"
-                    } else {
-                        ""
-                    };
+                    let suffix = incomplete_suffix(model.truncated);
                     format!("{name} · {types} · Double-click to focus{suffix}")
                 } else {
                     status_text(model)
                 };
-                if self.tag_mode && model.truncated {
-                    text.push_str(" · incomplete");
+                if self.tag_mode {
+                    text.push_str(incomplete_suffix(model.truncated));
                 }
                 if schema.undrawn_relations > 0 {
                     text.push_str(&format!(
@@ -505,14 +530,7 @@ impl App {
         self.ui
             .label(cx, ids!(ontology_status))
             .set_text(cx, &status);
-        let selected_edge = self.ontology.model.as_ref().and_then(|model| {
-            self.ontology.selection.relation.as_ref()?;
-            schema.relation_of_edge.iter().position(|&index| {
-                model.relations.get(index).is_some_and(|edge| {
-                    crate::ontology::ui::is_selected(edge, &self.ontology.selection)
-                })
-            })
-        });
+        let selected_edge = self.selected_schema_edge(&schema.relation_of_edge);
         let graph = schema.graph;
         let selected = self.ontology.selection.kind.clone();
         let pair = self.ontology_highlight_pair(&graph);
@@ -701,14 +719,7 @@ impl App {
                 let switch = self.ui.button(cx, ids!(ontology_toggle_members));
                 switch.set_visible(cx, can_switch);
                 if can_switch {
-                    switch.set_text(
-                        cx,
-                        if members {
-                            "Relationships"
-                        } else {
-                            "Resources"
-                        },
-                    );
+                    switch.set_text(cx, panel_switch_label(members));
                 }
                 if members || related.is_empty() {
                     self.set_ontology_relations(cx, None, &[]);
@@ -797,35 +808,36 @@ impl App {
         {
             let relation = present_model.relations.get(start.saturating_add(slot));
             self.ui.widget(cx, row).set_visible(cx, relation.is_some());
-            if let Some(present_relation) = relation {
-                let tag = super::tag_schema::filter(&present_relation.to_kind);
-                let line = if tag.is_some() {
-                    friendly_kind(&present_relation.from_kind)
-                } else {
+            let Some(present_relation) = relation else {
+                continue;
+            };
+            let tag = super::tag_schema::filter(&present_relation.to_kind);
+            let line = if tag.is_some() {
+                friendly_kind(&present_relation.from_kind)
+            } else {
+                format!(
+                    "{} → {}",
+                    friendly_kind(&present_relation.from_kind),
+                    friendly_kind(&present_relation.to_kind)
+                )
+            };
+            self.ui
+                .button(cx, button)
+                .set_text(cx, &ellipsize(&line, TOP_LINE_CHARS));
+            let caption = tag
+                .as_ref()
+                .map(|item_tag| {
                     format!(
-                        "{} → {}",
-                        friendly_kind(&present_relation.from_kind),
-                        friendly_kind(&present_relation.to_kind)
+                        "{}={}",
+                        item_tag.key,
+                        item_tag.value.as_deref().unwrap_or_default()
                     )
-                };
-                self.ui
-                    .button(cx, button)
-                    .set_text(cx, &ellipsize(&line, TOP_LINE_CHARS));
-                let caption = tag
-                    .as_ref()
-                    .map(|item_tag| {
-                        format!(
-                            "{}={}",
-                            item_tag.key,
-                            item_tag.value.as_deref().unwrap_or_default()
-                        )
-                    })
-                    .unwrap_or_else(|| link_caption(&present_relation.relation));
-                self.ui.button(cx, name).set_text(cx, &caption);
-                self.ui
-                    .label(cx, count_label)
-                    .set_text(cx, &count(present_relation.count));
-            }
+                })
+                .unwrap_or_else(|| link_caption(&present_relation.relation));
+            self.ui.button(cx, name).set_text(cx, &caption);
+            self.ui
+                .label(cx, count_label)
+                .set_text(cx, &count(present_relation.count));
         }
         self.set_note_label(cx, ids!(ontology_top_note), None);
     }
@@ -887,13 +899,12 @@ impl App {
             .nodes
             .iter()
             .filter(|row| {
-                if let Some(present_tag) = &tag {
-                    row.tags.iter().any(|t| {
-                        t.key == present_tag.key && Some(&t.value) == present_tag.value.as_ref()
-                    })
-                } else {
-                    row.kind == kind && (!self.tag_mode || query.includes(*row))
-                }
+                let Some(present_tag) = &tag else {
+                    return row.kind == kind && (!self.tag_mode || query.includes(*row));
+                };
+                row.tags.iter().any(|t| {
+                    t.key == present_tag.key && Some(&t.value) == present_tag.value.as_ref()
+                })
             })
             .filter(|row| {
                 seen.insert((
@@ -946,6 +957,30 @@ impl App {
             .unzip()
     }
 
+    fn set_resource_buttons(
+        &self,
+        cx: &mut Cx,
+        index: usize,
+        source: Option<&Row>,
+        target: Option<&Row>,
+    ) {
+        for (ids, resource, prefix) in [
+            (&ROW_EXPLORE, source, ""),
+            (&ROW_DESTINATION, target, "→  "),
+        ] {
+            let Some(id) = ids.get(index) else {
+                continue;
+            };
+            let button = self.ui.button(cx, id);
+            button.set_visible(cx, resource.is_some());
+            if let Some(row) = resource {
+                let label =
+                    resource_button_label(row, prefix, source.is_some() && target.is_some());
+                button.set_text(cx, &label);
+            }
+        }
+    }
+
     fn set_ontology_rows(
         &mut self,
         cx: &mut Cx,
@@ -966,25 +1001,7 @@ impl App {
             if let Some(present_line) = line {
                 self.ui.label(cx, text).set_text(cx, present_line);
             }
-            for (ids, resource, prefix) in [
-                (&ROW_EXPLORE, source, ""),
-                (&ROW_DESTINATION, target, "→  "),
-            ] {
-                if let Some(id) = ids.get(index) {
-                    let button = self.ui.button(cx, id);
-                    button.set_visible(cx, resource.is_some());
-                    if let Some(row) = resource {
-                        let caption = compact_resource_name(row);
-                        let label = if source.is_some() && target.is_some() {
-                            let kind = crate::explore::panel::kind_label(&row.kind);
-                            format!("{prefix}{kind} · {caption}")
-                        } else {
-                            format!("{prefix}{caption}")
-                        };
-                        button.set_text(cx, &label);
-                    }
-                }
-            }
+            self.set_resource_buttons(cx, index, source, target);
         }
         self.ontology.targets = targets;
         self.ontology.destinations = destinations;
@@ -1208,14 +1225,22 @@ impl App {
             .filter(|center| *center != kind)
     }
 
+    fn selected_schema_edge(&self, indices: &[usize]) -> Option<usize> {
+        let model = self.ontology.model.as_ref()?;
+        let selection = &self.ontology.selection;
+        selection.relation.as_ref()?;
+        indices.iter().position(|&index| {
+            model
+                .relations
+                .get(index)
+                .is_some_and(|edge| crate::ontology::ui::is_selected(edge, selection))
+        })
+    }
+
     fn panel_relations(&self, model: &OntologyModel, kind: &str) -> Vec<usize> {
         let mut related = relations_of(model, kind);
         if let Some(center) = self.linked_center(kind) {
-            related.retain(|slot| {
-                model.relations.get(*slot).is_some_and(|relation| {
-                    relation.from_kind == center || relation.to_kind == center
-                })
-            });
+            related.retain(|slot| relation_touches(model, *slot, center));
         }
         related
     }

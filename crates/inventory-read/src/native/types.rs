@@ -160,3 +160,6 @@ pub struct NativeReadContract {
     pub locale: Option<String>,
     pub actual_collation_version: Option<String>,
 }
+
+#[cfg(test)]
+mod invariant_tests;

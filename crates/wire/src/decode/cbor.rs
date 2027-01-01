@@ -174,3 +174,6 @@ fn element(
 fn malformed(error: DeserializeError) -> DecodeError {
     DecodeError::malformed(error.to_string())
 }
+
+#[cfg(test)]
+mod invariant_tests;

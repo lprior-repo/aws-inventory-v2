@@ -604,38 +604,7 @@ fn compare_fields(
         .try_fold(Vec::new(), |mut changes, (resource, before)| {
             let fields = fields_for_resource(resource, comparable_scope_fields, catalog);
             fields.iter().try_for_each(|field| {
-                let before_value = semantic_value(before, *field)?;
-                let after = head.get(resource).copied();
-                let change = match (before_value, after) {
-                    (Some(present_before_value), None) if head_complete => {
-                        Some(Change::Removed(present_before_value))
-                    }
-                    (Some(present_before_value), None) => {
-                        Some(Change::UncertainRemoval(present_before_value))
-                    }
-                    (Some(present_before_value), Some(present_after)) => {
-                        match semantic_value(present_after, *field)? {
-                            Some(after_value) if after_value != present_before_value => {
-                                Some(Change::Changed(present_before_value, after_value))
-                            }
-                            Some(_) => None,
-                            None => Some(Change::Removed(present_before_value)),
-                        }
-                    }
-                    (None, Some(present_after)) => {
-                        let after_value = semantic_value(present_after, *field)?;
-                        if decision::field_value_addition_admitted(
-                            true,
-                            false,
-                            after_value.is_some(),
-                        ) {
-                            after_value.map(Change::Added)
-                        } else {
-                            None
-                        }
-                    }
-                    (None, None) => None,
-                };
+                let change = compare_field(resource, before, head, *field, head_complete)?;
                 if let Some(present_change) = change {
                     changes.push(FieldChange {
                         resource: (*resource).clone(),
@@ -647,6 +616,42 @@ fn compare_fields(
             })?;
             Ok(changes)
         })
+}
+
+fn compare_field(
+    resource: &ResourceKey,
+    before: &Observation,
+    head: &BTreeMap<&ResourceKey, &Observation>,
+    field: FieldId,
+    head_complete: bool,
+) -> Result<Option<Change<SemanticValue>>, IdentityMismatch> {
+    let before_value = semantic_value(before, field)?;
+    let after = head.get(resource).copied();
+    let change = match (before_value, after) {
+        (Some(present_before_value), None) if head_complete => {
+            Some(Change::Removed(present_before_value))
+        }
+        (Some(present_before_value), None) => Some(Change::UncertainRemoval(present_before_value)),
+        (Some(present_before_value), Some(present_after)) => {
+            match semantic_value(present_after, field)? {
+                Some(after_value) if after_value != present_before_value => {
+                    Some(Change::Changed(present_before_value, after_value))
+                }
+                Some(_) => None,
+                None => Some(Change::Removed(present_before_value)),
+            }
+        }
+        (None, Some(present_after)) => {
+            let after_value = semantic_value(present_after, field)?;
+            if decision::field_value_addition_admitted(true, false, after_value.is_some()) {
+                after_value.map(Change::Added)
+            } else {
+                None
+            }
+        }
+        (None, None) => None,
+    };
+    Ok(change)
 }
 
 fn semantic_value(

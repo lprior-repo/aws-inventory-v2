@@ -461,3 +461,6 @@ impl<R: Resource> Resource for Indexed<'_, R> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod invariant_tests;

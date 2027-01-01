@@ -183,3 +183,6 @@ mod loopback_endpoint_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

@@ -275,3 +275,6 @@ mod tests {
         assert_eq!(account_slots(32, 2, 1, 0).ok(), Some(2));
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

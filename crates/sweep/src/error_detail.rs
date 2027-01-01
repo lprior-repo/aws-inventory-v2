@@ -265,3 +265,6 @@ mod tests {
         assert_eq!(detail(&forged), "scope-failure:v1:unknown");
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

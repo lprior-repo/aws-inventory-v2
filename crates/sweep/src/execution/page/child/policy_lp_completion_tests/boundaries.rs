@@ -128,10 +128,12 @@ async fn given_a_persisted_child_page_when_a_mixed_native_continuation_is_reject
             scenario,
             &catalog,
             plan(&catalog, service, child)?,
-            child_kind,
-            items,
-            field,
-            valid,
+            &ContinuationFixture {
+                child_kind,
+                items,
+                field,
+                valid,
+            },
         )
         .await?;
         assert_eq!(inner_scenario.stored(root_kind).await?.0.len(), 1);
@@ -139,15 +141,19 @@ async fn given_a_persisted_child_page_when_a_mixed_native_continuation_is_reject
     Ok(())
 }
 
-async fn reject_continuation<'a, 'catalog>(
-    scenario: Scenario<'a, 'catalog>,
+struct ContinuationFixture<'a> {
+    child_kind: &'a str,
+    items: &'a str,
+    field: &'a str,
+    valid: &'a str,
+}
+
+async fn persist_first_page<'a, 'catalog>(
+    scenario: &Scenario<'a, 'catalog>,
     catalog: &'a RuntimeCatalog<'catalog>,
     callable: &CallablePlan<'catalog>,
-    child_kind: &str,
-    items: &str,
-    field: &str,
-    valid: &str,
-) -> TestResult<Scenario<'a, 'catalog>> {
+    fixture: &ContinuationFixture<'_>,
+) -> TestResult<(&'static str, String)> {
     let lease = scenario.claim().await?;
     assert_eq!(
         lease.scope().operation().as_str(),
@@ -168,9 +174,33 @@ async fn reject_continuation<'a, 'catalog>(
             callable,
             lease,
             &request,
-            json!({(items):[row(field, valid)],(token_field):token}),
+            json!({(fixture.items):[row(fixture.field, fixture.valid)],(token_field):token}),
         )
         .await?;
+    Ok((token_field, token))
+}
+
+fn rejected_response(items: &str, field: &str, token_field: &str) -> TestResult<Json> {
+    let fresh = match field {
+        "botAliasId" => "ALIAS00002",
+        "botVersion" => "2",
+        "vpcId" => "vpc-22222222",
+        "GroupSecurityIdentifier" => "S-1-5-21-2",
+        _ => return Err("unexpected rejected identity fixture".into()),
+    };
+    let response =
+        json!({(items):[row(field, fresh),row(field, "")],(token_field):"must-not-commit"});
+    Ok(response)
+}
+
+async fn reject_continuation<'a, 'catalog>(
+    scenario: Scenario<'a, 'catalog>,
+    catalog: &'a RuntimeCatalog<'catalog>,
+    callable: &CallablePlan<'catalog>,
+    fixture: &ContinuationFixture<'_>,
+) -> TestResult<Scenario<'a, 'catalog>> {
+    let (token_field, token) = persist_first_page(&scenario, catalog, callable, fixture).await?;
+    let child_kind = fixture.child_kind;
     let resolved_scenario = scenario.reopen(catalog).await?;
     let resolved_lease = resolved_scenario.claim().await?;
     let checkpoint = resolved_lease
@@ -184,15 +214,7 @@ async fn reject_continuation<'a, 'catalog>(
     let (resolved_request, resolved_wire) =
         resolved_scenario.request(callable, &resolved_lease).await?;
     assert_boundary_cursor(&resolved_wire, token_field, &token)?;
-    let fresh = match field {
-        "botAliasId" => "ALIAS00002",
-        "botVersion" => "2",
-        "vpcId" => "vpc-22222222",
-        "GroupSecurityIdentifier" => "S-1-5-21-2",
-        _ => return Err("unexpected rejected identity fixture".into()),
-    };
-    let response =
-        json!({(items):[row(field, fresh),row(field, "")],(token_field):"must-not-commit"});
+    let response = rejected_response(fixture.items, fixture.field, token_field)?;
     let error = resolved_scenario
         .apply(
             catalog,
@@ -223,8 +245,8 @@ async fn reject_continuation<'a, 'catalog>(
         callable.operation_name()
     );
     assert_eq!(retry.token(), Some(checkpoint.as_slice()));
-    let (_, resolved_wire) = resolved_scenario_2.request(callable, &retry).await?;
-    assert_boundary_cursor(&resolved_wire, token_field, &token)?;
+    let (_, retry_wire) = resolved_scenario_2.request(callable, &retry).await?;
+    assert_boundary_cursor(&retry_wire, token_field, &token)?;
     Ok(resolved_scenario_2)
 }
 

@@ -777,6 +777,78 @@ fn a_rate_below_one_micro_dollar_keeps_the_savings_priced() -> Result<(), Report
     Ok(())
 }
 
+fn assert_invalid_vpn_signal(
+    consumer: &mut ReportConsumer,
+    policy: PolicyId,
+    resource: &ResourceKey,
+) -> Result<(), ReportError> {
+    let (mut observation, rate) = report_evidence(policy, resource);
+    let samples = &mut observation
+        .series
+        .as_mut()
+        .ok_or(ReportError::ScopeMismatch)?
+        .samples;
+    assert!(samples.get_mut(7).is_some());
+    if let Some(sample) = samples.get_mut(7) {
+        sample.tunnels_up = -1;
+    }
+    let adverse = ReportRequest::new(Request::new(observation, Some(rate)), resource.clone())?;
+    let rejected = apply_one(consumer, adverse);
+    assert_eq!(
+        rejected.decision,
+        Decision::Unknown(UnknownReason::InvalidSignal)
+    );
+    assert!(rejected.evidence.is_none());
+    assert_eq!(rejected.savings, Savings::NotAssessed);
+    assert_blank_savings(consumer, policy)
+}
+
+fn assert_protected_report(
+    consumer: &mut ReportConsumer,
+    policy: PolicyId,
+    resource: &ResourceKey,
+) -> Result<(), ReportError> {
+    let (mut observation, rate) = report_evidence(policy, resource);
+    observation.protection = Some(Protection::Protected);
+    let protected = ReportRequest::new(Request::new(observation, Some(rate)), resource.clone())?;
+    let next_publication = apply_one(consumer, protected);
+    assert_eq!(next_publication.policy, policy);
+    assert_eq!(next_publication.decision, Decision::Match);
+    assert!(next_publication.evidence.is_some());
+    assert_eq!(
+        next_publication.savings,
+        Savings::Blocked(BlockReason::Protected)
+    );
+    assert_eq!(
+        next_publication.remediation,
+        Remediation::Blocked(BlockReason::Protected)
+    );
+    assert_blank_savings(consumer, policy)
+}
+
+fn assert_locked_report(
+    consumer: &mut ReportConsumer,
+    policy: PolicyId,
+    resource: &ResourceKey,
+) -> Result<(), ReportError> {
+    let (mut next_observation, next_rate) = report_evidence(policy, resource);
+    next_observation.protection = Some(Protection::RetentionLocked);
+    let locked = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    )?;
+    let next_publication = apply_one(consumer, locked);
+    assert_eq!(
+        next_publication.savings,
+        Savings::Blocked(BlockReason::RetentionLocked)
+    );
+    assert_eq!(
+        next_publication.remediation,
+        Remediation::Blocked(BlockReason::RetentionLocked)
+    );
+    assert_blank_savings(consumer, policy)
+}
+
 #[test]
 fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
 -> Result<(), ReportError> {
@@ -812,44 +884,12 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         );
 
         if policy == PolicyId::VpnSustainedIdle {
-            let (mut observation, rate) = report_evidence(policy, &resource);
-            let samples = &mut observation.series.as_mut().unwrap().samples;
-            assert!(samples.get_mut(7).is_some());
-            if let Some(sample) = samples.get_mut(7) {
-                sample.tunnels_up = -1;
-            }
-            let adverse =
-                ReportRequest::new(Request::new(observation, Some(rate)), resource.clone())
-                    .unwrap();
-            let rejected = apply_one(&mut consumer, adverse);
-            assert_eq!(
-                rejected.decision,
-                Decision::Unknown(UnknownReason::InvalidSignal)
-            );
-            assert!(rejected.evidence.is_none());
-            assert_eq!(rejected.savings, Savings::NotAssessed);
-            assert_blank_savings(&consumer, policy)?;
+            assert_invalid_vpn_signal(&mut consumer, policy, &resource)?;
             assert_priced(apply_one(&mut consumer, valid.clone()), policy);
             assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         }
 
-        let (mut observation, rate) = report_evidence(policy, &resource);
-        observation.protection = Some(Protection::Protected);
-        let protected =
-            ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
-        let next_publication = apply_one(&mut consumer, protected);
-        assert_eq!(next_publication.policy, policy);
-        assert_eq!(next_publication.decision, Decision::Match);
-        assert!(next_publication.evidence.is_some());
-        assert_eq!(
-            next_publication.savings,
-            Savings::Blocked(BlockReason::Protected)
-        );
-        assert_eq!(
-            next_publication.remediation,
-            Remediation::Blocked(BlockReason::Protected)
-        );
-        assert_blank_savings(&consumer, policy)?;
+        assert_protected_report(&mut consumer, policy, &resource)?;
 
         let publication_copy = apply_one(&mut consumer, valid.clone());
         assert_priced(publication_copy, policy);
@@ -863,23 +903,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
             ids.first().map(|(_, item_id)| *item_id)
         );
 
-        let (mut next_observation, next_rate) = report_evidence(policy, &resource);
-        next_observation.protection = Some(Protection::RetentionLocked);
-        let locked = ReportRequest::new(
-            Request::new(next_observation, Some(next_rate)),
-            resource.clone(),
-        )
-        .unwrap();
-        let next_publication = apply_one(&mut consumer, locked);
-        assert_eq!(
-            next_publication.savings,
-            Savings::Blocked(BlockReason::RetentionLocked)
-        );
-        assert_eq!(
-            next_publication.remediation,
-            Remediation::Blocked(BlockReason::RetentionLocked)
-        );
-        assert_blank_savings(&consumer, policy)?;
+        assert_locked_report(&mut consumer, policy, &resource)?;
 
         let next_publication = apply_one(&mut consumer, valid);
         assert_priced(next_publication, policy);
@@ -952,6 +976,84 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<()
     Ok(())
 }
 
+fn assert_missing_interval_report(
+    consumer: &mut ReportConsumer,
+    policy: PolicyId,
+    resource: &ResourceKey,
+) -> Result<(), ReportError> {
+    let (mut observation, rate) = report_evidence(policy, resource);
+    observation.interval = None;
+    observation.quantity = None;
+    let missing = ReportRequest::new(Request::new(observation, Some(rate)), resource.clone())?;
+    let publication = apply_one(consumer, missing);
+    assert_eq!(publication.policy, policy);
+    assert_eq!(
+        publication.decision,
+        Decision::Unknown(UnknownReason::MissingInterval)
+    );
+    assert!(publication.evidence.is_none());
+    assert_eq!(publication.savings, Savings::NotAssessed);
+    assert_eq!(publication.remediation, Remediation::NotAssessed);
+    assert_blank_savings(consumer, policy)
+}
+
+fn assert_missing_scope_report(
+    consumer: &mut ReportConsumer,
+    policy: PolicyId,
+    resource: &ResourceKey,
+) -> Result<(), ReportError> {
+    let (mut next_observation, next_rate) = report_evidence(policy, resource);
+    next_observation.dependency_scope = None;
+    next_observation.quantity = None;
+    let missing_scope = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    )?;
+    let next_publication = apply_one(consumer, missing_scope);
+    assert_eq!(
+        next_publication.decision,
+        Decision::Unknown(UnknownReason::MissingDependencyScope)
+    );
+    assert_eq!(next_publication.savings, Savings::NotAssessed);
+    assert_blank_savings(consumer, policy)
+}
+
+fn assert_active_report(
+    consumer: &mut ReportConsumer,
+    policy: PolicyId,
+    resource: &ResourceKey,
+) -> Result<(), ReportError> {
+    let (mut next_observation, next_rate) = report_evidence(policy, resource);
+    match policy {
+        PolicyId::EmptyTransitGateway => next_observation.attachments = Some(1),
+        PolicyId::VpnSustainedIdle => {
+            let samples = &mut next_observation
+                .series
+                .as_mut()
+                .ok_or(ReportError::ScopeMismatch)?
+                .samples;
+            let last = VPN_SERIES_DAYS
+                .checked_sub(1)
+                .ok_or(ReportError::ScopeMismatch)?;
+            assert!(samples.get_mut(last).is_some());
+            if let Some(sample) = samples.get_mut(last) {
+                sample.tunnels_up = 1;
+            }
+        }
+    }
+    let active = ReportRequest::new(
+        Request::new(next_observation, Some(next_rate)),
+        resource.clone(),
+    )?;
+    let next_publication = apply_one(consumer, active);
+    assert_eq!(next_publication.policy, policy);
+    assert_eq!(next_publication.decision, Decision::NoMatch);
+    assert!(next_publication.evidence.is_none());
+    assert_eq!(next_publication.savings, Savings::NoMatch);
+    assert_eq!(next_publication.remediation, Remediation::NoMatch);
+    assert_blank_savings(consumer, policy)
+}
+
 #[test]
 fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result<(), ReportError> {
     for (policy, id) in [
@@ -968,21 +1070,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
             .first()
             .map(|(_, next_id)| *next_id);
 
-        let (mut observation, rate) = report_evidence(policy, &resource);
-        observation.interval = None;
-        observation.quantity = None;
-        let missing =
-            ReportRequest::new(Request::new(observation, Some(rate)), resource.clone()).unwrap();
-        let publication = apply_one(&mut consumer, missing);
-        assert_eq!(publication.policy, policy);
-        assert_eq!(
-            publication.decision,
-            Decision::Unknown(UnknownReason::MissingInterval)
-        );
-        assert!(publication.evidence.is_none());
-        assert_eq!(publication.savings, Savings::NotAssessed);
-        assert_eq!(publication.remediation, Remediation::NotAssessed);
-        assert_blank_savings(&consumer, policy)?;
+        assert_missing_interval_report(&mut consumer, policy, &resource)?;
 
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
@@ -995,21 +1083,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
             stable_id
         );
 
-        let (mut next_observation, next_rate) = report_evidence(policy, &resource);
-        next_observation.dependency_scope = None;
-        next_observation.quantity = None;
-        let missing_scope = ReportRequest::new(
-            Request::new(next_observation, Some(next_rate)),
-            resource.clone(),
-        )
-        .unwrap();
-        let next_publication = apply_one(&mut consumer, missing_scope);
-        assert_eq!(
-            next_publication.decision,
-            Decision::Unknown(UnknownReason::MissingDependencyScope)
-        );
-        assert_eq!(next_publication.savings, Savings::NotAssessed);
-        assert_blank_savings(&consumer, policy)?;
+        assert_missing_scope_report(&mut consumer, policy, &resource)?;
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
@@ -1021,29 +1095,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
             stable_id
         );
 
-        let (mut next_observation, next_rate) = report_evidence(policy, &resource);
-        match policy {
-            PolicyId::EmptyTransitGateway => next_observation.attachments = Some(1),
-            PolicyId::VpnSustainedIdle => {
-                let samples = &mut next_observation.series.as_mut().unwrap().samples;
-                assert!(samples.get_mut(VPN_SERIES_DAYS - 1).is_some());
-                if let Some(sample) = samples.get_mut(VPN_SERIES_DAYS - 1) {
-                    sample.tunnels_up = 1;
-                }
-            }
-        }
-        let active = ReportRequest::new(
-            Request::new(next_observation, Some(next_rate)),
-            resource.clone(),
-        )
-        .unwrap();
-        let next_publication = apply_one(&mut consumer, active);
-        assert_eq!(next_publication.policy, policy);
-        assert_eq!(next_publication.decision, Decision::NoMatch);
-        assert!(next_publication.evidence.is_none());
-        assert_eq!(next_publication.savings, Savings::NoMatch);
-        assert_eq!(next_publication.remediation, Remediation::NoMatch);
-        assert_blank_savings(&consumer, policy)?;
+        assert_active_report(&mut consumer, policy, &resource)?;
 
         assert_priced(apply_one(&mut consumer, valid), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
@@ -1219,28 +1271,29 @@ fn report_finding_projects_through_scoped_public_view_binding() {
     let links = [(&resource, source)];
     let findings_ref = [finding];
 
+    let network_section = |resource_coverage, source_links| SectionInput {
+        id: "network",
+        status: SectionStatus::Complete,
+        findings: &findings_ref,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links,
+        scope_explanations: &[],
+        observed_at_ms: 0,
+    };
     let mut builder = ViewBuilder::new();
     builder
         .add_section_with_finding_resources(
-            SectionInput {
-                id: "network",
-                status: SectionStatus::Complete,
-                findings: &findings_ref,
-                eligible_resources: ResourceDenominator::Known {
-                    eligible: 1,
-                    observed: 1,
-                },
-                default_resources: ResourceDenominator::Known {
-                    eligible: 0,
-                    observed: 0,
-                },
-                resource_coverage: &coverage,
-                expected_scopes: ScopeDenominator::Known { expected: 0 },
-                scope_outcomes: &[],
-                source_links: &links,
-                scope_explanations: &[],
-                observed_at_ms: 0,
-            },
+            network_section(&coverage, &links),
             &[FindingResourceBinding::new(finding, &resource)],
         )
         .unwrap();
@@ -1258,74 +1311,52 @@ fn report_finding_projects_through_scoped_public_view_binding() {
     let mut wrong_builder = ViewBuilder::new();
     assert!(matches!(
         wrong_builder.add_section_with_finding_resources(
-            SectionInput {
-                id: "network",
-                status: SectionStatus::Complete,
-                findings: &findings_ref,
-                eligible_resources: ResourceDenominator::Known {
-                    eligible: 1,
-                    observed: 1,
-                },
-                default_resources: ResourceDenominator::Known {
-                    eligible: 0,
-                    observed: 0,
-                },
-                resource_coverage: &wrong_coverage,
-                expected_scopes: ScopeDenominator::Known { expected: 0 },
-                scope_outcomes: &[],
-                source_links: &wrong_links,
-                scope_explanations: &[],
-                observed_at_ms: 0,
-            },
+            network_section(&wrong_coverage, &wrong_links),
             &[FindingResourceBinding::new(finding, &peer)],
         ),
         Ok(())
     ));
 }
 
-#[test]
-fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), ReportError> {
-    let resource = resource_for(PolicyId::EmptyTransitGateway, "tgw-scope");
-    let mut consumer = ReportConsumer::new();
-    let valid = report_request(PolicyId::EmptyTransitGateway, resource.clone());
-    let scope = valid.request.observation.dependency_scope.unwrap();
-    assert_eq!(scope.account, 123_456_789_012);
-    assert_eq!(valid.request.observation.subject_scope, Some(scope));
-    assert_eq!(valid.request.observation.quantity.unwrap().scope, scope);
-    assert_eq!(valid.request.rate.unwrap().scope(), scope);
-    consumer.apply(&[valid]).unwrap();
-    let baseline = consumer.savings_csv(&priced_policy())?;
-
-    let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    observation.subject = Some(subject_for(&resource).wrapping_add(1));
-    let wrong_subject = ReportRequest::new(Request::new(observation, Some(rate)), resource.clone());
-
+fn wrong_observation_request(resource: &ResourceKey) -> Result<ReportRequest, ReportError> {
     let (mut next_observation, next_rate) =
-        report_evidence(PolicyId::EmptyTransitGateway, &resource);
+        report_evidence(PolicyId::EmptyTransitGateway, resource);
     next_observation.subject_scope = Some(SCOPE);
     next_observation.dependency_scope = Some(SCOPE);
-    let wrong_observation = ReportRequest::new(
+    ReportRequest::new(
         Request::new(next_observation, Some(next_rate)),
         resource.clone(),
-    );
+    )
+}
 
+fn wrong_quantity_request(resource: &ResourceKey) -> Result<ReportRequest, ReportError> {
     let (mut next_observation, next_rate) =
-        report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    next_observation.quantity.as_mut().unwrap().scope = SCOPE;
-    let wrong_quantity = ReportRequest::new(
+        report_evidence(PolicyId::EmptyTransitGateway, resource);
+    assert!(next_observation.quantity.is_some());
+    if let Some(quantity) = next_observation.quantity.as_mut() {
+        quantity.scope = SCOPE;
+    }
+    ReportRequest::new(
         Request::new(next_observation, Some(next_rate)),
         resource.clone(),
-    );
+    )
+}
 
+fn wrong_partition_scope_request(resource: &ResourceKey) -> Result<ReportRequest, ReportError> {
     let (mut next_observation, next_rate) =
-        report_evidence(PolicyId::EmptyTransitGateway, &resource);
-    next_observation.quantity.as_mut().unwrap().partition.scope = SCOPE;
-    let wrong_partition_scope = ReportRequest::new(
+        report_evidence(PolicyId::EmptyTransitGateway, resource);
+    assert!(next_observation.quantity.is_some());
+    if let Some(quantity) = next_observation.quantity.as_mut() {
+        quantity.partition.scope = SCOPE;
+    }
+    ReportRequest::new(
         Request::new(next_observation, Some(next_rate)),
         resource.clone(),
-    );
+    )
+}
 
-    let (next_observation, next_rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
+fn wrong_rate_request(resource: &ResourceKey) -> Result<ReportRequest, ReportError> {
+    let (next_observation, next_rate) = report_evidence(PolicyId::EmptyTransitGateway, resource);
     let foreign_rate = ProvenRate::new(
         next_rate.amount_scaled(),
         next_rate.currency(),
@@ -1337,17 +1368,54 @@ fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), Report
         next_rate.provenance(),
         SCOPE,
     );
-    let wrong_rate = ReportRequest::new(
+    ReportRequest::new(
         Request::new(next_observation, Some(foreign_rate)),
         resource.clone(),
+    )
+}
+
+#[test]
+fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), ReportError> {
+    let resource = resource_for(PolicyId::EmptyTransitGateway, "tgw-scope");
+    let mut consumer = ReportConsumer::new();
+    let valid = report_request(PolicyId::EmptyTransitGateway, resource.clone());
+    let scope = valid
+        .request
+        .observation
+        .dependency_scope
+        .ok_or(ReportError::ScopeMismatch)?;
+    assert_eq!(scope.account, 123_456_789_012);
+    assert_eq!(valid.request.observation.subject_scope, Some(scope));
+    assert_eq!(
+        valid
+            .request
+            .observation
+            .quantity
+            .ok_or(ReportError::ScopeMismatch)?
+            .scope,
+        scope
     );
+    assert_eq!(
+        valid
+            .request
+            .rate
+            .ok_or(ReportError::ScopeMismatch)?
+            .scope(),
+        scope
+    );
+    consumer.apply(&[valid])?;
+    let baseline = consumer.savings_csv(&priced_policy())?;
+
+    let (mut observation, rate) = report_evidence(PolicyId::EmptyTransitGateway, &resource);
+    observation.subject = Some(subject_for(&resource).wrapping_add(1));
+    let wrong_subject = ReportRequest::new(Request::new(observation, Some(rate)), resource.clone());
 
     for attempt in [
         wrong_subject,
-        wrong_observation,
-        wrong_quantity,
-        wrong_partition_scope,
-        wrong_rate,
+        wrong_observation_request(&resource),
+        wrong_quantity_request(&resource),
+        wrong_partition_scope_request(&resource),
+        wrong_rate_request(&resource),
     ] {
         assert!(matches!(attempt, Err(ReportError::ScopeMismatch)));
         assert_eq!(consumer.savings_csv(&priced_policy())?, baseline);
@@ -1359,8 +1427,7 @@ fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), Report
     let missing_scope = ReportRequest::new(
         Request::new(next_observation, Some(next_rate)),
         resource.clone(),
-    )
-    .unwrap();
+    )?;
     let publication = apply_one(&mut consumer, missing_scope);
     assert_eq!(
         publication.decision,
@@ -1368,9 +1435,7 @@ fn report_withholds_resource_scope_and_subject_mismatches() -> Result<(), Report
     );
     assert_eq!(publication.savings, Savings::NotAssessed);
     assert_blank_savings(&consumer, PolicyId::EmptyTransitGateway)?;
-    consumer
-        .apply(&[report_request(PolicyId::EmptyTransitGateway, resource)])
-        .unwrap();
+    consumer.apply(&[report_request(PolicyId::EmptyTransitGateway, resource)])?;
     assert_eq!(consumer.savings_csv(&priced_policy())?, baseline);
     Ok(())
 }

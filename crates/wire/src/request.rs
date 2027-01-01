@@ -334,3 +334,6 @@ fn path(base: &str, bucket: Option<&str>, target: String) -> Result<String, Enco
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod invariant_tests;

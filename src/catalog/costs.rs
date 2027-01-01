@@ -258,11 +258,8 @@ struct TraceFields<'a> {
     ok: Option<&'a str>,
 }
 
-fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -> Result<()> {
-    let Some((_, fields)) = line.split_once("inventory_timing: ") else {
-        return Ok(());
-    };
-    let inner_fields = fields
+fn parse_trace_fields(fields: &str) -> TraceFields<'_> {
+    fields
         .split_ascii_whitespace()
         .filter_map(|part| part.split_once('='))
         .fold(TraceFields::default(), |mut item_fields, (name, value)| {
@@ -287,7 +284,14 @@ fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -
                 _ => {}
             }
             item_fields
-        });
+        })
+}
+
+fn observe(catalog: &RuntimeCatalog<'_>, metrics: &mut [Measured], line: &str) -> Result<()> {
+    let Some((_, fields)) = line.split_once("inventory_timing: ") else {
+        return Ok(());
+    };
+    let inner_fields = parse_trace_fields(fields);
     let Some(kind @ ("attempt" | "derived_empty" | "listed_batch" | "page_commit")) =
         inner_fields.kind
     else {

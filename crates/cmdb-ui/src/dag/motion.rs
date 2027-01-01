@@ -466,3 +466,6 @@ mod tests {
         assert!(!camera.is_active());
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

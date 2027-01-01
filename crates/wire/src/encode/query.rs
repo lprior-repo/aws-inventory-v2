@@ -273,3 +273,6 @@ impl<'a> Writer<'a, '_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

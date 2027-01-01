@@ -391,6 +391,18 @@ impl fmt::Debug for SdkConnector {
     }
 }
 
+fn required_origin<'a>(
+    uri: &Uri,
+    storage: &'a mut [u8],
+) -> Result<std::borrow::Cow<'a, str>, ConnectorError> {
+    request_origin(uri, storage).ok_or_else(|| {
+        ConnectorError::other(
+            Box::new(io::Error::other("request URI has no origin")),
+            None,
+        )
+    })
+}
+
 impl HttpConnector for SdkConnector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
         let factory = Arc::clone(&self.factory);
@@ -404,18 +416,8 @@ impl HttpConnector for SdkConnector {
             let mut inner_request = request
                 .try_into_http1x()
                 .map_err(|error| ConnectorError::other(Box::new(error), None))?;
-            let uri = inner_request.uri();
-            let missing_origin = || {
-                ConnectorError::other(
-                    Box::new(io::Error::other("request URI has no origin")),
-                    None,
-                )
-            };
-            if uri.scheme().is_none() || uri.authority().is_none() {
-                return Err(missing_origin());
-            }
             let mut storage = [0; 320];
-            let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
+            let host = required_origin(inner_request.uri(), &mut storage)?;
             let (client, activity) = if shared {
                 (
                     std::borrow::Cow::Borrowed(factory.shared.get_or_init(|| factory.build(None))),

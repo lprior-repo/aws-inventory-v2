@@ -360,3 +360,6 @@ mod page_charge_tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

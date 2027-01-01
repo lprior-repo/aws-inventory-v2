@@ -193,6 +193,36 @@ async fn failed_root_persistence_rolls_back_manifest_and_lineage_sequence() -> T
     Ok(())
 }
 
+async fn assert_selected_preserves_authority(
+    store: &PgStore,
+    account: &AccountId,
+    selected: &SweepPlan,
+    full_sweep: &SweepId,
+) -> TestResult {
+    let selected_sweep = SweepId::new("history-selected-complete".to_owned())?;
+    store
+        .create_sweep_manifest_with_plan(&selected_sweep, account, selected)
+        .await?;
+    let selected_root = selected
+        .encoded_scopes()
+        .first()
+        .ok_or("missing selected root")?;
+    let mut resolved_tx = store.pool.begin().await?;
+    add_terminal_root(
+        &mut resolved_tx,
+        &selected_sweep,
+        selected_root,
+        Some("complete"),
+    )
+    .await?;
+    record_terminal(&mut resolved_tx, &selected_sweep, 3).await?;
+    resolved_tx.commit().await?;
+    assert_eq!(terminal_status(store, &selected_sweep).await?, "selected");
+    assert!(!grants_authority(store, &selected_sweep).await?);
+    assert!(grants_authority(store, full_sweep).await?);
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL and generated catalog"]
 async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> TestResult {
@@ -216,27 +246,7 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     assert_eq!(terminal_status(&store, &full_sweep).await?, "authoritative");
     assert!(grants_authority(&store, &full_sweep).await?);
 
-    let selected_sweep = SweepId::new("history-selected-complete".to_owned())?;
-    store
-        .create_sweep_manifest_with_plan(&selected_sweep, &account, &selected)
-        .await?;
-    let selected_root = selected
-        .encoded_scopes()
-        .first()
-        .ok_or("missing selected root")?;
-    let mut resolved_tx = store.pool.begin().await?;
-    add_terminal_root(
-        &mut resolved_tx,
-        &selected_sweep,
-        selected_root,
-        Some("complete"),
-    )
-    .await?;
-    record_terminal(&mut resolved_tx, &selected_sweep, 3).await?;
-    resolved_tx.commit().await?;
-    assert_eq!(terminal_status(&store, &selected_sweep).await?, "selected");
-    assert!(!grants_authority(&store, &selected_sweep).await?);
-    assert!(grants_authority(&store, &full_sweep).await?);
+    assert_selected_preserves_authority(&store, &account, &selected, &full_sweep).await?;
 
     let full_after_selected = SweepId::new("history-full-after-selected".to_owned())?;
     store
@@ -277,29 +287,15 @@ async fn complete_and_selected_sweeps_have_distinct_terminal_authority() -> Test
     Ok(())
 }
 
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL and generated catalog"]
-async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> TestResult {
-    let (database, store) = store().await?;
-    let account = AccountId::parse("123456789012")?;
-    let plan = full_plan(&account, *store.registry().digest())?;
-    let missing = SweepId::new("history-missing-outcome".to_owned())?;
-    store
-        .create_sweep_manifest_with_plan(&missing, &account, &plan)
-        .await?;
-    let root = plan
-        .encoded_scopes()
-        .first()
-        .ok_or("missing planned root")?;
-    let mut tx = store.pool.begin().await?;
-    add_terminal_root(&mut tx, &missing, root, None).await?;
-    record_terminal(&mut tx, &missing, 4).await?;
-    tx.commit().await?;
-    assert_eq!(terminal_status(&store, &missing).await?, "failed");
-
+async fn assert_missing_child_outcome_fails_root(
+    store: &PgStore,
+    account: &AccountId,
+    plan: &SweepPlan,
+    root: &[u8],
+) -> TestResult {
     let child_with_null_outcome = SweepId::new("history-child-null-outcome".to_owned())?;
     store
-        .create_sweep_manifest_with_plan(&child_with_null_outcome, &account, &plan)
+        .create_sweep_manifest_with_plan(&child_with_null_outcome, account, plan)
         .await?;
     let mut resolved_tx = store.pool.begin().await?;
     add_terminal_root(
@@ -340,9 +336,33 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
     .await?;
     assert_eq!(root_outcome.as_deref(), Some("failed"));
     assert_eq!(
-        terminal_status(&store, &child_with_null_outcome).await?,
+        terminal_status(store, &child_with_null_outcome).await?,
         "failed"
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and generated catalog"]
+async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> TestResult {
+    let (database, store) = store().await?;
+    let account = AccountId::parse("123456789012")?;
+    let plan = full_plan(&account, *store.registry().digest())?;
+    let missing = SweepId::new("history-missing-outcome".to_owned())?;
+    store
+        .create_sweep_manifest_with_plan(&missing, &account, &plan)
+        .await?;
+    let root = plan
+        .encoded_scopes()
+        .first()
+        .ok_or("missing planned root")?;
+    let mut tx = store.pool.begin().await?;
+    add_terminal_root(&mut tx, &missing, root, None).await?;
+    record_terminal(&mut tx, &missing, 4).await?;
+    tx.commit().await?;
+    assert_eq!(terminal_status(&store, &missing).await?, "failed");
+
+    assert_missing_child_outcome_fails_root(&store, &account, &plan, root).await?;
 
     let substituted = SweepId::new("history-substituted-root".to_owned())?;
     store

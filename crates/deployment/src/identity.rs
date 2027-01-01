@@ -115,3 +115,6 @@ pub(super) fn consistent(
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod invariant_tests;

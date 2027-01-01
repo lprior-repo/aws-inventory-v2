@@ -74,6 +74,38 @@ fn bound_context_reference() -> Result<Reference<'static>, CodecError> {
     )?])
 }
 
+fn assert_substitute_grants_rejected(
+    entries: &[EndpointEvidence<'_>],
+    grant: &ReferenceGrants<'_>,
+    bytes: &[u8],
+    check_original: impl Fn() -> TestResult,
+) -> TestResult {
+    for (kind_mask, ids) in [
+        (1, [None].as_slice()),
+        (2, grant.expected),
+        (4, grant.expected),
+    ] {
+        let substitute = [ReferenceGrants {
+            key: grant.key,
+            kind_mask,
+            expected: ids,
+        }];
+        let (changed_directory, changed_file) = committed_snapshot(entries, &substitute, 1, bytes)?;
+        assert_eq!(
+            SnapshotPins::new(&changed_directory)?.reload(
+                &changed_directory,
+                &changed_file,
+                entries,
+            ),
+            Err(CodecError::Resolution),
+            "unexpected verification for mask {kind_mask:b} and grants {ids:?}",
+        );
+        check_original()?;
+    }
+
+    Ok(())
+}
+
 #[test]
 fn exact_target_grant_survives_snapshot_reload_with_competing_match() -> TestResult {
     let observations = observations()?;
@@ -102,29 +134,11 @@ fn exact_target_grant_survives_snapshot_reload_with_competing_match() -> TestRes
     assert!(outcome.target().components().is_empty());
     assert_edges(&verified, from, &[to]);
 
-    for (kind_mask, ids) in [
-        (1, [None].as_slice()),
-        (2, expected.as_slice()),
-        (4, expected.as_slice()),
-    ] {
-        let substitute = [ReferenceGrants {
-            key,
-            kind_mask,
-            expected: ids,
-        }];
-        let (changed_directory, changed_file) =
-            committed_snapshot(&entries, &substitute, 1, &bytes)?;
-        assert_eq!(
-            SnapshotPins::new(&changed_directory)?.reload(
-                &changed_directory,
-                &changed_file,
-                &entries,
-            ),
-            Err(CodecError::Resolution),
-            "unexpected verification for mask {kind_mask:b} and grants {ids:?}",
-        );
+    let [original_grant] = &grants;
+    assert_substitute_grants_rejected(&entries, original_grant, &bytes, || {
         assert_edges(&pins.reload(&directory, &file, &entries)?, from, &[to]);
-    }
+        Ok(())
+    })?;
 
     let different_selector = reference()?.with_components(vec![ReferenceTerm::new(
         RelationTargetMode::CanonicalId,
@@ -155,6 +169,20 @@ fn exact_target_grant_survives_snapshot_reload_with_competing_match() -> TestRes
         assert_edges(&pins.reload(&directory, &file, &entries)?, from, &[to]);
     }
     Ok(())
+}
+
+fn assert_changed_projection(resolved_changed: &ReferenceSection<'_>, to: &Endpoint<'_>) {
+    let mut projected = resolved_changed.edges_for_evidence("other-key");
+    assert_eq!(projected.next().map(|edge| edge.to()), Some(*to));
+    assert!(projected.next().is_none());
+    for current_key in KEYS {
+        assert!(
+            resolved_changed
+                .edges_for_evidence(current_key)
+                .next()
+                .is_none()
+        );
+    }
 }
 
 #[test]
@@ -219,17 +247,7 @@ fn snapshot_pins_bind_grants_and_edges_independently() -> TestResult {
         &resolved_changed_file,
         &entries,
     )?;
-    let mut projected = resolved_changed.edges_for_evidence("other-key");
-    assert_eq!(projected.next().map(|edge| edge.to()), Some(to));
-    assert!(projected.next().is_none());
-    for current_key in KEYS {
-        assert!(
-            resolved_changed
-                .edges_for_evidence(current_key)
-                .next()
-                .is_none()
-        );
-    }
+    assert_changed_projection(&resolved_changed, &to);
     assert_eq!(
         pins.reload(&resolved_substitute, &resolved_changed_file, &entries),
         Err(CodecError::Resolution),
@@ -289,6 +307,31 @@ fn an_exact_edge_does_not_hide_the_wildcard_census() -> TestResult {
     Ok(())
 }
 
+fn assert_duplicate_target_rejected(
+    entries: &[EndpointEvidence<'_>],
+    grants: &[ReferenceGrants<'_>],
+    from: &Endpoint<'_>,
+    first: &Endpoint<'_>,
+) -> TestResult {
+    let duplicate = ReferenceSection::new(vec![
+        claim(*from, RELATION, SOURCE, reference()?, *first)?,
+        claim(*from, RELATION, SOURCE, reference()?, *first)?,
+    ])?
+    .encode_to_vec()?;
+    let (duplicate_directory, duplicate_file) = committed_snapshot(entries, grants, 2, &duplicate)?;
+    assert_eq!(
+        SnapshotPins::new(&duplicate_directory)?.reload(
+            &duplicate_directory,
+            &duplicate_file,
+            entries,
+        ),
+        Err(CodecError::Resolution),
+        "duplicating one granted target must not satisfy both exact grants",
+    );
+
+    Ok(())
+}
+
 #[test]
 fn exact_grants_cannot_drop_one_of_two_resolved_edges() -> TestResult {
     let observations = observations()?;
@@ -322,22 +365,7 @@ fn exact_grants_cannot_drop_one_of_two_resolved_edges() -> TestResult {
         Err(CodecError::Resolution),
     );
 
-    let duplicate = ReferenceSection::new(vec![
-        claim(from, RELATION, SOURCE, reference()?, first)?,
-        claim(from, RELATION, SOURCE, reference()?, first)?,
-    ])?
-    .encode_to_vec()?;
-    let (duplicate_directory, duplicate_file) =
-        committed_snapshot(&entries, &grants, 2, &duplicate)?;
-    assert_eq!(
-        SnapshotPins::new(&duplicate_directory)?.reload(
-            &duplicate_directory,
-            &duplicate_file,
-            &entries,
-        ),
-        Err(CodecError::Resolution),
-        "duplicating one granted target must not satisfy both exact grants",
-    );
+    assert_duplicate_target_rejected(&entries, &grants, &from, &first)?;
 
     let reordered = ReferenceSection::new(vec![
         claim(from, RELATION, SOURCE, reference()?, second)?,
@@ -1156,6 +1184,39 @@ fn exact_grant_batch_may_omit_an_unrelated_key() -> TestResult {
     Ok(())
 }
 
+fn assert_unverified_ambiguity(
+    entries: &[EndpointEvidence<'_>],
+    from: &Endpoint<'_>,
+    candidates: &[Endpoint<'_>; 2],
+) -> TestResult {
+    let ambiguous =
+        ReferenceOutcome::ambiguous(*from, RELATION, SOURCE, reference()?, candidates, KEYS)?;
+    let resolved_bytes = ReferenceSection::new(vec![ambiguous])?.encode_to_vec()?;
+    let (resolved_directory, resolved_file) = committed_snapshot(entries, &[], 1, &resolved_bytes)?;
+    let unverified = SnapshotPins::new(&resolved_directory)?.reload(
+        &resolved_directory,
+        &resolved_file,
+        entries,
+    )?;
+    let [outcome] = unverified.entries() else {
+        return Err("expected one ambiguous claim".into());
+    };
+    assert_eq!(outcome.resolution(), ResolutionStatus::UnverifiedClaim);
+    assert_eq!(outcome.from(), *from);
+    assert_eq!(outcome.target().value(), "i-field-value");
+    assert!(matches!(
+        outcome.claimed_resolution(),
+        Resolution::Ambiguous(actual) if actual.as_ref() == candidates.as_slice()
+    ));
+    assert_eq!(outcome.evidence_keys(), KEYS);
+    assert!(!outcome.evidence_traceable());
+    for key in KEYS {
+        assert!(unverified.edges_for_evidence(key).next().is_none());
+    }
+
+    Ok(())
+}
+
 #[test]
 fn missing_grants_do_not_verify_native_claims_but_legacy_remains_readable() -> TestResult {
     let observations = observations()?;
@@ -1186,32 +1247,7 @@ fn missing_grants_do_not_verify_native_claims_but_legacy_remains_readable() -> T
         &[to],
     );
 
-    let candidates = [competitor, to];
-    let ambiguous =
-        ReferenceOutcome::ambiguous(from, RELATION, SOURCE, reference()?, &candidates, KEYS)?;
-    let resolved_bytes = ReferenceSection::new(vec![ambiguous])?.encode_to_vec()?;
-    let (resolved_directory, resolved_file) =
-        committed_snapshot(&entries, &[], 1, &resolved_bytes)?;
-    let unverified = SnapshotPins::new(&resolved_directory)?.reload(
-        &resolved_directory,
-        &resolved_file,
-        &entries,
-    )?;
-    let [outcome] = unverified.entries() else {
-        return Err("expected one ambiguous claim".into());
-    };
-    assert_eq!(outcome.resolution(), ResolutionStatus::UnverifiedClaim);
-    assert_eq!(outcome.from(), from);
-    assert_eq!(outcome.target().value(), "i-field-value");
-    assert!(matches!(
-        outcome.claimed_resolution(),
-        Resolution::Ambiguous(actual) if actual.as_ref() == candidates.as_slice()
-    ));
-    assert_eq!(outcome.evidence_keys(), KEYS);
-    assert!(!outcome.evidence_traceable());
-    for key in KEYS {
-        assert!(unverified.edges_for_evidence(key).next().is_none());
-    }
+    assert_unverified_ambiguity(&entries, &from, &[competitor, to])?;
 
     let unresolved = ReferenceOutcome::unresolved(from, RELATION, SOURCE, reference()?, KEYS)?;
     let resolved_bytes = ReferenceSection::new(vec![unresolved])?.encode_to_vec()?;

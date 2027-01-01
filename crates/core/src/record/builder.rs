@@ -357,3 +357,6 @@ fn split_last_run(entries: &mut [Entry]) -> Result<(&mut [Entry], &mut [Entry]),
         .split_at_mut_checked(start)
         .ok_or(BuildError::State("invalid key boundary"))
 }
+
+#[cfg(test)]
+mod invariant_tests;

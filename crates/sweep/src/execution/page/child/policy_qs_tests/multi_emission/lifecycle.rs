@@ -13,7 +13,7 @@ async fn complete<'a, 'c>(
         .await?
         .ok_or("DNSSEC child absent")?;
     assert_eq!(lease.scope().operation().as_str(), "GetDNSSEC");
-    let parts = prepare(&scenario, catalog, &lease, status, keys).await?;
+    let parts = Box::pin(prepare(&scenario, catalog, &lease, status, keys)).await?;
     assert!(parts.next.is_none());
     let observed = parts
         .observations
@@ -69,6 +69,40 @@ async fn repeat<'a, 'c>(
         .map(|(item_scenario, _)| item_scenario)
 }
 
+async fn retire_missing_signing_key<'a, 'c>(
+    mut scenario: Scenario<'a, 'c>,
+    catalog: &RuntimeCatalog<'_>,
+    signing_key: &ResourceKey,
+) -> TestResult<Scenario<'a, 'c>> {
+    scenario = repeat(
+        scenario,
+        catalog,
+        "multi-kind-key-miss-one",
+        STATUS,
+        "<KeySigningKeys/>",
+    )
+    .await?;
+    assert!(
+        crate::test_store::projection_resource(&scenario.store, signing_key)
+            .await?
+            .is_some()
+    );
+    scenario = repeat(
+        scenario,
+        catalog,
+        "multi-kind-key-miss-two",
+        STATUS,
+        "<KeySigningKeys/>",
+    )
+    .await?;
+    assert!(
+        crate::test_store::projection_resource(&scenario.store, signing_key)
+            .await?
+            .is_none()
+    );
+    Ok(scenario)
+}
+
 #[tokio::test]
 async fn given_two_kinds_from_one_response_when_only_keys_disappear_then_completed_sources_retire_only_the_missing_kind_after_reopen()
 -> TestResult {
@@ -88,32 +122,8 @@ async fn given_two_kinds_from_one_response_when_only_keys_disappear_then_complet
         .await?
         .ok_or("status projection absent")?
         .content_hash;
-    resolved_scenario = repeat(
-        resolved_scenario,
-        &catalog,
-        "multi-kind-key-miss-one",
-        STATUS,
-        "<KeySigningKeys/>",
-    )
-    .await?;
-    assert!(
-        crate::test_store::projection_resource(&resolved_scenario.store, signing_key)
-            .await?
-            .is_some()
-    );
-    resolved_scenario = repeat(
-        resolved_scenario,
-        &catalog,
-        "multi-kind-key-miss-two",
-        STATUS,
-        "<KeySigningKeys/>",
-    )
-    .await?;
-    assert!(
-        crate::test_store::projection_resource(&resolved_scenario.store, signing_key)
-            .await?
-            .is_none()
-    );
+    resolved_scenario =
+        retire_missing_signing_key(resolved_scenario, &catalog, signing_key).await?;
     assert_eq!(
         crate::test_store::projection_resource(&resolved_scenario.store, status_key)
             .await?

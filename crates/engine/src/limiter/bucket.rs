@@ -370,3 +370,6 @@ mod quota_core {
         }
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

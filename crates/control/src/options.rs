@@ -82,3 +82,6 @@ impl Options {
         Duration::from_millis(u64::from(self.0.queue_poll_ms))
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;

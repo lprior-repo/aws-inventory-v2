@@ -23,23 +23,18 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
         let mut has_out_of_range_field = false;
         for entry in map.field_positions()? {
             let (key, position) = entry?;
-            match key {
-                KeyRef::Field(id) => {
-                    let Some(index) = id.value().checked_sub(1).and_then(|index| {
-                        usize::try_from(index)
-                            .ok()
-                            .filter(|item_index| *item_index < N)
-                    }) else {
-                        has_out_of_range_field = true;
-                        continue;
-                    };
-                    *positions
-                        .get_mut(index)
-                        .ok_or(RuntimeCatalogError::Bounds)? =
-                        u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
-                }
-                KeyRef::Name(_) => has_other_key = true,
-            }
+            let KeyRef::Field(id) = key else {
+                has_other_key = true;
+                continue;
+            };
+            let Some(index) = Self::field_index(id.value()) else {
+                has_out_of_range_field = true;
+                continue;
+            };
+            *positions
+                .get_mut(index)
+                .ok_or(RuntimeCatalogError::Bounds)? =
+                u32::try_from(position).map_err(|_| RuntimeCatalogError::Bounds)?;
         }
         Ok(Self {
             map,
@@ -53,12 +48,14 @@ impl<'a, const N: usize> IndexedFields<'a, N> {
         self.map
     }
 
+    fn field_index(key: u32) -> Option<usize> {
+        usize::try_from(key.checked_sub(1)?)
+            .ok()
+            .filter(|index| *index < N)
+    }
+
     pub(super) fn get(self, key: u32) -> Result<Option<ValueRef<'a>>, RuntimeCatalogError> {
-        if let Some(index) = key.checked_sub(1).and_then(|index| {
-            usize::try_from(index)
-                .ok()
-                .filter(|item_index| *item_index < N)
-        }) {
+        if let Some(index) = Self::field_index(key) {
             let position = *self
                 .positions
                 .get(index)
@@ -475,3 +472,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod invariant_tests;
