@@ -1,0 +1,21 @@
+too-many-lines-threshold = 70
+excessive-nesting-threshold = 4
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 5
+array-size-threshold = 16384
+stack-size-threshold = 262144
+pass-by-value-size-limit = 16
+check-private-items = true
+allow-unwrap-in-tests = false
+allow-expect-in-tests = false
+allow-indexing-slicing-in-tests = false
+disallowed-methods = [
+    { path = "std::time::SystemTime::now", reason = "Supply wall time at the I/O boundary" },
+    { path = "std::time::Instant::now", reason = "Inject a monotonic clock" },
+    { path = "std::env::set_var", reason = "Do not mutate process-wide state" },
+    { path = "std::env::remove_var", reason = "Do not mutate process-wide state" },
+]
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "Use ordered traversal for deterministic state" },
+    { path = "std::collections::HashSet", reason = "Use ordered traversal for deterministic state" },
+]
