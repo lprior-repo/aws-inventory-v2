@@ -96,7 +96,8 @@ impl Lane {
             let observed_progress = self.progress.generation.load(Ordering::Acquire);
             if observed_progress != last_progress {
                 last_progress = observed_progress;
-                stall_deadline = progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
+                stall_deadline =
+                    progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
             }
             let result = tokio::select! {
                 biased;
@@ -160,6 +161,9 @@ mod deadline_tests {
     fn unrepresentable_progress_extension_uses_original_deadline() {
         let observed = Instant::now();
         let fallback = progress_deadline(observed, Duration::from_millis(10), observed);
-        assert_eq!(progress_deadline(observed, Duration::MAX, fallback), fallback);
+        assert_eq!(
+            progress_deadline(observed, Duration::MAX, fallback),
+            fallback
+        );
     }
 }
