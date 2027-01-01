@@ -30,7 +30,23 @@ pub(super) fn handle_event(view: &mut DagView, cx: &mut Cx, event: &Event) {
         Hit::FingerHoverOut(_) => leave(view, cx),
         Hit::FingerScroll(fs) => scroll(view, cx, event, fs.scroll, fs.abs, area),
         Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => view.clear_focus(cx),
-        _ => {}
+        Hit::KeyFocus(_)
+        | Hit::KeyFocusLost(_)
+        | Hit::KeyDown(_)
+        | Hit::KeyUp(_)
+        | Hit::Trigger(_)
+        | Hit::TextInput(_)
+        | Hit::TextRangeReplace(_)
+        | Hit::TextCopy(_)
+        | Hit::TextCut(_)
+        | Hit::ImeAction(_)
+        | Hit::FingerPinch(_)
+        | Hit::FingerDown(_)
+        | Hit::FingerHoverIn(_)
+        | Hit::FingerHoverOver(_)
+        | Hit::FingerLongPress(_)
+        | Hit::SelectionHandleDrag(_)
+        | Hit::Nothing => {}
     }
 }
 

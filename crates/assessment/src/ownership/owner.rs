@@ -145,7 +145,10 @@ impl<'a> OperationalOwner<'a> {
     pub fn selected(&self) -> Option<SelectedOwner<'a>> {
         match self.explanation() {
             OwnerExplanation::Assigned(selected) => Some(selected),
-            _ => None,
+            OwnerExplanation::Unowned { .. }
+            | OwnerExplanation::Unknown { .. }
+            | OwnerExplanation::Conflicting { .. }
+            | OwnerExplanation::NotAssigned { .. } => None,
         }
     }
 

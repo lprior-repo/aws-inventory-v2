@@ -1061,7 +1061,10 @@ fn validate_signal(
         .ok_or(SavingsProjectionError::MonthlyQuantityNotEstablished)?;
     let finding_quantity = match signal.finding.amount_basis() {
         AmountBasis::Gross { usd_micros } => i128::from(usd_micros),
-        _ => return Err(SavingsProjectionError::QuantityMismatch),
+        AmountBasis::Absent
+        | AmountBasis::KnownZero
+        | AmountBasis::Incremental { .. }
+        | AmountBasis::Uncertain { .. } => return Err(SavingsProjectionError::QuantityMismatch),
     };
     if candidate_quantity(
         *classification,

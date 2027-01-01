@@ -295,7 +295,13 @@ fn enum_value(value: ValueRef<'_>) -> Result<Value, SeedError> {
     match value {
         ValueRef::Text(text) => Ok(Value::String(text.into())),
         ValueRef::Int(int_value) => Ok(Value::Integer(int_value)),
-        _ => Err(SeedError::Invalid("draft enum value is not scalar")),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(SeedError::Invalid("draft enum value is not scalar")),
     }
 }
 

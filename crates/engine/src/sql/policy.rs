@@ -74,7 +74,11 @@ impl<'a> Lexer<'a> {
                 self.state = SqlLexState::Normal;
                 self.skip = delimiter.len().saturating_sub(1);
             }
-            _ => {}
+            SqlLexState::Single
+            | SqlLexState::Escape
+            | SqlLexState::Double(_)
+            | SqlLexState::Dollar(_)
+            | SqlLexState::LineComment => {}
         }
         Ok(())
     }

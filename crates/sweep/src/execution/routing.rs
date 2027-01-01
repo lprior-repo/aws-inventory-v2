@@ -46,7 +46,12 @@ pub(crate) fn request_region(
         | RequestRouting::S3MultiRegionAccessPoint { region } => {
             return RegionId::parse(region).map_err(SweepError::from);
         }
-        _ => {}
+        RequestRouting::Regional
+        | RequestRouting::Discovered { .. }
+        | RequestRouting::S3
+        | RequestRouting::S3Control
+        | RequestRouting::S3Outposts
+        | RequestRouting::S3ExpressControl => {}
     }
     Ok(match scope {
         Region::Global => home.clone(),

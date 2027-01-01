@@ -925,7 +925,10 @@ fn report_finding<'a>(output: PolicyOutput<'a>) -> Result<ReportFinding<'a>, Int
         Classification::NotAssessed(reason) if output.price.is_none() => {
             BillingTreatment::NoBilling(NoBillingReason::Unassessed(reason))
         }
-        _ => return Err(IntakeError::UnexpectedPrice),
+        Classification::BelowThreshold { .. }
+        | Classification::PolicyGap
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => return Err(IntakeError::UnexpectedPrice),
     };
     Ok(ReportFinding {
         check_id: output.check_id,

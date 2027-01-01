@@ -55,7 +55,22 @@ const fn run_outcome(reason: QueryReason) -> RunOutcome {
         QueryReason::CoverageIncomplete => RunOutcome::CoverageIncomplete,
         QueryReason::ResultTooLarge => RunOutcome::ResultTooLarge,
         QueryReason::Timeout | QueryReason::Cancelled => RunOutcome::Timeout,
-        _ => RunOutcome::Failed,
+        QueryReason::UnknownId
+        | QueryReason::UnknownName
+        | QueryReason::InvalidId
+        | QueryReason::DatabaseRequired
+        | QueryReason::InvalidFilter
+        | QueryReason::UnsupportedSchema
+        | QueryReason::DbUnavailable
+        | QueryReason::CatalogMismatch
+        | QueryReason::TooManyScopes
+        | QueryReason::NotSwept
+        | QueryReason::SnapshotExpired
+        | QueryReason::TooManyRows
+        | QueryReason::TooLarge
+        | QueryReason::Rejected
+        | QueryReason::Unavailable
+        | QueryReason::InvalidStoredData => RunOutcome::Failed,
     }
 }
 

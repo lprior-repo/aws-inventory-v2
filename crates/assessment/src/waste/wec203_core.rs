@@ -470,7 +470,7 @@ wec203_core! {
                                 }
                                 CheckId::BurstableCreditPremium => Remediation::ReclaimBurstableCredit,
                             }),
-                            _ => None,
+                            Classification::BelowThreshold { .. } | Classification::NotAssessed(_) | Classification::NotEligible | Classification::Excluded => None,
                         };
             Assessment {
                 check_id: id,
@@ -867,7 +867,10 @@ impl Classification {
     pub fn savings_scaled(self) -> Option<i128> {
         match self {
             Self::Priced { savings_scaled } => Some(savings_scaled),
-            _ => None,
+            Self::BelowThreshold { .. }
+            | Self::NotAssessed(_)
+            | Self::NotEligible
+            | Self::Excluded => None,
         }
     }
 }

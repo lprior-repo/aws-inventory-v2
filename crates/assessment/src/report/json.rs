@@ -2735,7 +2735,18 @@ fn map_fact_error(error: FactError) -> JsonError {
         FactError::ConfidenceOutOfRange { .. } => JsonError::InvalidField("confidence_permille"),
         FactError::EnvelopeInconsistent { .. } => JsonError::InvalidField("envelope"),
         FactError::UnverifiedKnownZero => JsonError::InvalidField("amount_basis"),
-        _ => JsonError::InvalidField("envelope"),
+        FactError::EmptyField { .. }
+        | FactError::FieldTooLong { .. }
+        | FactError::BasisCodeConflict { .. }
+        | FactError::ConflictingReview { .. }
+        | FactError::LogFull { .. }
+        | FactError::ProvenanceFull { .. }
+        | FactError::InvalidReplayFull { .. }
+        | FactError::AllocationFailed
+        | FactError::AggregateObservation
+        | FactError::RevokedObservation
+        | FactError::OutputTooSmall { .. }
+        | FactError::ConflictingObservation { .. } => JsonError::InvalidField("envelope"),
     }
 }
 

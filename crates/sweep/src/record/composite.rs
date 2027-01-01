@@ -1,4 +1,4 @@
-use super::*;
+use super::{Cow, FieldId, RecordRead, SweepError, Write, required_text};
 pub(super) fn key_text<'a>(
     record: &'a dyn RecordRead,
     paths: &[Box<[FieldId]>],

@@ -321,7 +321,10 @@ pub(crate) fn publication_refusal(error: DeliveryError, target: &Path) -> Run<Pa
             "{detail}; the output may exist but its durability is not confirmed"
         )),
         DeliveryError::Bounds(_) => Ok(Err(refuse(Reason::OutputTooLarge, detail))),
-        _ => Ok(Err(refuse(Reason::IoFailed, detail))),
+        DeliveryError::Path(_)
+        | DeliveryError::ExpectedSingleFile
+        | DeliveryError::PlanMismatch
+        | DeliveryError::Io(_) => Ok(Err(refuse(Reason::IoFailed, detail))),
     }
 }
 

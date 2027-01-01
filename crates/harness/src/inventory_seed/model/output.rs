@@ -1,4 +1,4 @@
-use super::*;
+use super::{FieldId, FieldPath, SeedError, Service, Target, members};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::inventory_seed) enum Selector {

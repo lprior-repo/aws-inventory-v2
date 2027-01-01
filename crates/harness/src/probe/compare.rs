@@ -3,7 +3,10 @@ mod shapes;
 mod tests;
 mod values;
 
-use super::*;
+use super::{
+    AccountId, CallablePlan, Probe, ProbeError, RuntimeCatalog, StreamExt, SweepError,
+    identity_account, stream,
+};
 use catalog_tool::overlay::{OperationName, OperationOverlay, ServiceOverlay, SkipEvidence};
 use futures_util::TryStreamExt;
 use inventory_core::{catalog::runtime::ExecutionBranch, record::Record};

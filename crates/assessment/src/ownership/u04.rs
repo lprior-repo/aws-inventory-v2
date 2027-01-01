@@ -39,7 +39,8 @@ pub fn resolve_repository_ownership<'a>(
                 && !source_ref.as_str().is_empty()
                 && source_ref.as_str().len() <= super::app::MAX_SOURCE_REF_BYTES
         }
-        _ => false,
+        ApplicationProvenance::DeclaredServiceCatalog { .. }
+        | ApplicationProvenance::StackRelation { .. } => false,
     });
     let stack = evidence.iter().find(|item| {
         matches!(

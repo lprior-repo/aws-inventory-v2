@@ -4,7 +4,7 @@ mod resume;
 #[cfg(test)]
 mod tests;
 mod tokens;
-use fields::*;
+use fields::{encode, token_digest};
 use inventory_core::{
     catalog::runtime::{PagePlan, TokenBinding, TokenPlacement, TokenSelection, TokenType},
     inventory::sweep_cursor::{CURRENT, MAX_CURSOR, MAX_TOKEN_RECORD, PAGES, PARTIAL},

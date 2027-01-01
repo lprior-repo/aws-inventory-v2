@@ -348,7 +348,11 @@ fn validate_savings_amount(
                 {
                     Ok(())
                 }
-                _ => Err(SavingsProjectionError::EvidenceMismatch),
+                AmountBasis::Absent
+                | AmountBasis::KnownZero
+                | AmountBasis::Gross { .. }
+                | AmountBasis::Incremental { .. }
+                | AmountBasis::Uncertain { .. } => Err(SavingsProjectionError::EvidenceMismatch),
             }
         }
         (CheckId::DormantDashboard, Classification::UnpricedHygiene, None)
@@ -994,7 +998,10 @@ pub fn assess_cloudwatch_resource(
     )?;
     let amount = match classification {
         Classification::Priced { monthly_savings } => Some(format_micros(monthly_savings)?),
-        _ => None,
+        Classification::BelowThreshold { .. }
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible
+        | Classification::UnpricedHygiene => None,
     };
     Ok(CloudWatchAssessment {
         check: input.check,
@@ -1048,7 +1055,11 @@ fn assessment_envelope(
             ReasonCode::FieldAbsent,
             AmountBasis::Absent,
         )),
-        _ => Ok((
+        Classification::Priced { .. }
+        | Classification::BelowThreshold { .. }
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible
+        | Classification::UnpricedHygiene => Ok((
             CoverageClass::NoCoverage,
             ReasonCode::FieldAbsent,
             AmountBasis::Absent,

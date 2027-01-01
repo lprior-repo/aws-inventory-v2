@@ -69,7 +69,15 @@ fn shape_kind<'a>(target: &str, shapes: &'a BTreeMap<String, Shape>) -> Option<&
             ShapeKind::Timestamp => Some("timestamp"),
             ShapeKind::Enum { .. } => Some("string"),
             ShapeKind::IntEnum { .. } => Some("integer"),
-            _ => None,
+            ShapeKind::Service
+            | ShapeKind::Operation { .. }
+            | ShapeKind::Structure { .. }
+            | ShapeKind::Union { .. }
+            | ShapeKind::Resource { .. }
+            | ShapeKind::List { .. }
+            | ShapeKind::Map { .. }
+            | ShapeKind::Document
+            | ShapeKind::Other => None,
         })
         .or_else(|| encode::prelude_scalar(target))
 }

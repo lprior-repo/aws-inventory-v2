@@ -3,7 +3,10 @@ mod model;
 mod reachability;
 mod resources;
 
-use super::*;
+use super::{
+    BTreeMap, RelationsResult, ReviewedRelationSource, ReviewedValuePath,
+    RuntimeCatalogCompileError, ServiceIndex, Value, map, path,
+};
 use crate::overlay::{Identity, Scope};
 use crate::runtime_catalog::{
     emission_sources::{self, ResourceSource},

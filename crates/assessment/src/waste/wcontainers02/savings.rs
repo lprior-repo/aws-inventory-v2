@@ -116,7 +116,10 @@ pub fn project_recommendation<'a>(
 ) -> Result<Option<SavingsRecommendationInput<'a>>, RecommendationError> {
     let monthly_savings = match classification {
         Classification::Priced { monthly_savings } => monthly_savings,
-        _ => return Ok(None),
+        Classification::BelowThreshold { .. }
+        | Classification::Excluded { .. }
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => return Ok(None),
     };
     require_monthly_period(period)?;
     price_identity(

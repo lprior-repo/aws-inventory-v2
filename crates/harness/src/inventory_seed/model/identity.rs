@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    FieldId, FieldPath, Kind, SeedError, SeedOperation, SeedStep, Selector, Service, Target,
+    members, output,
+};
 pub(in crate::inventory_seed) struct PreparedResource {
     pub kind: Kind,
     pub identity: PreparedIdentity,

@@ -1,4 +1,9 @@
-use super::*;
+#[cfg(test)]
+use super::locate;
+use super::{
+    FieldPath, PreparedInputValue, SeedError, SeedInputValue, SeedOperation, Service, Target,
+    members, previous_output, template,
+};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use inventory_core::{
     catalog::Shape,

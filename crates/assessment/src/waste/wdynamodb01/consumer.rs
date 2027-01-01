@@ -509,7 +509,9 @@ pub(super) fn assessment_from_items(mut items: Vec<DynamoDbResult>) -> DynamoDbA
         &mut items,
         |item| match item.classification {
             Classification::Priced { monthly_savings } => Some(monthly_savings),
-            _ => None,
+            Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         },
         |item| {
             item.classification = Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)

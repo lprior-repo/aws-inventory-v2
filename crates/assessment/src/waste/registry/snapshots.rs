@@ -179,7 +179,16 @@ pub(super) fn manual(
         | CoreOutcome::ExclusionProtected { .. } => Disposition::NoFinding,
         CoreOutcome::MissingProtectionState => Disposition::NotAssessed(PROTECTION_REQUIRED),
         CoreOutcome::MissingManualFlag => Disposition::NotAssessed("recognized SnapshotType"),
-        _ => Disposition::NotAssessed(
+        CoreOutcome::AmIReferenced
+        | CoreOutcome::VolumeReferenced
+        | CoreOutcome::MissingCreationTime
+        | CoreOutcome::MissingWindowEnd
+        | CoreOutcome::MissingScope
+        | CoreOutcome::PartialScope
+        | CoreOutcome::IncompleteScopeCoverage { .. }
+        | CoreOutcome::MissingAmIReference
+        | CoreOutcome::MissingVolumeReference
+        | CoreOutcome::InvalidObservation { .. } => Disposition::NotAssessed(
             "valid SnapshotCreateTime at or before the snapshot observation",
         ),
     }

@@ -595,7 +595,10 @@ impl<'view> SavingsRecommendation<'view> {
             SavingsOutcome::Priced {
                 window_savings_micros,
             } if window_savings_micros > 0 => Some(window_savings_micros),
-            _ => None,
+            SavingsOutcome::Priced { .. }
+            | SavingsOutcome::NotPriced { .. }
+            | SavingsOutcome::NotEligible
+            | SavingsOutcome::BelowThreshold => None,
         }
     }
 
@@ -675,7 +678,9 @@ fn assessment_from_items(mut items: Vec<LambdaResult>) -> LambdaAssessment {
         &mut items,
         |item| match item.classification {
             Classification::Priced { window_savings } => Some(window_savings),
-            _ => None,
+            Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         },
         |item| {
             item.classification = Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)

@@ -8,7 +8,7 @@ mod values;
 use super::config::SeedError;
 pub use identity::{SeedIdentity, SeedIdentityEvidence, SeedScope};
 pub use template::{SeedNestedBinding, SeedTemplate, SeedValuePart};
-use validation::*;
+use validation::{validate_field, validate_relationships, validate_step};
 
 const MAX_STEPS: usize = 4096;
 const MAX_INPUTS_PER_STEP: usize = 64;

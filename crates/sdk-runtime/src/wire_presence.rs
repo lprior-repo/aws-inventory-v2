@@ -226,7 +226,16 @@ fn xml_members(body: &[u8], names: &[String], query_wrapped: bool) -> Vec<bool> 
                     depth = depth.saturating_sub(1);
                 }
             },
-            _ => {}
+            Token::Declaration { .. }
+            | Token::ProcessingInstruction { .. }
+            | Token::Comment { .. }
+            | Token::DtdStart { .. }
+            | Token::EmptyDtd { .. }
+            | Token::EntityDeclaration { .. }
+            | Token::DtdEnd { .. }
+            | Token::Attribute { .. }
+            | Token::Text { .. }
+            | Token::Cdata { .. } => {}
         }
     }
     found

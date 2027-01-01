@@ -224,7 +224,14 @@ impl GraphAccess {
                     session.access_error = None;
                 }
             }
-            _ => {}
+            WorkerEvent::GraphStatus { .. }
+            | WorkerEvent::Snapshot { .. }
+            | WorkerEvent::PortableRejected { .. }
+            | WorkerEvent::PageMore { .. }
+            | WorkerEvent::ExploreAnswer { .. }
+            | WorkerEvent::HarnessGraph { .. }
+            | WorkerEvent::Estate { .. }
+            | WorkerEvent::Ontology { .. } => {}
         }
     }
 }
@@ -561,7 +568,10 @@ fn graph_access_failure(error: &cmdb_view::ViewError) -> bool {
         cmdb_view::ViewError::Backend(cmdb_view::GraphError::Command(message)) => {
             message.contains("NOAUTH") || message.contains("WRONGPASS")
         }
-        _ => false,
+        cmdb_view::ViewError::Store(_)
+        | cmdb_view::ViewError::Backend(_)
+        | cmdb_view::ViewError::GraphResponse
+        | cmdb_view::ViewError::GraphLimits => false,
     }
 }
 

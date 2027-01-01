@@ -12,7 +12,12 @@ mod parallel;
 #[path = "draining/slice_latch.rs"]
 mod slice_latch;
 
-use super::*;
+use super::{
+    AccountId, ApiExecutor, CallablePlan, CredentialSource, Duration, Future, InventoryStore,
+    OperationId, PlanPurpose, PlanScope, Region, RegionId, RuntimeCatalog, RuntimeContext,
+    ScopeKey, ScopeOutcomes, ServiceId, SliceBudget, StreamExt, SweepError, SweepId, SweepSummary,
+    SystemTime, UNIX_EPOCH, WorkSpec, input, lambda, page, scheduler, shared, stream,
+};
 
 pub(super) fn narrow_regions(
     regions: Vec<Region>,

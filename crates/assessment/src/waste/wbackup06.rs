@@ -948,7 +948,10 @@ fn priced_from_evidence(
 ) -> Option<i128> {
     match classify(check, ev, threshold, lookback) {
         Classification::Priced { monthly_savings } => Some(monthly_savings),
-        _ => None,
+        Classification::BelowThreshold { .. }
+        | Classification::Excluded(_)
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => None,
     }
 }
 

@@ -207,7 +207,13 @@ fn value_has(value: ValueRef<'_>, fields: &Registry, path: &[&str]) -> TestResul
             }
             Ok(false)
         }
-        _ => Ok(false),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Text(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_) => Ok(false),
     }
 }
 

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Context, ReferenceComponent, ReferenceTarget, RelationSource, RelationshipPlan, ResourceId,
+    ResourceKey, SweepError, record, resource_projection, text,
+};
 use inventory_core::inventory::{AccountId, Kind, Region};
 
 impl<T: AsRef<ResourceKey>> Context<'_, T> {

@@ -9,7 +9,12 @@ pub(crate) fn parse(text: &str) -> Result<Value, HarnessError> {
 pub fn render(value: &Value) -> Result<String, HarnessError> {
     let table = match to_toml(value, "")? {
         toml::Value::Table(table) => table,
-        _ => {
+        toml::Value::String(_)
+        | toml::Value::Integer(_)
+        | toml::Value::Float(_)
+        | toml::Value::Boolean(_)
+        | toml::Value::Datetime(_)
+        | toml::Value::Array(_) => {
             return Err(HarnessError::invalid(
                 "TOML document root must be an object",
             ));

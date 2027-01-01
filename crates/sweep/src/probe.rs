@@ -172,7 +172,10 @@ impl Probe<'_, '_> {
             PlanPurpose::AccountIdentity { account_path } => {
                 crate::execution::bootstrap::account_id(response, account_path).map(Some)
             }
-            _ => Ok(None),
+            PlanPurpose::Enumeration
+            | PlanPurpose::RegionDiscovery { .. }
+            | PlanPurpose::EndpointDiscovery
+            | PlanPurpose::TagEndpoint(_) => Ok(None),
         }
     }
 

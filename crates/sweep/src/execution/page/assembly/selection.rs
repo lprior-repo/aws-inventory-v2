@@ -1,4 +1,9 @@
-use super::*;
+#[cfg(test)]
+use super::{
+    AccountId, ConsumerIndex, Context, DiscoveryContext, MAX_PAGE_ROWS, PageRequest, RegionId,
+    RuntimeCatalog, WorkLease, call,
+};
+use super::{ROWS_PER_CHECKPOINT, SweepError, page, record, resource_projection};
 use inventory_core::{
     catalog::runtime::IdentityPlan,
     record::{RecordRead, RecordView, ValueRef},

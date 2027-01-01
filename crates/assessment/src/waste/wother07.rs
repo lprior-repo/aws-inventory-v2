@@ -363,14 +363,22 @@ impl WasteItem {
     pub const fn monthly_savings_cents(&self) -> i128 {
         match self.classification {
             Classification::Priced { monthly_savings } => monthly_savings,
-            _ => 0,
+            Classification::BelowThreshold { .. }
+            | Classification::NotIdle { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible
+            | Classification::Excluded(_) => 0,
         }
     }
     #[must_use]
     pub const fn unpriced_reason(&self) -> Option<NotAssessedReason> {
         match self.classification {
             Classification::NotAssessed(reason) => Some(reason),
-            _ => None,
+            Classification::Priced { .. }
+            | Classification::BelowThreshold { .. }
+            | Classification::NotIdle { .. }
+            | Classification::NotEligible
+            | Classification::Excluded(_) => None,
         }
     }
     #[must_use]
@@ -379,7 +387,10 @@ impl WasteItem {
             Classification::Priced { .. } | Classification::BelowThreshold { .. } => {
                 Some(self.remediation)
             }
-            _ => None,
+            Classification::NotIdle { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible
+            | Classification::Excluded(_) => None,
         }
     }
 }

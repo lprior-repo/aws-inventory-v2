@@ -1,4 +1,9 @@
-use super::super::{SuiteResult, types::*};
+#[cfg(test)]
+use super::super::types::State;
+use super::super::{
+    SuiteResult,
+    types::{ExportCase, Filter, Shape},
+};
 use inventory_core::record::{Exclusions, Record, ValueRef, scalar_record};
 use inventory_read::{ExportMode, ExportProjection, ExportSummary, ResourceHeader};
 use sha2::{Digest, Sha256};

@@ -156,7 +156,15 @@ pub(crate) fn endpoint_lease(
             cache_minutes_path,
             &trusted_dns_suffix.replace("{region}", region),
         ),
-        _ => Err(SweepError::Operation("endpoint discovery routing changed")),
+        RequestRouting::Regional
+        | RequestRouting::FixedRegion { .. }
+        | RequestRouting::S3
+        | RequestRouting::S3MultiRegionAccessPoint { .. }
+        | RequestRouting::S3Control
+        | RequestRouting::S3Outposts
+        | RequestRouting::S3ExpressControl => {
+            Err(SweepError::Operation("endpoint discovery routing changed"))
+        }
     }
 }
 

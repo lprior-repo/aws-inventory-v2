@@ -811,7 +811,8 @@ fn validate_supplied_bindings(
             decision::ParameterBindingDecision::WrongType => {
                 return Err(BindError::WrongType(value.name().as_str().to_owned()));
             }
-            _ => {}
+            decision::ParameterBindingDecision::Missing
+            | decision::ParameterBindingDecision::Bound => {}
         }
     }
     Ok(())

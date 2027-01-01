@@ -189,6 +189,13 @@ fn field_path(fields: &[IdentityField]) -> Option<String> {
         IdentityField::Selected(path) | IdentityField::SelectedArn(path) => {
             Some(path.as_str().to_owned())
         }
-        _ => None,
+        IdentityField::SelectedDigest(_)
+        | IdentityField::Request(_)
+        | IdentityField::RequestArn(_)
+        | IdentityField::SelectedInteger { .. }
+        | IdentityField::RequestInteger { .. }
+        | IdentityField::SelectedStringList { .. }
+        | IdentityField::Context { .. }
+        | IdentityField::MapValue { .. } => None,
     }
 }

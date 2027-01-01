@@ -18,7 +18,10 @@ use inventory_harness::{
     e2e::{self, stack::Stack},
     postgres::{TestDatabase, admin_url},
 };
-use report::*;
+use report::{
+    append_proxy_headers, cold_scope_coverage_passed, collector_command, combine, database_budget,
+    extra_rows, matching_writer_setting, ordinary_pass, text, unavailable_headers, within_budget,
+};
 use sqlx::Connection;
 use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;

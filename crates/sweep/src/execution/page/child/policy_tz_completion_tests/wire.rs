@@ -59,7 +59,22 @@ fn decode_rpc_field(
         Type::U8 | Type::U16 | Type::U32 | Type::U64 => Json::from(decoder.u64()?),
         Type::I8 | Type::I16 | Type::I32 | Type::I64 => Json::from(decoder.i64()?),
         Type::Array | Type::ArrayIndef => decode_string_array(decoder)?,
-        _ => {
+        Type::Bool
+        | Type::Null
+        | Type::Undefined
+        | Type::Int
+        | Type::F16
+        | Type::F32
+        | Type::F64
+        | Type::Simple
+        | Type::Bytes
+        | Type::BytesIndef
+        | Type::StringIndef
+        | Type::Map
+        | Type::MapIndef
+        | Type::Tag
+        | Type::Break
+        | Type::Unknown(_) => {
             return Err(
                 format!("unsupported native RPC fixture input value for field {name}").into(),
             );

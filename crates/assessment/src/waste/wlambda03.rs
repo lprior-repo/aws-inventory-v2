@@ -1229,7 +1229,9 @@ impl SavingsRecommendation<'_> {
             Classification::Priced { monthly_savings } if monthly_savings > 0 => {
                 Some(monthly_savings)
             }
-            _ => None,
+            Classification::Priced { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         }
     }
 }

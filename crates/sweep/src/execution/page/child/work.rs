@@ -1,5 +1,10 @@
 use super::super::assembly::MAX_PAGE_CHILDREN;
-use super::*;
+#[cfg(test)]
+use super::{AccountId, ConsumerIndex, RegionId, SweepId};
+use super::{
+    CallablePlan, Context, DiscoveryContext, ExecutionBranch, PageContextBudget, PlanPurpose,
+    Record, RecordRead, ResourceKey, RowContext, ScopeKey, SweepError, WorkSpec, enumeration,
+};
 use inventory_core::catalog::runtime::StageId;
 use inventory_core::record::ContentHash;
 

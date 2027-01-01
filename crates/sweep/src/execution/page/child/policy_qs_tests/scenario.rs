@@ -82,13 +82,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 let fields = branch
                     .bindings
                     .iter()
-                    .map(|binding| match &binding.source {
-                        BindingSource::Fixed(value) => Ok(input::InputField {
-                            path: binding.path.clone(),
-                            value: crate::input::fixed_input::value(value)?,
-                        }),
-                        _ => Err("unexpected nonfixed branch input".into()),
-                    })
+                    .map(fixed_field)
                     .collect::<TestResult<Vec<_>>>()?;
                 let branch_scope = scope.clone().with_branch(branch.discriminator.clone())?;
                 works.push(WorkSpec::new(
@@ -274,6 +268,18 @@ impl<'a, 'c> Scenario<'a, 'c> {
         let edges = sqlx::query_as("SELECT from_kind,from_id,to_kind,to_id,relation FROM inventory.edges ORDER BY from_kind,from_id,to_kind,to_id,relation").fetch_all(&reader).await?;
         Ok(edges)
     }
+}
+
+fn fixed_field(
+    binding: &inventory_core::catalog::runtime::BindingPlan,
+) -> TestResult<input::InputField> {
+    let BindingSource::Fixed(value) = &binding.source else {
+        return Err("unexpected nonfixed branch input".into());
+    };
+    Ok(input::InputField {
+        path: Box::from(binding.path.as_ref()),
+        value: crate::input::fixed_input::value(value)?,
+    })
 }
 
 fn assert_sdk_endpoint(

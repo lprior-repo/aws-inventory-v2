@@ -1,4 +1,8 @@
-use super::{Observation, RunContext, SuiteResult, elapsed, fixture::Fixture, types::*};
+use super::{
+    Observation, RunContext, SuiteResult, elapsed,
+    fixture::Fixture,
+    types::{Barrier, Case},
+};
 use crate::pipeline_fixture as data;
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,

@@ -176,7 +176,14 @@ fn warn_database(stage: &str, error: &inventory_read::native::NativeReadError) {
                 _ => "postgres",
             }
         }
-        _ => "reader",
+        NativeReadError::Options
+        | NativeReadError::Backend
+        | NativeReadError::Filter
+        | NativeReadError::PageBudget
+        | NativeReadError::ResourceBudget
+        | NativeReadError::SnapshotExpired
+        | NativeReadError::Contract
+        | NativeReadError::View(_) => "reader",
     };
     tracing::warn!(stage, category, "database read failed");
 }

@@ -43,7 +43,21 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
         }
         Hit::FingerScroll(fs) => scroll(map, cx, event, fs.scroll, fs.abs, area),
         Hit::KeyDown(ke) if ke.key_code == KeyCode::Escape => select(map, cx, None),
-        _ => {}
+        Hit::KeyFocus(_)
+        | Hit::KeyFocusLost(_)
+        | Hit::KeyDown(_)
+        | Hit::KeyUp(_)
+        | Hit::Trigger(_)
+        | Hit::TextInput(_)
+        | Hit::TextRangeReplace(_)
+        | Hit::TextCopy(_)
+        | Hit::TextCut(_)
+        | Hit::ImeAction(_)
+        | Hit::FingerPinch(_)
+        | Hit::FingerDown(_)
+        | Hit::FingerLongPress(_)
+        | Hit::SelectionHandleDrag(_)
+        | Hit::Nothing => {}
     }
 }
 
@@ -230,7 +244,7 @@ pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
     {
         return match label {
             LabelHit::Node(_, node) if map.hover == Some(*node) => Some(*node),
-            _ => None,
+            LabelHit::Node(..) | LabelHit::Caption(_) => None,
         };
     }
     hit_at(map.model.layout(), map.view, map.map_rect, abs)

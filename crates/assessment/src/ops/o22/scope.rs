@@ -230,6 +230,17 @@ fn planned_outcome(
 fn map_plan_error(error: e02::PlanError) -> OrganizationHealthError {
     match error {
         e02::PlanError::Allocation => OrganizationHealthError::Allocation,
-        _ => OrganizationHealthError::InvalidScopeEvidence,
+        e02::PlanError::Limit { .. }
+        | e02::PlanError::UnselectedResource
+        | e02::PlanError::UnrequiredField
+        | e02::PlanError::UnrequestedOperation
+        | e02::PlanError::UnselectedBulkResource
+        | e02::PlanError::UnrequiredBulkField
+        | e02::PlanError::UnrequestedBulkOperation
+        | e02::PlanError::IncompatibleDetailScope
+        | e02::PlanError::IncompatibleBulkScope
+        | e02::PlanError::UnrequestedScopeEvidence
+        | e02::PlanError::InvalidRuleId
+        | e02::PlanError::DetailRuleMismatch => OrganizationHealthError::InvalidScopeEvidence,
     }
 }

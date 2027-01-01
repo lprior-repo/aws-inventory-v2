@@ -33,7 +33,9 @@ mod wire;
 pub use section::ReferenceSection;
 pub use terms::{MAX_COMPONENTS, ReferenceTerm};
 use terms::{decode_reference, read_text, validate_reference_parts, write_reference};
-use wire::*;
+use wire::{
+    decode_endpoint, decode_outcome, mode_code, mode_from_code, provenance_code, write_endpoint,
+};
 
 pub use self::decision::{
     MAX_CANDIDATES, MAX_EVIDENCE_KEY_BYTES, MAX_EVIDENCE_KEYS, MAX_PATH_FIELDS, MAX_SECTION_ENTRIES,

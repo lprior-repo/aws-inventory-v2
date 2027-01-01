@@ -717,7 +717,10 @@ impl Assessment {
     pub const fn priced_amount(&self) -> Option<i128> {
         match self {
             Self::Priced { price, .. } => Some(price.amount_minor),
-            _ => None,
+            Self::Unpriced { .. }
+            | Self::BelowThreshold { .. }
+            | Self::NotAssessed { .. }
+            | Self::NoMatch => None,
         }
     }
 

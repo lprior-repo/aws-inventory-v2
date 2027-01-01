@@ -465,7 +465,10 @@ pub fn cleanup_guidance(classification: Classification, check: CheckId) -> Optio
         Classification::Priced { .. } => {}
         Classification::WasteWithoutSavings { delta_cents }
             if flux_core::charge_is_positive(delta_cents) => {}
-        _ => return None,
+        Classification::WasteWithoutSavings { .. }
+        | Classification::NoFinding(_)
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => return None,
     }
     Some(match check {
         CheckId::SmallObjectTransitionOverhead => Remediation::RemoveSmallObjectTransitionRule,

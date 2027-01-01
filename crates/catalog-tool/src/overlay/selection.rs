@@ -180,7 +180,15 @@ pub(super) fn validate_fields(fields: &[IdentityField]) -> Result<(), NameError>
                 value: "identity string list bounds".to_owned(),
             })
         }
-        _ => Ok(()),
+        IdentityField::Selected(_)
+        | IdentityField::SelectedDigest(_)
+        | IdentityField::Request(_)
+        | IdentityField::SelectedArn(_)
+        | IdentityField::RequestArn(_)
+        | IdentityField::SelectedInteger { .. }
+        | IdentityField::RequestInteger { .. }
+        | IdentityField::SelectedStringList { .. }
+        | IdentityField::Context { .. } => Ok(()),
     })
 }
 

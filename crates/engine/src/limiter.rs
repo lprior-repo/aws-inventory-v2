@@ -170,9 +170,9 @@ mod stats;
 pub use stats::*;
 mod bucket;
 mod pacing;
-use bucket::*;
+use bucket::{Bucket, millis};
 mod adaptive;
-use adaptive::*;
+use adaptive::{AdaptiveConcurrency, ConcurrencyPermit};
 mod admission;
 pub use admission::DispatchTurn;
 mod construction;
@@ -182,7 +182,7 @@ use registry::Registry;
 mod retained;
 pub use retained::{ExecutorQuotaState, MAX_RETAINED_QUOTA_ENTRIES, QuotaBudget};
 mod retry;
-use retry::*;
+use retry::{exhausted, mix, retry_kind};
 
 fn jitter_ms(seed: u64, nonce: u64, attempt: u32, ceiling_ms: u64) -> Result<u64, ApiError> {
     let cap = BASE_BACKOFF_MS

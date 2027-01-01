@@ -28,7 +28,10 @@ pub(crate) fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
     match envelope.amount_basis() {
         AmountBasis::Gross { usd_micros } => Some(usd_micros),
-        _ => None,
+        AmountBasis::Absent
+        | AmountBasis::KnownZero
+        | AmountBasis::Incremental { .. }
+        | AmountBasis::Uncertain { .. } => None,
     }
 }
 

@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    InventoryStore, ScopeOutcomes, StoreError, StoredOutcome, SweepError, SweepSummary, WorkLease,
+    now_ms,
+};
+#[cfg(test)]
+use super::{cursor, preparation};
 
 pub(super) async fn finish_error(
     store: &impl InventoryStore,

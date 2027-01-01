@@ -348,7 +348,13 @@ fn remove_constraints(value: &mut inventory_core::record::Value) -> TestResult {
                 remove_constraints(child)?;
             }
         }
-        _ => {}
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_) => {}
     }
     Ok(())
 }

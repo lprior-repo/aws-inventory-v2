@@ -395,7 +395,10 @@ impl Classification {
     pub const fn monthly_savings(&self) -> i128 {
         match self {
             Self::Priced { monthly_savings } => *monthly_savings,
-            _ => 0,
+            Self::BelowThreshold { .. }
+            | Self::Blocked(_)
+            | Self::NotAssessed(_)
+            | Self::NotEligible => 0,
         }
     }
 
@@ -839,7 +842,10 @@ impl<'a> OtherReport<'a> {
             Classification::Priced { monthly_savings } => {
                 OtherSavingsAmount::new(monthly_savings).map(Some)
             }
-            _ => Ok(None),
+            Classification::BelowThreshold { .. }
+            | Classification::Blocked(_)
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => Ok(None),
         }
     }
 

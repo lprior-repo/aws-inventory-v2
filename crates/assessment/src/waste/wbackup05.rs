@@ -1162,7 +1162,12 @@ pub fn classify(
 pub fn priced_classification(outcome: Classification) -> Option<i128> {
     match outcome {
         Classification::Priced { monthly_savings } => Some(monthly_savings),
-        _ => None,
+        Classification::BelowThreshold
+        | Classification::Excluded
+        | Classification::NotAssessed(_)
+        | Classification::NotMatched
+        | Classification::ArithmeticOverflow
+        | Classification::UnpricedWaste(_) => None,
     }
 }
 

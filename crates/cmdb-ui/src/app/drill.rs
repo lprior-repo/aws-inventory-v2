@@ -270,7 +270,12 @@ impl App {
                 .borrow::<crate::dag::widget::DagView>()
                 .and_then(|map| map.resource_at(cx, abs)),
             ViewMode::Ontology => self.ontology_target(cx, abs),
-            _ => None,
+            ViewMode::Table
+            | ViewMode::Fleet
+            | ViewMode::Investigation
+            | ViewMode::Saved
+            | ViewMode::Overview
+            | ViewMode::Tags => None,
         };
         key.map(Target::Resource)
     }

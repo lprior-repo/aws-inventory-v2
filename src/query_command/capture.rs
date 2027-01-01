@@ -222,7 +222,18 @@ pub(crate) fn build_capture(
             decision::capture_limit(scope_count, MAX_CAPTURED_SCOPES)
         }
         ProjectionError::InvalidContract => Reason::DbUnavailable,
-        _ => Reason::InvalidStoredData,
+        ProjectionError::DuplicateSchema
+        | ProjectionError::InvalidSubjectField
+        | ProjectionError::UnsupportedSchema
+        | ProjectionError::ConflictingScope
+        | ProjectionError::MissingScope
+        | ProjectionError::ConflictingIdentity
+        | ProjectionError::RecordFieldType
+        | ProjectionError::MalformedRecord
+        | ProjectionError::UnsupportedDetail
+        | ProjectionError::Snapshot(_)
+        | ProjectionError::Schema(_)
+        | ProjectionError::Record(_) => Reason::InvalidStoredData,
     })
 }
 
@@ -233,7 +244,12 @@ pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
             Some(Reason::DbUnavailable)
         }
         NativeReadError::ResourceBudget => Some(Reason::TooLarge),
-        _ => None,
+        NativeReadError::Options
+        | NativeReadError::Backend
+        | NativeReadError::Filter
+        | NativeReadError::PageBudget
+        | NativeReadError::Contract
+        | NativeReadError::View(_) => None,
     }
 }
 

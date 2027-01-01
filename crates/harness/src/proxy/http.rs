@@ -164,7 +164,14 @@ pub(crate) fn rejection(error: &ProxyError) -> (u16, &'static str) {
         ProxyError::Limit("HTTP head") => (431, "request-head"),
         ProxyError::Limit("scope capacity") => (503, "scope-capacity"),
         ProxyError::Timeout => (408, "idle-timeout"),
-        _ => (400, "invalid-request"),
+        ProxyError::Configuration(_)
+        | ProxyError::Framing
+        | ProxyError::Limit(_)
+        | ProxyError::Allocation
+        | ProxyError::Io(_)
+        | ProxyError::Stopped
+        | ProxyError::OwnerPanicked
+        | ProxyError::Poisoned => (400, "invalid-request"),
     }
 }
 

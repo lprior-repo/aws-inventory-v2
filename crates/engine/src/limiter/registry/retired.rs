@@ -1,6 +1,8 @@
+#[cfg(test)]
+use super::Bucket;
 use std::collections::BTreeMap;
 
-use super::*;
+use super::{BucketLimit, HashMap, MAX_BUCKETS, merge_observation};
 
 #[derive(Debug, Default)]
 pub(super) struct Retired {

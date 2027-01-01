@@ -91,7 +91,10 @@ fn classify_input(input: &PackInput, policy: CloudWatchPolicy) -> Classification
 fn classified_amount(classification: Classification) -> Option<i128> {
     match classification {
         Classification::Priced { monthly_savings } => Some(monthly_savings),
-        _ => None,
+        Classification::BelowThreshold { .. }
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible
+        | Classification::Excluded(_) => None,
     }
 }
 

@@ -213,6 +213,16 @@ pub(super) fn unreferenced(
             Disposition::NotAssessed(SCOPES_MISSING)
         }
         CoreOutcome::IncompleteScopeCoverage { .. } => Disposition::NotAssessed(REFERENCES_MISSING),
-        _ => Disposition::NotAssessed("valid StartTime at or before the snapshot observation"),
+        CoreOutcome::NotManual
+        | CoreOutcome::MissingCreationTime
+        | CoreOutcome::MissingWindowEnd
+        | CoreOutcome::MissingManualFlag
+        | CoreOutcome::MissingScope
+        | CoreOutcome::PartialScope
+        | CoreOutcome::MissingAmIReference
+        | CoreOutcome::MissingVolumeReference
+        | CoreOutcome::InvalidObservation { .. } => {
+            Disposition::NotAssessed("valid StartTime at or before the snapshot observation")
+        }
     }
 }

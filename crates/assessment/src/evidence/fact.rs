@@ -790,7 +790,10 @@ fn preferred_absence<'a>(
             let tie = prior.1.merge_attribution(next.1, false, None);
             match decision::merge(&prior.1.observation.0, &next.1.observation.0, tie, context) {
                 Merge::Update { incoming: true, .. } => next,
-                _ => prior,
+                Merge::Conflict { .. }
+                | Merge::ReviewConflict
+                | Merge::Duplicate
+                | Merge::Update { .. } => prior,
             }
         })
 }

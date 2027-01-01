@@ -74,7 +74,15 @@ impl<'a, 'c> Fields<'a, 'c> {
     fn text(self, name: &str) -> Option<&'a str> {
         match self.field(name)? {
             ValueRef::Text(value) if !value.is_empty() => Some(value),
-            _ => None,
+            ValueRef::Null
+            | ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_)
+            | ValueRef::Map(_) => None,
         }
     }
 

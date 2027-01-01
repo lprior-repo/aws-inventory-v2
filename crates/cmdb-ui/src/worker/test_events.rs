@@ -90,7 +90,13 @@ impl WaitState {
             match &output.event {
                 WorkerEvent::Snapshot { .. } => self.snapshot = true,
                 WorkerEvent::Graph { .. } => self.graph = true,
-                _ => {}
+                WorkerEvent::GraphStatus { .. }
+                | WorkerEvent::PortableRejected { .. }
+                | WorkerEvent::PageMore { .. }
+                | WorkerEvent::ExploreAnswer { .. }
+                | WorkerEvent::HarnessGraph { .. }
+                | WorkerEvent::Estate { .. }
+                | WorkerEvent::Ontology { .. } => {}
             }
             self.pending.push(output.event);
         }
@@ -141,7 +147,13 @@ impl WaitState {
                     self.active = true;
                     self.graph = false;
                 }
-                _ => {}
+                WorkerEvent::GraphStatus { .. }
+                | WorkerEvent::PortableRejected { .. }
+                | WorkerEvent::PageMore { .. }
+                | WorkerEvent::ExploreAnswer { .. }
+                | WorkerEvent::HarnessGraph { .. }
+                | WorkerEvent::Estate { .. }
+                | WorkerEvent::Ontology { .. } => {}
             }
         }
         events

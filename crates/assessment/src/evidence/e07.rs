@@ -612,7 +612,10 @@ fn incomplete_intake_scope_explanations(
             status: Some(scope.status),
             outcome: match scope.status {
                 ScopeStatus::Unknown(outcome) => Some(outcome),
-                _ => None,
+                ScopeStatus::Complete
+                | ScopeStatus::Missing
+                | ScopeStatus::Conflicting
+                | ScopeStatus::Mismatch => None,
             },
             source_evidence: single_source(scope_identity_with_prefix(
                 "intake-scope/",

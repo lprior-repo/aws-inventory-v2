@@ -1,4 +1,4 @@
-use super::*;
+use super::{SeedError, SeedScope};
 use std::collections::BTreeSet;
 use toml::map::Map;
 

@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(test)]
+use super::probes;
+use super::{BTreeMap, PgRow, Row, Snapshot, StoreError, TryStreamExt, queries, stream};
 
 #[derive(Clone, Copy)]
 pub(super) enum Fields {

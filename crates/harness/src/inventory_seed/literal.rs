@@ -64,7 +64,13 @@ fn validate_node<'a>(
             pending.extend(items.values().map(|item| (item, next)));
             Ok(())
         }
-        _ => Err(SeedError::Invalid("seed literal exceeds its value bounds")),
+        Value::Null
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_)
+        | Value::List(_)
+        | Value::Map(_) => Err(SeedError::Invalid("seed literal exceeds its value bounds")),
     }
 }
 

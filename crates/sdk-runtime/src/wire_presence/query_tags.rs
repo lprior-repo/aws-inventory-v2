@@ -79,7 +79,11 @@ pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
             Token::DtdStart { .. } | Token::EmptyDtd { .. } | Token::EntityDeclaration { .. } => {
                 return Err(Malformed);
             }
-            _ => {}
+            Token::Declaration { .. }
+            | Token::ProcessingInstruction { .. }
+            | Token::Comment { .. }
+            | Token::DtdEnd { .. }
+            | Token::Attribute { .. } => {}
         }
     }
     if !scan.path.is_empty() {
@@ -163,7 +167,14 @@ impl<'a> Scan<'a> {
             Element::Tags | Element::Member { .. } if !text.trim_ascii().is_empty() => {
                 return Err(Malformed);
             }
-            _ => {}
+            Element::Response
+            | Element::Result
+            | Element::Tags
+            | Element::Member { .. }
+            | Element::Field
+            | Element::Truncated
+            | Element::Marker
+            | Element::Other => {}
         }
         Ok(())
     }

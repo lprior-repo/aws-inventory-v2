@@ -1341,7 +1341,9 @@ fn api_checks_summary(report: Option<&OperationsReport>, state: &OperationsState
             OperationsState::Loading => {
                 "Loading API check total across services and regions.".to_owned()
             }
-            _ => "API check total unavailable.".to_owned(),
+            OperationsState::Unconfigured | OperationsState::Ready | OperationsState::Error(_) => {
+                "API check total unavailable.".to_owned()
+            }
         };
     };
     if check_summary(&present_report.freshness).is_none() {

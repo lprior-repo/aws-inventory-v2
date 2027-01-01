@@ -720,7 +720,9 @@ pub fn assess_wml(view: &AssessmentView<'_>, request: &WmlRequest) -> WmlAssessm
         .iter()
         .try_fold(0i128, |total, item| match item.classification {
             Classification::Priced { monthly_savings } => total.checked_add(monthly_savings),
-            _ => Some(total),
+            Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => Some(total),
         });
     let (priced_total_monthly_savings, publication) = match aggregate {
         Some(total) => (

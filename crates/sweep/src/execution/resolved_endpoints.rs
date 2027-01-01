@@ -51,7 +51,10 @@ impl ResolvedEndpoints {
                 region,
                 &inventory_core::inventory::Region::Regional(region.clone()),
             )?,
-            _ => super::routing::resolve(plan, region)?,
+            inventory_core::catalog::runtime::PlanPurpose::Enumeration
+            | inventory_core::catalog::runtime::PlanPurpose::TagEndpoint(_) => {
+                super::routing::resolve(plan, region)?
+            }
         };
         let inner_endpoint = Arc::new(endpoint);
         if self

@@ -228,7 +228,10 @@ fn expected_monthly_savings(authority: &PricingAuthority<'_>, rates: EbsRates) -
         Classification::Priced {
             monthly_savings, ..
         } => u64::try_from(monthly_savings).ok(),
-        _ => None,
+        Classification::BelowThreshold { .. }
+        | Classification::NoFinding(_)
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => None,
     }
 }
 pub fn current_savings_recommendation<'view, 'identity>(

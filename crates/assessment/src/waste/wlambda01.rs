@@ -257,7 +257,9 @@ pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> Lamb
         &mut items,
         |item| match item.classification {
             Classification::Priced { monthly_savings } => Some(monthly_savings),
-            _ => None,
+            Classification::FindingWithoutSavings
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         },
         |item| {
             item.classification = Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)

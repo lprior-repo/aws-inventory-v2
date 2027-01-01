@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    Cow, DiscoveryContext, IdentityContext, IdentityFieldPlan, IdentityTextValidation, Record,
+    RecordRead, SweepError, ValueRef, Write, identity_text, map_text, path_value, typed_operand,
+    validate_arn, value_text,
+};
 use inventory_core::{catalog::runtime::ContextSource, record::FieldId};
 
 pub(super) struct Fields<'a, 'ctx, 'catalog> {

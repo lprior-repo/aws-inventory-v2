@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(test)]
+use super::Duration;
+use super::{AtomicU64, Instant, Ordering, Registry, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct ExecutorStats {

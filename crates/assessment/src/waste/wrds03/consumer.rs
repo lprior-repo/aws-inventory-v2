@@ -326,7 +326,10 @@ impl RdsResult {
             Classification::Priced { monthly_savings } if monthly_savings > 0 => {
                 Some(monthly_savings)
             }
-            _ => None,
+            Classification::Priced { .. }
+            | Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         }
     }
 
@@ -334,7 +337,9 @@ impl RdsResult {
     pub fn unpriced_reason(&self) -> Option<NotAssessedReason> {
         match self.classification {
             Classification::NotAssessed(reason) => Some(reason),
-            _ => None,
+            Classification::Priced { .. }
+            | Classification::BelowThreshold { .. }
+            | Classification::NotEligible => None,
         }
     }
 
@@ -342,7 +347,9 @@ impl RdsResult {
     pub fn remediation(&self) -> Option<&'static str> {
         match self.classification {
             Classification::Priced { .. } => Some(self.policy().remediation),
-            _ => None,
+            Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         }
     }
 }

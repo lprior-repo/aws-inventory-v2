@@ -73,7 +73,11 @@ pub(crate) fn classify<'a>(
         .collect::<Vec<_>>();
     let report = classify_estate_report(&rows, catalog).map_err(|error| match error {
         EstateError::Catalog(_) => refuse(Reason::Catalog, error.to_string()),
-        _ => refuse(Reason::SourceTooLarge, error.to_string()),
+        EstateError::TooManyRows { .. }
+        | EstateError::RecordTooLarge { .. }
+        | EstateError::InputBytesExceeded { .. }
+        | EstateError::InputChanged
+        | EstateError::AllocationFailed => refuse(Reason::SourceTooLarge, error.to_string()),
     })?;
     if report.records.len() != records.len() {
         return Err(refuse(

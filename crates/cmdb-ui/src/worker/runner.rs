@@ -324,6 +324,9 @@ fn explore_ticket(command: &Command) -> Option<u64> {
     match command {
         Command::Expand { ticket, .. } => *ticket,
         Command::Page { ticket, .. } => Some(*ticket),
-        _ => None,
+        Command::Refresh { .. }
+        | Command::PageMore { .. }
+        | Command::Stop
+        | Command::Ontology { .. } => None,
     }
 }

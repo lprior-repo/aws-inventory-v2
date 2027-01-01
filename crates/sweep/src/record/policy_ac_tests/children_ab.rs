@@ -122,7 +122,14 @@ fn request_json(record: &Record, fields: &catalog_tool::smithy::Registry) -> Tes
             };
             match value {
                 ValueRef::Text(text_value) => Ok((name.to_owned(), json!(text_value))),
-                _ => Err("unexpected non-text request input".into()),
+                ValueRef::Null
+                | ValueRef::Bool(_)
+                | ValueRef::Int(_)
+                | ValueRef::Float(_)
+                | ValueRef::Bytes(_)
+                | ValueRef::Time(_)
+                | ValueRef::List(_)
+                | ValueRef::Map(_) => Err("unexpected non-text request input".into()),
             }
         })
         .collect::<TestResult<serde_json::Map<_, _>>>()?;

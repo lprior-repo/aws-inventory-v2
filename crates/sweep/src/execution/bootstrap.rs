@@ -1,4 +1,10 @@
-use super::*;
+#[cfg(test)]
+use super::PlanScope;
+use super::{
+    AccountId, BootstrapContext, CallablePlan, CredentialSource, InventoryStore, PlanPurpose,
+    Region, RegionId, RuntimeCatalog, RuntimeContext, SweepError, call, input, narrow_regions,
+    parse_regions, record, resolved_endpoints, unique_purpose,
+};
 use inventory_core::{catalog::runtime::ItemPlan, record::FieldId};
 
 pub(super) async fn bootstrap_account(
@@ -25,7 +31,16 @@ pub(crate) fn account_id(
     ))?;
     let account = match value {
         inventory_core::record::ValueRef::Text(text_value) => text_value,
-        _ => return Err(SweepError::Operation("account identity value is not text")),
+        inventory_core::record::ValueRef::Null
+        | inventory_core::record::ValueRef::Bool(_)
+        | inventory_core::record::ValueRef::Int(_)
+        | inventory_core::record::ValueRef::Float(_)
+        | inventory_core::record::ValueRef::Bytes(_)
+        | inventory_core::record::ValueRef::Time(_)
+        | inventory_core::record::ValueRef::List(_)
+        | inventory_core::record::ValueRef::Map(_) => {
+            return Err(SweepError::Operation("account identity value is not text"));
+        }
     };
     AccountId::parse(account).map_err(SweepError::from)
 }
@@ -95,7 +110,10 @@ fn region_paths<'a>(
             region_name_path,
             ..
         } => Ok((regions_path, region_name_path)),
-        _ => Err(SweepError::Operation(
+        PlanPurpose::Enumeration
+        | PlanPurpose::AccountIdentity { .. }
+        | PlanPurpose::EndpointDiscovery
+        | PlanPurpose::TagEndpoint(_) => Err(SweepError::Operation(
             "region discovery plan purpose changed",
         )),
     }

@@ -296,7 +296,10 @@ fn template_paths(parts: &[IdentityPart]) -> Vec<&[FieldId]> {
         .iter()
         .filter_map(|part| match part {
             IdentityPart::Field(path) => Some(path.as_ref()),
-            _ => None,
+            IdentityPart::Literal(_)
+            | IdentityPart::Partition
+            | IdentityPart::Account
+            | IdentityPart::Region => None,
         })
         .collect()
 }

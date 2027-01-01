@@ -45,7 +45,11 @@ impl PaletteAction {
             | PaletteAction::GoOntology
             | PaletteAction::GoCollectionStatus
             | PaletteAction::GoSavedViews => "View",
-            _ => "Action",
+            PaletteAction::Refresh
+            | PaletteAction::ToggleReduceMotion
+            | PaletteAction::ClearFilters
+            | PaletteAction::ExportCsv
+            | PaletteAction::FitMap => "Action",
         }
     }
 

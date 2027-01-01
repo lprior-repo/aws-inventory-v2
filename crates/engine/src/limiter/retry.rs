@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    AdmissionPolicy, ApiError, ApiExecutor, AtomicU64, Bucket, Counters, Duration,
+    ExecutionTimingObserver, Future, HEDGE_P99_FLOOR_MS, HEDGE_P99_SCALE, Instant, MAX_ERROR_CHARS,
+    Ordering, RetryKind, TimingPhase, TimingSample, admission, increment, jitter_ms, millis,
+    retry_wait_ms, sleep, timeout,
+};
+#[cfg(test)]
+use super::{ExecutorConfig, ExecutorStats, RetryAfter};
 
 impl ApiExecutor {
     pub(super) async fn attempt<T, F, Fut>(

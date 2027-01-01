@@ -1,5 +1,8 @@
 use super::oracle::optional_value;
-use super::*;
+use super::{
+    AccountId, FieldId, Record, ResourceId, ResourceKey, SeedError, SeedResources, SeedState,
+    Value, ValueRef, select_value, validate_exact_identity, value_path,
+};
 use crate::inventory_seed::model::{Continuation, PreparedIdentity, PreparedResource, Selector};
 use crate::inventory_seed::{SeedIdentityEvidence, SeedResourceIdentity};
 use inventory_core::record::{ListRef, MapRef};
@@ -87,7 +90,14 @@ fn selected_id(
 ) -> Result<ResourceId, SeedError> {
     match select_value(root, path)? {
         ValueRef::Text(text) => Ok(ResourceId::parse(text)?),
-        _ => Err(SeedError::Invalid("modeled identity output is not text")),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(SeedError::Invalid("modeled identity output is not text")),
     }
 }
 
@@ -131,13 +141,27 @@ pub(super) fn request_value<'a>(
                 .ok_or(SeedError::Invalid(
                     "request identity nested field is missing",
                 )),
-            _ => Err(SeedError::Invalid(
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Time(_)
+            | Value::List(_) => Err(SeedError::Invalid(
                 "request identity path is not a structure",
             )),
         })?;
     match inner_value {
         Value::Text(text_value) => Ok(text_value),
-        _ => Err(SeedError::Invalid("request identity must select text")),
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Bytes(_)
+        | Value::Time(_)
+        | Value::List(_)
+        | Value::Map(_) => Err(SeedError::Invalid("request identity must select text")),
     }
 }
 

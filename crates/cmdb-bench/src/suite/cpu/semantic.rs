@@ -94,7 +94,13 @@ pub(super) fn run(case: &Case, seed: u64) -> SuiteResult<Observation> {
             principals,
             encoded,
         } => trust(*statements, *principals, *encoded, seed),
-        _ => Err("unexpected semantic CPU case".into()),
+        Case::Record { .. }
+        | Case::RecordBuilder { .. }
+        | Case::Lookup { .. }
+        | Case::GraphNode { .. }
+        | Case::GraphEdges { .. }
+        | Case::Catalog { .. }
+        | Case::Hierarchy { .. } => Err("unexpected semantic CPU case".into()),
     }
 }
 

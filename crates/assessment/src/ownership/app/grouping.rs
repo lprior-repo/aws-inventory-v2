@@ -297,7 +297,10 @@ impl GroupingState {
             ApplicationRejection::ConflictingServiceMembership { resources, .. } => resources
                 .iter()
                 .any(|candidate| candidate == &input.resource),
-            _ => false,
+            ApplicationRejection::SimilarNameOnly { .. }
+            | ApplicationRejection::UnverifiedMapping { .. }
+            | ApplicationRejection::UnverifiedStackRelation { .. }
+            | ApplicationRejection::UndeclaredCatalogEntry { .. } => false,
         });
         if has_conflict {
             self.conflicting_resources.insert(input.resource.clone());

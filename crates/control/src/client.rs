@@ -116,7 +116,13 @@ impl Client {
             let (bytes, hash) = match response {
                 Response::Report { bytes, sha256 } => (bytes, sha256),
                 Response::Error { code } => return Err(Error::Remote(code)),
-                _ => return Err(Error::Protocol("report header")),
+                Response::Status(_)
+                | Response::Submitted { .. }
+                | Response::Job(_)
+                | Response::Jobs { .. }
+                | Response::Events { .. }
+                | Response::Draining
+                | Response::Pruned { .. } => return Err(Error::Protocol("report header")),
             };
             if bytes == 0
                 || bytes > self.options.maximum_report_bytes

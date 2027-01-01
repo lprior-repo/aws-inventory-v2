@@ -280,7 +280,12 @@ impl App {
                             && (table.estate_error().is_none()
                                 || !table.estate().records.is_empty()))
                 }
-                _ => false,
+                ViewMode::Table
+                | ViewMode::Graph
+                | ViewMode::Estate
+                | ViewMode::Fleet
+                | ViewMode::Investigation
+                | ViewMode::Saved => false,
             };
             if !needs_resources {
                 return;

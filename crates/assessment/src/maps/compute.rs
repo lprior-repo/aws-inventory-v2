@@ -82,7 +82,11 @@ impl<'a> ComputeLinkPresentation<'a> {
     pub fn typed_edge(&self) -> Option<EvidenceEdge<'a>> {
         match &self.resolution {
             ComputeLinkResolution::Verified(edge) => Some(*edge),
-            _ => None,
+            ComputeLinkResolution::Unverified
+            | ComputeLinkResolution::Unresolved
+            | ComputeLinkResolution::Ambiguous(_)
+            | ComputeLinkResolution::UnconfiguredRelation
+            | ComputeLinkResolution::InvalidAttachment(_) => None,
         }
     }
 }

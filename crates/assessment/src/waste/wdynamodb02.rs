@@ -376,7 +376,10 @@ impl SavingsRecommendation<'_> {
             SavingsOutcome::Priced {
                 monthly_savings_micros,
             } if monthly_savings_micros > 0 => Some(monthly_savings_micros),
-            _ => None,
+            SavingsOutcome::Priced { .. }
+            | SavingsOutcome::NotPriced { .. }
+            | SavingsOutcome::NotEligible
+            | SavingsOutcome::BelowThreshold => None,
         }
     }
 }
@@ -459,7 +462,9 @@ where
             monthly_savings_micros,
         } if monthly_savings_micros > 0 => priced_amount_text(recommendation),
         SavingsOutcome::Priced { .. } => return Err(SavingsInputError::InvalidAmount),
-        _ => None,
+        SavingsOutcome::NotPriced { .. }
+        | SavingsOutcome::NotEligible
+        | SavingsOutcome::BelowThreshold => None,
     };
     if amount != expected_amount.as_deref() {
         return Err(SavingsInputError::InvalidAmount);

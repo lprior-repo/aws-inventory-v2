@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BindingValue, FixedValue, RuntimeCatalogCompileError, Service, Shape, Target, Value, ValueRef,
+    unsupported,
+};
 
 pub(super) fn scalar(
     service: Service<'_>,

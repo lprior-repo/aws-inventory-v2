@@ -1,4 +1,4 @@
-use super::*;
+use super::{Duration, MAX_ENDPOINTS, MAX_TTL_MINUTES, Record, SweepError, ValueRef, record};
 use inventory_core::record::FieldId;
 
 pub(crate) fn lease(

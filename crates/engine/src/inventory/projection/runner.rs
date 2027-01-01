@@ -16,7 +16,7 @@ use crate::inventory::{
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::inventory::ResourceKey;
 use inventory_graph::{EdgeRow, GraphBackend, GraphError, NodeRow, Provenance};
-use rebuild::*;
+use rebuild::{EntryError, entry_graph_error, rebuild_graph, validate};
 use tags::project_tags;
 use thiserror::Error;
 

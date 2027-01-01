@@ -1,4 +1,9 @@
-use super::*;
+#[cfg(test)]
+use super::Rows;
+use super::{
+    CallablePlan, DiscoveryContext, DiscoveryFrame, OperationId, PageContextBudget, Record,
+    RecordRead, ScopeKey, ServiceId, SweepError,
+};
 
 type PageSources<'a> = (&'a Record, &'a Record, &'a DiscoveryContext, &'a ScopeKey);
 

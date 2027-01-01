@@ -1,4 +1,8 @@
-use super::{Observation, RunContext, SuiteResult, elapsed, fixture::Fixture, types::*};
+use super::{
+    Observation, RunContext, SuiteResult, elapsed,
+    fixture::Fixture,
+    types::{Phase, Shape, Strategy, SweepLayout, WriteCase},
+};
 use crate::{pipeline_fixture as data, pipeline_oracle as oracle};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::catalog::runtime::RuntimeCatalog;
@@ -293,14 +297,14 @@ pub(super) async fn prepared(
             "writer_lane_count".into(),
             match case.strategy {
                 Strategy::Buffered { lanes, .. } => u64::from(lanes),
-                _ => 0,
+                Strategy::Direct { .. } | Strategy::Batch { .. } => 0,
             },
         ),
         (
             "writer_flush_interval_us".into(),
             match case.strategy {
                 Strategy::Buffered { flush_us, .. } => flush_us,
-                _ => 0,
+                Strategy::Direct { .. } | Strategy::Batch { .. } => 0,
             },
         ),
         (

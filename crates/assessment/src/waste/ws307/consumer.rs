@@ -78,7 +78,11 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, _observed_at_ms: u64) -> A
             Classification::Finding => {
                 EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::HygieneOnly)
             }
-            _ => EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity),
+            Classification::NoFinding(_)
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => {
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
+            }
         },
     }
 }

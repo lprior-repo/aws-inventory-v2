@@ -1,4 +1,4 @@
-use super::*;
+use super::{Catalog, Operation, SeedError, SeedOperation, SeedScenario, Service};
 pub(in crate::inventory_seed) fn locate<'a>(
     catalog: Catalog<'a>,
     service_name: &str,

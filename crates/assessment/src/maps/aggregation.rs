@@ -221,7 +221,9 @@ impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
                             .ok_or(AggregateError::GraphRejected)?,
                     )
                 }
-                _ => None,
+                crate::snapshot::s05::Resolution::Resolved(_)
+                | crate::snapshot::s05::Resolution::Ambiguous(_)
+                | crate::snapshot::s05::Resolution::Unresolved => None,
             };
             routes.push(AggregateProjectionRoute {
                 edge,

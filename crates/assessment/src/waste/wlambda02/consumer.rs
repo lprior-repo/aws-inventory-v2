@@ -298,7 +298,9 @@ pub fn assess_view_and_project<'view>(
             Classification::Priced { monthly_savings } => {
                 Some(monthly_amount_text(monthly_savings)?)
             }
-            _ => None,
+            Classification::Flagged
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         });
     }
     let mut savings = Vec::new();

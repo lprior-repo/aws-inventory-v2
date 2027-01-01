@@ -294,7 +294,14 @@ pub(crate) fn record_from_json(
     let value = json_to_value(fields, input)?;
     match value {
         Value::Map(_) => Ok(Record::encode(&value)?),
-        _ => Err("record fixture root must be a JSON object".into()),
+        Value::Null
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Text(_)
+        | Value::Bytes(_)
+        | Value::Time(_)
+        | Value::List(_) => Err("record fixture root must be a JSON object".into()),
     }
 }
 

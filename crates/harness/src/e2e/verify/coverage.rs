@@ -439,7 +439,9 @@ fn deferred_reason(catalog: &RuntimeCatalog<'_>, service: &str) -> String {
                 "{}:{}: {reason}",
                 decision.service, decision.operation
             )),
-            _ => None,
+            ReviewDisposition::Callable
+            | ReviewDisposition::Denied { .. }
+            | ReviewDisposition::Unclassified => None,
         })
         .collect::<Vec<_>>()
         .join("; ");

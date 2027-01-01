@@ -484,7 +484,10 @@ pub fn priced_amount_decimal(classification: Wec206Classification) -> Option<Str
                 Some(micros(monthly_micros, Style::Fixed))
             }
         }
-        _ => None,
+        Wec206Classification::Priced { .. }
+        | Wec206Classification::Unpriced { .. }
+        | Wec206Classification::NotAssessed(_)
+        | Wec206Classification::NotEligible => None,
     }
 }
 

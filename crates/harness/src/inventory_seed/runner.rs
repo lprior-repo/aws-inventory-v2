@@ -33,7 +33,7 @@ use inventory_sdk_runtime::{
     Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, HttpClientOptions, shared_http_client,
 };
 use inventory_wire::Services;
-use oracle::*;
+use oracle::{select_value, text_path, validate_oracle_plan, value_path};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 

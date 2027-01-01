@@ -1,4 +1,6 @@
-use super::*;
+use super::CallablePlan;
+#[cfg(test)]
+use super::admission_timing;
 use std::time::Duration;
 
 pub(super) struct Wait<'a> {

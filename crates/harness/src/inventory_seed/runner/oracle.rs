@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    AccountId, Edge, EdgeSource, Kind, PreparedRelationship, Region, ScenarioSeedOracle, SeedError,
+    SeedModels, SeedOutput, SeedResourceIdentity, SeedResourcePair, SeedResources, SeedState,
+    TypedSeedOracle, ValueRef,
+};
+#[cfg(test)]
+use super::{
+    FieldId, PreparedInput, PreparedInputValue, ResourceId, ResourceKey, Value, materialize_input,
+    record_output, sdk, validate_exact_identity,
+};
 use inventory_core::record::MapRef;
 
 #[cfg(test)]
@@ -91,7 +100,7 @@ impl SeedState {
     ) -> Result<&SeedResourceIdentity, SeedError> {
         match &self.output(step)?.resources {
             SeedResources::One(resource) => Ok(resource),
-            _ => Err(SeedError::Invalid(
+            SeedResources::None | SeedResources::List(_) => Err(SeedError::Invalid(
                 "relationship endpoint must be a resource step",
             )),
         }
@@ -178,7 +187,14 @@ pub(super) fn text_path(
 ) -> Result<String, SeedError> {
     match value_path(map, path)? {
         ValueRef::Text(text) => Ok(text.to_owned()),
-        _ => Err(SeedError::Invalid("modeled identity output is not text")),
+        ValueRef::Null
+        | ValueRef::Bool(_)
+        | ValueRef::Int(_)
+        | ValueRef::Float(_)
+        | ValueRef::Bytes(_)
+        | ValueRef::Time(_)
+        | ValueRef::List(_)
+        | ValueRef::Map(_) => Err(SeedError::Invalid("modeled identity output is not text")),
     }
 }
 

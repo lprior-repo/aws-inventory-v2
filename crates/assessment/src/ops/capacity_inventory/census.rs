@@ -1,7 +1,12 @@
 use std::cmp::Ordering;
 
 use super::identity_core::{compare_node_identity, identity_from_parts};
-use super::*;
+use super::{
+    ATHENA_KIND, CapacityCoverageState, CapacityInventoryError, CapacityScopeCoverage,
+    CapacityUnit, CapacityUnknownReason, EC2_KIND, MAX_CAPACITY_RESOURCES, NativeAuthorityEvidence,
+    Observation, SweepCompletion, SweepSnapshot, UnresolvedCapacity, reserve, service_operation,
+    unresolved_resource,
+};
 use crate::maps::graph::node_identity;
 
 pub(super) fn bind_capacity_census<'observation>(

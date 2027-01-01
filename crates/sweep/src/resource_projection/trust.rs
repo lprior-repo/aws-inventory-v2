@@ -1,5 +1,8 @@
 mod target;
-use super::*;
+use super::{
+    AccountId, CallablePlan, Kind, MapRef, Record, Region, ResourceProjectionPlan, SweepError,
+    ValueRef, record,
+};
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{EdgeSource, ReferenceTarget, Relation, ResourceId, UnresolvedReference},

@@ -553,7 +553,11 @@ pub fn classify_for_publication(
 pub fn publication_monthly_savings(classification: Classification) -> Option<i128> {
     match classification {
         Classification::Priced { monthly_savings } if monthly_savings > 0 => Some(monthly_savings),
-        _ => None,
+        Classification::Priced { .. }
+        | Classification::BelowThreshold { .. }
+        | Classification::Excluded(_)
+        | Classification::NotAssessed(_)
+        | Classification::NotEligible => None,
     }
 }
 

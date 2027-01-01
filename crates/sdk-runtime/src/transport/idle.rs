@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Arc, AtomicBool, AtomicU64, ClientFactory, Duration, HyperClient, Instant, Mutex, Ordering,
+    Semaphore, SocketTelemetry, VecDeque, Waker, Weak, fmt, io, lock, timeout,
+};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::AtomicUsize;
@@ -824,7 +827,7 @@ pub(super) async fn acquire_permit(
         telemetry,
         host,
         pool,
-        DEFAULT_ADMISSION_TIMEOUT,
+        super::DEFAULT_ADMISSION_TIMEOUT,
     )
     .await
 }

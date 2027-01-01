@@ -722,7 +722,13 @@ impl App {
             match mode {
                 ViewMode::Graph => "Relationships",
                 ViewMode::Estate => "Resource map",
-                _ => "Inventory",
+                ViewMode::Table
+                | ViewMode::Fleet
+                | ViewMode::Investigation
+                | ViewMode::Saved
+                | ViewMode::Overview
+                | ViewMode::Tags
+                | ViewMode::Ontology => "Inventory",
             },
         );
         self.ui

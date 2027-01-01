@@ -815,7 +815,9 @@ fn assessment_from_items(mut items: Vec<RdsResult>) -> RdsAssessment {
         .iter()
         .filter_map(|item| match item.classification {
             Classification::Priced { monthly_savings } => Some((monthly_savings, item)),
-            _ => None,
+            Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
         })
         .collect();
     let publication: Vec<(i128, &RdsResult)> = live_consumer::collect_bindings(

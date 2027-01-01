@@ -91,7 +91,11 @@ fn hash(
     let excluded = match operation {
         RecordOperation::HashExcludeOne => 1,
         RecordOperation::HashExcludeHalf => fields.checked_div(2).ok_or("exclusion divisor")?,
-        _ => 0,
+        RecordOperation::Encode
+        | RecordOperation::Validate
+        | RecordOperation::Materialize
+        | RecordOperation::Hash
+        | RecordOperation::RejectTruncated => 0,
     };
     let mask = Exclusions::new(
         (1..=excluded)

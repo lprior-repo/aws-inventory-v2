@@ -221,7 +221,11 @@ pub(super) fn creation_failure(error: HarnessError) -> HarnessError {
                 database.message()
             ))
         }
-        _ => error,
+        HarnessError::Invalid(_)
+        | HarnessError::Io(_)
+        | HarnessError::Json(_)
+        | HarnessError::Sqlx(_)
+        | HarnessError::CloudControl(_) => error,
     }
 }
 

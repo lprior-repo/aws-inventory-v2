@@ -638,6 +638,9 @@ pub fn evaluate_core(policy: Policy, input: CoreInput) -> CoreDecision {
 pub const fn savings_amount(decision: CoreDecision) -> Option<i128> {
     match decision {
         CoreDecision::Priced { amount } => Some(amount),
-        _ => None,
+        CoreDecision::BelowThreshold { .. }
+        | CoreDecision::CredibleZero
+        | CoreDecision::NoMatch(_)
+        | CoreDecision::NotAssessed(_) => None,
     }
 }

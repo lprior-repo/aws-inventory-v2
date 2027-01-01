@@ -61,7 +61,16 @@ impl Reason {
             Self::Pointer(pointer::Error::Segment(segment)) => (0, segment),
             Self::Pointer(pointer::Error::Invalid) => (1, ""),
             Self::Pointer(pointer::Error::Terminal) => (2, ""),
-            _ => (3, ""),
+            Self::Source
+            | Self::Pointer(_)
+            | Self::Target
+            | Self::TargetPath
+            | Self::UnknownLegacy
+            | Self::AmbiguousLegacy
+            | Self::AmbiguousSource
+            | Self::AmbiguousTarget
+            | Self::NoEnumeratedKind
+            | Self::AmbiguousIdentifier => (3, ""),
         }
     }
 }

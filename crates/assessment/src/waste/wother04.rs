@@ -234,7 +234,9 @@ impl DimensionSelection {
                 DirectoryTypeSelection::Single(Some(parsed)) if parsed == present_expected => {
                     Some(Some(parsed))
                 }
-                _ => None,
+                DirectoryTypeSelection::Absent
+                | DirectoryTypeSelection::Single(_)
+                | DirectoryTypeSelection::Duplicate => None,
             },
         }
     }
@@ -2898,7 +2900,9 @@ mod savings {
                     Classification::Priced {
                         monthly_savings, ..
                     } => monthly_savings,
-                    _ => return Ok(recommendations),
+                    Classification::BelowThreshold { .. }
+                    | Classification::NotAssessed(_)
+                    | Classification::NotEligible => return Ok(recommendations),
                 };
                 if monthly_savings <= 0 {
                     return Err(ProjectionError::NotPriced);

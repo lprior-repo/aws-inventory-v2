@@ -287,7 +287,10 @@ impl<'view> SavingsRecommendation<'view> {
     pub fn priced_amount_micros(&self) -> Option<i128> {
         match self.outcome {
             SavingsOutcome::Priced { usd_micros, .. } if usd_micros > 0 => Some(usd_micros),
-            _ => None,
+            SavingsOutcome::Priced { .. }
+            | SavingsOutcome::NotPriced(_)
+            | SavingsOutcome::NoFinding(_)
+            | SavingsOutcome::NoEconomicClaim(_) => None,
         }
     }
 }
@@ -332,7 +335,9 @@ fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, Saving
         SavingsOutcome::Priced { usd_micros, .. } => {
             live_consumer::priced_amount_text(usd_micros).map(Some)
         }
-        _ => Ok(None),
+        SavingsOutcome::NotPriced(_)
+        | SavingsOutcome::NoFinding(_)
+        | SavingsOutcome::NoEconomicClaim(_) => Ok(None),
     }
 }
 

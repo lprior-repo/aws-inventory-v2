@@ -184,7 +184,11 @@ pub fn savings_amount_text(micros: i128) -> Option<String> {
 fn recorded_gross_micros(finding: &FindingView<'_>) -> Option<u64> {
     match finding.amount_basis() {
         AmountBasis::Gross { usd_micros } if usd_micros > 0 => Some(usd_micros),
-        _ => None,
+        AmountBasis::Absent
+        | AmountBasis::KnownZero
+        | AmountBasis::Gross { .. }
+        | AmountBasis::Incremental { .. }
+        | AmountBasis::Uncertain { .. } => None,
     }
 }
 

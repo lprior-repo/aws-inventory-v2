@@ -50,7 +50,10 @@ fn measure_node<'a>(
             Err(SeedError::Invalid("seed container exceeds node limit"))
         }
         toml::Value::String(text) => super::bounds::add(0, text.len(), 2),
-        _ => Ok(0),
+        toml::Value::Integer(_)
+        | toml::Value::Float(_)
+        | toml::Value::Boolean(_)
+        | toml::Value::Datetime(_) => Ok(0),
     }
 }
 
@@ -159,7 +162,12 @@ fn scalar(value: &toml::Value, index: u16) -> Result<SeedInputValue, SeedError> 
         toml::Value::Float(float_value) if float_value.is_finite() => {
             SeedInputValue::Literal(Value::Float(Float::new(*float_value)))
         }
-        _ => return Err(SeedError::Invalid("seed input has an unsupported value")),
+        toml::Value::Float(_)
+        | toml::Value::Datetime(_)
+        | toml::Value::Array(_)
+        | toml::Value::Table(_) => {
+            return Err(SeedError::Invalid("seed input has an unsupported value"));
+        }
     })
 }
 

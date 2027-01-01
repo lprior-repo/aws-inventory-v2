@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    Future, InventoryStore, SweepError, SweepId, SweepSummary, add_resource_writes, now_ms,
+};
 use crate::execution::shared::PagePermitPools;
 use inventory_engine::inventory::WorkLease;
 use std::collections::BTreeMap;

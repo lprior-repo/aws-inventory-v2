@@ -1,4 +1,10 @@
-use super::*;
+#[cfg(test)]
+use super::shared;
+use super::{
+    AccountId, CallablePlan, CredentialSource, InventoryStore, OperationId, PlanPurpose, PlanScope,
+    Region, RegionId, RuntimeCatalog, RuntimeContext, ScopeKey, ServiceId, SweepError, SweepId,
+    WorkSpec, input, lambda, page, scheduler,
+};
 use inventory_core::catalog::runtime::ExecutionBranch;
 
 #[derive(Default)]

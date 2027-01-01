@@ -306,7 +306,12 @@ fn bind_input(mut overlay: OperationOverlay, input: &Input) -> Result<OperationO
                 },
             );
         }
-        _ => {
+        Input::String(..)
+        | Input::Timestamp(..)
+        | Input::Boolean(..)
+        | Input::Strings(..)
+        | Input::Structure(..)
+        | Input::Filter(..) => {
             if let Some((member, value)) = fixed_input(input)? {
                 overlay.fixed.insert(path(member)?, value);
             }

@@ -227,7 +227,12 @@ where
         Ok(Err(failure)) if failure.code == "shutdown_deadline_leases_may_remain" => failure.code,
         Ok(_) => match outcome {
             Outcome::TimedOut => "account_deadline",
-            _ => "cancelled",
+            Outcome::Complete
+            | Outcome::Partial
+            | Outcome::Failed
+            | Outcome::Cancelled
+            | Outcome::Busy
+            | Outcome::ContractMismatch => "cancelled",
         },
         Err(_) => "shutdown_deadline_leases_may_remain",
     };

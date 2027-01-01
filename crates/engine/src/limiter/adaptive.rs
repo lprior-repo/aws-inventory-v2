@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(test)]
+use super::{Duration, jitter_ms, retry_wait_ms, timeout};
+use super::{Mutex, Notify};
 
 #[derive(Debug)]
 struct AdaptiveState {

@@ -192,7 +192,10 @@ impl Assessment {
     pub const fn savings_minor(&self) -> Option<i128> {
         match self.decision {
             Decision::Priced { amount_minor } => Some(amount_minor),
-            _ => None,
+            Decision::BelowThreshold { .. }
+            | Decision::Unpriced(_)
+            | Decision::NoMatch
+            | Decision::Unknown(_) => None,
         }
     }
 

@@ -182,6 +182,8 @@ fn scope(endpoint: &DerivedEndpoint) -> Option<Scope> {
             class: ServiceClass::Regional,
             ..
         } => Some(Scope::Region),
-        _ => None,
+        DerivedEndpoint::NeedsOverlay { .. }
+        | DerivedEndpoint::NeedsOverlayRouting { .. }
+        | DerivedEndpoint::Unsupported { .. } => None,
     }
 }

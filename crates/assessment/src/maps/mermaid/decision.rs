@@ -53,7 +53,9 @@ pub(super) struct RouteDecision {
 pub(super) const fn edge_style(status: ResolutionStatus) -> EdgeStyle {
     match status {
         ResolutionStatus::VerifiedResolved => EdgeStyle::Verified,
-        _ => EdgeStyle::Unknown,
+        ResolutionStatus::Unresolved
+        | ResolutionStatus::UnverifiedClaim
+        | ResolutionStatus::VerifiedAmbiguous => EdgeStyle::Unknown,
     }
 }
 

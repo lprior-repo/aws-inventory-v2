@@ -1,4 +1,9 @@
-use super::*;
+#[cfg(test)]
+use super::{AccountId, PlanPurpose, RegionId, tag_endpoint};
+use super::{
+    CallablePlan, DiscoveryContext, Emission, PageParts, SweepError, TagObservation, child, page,
+    record, rows, selection,
+};
 use inventory_core::inventory::ScopeKey;
 use inventory_core::inventory::{ResourceId, ResourceKey, TagCoverage, UnresolvedReference};
 use inventory_core::record::RecordView;

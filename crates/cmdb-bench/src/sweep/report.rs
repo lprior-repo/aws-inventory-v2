@@ -1,4 +1,6 @@
-use super::*;
+use super::{Path, Row, Run, Stack, SweepArgs, TestDatabase, args, plan, proxy, table};
+#[cfg(test)]
+use super::{machine, snapshot_catalog, uses_regional_emulators};
 
 pub(super) fn cold_scope_coverage_passed(
     profile: args::Profile,

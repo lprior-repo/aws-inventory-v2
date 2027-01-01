@@ -1,4 +1,9 @@
-use super::{Observation, RunContext, SuiteResult, elapsed, fixture::Fixture, types::*, write};
+use super::{
+    Observation, RunContext, SuiteResult, elapsed,
+    fixture::Fixture,
+    types::{RetirementCase, Shape, Terminal},
+    write,
+};
 use crate::pipeline_fixture;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ScopeOutcome};

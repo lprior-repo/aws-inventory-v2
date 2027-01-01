@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    CodecError, Decoder, Encoder, EndpointEvidence, EndpointEvidenceSet, EvidenceEdge,
+    MAX_SECTION_ENTRIES, ReferenceOutcome, Resolution, ScanBudget, SectionDirectory, SectionKind,
+    Size, VERSION, VerifiedClaim, Write, check_size, decode_outcome,
+};
 
 impl Clone for ReferenceOutcome<'_> {
     fn clone(&self) -> Self {

@@ -1,4 +1,4 @@
-use super::*;
+use super::{ApiError, Arc, Evicted, Instant, OwnedSemaphorePermit, QuotaBudget, Registry};
 
 impl Registry {
     pub(in crate::limiter) fn with_budget(budget: QuotaBudget) -> Self {

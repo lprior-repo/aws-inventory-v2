@@ -1,3 +1,5 @@
+#[cfg(test)]
+use draining::plan_regions;
 pub(crate) mod availability;
 pub(crate) mod bootstrap;
 use bootstrap::{bootstrap_account, discover_regions};
@@ -5,7 +7,7 @@ mod collection;
 pub use collection::{BootstrapCatalog, PreparedSweep, StandaloneTransport};
 #[path = "execution/draining.rs"]
 mod draining;
-use draining::*;
+use draining::{add_writes, drain_work, narrow_regions, now_ms, seed_enumerations};
 mod slice;
 use slice::SliceBudget;
 pub(crate) mod discovery;
@@ -405,7 +407,16 @@ fn parse_regions(
             .ok_or(SweepError::Operation("region row omitted its name"))?;
         let name = match value {
             inventory_core::record::ValueRef::Text(text_value) => text_value,
-            _ => return Err(SweepError::Operation("region name is not text")),
+            inventory_core::record::ValueRef::Null
+            | inventory_core::record::ValueRef::Bool(_)
+            | inventory_core::record::ValueRef::Int(_)
+            | inventory_core::record::ValueRef::Float(_)
+            | inventory_core::record::ValueRef::Bytes(_)
+            | inventory_core::record::ValueRef::Time(_)
+            | inventory_core::record::ValueRef::List(_)
+            | inventory_core::record::ValueRef::Map(_) => {
+                return Err(SweepError::Operation("region name is not text"));
+            }
         };
         let region = RegionId::parse(name)
             .map(Region::Regional)

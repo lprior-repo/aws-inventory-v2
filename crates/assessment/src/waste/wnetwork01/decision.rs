@@ -337,7 +337,10 @@ impl Decision {
         match self {
             Self::Priced { component, .. } => Some(component.amount),
             Self::BelowThreshold { .. } => Some(0),
-            _ => None,
+            Self::NoMatch
+            | Self::Unknown { .. }
+            | Self::Protected { .. }
+            | Self::NotAssessed { .. } => None,
         }
     }
 

@@ -1,4 +1,4 @@
-use super::*;
+use super::{PreparedInputValue, PreparedStep, SeedError};
 
 pub(super) fn dependencies(
     step: &PreparedStep<'_>,
@@ -35,6 +35,9 @@ fn append<'a>(
         PreparedInputValue::Structure(fields) => {
             pending.extend(fields.iter().map(|(_, item_value)| item_value))
         }
-        _ => {}
+        PreparedInputValue::Text(_)
+        | PreparedInputValue::Boolean(_)
+        | PreparedInputValue::Integer(_)
+        | PreparedInputValue::Literal(_) => {}
     }
 }

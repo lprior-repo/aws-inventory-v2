@@ -46,7 +46,16 @@ const fn projection_refusal(error: &ProjectionError) -> Reason {
         }
         ProjectionError::Limit | ProjectionError::Allocation => Reason::TooLarge,
         ProjectionError::MissingScope => Reason::CoverageIncomplete,
-        _ => Reason::InvalidStoredData,
+        ProjectionError::InvalidContract
+        | ProjectionError::DuplicateSchema
+        | ProjectionError::ConflictingScope
+        | ProjectionError::ConflictingIdentity
+        | ProjectionError::RecordFieldType
+        | ProjectionError::MalformedRecord
+        | ProjectionError::UnsupportedDetail
+        | ProjectionError::Snapshot(_)
+        | ProjectionError::Schema(_)
+        | ProjectionError::Record(_) => Reason::InvalidStoredData,
     }
 }
 
@@ -95,7 +104,10 @@ pub(crate) async fn run_library(
         .await
         .map_err(|error| match error {
             LibraryRunError::CoverageIncomplete => Reason::CoverageIncomplete,
-            _ => Reason::Rejected,
+            LibraryRunError::UnknownSubject(_)
+            | LibraryRunError::Query(_)
+            | LibraryRunError::Allocation
+            | LibraryRunError::QueryId(_) => Reason::Rejected,
         })?;
     let (columns, rows, provenance) = outcome_disposition(outcome)?;
     Ok(LibraryAnswer {

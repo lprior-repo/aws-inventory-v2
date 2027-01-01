@@ -1,4 +1,4 @@
-use super::*;
+use super::{Row, Snapshot, StoreError};
 use inventory_core::catalog::MAX_CATALOG_BYTES;
 
 impl Snapshot {

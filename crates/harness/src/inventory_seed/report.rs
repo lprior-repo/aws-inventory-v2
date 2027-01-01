@@ -71,7 +71,7 @@ fn resource_row(resource: &super::SeedResourceIdentity) -> String {
     let key = &resource.key;
     let origin = match resource.evidence {
         super::SeedIdentityEvidence::ServiceCreated => "\tservice-created",
-        _ => "",
+        super::SeedIdentityEvidence::Response | super::SeedIdentityEvidence::Request => "",
     };
     format!(
         "resource\t{}\t{}\t{}\t{}{origin}",

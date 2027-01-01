@@ -434,7 +434,12 @@ fn is_terminal_error(event: &WorkerEvent) -> bool {
     match event {
         WorkerEvent::Snapshot { error, .. } | WorkerEvent::Graph { error, .. } => error.is_some(),
         WorkerEvent::PortableRejected { .. } => true,
-        _ => false,
+        WorkerEvent::GraphStatus { .. }
+        | WorkerEvent::PageMore { .. }
+        | WorkerEvent::ExploreAnswer { .. }
+        | WorkerEvent::HarnessGraph { .. }
+        | WorkerEvent::Estate { .. }
+        | WorkerEvent::Ontology { .. } => false,
     }
 }
 

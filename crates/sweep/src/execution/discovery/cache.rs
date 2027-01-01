@@ -176,7 +176,9 @@ impl EndpointCache {
                     .values()
                     .filter_map(|entry| match entry {
                         CacheEntry::CoolingDown { retry_at } if *retry_at > now => Some(*retry_at),
-                        _ => None,
+                        CacheEntry::Ready(_)
+                        | CacheEntry::Discovering(_)
+                        | CacheEntry::CoolingDown { .. } => None,
                     })
                     .min();
                 return CacheClaim::Busy {

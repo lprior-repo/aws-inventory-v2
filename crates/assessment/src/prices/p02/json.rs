@@ -53,21 +53,23 @@ impl Value {
     pub(super) fn as_object(&self) -> Option<&Map<String, Self>> {
         match self {
             Self::Object(object) => Some(object),
-            _ => None,
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) | Self::Array(_) => None,
         }
     }
 
     pub(super) fn as_array(&self) -> Option<&Vec<Self>> {
         match self {
             Self::Array(values) => Some(values),
-            _ => None,
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) | Self::Object(_) => {
+                None
+            }
         }
     }
 
     pub(super) fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(text) => Some(text),
-            _ => None,
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::Array(_) | Self::Object(_) => None,
         }
     }
 }
@@ -220,7 +222,7 @@ impl ValuePath {
             Self::PriceDimensions => Some((super::MAX_DIMENSIONS_PER_PRODUCT, || {
                 DecodeError::PriceDimensions
             })),
-            _ => None,
+            Self::Root | Self::Term | Self::PriceDimension | Self::AppliesTo | Self::Other => None,
         }
     }
 

@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    CallablePlan, DiscoveryContext, PageParts, PageRequest, Record, RecordView,
+    ResourceEmissionPlan, StreamExt, SweepError, TryStreamExt, WorkLease, assembly, record, rows,
+    selected, stream,
+};
 
 pub(super) struct Descriptor<'a, 'catalog> {
     context: &'a assembly::Context<'a, 'catalog>,

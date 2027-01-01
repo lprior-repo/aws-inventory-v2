@@ -1,4 +1,4 @@
-use super::*;
+use super::{PreparedInputValue, SeedError, SeedState, Value, materialize};
 use inventory_core::record::Key;
 
 enum Task<'a> {
@@ -83,7 +83,7 @@ fn scalar(state: &SeedState, value: &PreparedInputValue) -> Result<Value, SeedEr
         PreparedInputValue::PreviousOutput { step, path } => {
             materialize::output_value(state, *step, path)?
         }
-        _ => {
+        PreparedInputValue::List(_) | PreparedInputValue::Structure(_) => {
             return Err(SeedError::Invalid(
                 "seed request container was not materialized",
             ));

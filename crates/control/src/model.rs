@@ -257,7 +257,11 @@ impl Request {
                 validate_page(*after, *limit)
             }
             Self::Prune { through, limit } => validate_page(*through, *limit),
-            _ => Ok(()),
+            Self::Ping { .. }
+            | Self::Job { .. }
+            | Self::Cancel { .. }
+            | Self::Report { .. }
+            | Self::Drain { .. } => Ok(()),
         }
     }
 }

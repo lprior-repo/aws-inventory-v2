@@ -109,7 +109,10 @@ impl<'a> AssessmentOutcome<'a> {
     pub fn savings_scaled(&self) -> Option<i128> {
         match self.classification {
             Classification::Priced { savings_scaled } => Some(savings_scaled),
-            _ => None,
+            Classification::BelowThreshold { .. }
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible
+            | Classification::Excluded => None,
         }
     }
 }

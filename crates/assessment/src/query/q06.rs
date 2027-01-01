@@ -169,7 +169,12 @@ fn preparation_error(
             }
         }
         AsOfQueryError::History(HistoryError::Snapshot(_)) => decision::ProofError::SnapshotDecode,
-        _ => decision::ProofError::InvalidSnapshot,
+        AsOfQueryError::History(_)
+        | AsOfQueryError::Inventory(_)
+        | AsOfQueryError::Tables(_)
+        | AsOfQueryError::CoverageChanged
+        | AsOfQueryError::PageLimit
+        | AsOfQueryError::ValueLimit => decision::ProofError::InvalidSnapshot,
     };
     match decision::decide(Some(decision::proof_error(proof)), cancelled) {
         decision::Decision::Cancelled => Ok(Preparation::Cancelled),
@@ -349,7 +354,10 @@ fn publish_result(
     let publication = decision::publication(class, cancelled);
     let inner_outcome = match publication {
         decision::Publication::Cancelled => q03::QueryOutcome::Cancelled,
-        _ => outcome,
+        decision::Publication::PublishedComplete
+        | decision::Publication::PublishedTruncated
+        | decision::Publication::Unavailable
+        | decision::Publication::PublishedRejection => outcome,
     };
     let inner_source = match publication {
         decision::Publication::PublishedComplete

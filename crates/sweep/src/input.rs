@@ -241,7 +241,14 @@ fn parent_map<'a, 'b>(
             .or_insert_with(|| Value::Map(std::collections::BTreeMap::new()));
         target = match value {
             Value::Map(children) => children,
-            _ => return Err(SweepError::Operation("input binding paths collide")),
+            Value::Null
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Text(_)
+            | Value::Bytes(_)
+            | Value::Time(_)
+            | Value::List(_) => return Err(SweepError::Operation("input binding paths collide")),
         };
     }
     Ok(target)

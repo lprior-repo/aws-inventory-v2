@@ -73,7 +73,16 @@ impl From<PortableError> for PortableReadError {
     fn from(error: PortableError) -> Self {
         let kind = match &error {
             PortableError::CountMismatch => PortableRejection::CountMismatch,
-            _ => PortableRejection::InvalidInput,
+            PortableError::Io(_)
+            | PortableError::Catalog(_)
+            | PortableError::MissingHeader
+            | PortableError::WrongExport
+            | PortableError::CatalogMismatch
+            | PortableError::CountOverflow
+            | PortableError::AllocationFailed
+            | PortableError::InputTooLarge
+            | PortableError::InvalidRow(_)
+            | PortableError::IncompleteInput => PortableRejection::InvalidInput,
         };
         Self::new(kind, error.to_string())
     }

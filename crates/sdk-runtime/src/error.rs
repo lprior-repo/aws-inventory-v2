@@ -62,7 +62,16 @@ impl SdkServiceError {
             SdkErrorKind::Throttled | SdkErrorKind::Transient | SdkErrorKind::Timeout => {
                 retry_after_from_headers(&headers, SystemTime::now())
             }
-            _ => None,
+            SdkErrorKind::Denied
+            | SdkErrorKind::UnsupportedType
+            | SdkErrorKind::EndpointAbsent
+            | SdkErrorKind::Permanent
+            | SdkErrorKind::Cancelled
+            | SdkErrorKind::Exhausted
+            | SdkErrorKind::RetryExhausted(_)
+            | SdkErrorKind::Prerequisite
+            | SdkErrorKind::InvalidConfig
+            | SdkErrorKind::RetryAfterRejected => None,
         };
         Self {
             status,
@@ -173,7 +182,17 @@ impl SdkServiceError {
             kind: match self.kind {
                 SdkErrorKind::Throttled => RetryKind::Throttled,
                 SdkErrorKind::Timeout => RetryKind::Timeout,
-                _ => RetryKind::Transient,
+                SdkErrorKind::Transient
+                | SdkErrorKind::Denied
+                | SdkErrorKind::UnsupportedType
+                | SdkErrorKind::EndpointAbsent
+                | SdkErrorKind::Permanent
+                | SdkErrorKind::Cancelled
+                | SdkErrorKind::Exhausted
+                | SdkErrorKind::RetryExhausted(_)
+                | SdkErrorKind::Prerequisite
+                | SdkErrorKind::InvalidConfig
+                | SdkErrorKind::RetryAfterRejected => RetryKind::Transient,
             },
             message: self.message,
             retry_after,
@@ -318,7 +337,15 @@ fn aws_service_error_message(kind: SdkErrorKind, code: &str, message: Option<&st
             SdkErrorKind::Transient => "Retryable",
             SdkErrorKind::Denied => "AccessDenied",
             SdkErrorKind::UnsupportedType => "NotSupported",
-            _ => "Fatal",
+            SdkErrorKind::EndpointAbsent
+            | SdkErrorKind::Permanent
+            | SdkErrorKind::Timeout
+            | SdkErrorKind::Cancelled
+            | SdkErrorKind::Exhausted
+            | SdkErrorKind::RetryExhausted(_)
+            | SdkErrorKind::Prerequisite
+            | SdkErrorKind::InvalidConfig
+            | SdkErrorKind::RetryAfterRejected => "Fatal",
         },
     };
     match message.filter(|item_message| !item_message.is_empty()) {
@@ -391,7 +418,17 @@ where
                 SdkErrorKind::Transient => {
                     retry_after_from_headers(&mapped.headers, SystemTime::now())
                 }
-                _ => None,
+                SdkErrorKind::Throttled
+                | SdkErrorKind::Denied
+                | SdkErrorKind::UnsupportedType
+                | SdkErrorKind::EndpointAbsent
+                | SdkErrorKind::Permanent
+                | SdkErrorKind::Cancelled
+                | SdkErrorKind::Exhausted
+                | SdkErrorKind::RetryExhausted(_)
+                | SdkErrorKind::Prerequisite
+                | SdkErrorKind::InvalidConfig
+                | SdkErrorKind::RetryAfterRejected => None,
             };
         }
         _ => {}
