@@ -23,10 +23,12 @@ use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, SectionStatus, ViewBuilder,
 };
+use inventory_assessment::report::csv::savings::{BillingPeriod, SavingsInputError};
 use inventory_assessment::waste::wdynamodb03::{
     BillingMode, CheckId, Disposition, DynamoDbBinding, DynamoDbEvidence, DynamoDbInput,
     DynamoDbRates, DynamoDbRequest, EconomicEffect, EconomicUnit, FindingClass,
-    NoEconomicClaimReason, QuoteSource, SavingsOutcome, assess_dynamodb, recommendations,
+    NoEconomicClaimReason, QuoteSource, SavingsOutcome, assess_dynamodb, priced_amount_text,
+    recommendations, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -212,6 +214,92 @@ fn same_local_table_name_in_distinct_accounts_keeps_full_resource_bindings()
                 period_days: 30,
             }
         );
+        let amount = priced_amount_text(recommendation).ok_or("expected priced amount")?;
+        let input = savings_input(
+            &view,
+            &assessment,
+            recommendation,
+            Some(&amount),
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .ok_or("expected USD monthly savings input")?;
+        assert_eq!(
+            input.amount().map(|value| value.as_str()),
+            Some(amount.as_str())
+        );
+        assert_eq!(input.currency().as_str(), "USD");
+        assert_eq!(input.billing_period(), BillingPeriod::Monthly);
+        assert!(matches!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                Some(&amount),
+                "EUR",
+                BillingPeriod::Monthly
+            ),
+            Err(SavingsInputError::InvalidCurrency)
+        ));
+        for period in [
+            BillingPeriod::Hourly,
+            BillingPeriod::Daily,
+            BillingPeriod::Weekly,
+            BillingPeriod::Quarterly,
+            BillingPeriod::Annual,
+        ] {
+            assert!(matches!(
+                savings_input(
+                    &view,
+                    &assessment,
+                    recommendation,
+                    Some(&amount),
+                    "USD",
+                    period
+                ),
+                Err(SavingsInputError::InvalidAmount)
+            ));
+        }
+        assert!(matches!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                Some("3.00"),
+                "EUR",
+                BillingPeriod::Annual
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        ));
     }
+
+    let mut unpriced_input = table_input(check, &first_key, &first_finding);
+    unpriced_input.evidence.provisioned_quote_usd_micros = None;
+    let unpriced_assessment = assess_dynamodb(
+        &view,
+        &DynamoDbRequest {
+            inputs: vec![unpriced_input],
+            rates: DynamoDbRates::unresolved(),
+        },
+    );
+    let unpriced = recommendations(&view, &unpriced_assessment);
+    let [recommendation] = unpriced.as_slice() else {
+        return Err("expected one unpriced recommendation".into());
+    };
+    assert!(matches!(
+        recommendation.outcome,
+        SavingsOutcome::NotPriced(_)
+    ));
+    assert!(
+        savings_input(
+            &view,
+            &unpriced_assessment,
+            recommendation,
+            None,
+            "EUR",
+            BillingPeriod::Annual,
+        )?
+        .is_none()
+    );
     Ok(())
 }
