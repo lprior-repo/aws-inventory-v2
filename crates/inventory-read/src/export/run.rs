@@ -24,7 +24,18 @@ pub(super) async fn export(
     options: ExportOptions,
     cancel: &CancellationToken,
 ) -> Result<ExportSummary, ReadError> {
-    export_with_hooks(reader, query, output, options, cancel, || {}, || {}).await
+    export_with_hooks(
+        ExportSource {
+            reader,
+            query,
+            cancel,
+        },
+        &options,
+        output,
+        || {},
+        || {},
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -36,7 +47,18 @@ pub(super) async fn export_with_page_hook(
     cancel: &CancellationToken,
     after_page: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
-    export_with_hooks(reader, query, output, options, cancel, after_page, || {}).await
+    export_with_hooks(
+        ExportSource {
+            reader,
+            query,
+            cancel,
+        },
+        &options,
+        output,
+        after_page,
+        || {},
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -49,11 +71,13 @@ pub(super) async fn export_with_detail_hook(
     after_detail_chunk: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
     export_with_hooks(
-        reader,
-        query,
+        ExportSource {
+            reader,
+            query,
+            cancel,
+        },
+        &options,
         output,
-        options,
-        cancel,
         || {},
         after_detail_chunk,
     )
@@ -61,14 +85,14 @@ pub(super) async fn export_with_detail_hook(
 }
 
 async fn export_with_hooks(
-    reader: &Reader,
-    query: &Query,
+    source: ExportSource<'_>,
+    options: &ExportOptions,
     output: &Path,
-    options: ExportOptions,
-    cancel: &CancellationToken,
     mut after_page: impl FnMut(),
     mut after_detail_chunk: impl FnMut(),
 ) -> Result<ExportSummary, ReadError> {
+    let reader = source.reader;
+    let cancel = source.cancel;
     check_cancel(cancel)?;
     let mut paths = Paths::new(output).await?;
     let lock = paths.lock_unpublished().await?;
@@ -81,18 +105,13 @@ async fn export_with_hooks(
     } else {
         Some(native)
     };
-    let source = ExportSource {
-        reader,
-        query,
-        cancel,
-    };
-    let state = start(&mut paths, &source, &contract, &catalog_digest, &options).await?;
+    let state = start(&mut paths, &source, &contract, &catalog_digest, options).await?;
     let result = collect(
         source,
         first,
         state,
         &paths,
-        options,
+        *options,
         &mut after_page,
         &mut after_detail_chunk,
     )
@@ -154,7 +173,7 @@ async fn start(
         next: None,
         complete: false,
     };
-    let result = initial_header(&mut state, paths, query, *options, cancel).await;
+    let result = initial_header(&mut state, paths, query, options, cancel).await;
     if let Err(error) = result {
         drop(state);
         let cause = if options.mode == ExportMode::Live {
@@ -200,7 +219,7 @@ async fn initial_header(
     state: &mut State,
     paths: &Paths,
     query: &Query,
-    options: ExportOptions,
+    options: &ExportOptions,
     cancel: &CancellationToken,
 ) -> Result<(), ReadError> {
     let header = ArtifactHeader {
@@ -223,7 +242,7 @@ async fn initial_header(
     };
     state.writer.item(&header, false, cancel).await?;
     if options.mode == ExportMode::Live {
-        checkpoint(state, paths, query, options).await?;
+        checkpoint(state, paths, query, *options).await?;
     }
     Ok(())
 }

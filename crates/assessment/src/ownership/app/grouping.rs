@@ -157,8 +157,7 @@ fn append_service_conflict_rejections(
 fn select_for_input(
     input: &ApplicationMembershipInput,
     catalog: &ServiceCatalogRef,
-    mappings: &[ApprovedMapping],
-    stacks: &[StackRelationship],
+    (mappings, stacks): (&[ApprovedMapping], &[StackRelationship]),
     policy: &OwnershipPolicy,
     rejected: &mut Vec<ApplicationRejection>,
 ) -> Result<(Option<usize>, Vec<Candidate>), AppError> {
@@ -240,14 +239,18 @@ impl GroupingState {
         &mut self,
         input: &ApplicationMembershipInput,
         catalog: &ServiceCatalogRef,
-        mappings: &[ApprovedMapping],
-        stacks: &[StackRelationship],
+        (mappings, stacks): (&[ApprovedMapping], &[StackRelationship]),
         policy: &OwnershipPolicy,
     ) -> Result<(), AppError> {
         collect_input_gaps(input, catalog.coverage, &mut self.evidence_gaps);
         let rejection_start = self.rejected.len();
-        let (selected_index, candidates) =
-            select_for_input(input, catalog, mappings, stacks, policy, &mut self.rejected)?;
+        let (selected_index, candidates) = select_for_input(
+            input,
+            catalog,
+            (mappings, stacks),
+            policy,
+            &mut self.rejected,
+        )?;
         let rejections = self
             .rejected
             .get(rejection_start..)
@@ -475,7 +478,7 @@ pub fn group_applications(
         ..GroupingState::default()
     };
     for input in inputs {
-        state.process_input(input, catalog, mappings, stacks, policy)?;
+        state.process_input(input, catalog, (mappings, stacks), policy)?;
     }
     state.finish(inputs)
 }

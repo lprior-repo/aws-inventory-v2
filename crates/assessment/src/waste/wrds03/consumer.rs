@@ -47,11 +47,11 @@ impl RdsEvidence {
             super::EligibleKind::RdsProxy => 0,
             super::EligibleKind::AuroraCluster => 1,
         }]);
-        hash_option_i128(&mut hash, self.proxy_capacity_units);
-        hash_option_i128(&mut hash, self.observed_needed_capacity_units);
-        hash_option_i128(&mut hash, self.proxy_p95_connections);
-        hash_option_i128(&mut hash, self.connection_count);
-        hash_option_i128(&mut hash, self.query_count_per_day);
+        hash_option_i128(&mut hash, self.proxy_capacity_units.as_ref());
+        hash_option_i128(&mut hash, self.observed_needed_capacity_units.as_ref());
+        hash_option_i128(&mut hash, self.proxy_p95_connections.as_ref());
+        hash_option_i128(&mut hash, self.connection_count.as_ref());
+        hash_option_i128(&mut hash, self.query_count_per_day.as_ref());
         match self.cluster_running {
             None => hash.update(&[0]),
             Some(running) => hash.update(&[1, u8::from(running)]),
@@ -60,8 +60,8 @@ impl RdsEvidence {
             None => hash.update(&[0]),
             Some(standby) => hash.update(&[1, u8::from(standby)]),
         };
-        hash_option_i128(&mut hash, self.lookback_hours);
-        hash_option_i128(&mut hash, self.backup_retention_days);
+        hash_option_i128(&mut hash, self.lookback_hours.as_ref());
+        hash_option_i128(&mut hash, self.backup_retention_days.as_ref());
         match self.deletion_protection {
             None => hash.update(&[0]),
             Some(value) => hash.update(&[1, u8::from(value)]),
@@ -70,7 +70,7 @@ impl RdsEvidence {
     }
 }
 
-fn hash_option_i128(hash: &mut blake3::Hasher, value: Option<i128>) {
+fn hash_option_i128(hash: &mut blake3::Hasher, value: Option<&i128>) {
     match value {
         None => hash.update(&[0]),
         Some(present_value) => {
@@ -80,7 +80,7 @@ fn hash_option_i128(hash: &mut blake3::Hasher, value: Option<i128>) {
     };
 }
 impl RdsInput {
-    fn observation_matches_finding(&self, finding: FindingView<'_>) -> bool {
+    fn observation_matches_finding(&self, finding: &FindingView<'_>) -> bool {
         finding_matches_binding(self.check, &self.binding, finding)
             && self.binding.evidence_reference
                 == self
@@ -93,10 +93,10 @@ impl RdsInput {
         price: crate::prices::p07::ManagedDbPrice<'_>,
         finding: FindingView<'_>,
     ) -> Result<Self, RdsPricingError> {
-        if !self.observation_matches_finding(finding) {
+        if !self.observation_matches_finding(&finding) {
             return Err(RdsPricingError::InvalidFinding);
         }
-        self.cost = cost_from_managed_db_price(self.check, &self.binding, price, &finding)?;
+        self.cost = cost_from_managed_db_price(self.check, &self.binding, &price, &finding)?;
         Ok(self)
     }
 
@@ -105,15 +105,19 @@ impl RdsInput {
         price: crate::prices::quote::PricedItemRate<'_, '_>,
         finding: FindingView<'_>,
     ) -> Result<Self, RdsPricingError> {
-        if !self.observation_matches_finding(finding) {
+        if !self.observation_matches_finding(&finding) {
             return Err(RdsPricingError::InvalidFinding);
         }
-        self.cost = cost_from_proxy_item_price(self.check, &self.binding, price, finding)?;
+        self.cost = cost_from_proxy_item_price(self.check, &self.binding, &price, &finding)?;
         Ok(self)
     }
 }
 
-fn finding_matches_binding(check: CheckId, binding: &RdsBinding, finding: FindingView<'_>) -> bool {
+fn finding_matches_binding(
+    check: CheckId,
+    binding: &RdsBinding,
+    finding: &FindingView<'_>,
+) -> bool {
     finding.finding().rule_id() == check.finding_rule_id()
         && finding.resource() == &binding.resource
         && finding.finding().subject_key() == binding.resource.id.as_str().as_bytes()
@@ -128,8 +132,8 @@ fn finding_matches_binding(check: CheckId, binding: &RdsBinding, finding: Findin
 fn cost_from_proxy_item_price(
     check: CheckId,
     binding: &RdsBinding,
-    price: crate::prices::quote::PricedItemRate<'_, '_>,
-    finding: FindingView<'_>,
+    price: &crate::prices::quote::PricedItemRate<'_, '_>,
+    finding: &FindingView<'_>,
 ) -> Result<ComponentCost, RdsPricingError> {
     use crate::prices::p01::{Currency, Unit};
     if check != CheckId::OverprovisionedProxyCapacity {
@@ -215,7 +219,7 @@ fn cost_from_proxy_item_price(
 }
 
 fn date_is_current_for_finding(
-    finding: FindingView<'_>,
+    finding: &FindingView<'_>,
     date: crate::prices::p01::PriceDate,
 ) -> bool {
     let Ok(timestamp_seconds) =
@@ -239,13 +243,13 @@ fn date_is_current_for_finding(
 fn cost_from_managed_db_price(
     check: CheckId,
     binding: &RdsBinding,
-    _price: crate::prices::p07::ManagedDbPrice<'_>,
+    _price: &crate::prices::p07::ManagedDbPrice<'_>,
     finding: &FindingView<'_>,
 ) -> Result<ComponentCost, RdsPricingError> {
     if check != CheckId::IdleAuroraCluster {
         return Err(RdsPricingError::UnsupportedCheck);
     }
-    if !finding_matches_binding(check, binding, *finding) {
+    if !finding_matches_binding(check, binding, finding) {
         return Err(RdsPricingError::InvalidFinding);
     }
     Err(RdsPricingError::IncompleteClusterPricingScope)

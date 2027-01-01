@@ -309,6 +309,11 @@ struct Featured {
     kind: FittedText,
 }
 
+struct LabelPlacement<'a> {
+    skip: &'a Range<usize>,
+    lit: bool,
+}
+
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         self.label_hits.clear();
@@ -355,7 +360,7 @@ impl EstateMap {
             let hubs_only = moving || (dense_overview && !self.focus_active());
             self.place_labels(cx, bounds, dots, hubs_only);
             self.paint_labels(cx);
-            self.paint_featured(cx, featured);
+            self.paint_featured(cx, &featured);
         } else {
             self.paint_message(cx);
         }
@@ -537,7 +542,7 @@ impl EstateMap {
     fn circle(&mut self, cx: &mut Cx2d, centre: DVec2, radius: f64, fill: Vec4f) {
         self.rounded(
             cx,
-            Rect {
+            &Rect {
                 pos: dvec2(centre.x - radius, centre.y - radius),
                 size: dvec2(radius * 2.0, radius * 2.0),
             },
@@ -546,12 +551,12 @@ impl EstateMap {
         );
     }
 
-    fn rounded(&mut self, cx: &mut Cx2d, rect: Rect, radius: f64, fill: Vec4f) {
+    fn rounded(&mut self, cx: &mut Cx2d, rect: &Rect, radius: f64, fill: Vec4f) {
         self.draw_dot.fill = fill;
         self.draw_dot.border = vec4(0.0, 0.0, 0.0, 0.0);
         self.draw_dot.border_size = 0.0;
         self.draw_dot.radius = f32_of(radius);
-        self.draw_dot.draw_abs(cx, rect);
+        self.draw_dot.draw_abs(cx, *rect);
     }
 
     fn label_width(&self, node: usize) -> f64 {
@@ -667,7 +672,15 @@ impl EstateMap {
             let wanted = !featured.contains(&Some(node)) && (in_scope || lit);
             let fits = if wanted && (hub || lit || everyone) {
                 let skip = if hub || lit { &dots } else { &none };
-                self.place_name(cx, slot, bounds, skip, lit || !focus)
+                self.place_name(
+                    cx,
+                    slot,
+                    bounds,
+                    &LabelPlacement {
+                        skip,
+                        lit: lit || !focus,
+                    },
+                )
             } else {
                 None
             };
@@ -683,8 +696,7 @@ impl EstateMap {
         cx: &mut Cx2d,
         slot: usize,
         bounds: [f32; 4],
-        skip: &Range<usize>,
-        lit: bool,
+        placement: &LabelPlacement<'_>,
     ) -> Option<Placed> {
         let node = self.labels.get(slot)?.node;
         let point = self.model.layout().point(node)?;
@@ -715,13 +727,13 @@ impl EstateMap {
         );
         let hub = self.model.layout().degree(node) >= HUB_DEGREE;
         let plate = label_plate(self.rect, centre, radius, size, hub, |plate| {
-            self.label_bands.available(plate) && label_clear(&self.placed, plate, skip)
+            self.label_bands.available(plate) && label_clear(&self.placed, plate, placement.skip)
         })?;
         Some(Placed {
             node,
             plate,
             fit,
-            lit,
+            lit: placement.lit,
         })
     }
 
@@ -735,7 +747,7 @@ impl EstateMap {
                 continue;
             };
             let alpha = if placed.lit { 0.95 } else { 0.3 };
-            self.rounded(cx, placed.plate, 4.0, color(BACKGROUND, alpha));
+            self.rounded(cx, &placed.plate, 4.0, color(BACKGROUND, alpha));
         }
         self.draw_dot.end_many_instances(cx);
         self.draw_text.text_style.font_size = LABEL_FONT;
@@ -788,12 +800,13 @@ impl EstateMap {
         })
     }
 
-    fn paint_featured(&mut self, cx: &mut Cx2d, featured: [Option<(usize, Featured)>; 2]) {
-        for (node, label) in featured.into_iter().flatten() {
+    fn paint_featured(&mut self, cx: &mut Cx2d, featured: &[Option<(usize, Featured)>; 2]) {
+        for (index, label) in featured.iter().flatten() {
+            let node = *index;
             self.label_hits
                 .push(super::input::LabelHit::Node(label.plate, node));
             self.draw_dot.begin_many_instances(cx);
-            self.rounded(cx, label.plate, 6.0, color(BACKGROUND, 0.92));
+            self.rounded(cx, &label.plate, 6.0, color(BACKGROUND, 0.92));
             self.draw_dot.end_many_instances(cx);
             self.draw_text.text_style.font_size = LABEL_FONT;
             self.draw_text.color = color(TEXT, 1.0);

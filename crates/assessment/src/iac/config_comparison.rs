@@ -17,7 +17,7 @@ use crate::evidence::edge::{EdgeIndex, ReferenceState, ScopeState};
 use crate::iac::cloudformation_stack::StackRecord;
 use crate::iac::declared_config::{
     DeclaredConfigError, DeclaredConfigPreview, DeclaredConfigPreviewError,
-    DeclaredConfigPreviewInput, DeclaredConfiguration, DeclaredIdentityAuthority, UnknownReason,
+    DeclaredConfigPreviewInput, DeclaredIdentityAuthority, UnknownReason,
     preview_declared_configurations,
 };
 use crate::snapshot::s05::Endpoint;
@@ -78,7 +78,7 @@ pub struct ComparisonSource {
 }
 
 impl ComparisonSource {
-    fn from_key(key: SourceKey<'_>, kind: SourceKind) -> Arc<Self> {
+    fn from_key(key: &SourceKey<'_>, kind: SourceKind) -> Arc<Self> {
         Arc::new(Self {
             repository: key.repository.to_owned(),
             revision: key.revision.to_owned(),
@@ -390,46 +390,23 @@ fn compare_declared_preview_set<'a>(
         conflict: 0,
         missing: 0,
     };
-    let duplicate_identities = duplicate_declaration_identities(
-        previews,
+    let set = PreviewSet {
+        scoped_input,
         declaration_endpoints,
-        scoped_input.cloudformation.as_ref(),
+        previews,
+        cdk_scopes: cdk_scopes.as_ref(),
+    };
+    append_preview_set(
+        &set,
+        properties,
+        observations,
+        index,
+        catalog,
+        &mut ComparisonOutput {
+            comparisons: &mut comparisons,
+            counts: &mut counts,
+        },
     )?;
-    for (declaration_index, (preview, endpoint)) in
-        previews.iter().zip(declaration_endpoints).enumerate()
-    {
-        let captured_identity = scoped_input.cloudformation.is_some();
-        let source_id = match scoped_input.cloudformation.as_ref() {
-            Some(capture) => captured_resource_id(Some(capture), preview.declaration_id()),
-            None => identity_exact_id(preview.identity().authority()),
-        };
-        let scope_decision = declaration_scope_decision(
-            preview,
-            scoped_input.input,
-            scoped_input.cloudformation.as_ref(),
-            cdk_scopes.as_ref(),
-            *endpoint,
-        );
-        let duplicate_identity = duplicate_identities
-            .get(declaration_index)
-            .copied()
-            .ok_or(ConfigComparisonError::CountOverflow)?;
-        append_preview_comparisons(
-            preview,
-            *endpoint,
-            scope_decision,
-            declaration_index,
-            source_id,
-            duplicate_identity,
-            captured_identity,
-            properties,
-            observations,
-            index,
-            catalog,
-            &mut comparisons,
-            &mut counts,
-        )?;
-    }
     let mut source_associations =
         crate::try_vec_exact(comparisons.len(), ConfigComparisonError::Allocation)?;
     for comparison in &mut comparisons {
@@ -447,52 +424,122 @@ fn compare_declared_preview_set<'a>(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn append_preview_comparisons<'a>(
-    preview: &DeclaredConfigPreview,
-    endpoint: Endpoint<'_>,
-    scope_decision: DeploymentScopeDecision,
-    declaration_index: usize,
-    source_id: Option<&str>,
-    duplicate_identity: bool,
-    captured_identity: bool,
+struct PreviewSet<'s, 'i, 'e> {
+    scoped_input: &'s DeploymentScopedPreview<'i>,
+    declaration_endpoints: &'s [Endpoint<'e>],
+    previews: &'s [DeclaredConfigPreview],
+    cdk_scopes: Option<&'s std::collections::BTreeMap<String, scope::DeclaredEnvironment>>,
+}
+
+fn append_preview_set<'a>(
+    set: &PreviewSet<'_, '_, '_>,
     properties: &[&'a str],
     observations: &'a [&'a Observation],
     index: &EdgeIndex<'_, '_, '_>,
     catalog: &RuntimeCatalog<'_>,
-    comparisons: &mut Vec<PropertyComparison<'a>>,
-    counts: &mut ConfigComparisonCounts,
+    output: &mut ComparisonOutput<'_, 'a>,
 ) -> Result<(), ConfigComparisonError> {
-    match resolve_preview_observation(
-        preview,
-        endpoint,
-        scope_decision,
-        source_id,
-        captured_identity,
-        duplicate_identity,
-        observations,
-    ) {
-        PreviewObservation::Found(observation) => append_resolved_properties(
+    let scoped_input = set.scoped_input;
+    let declaration_endpoints = set.declaration_endpoints;
+    let previews = set.previews;
+    let duplicate_identities = duplicate_declaration_identities(
+        previews,
+        declaration_endpoints,
+        scoped_input.cloudformation.as_ref(),
+    )?;
+    for (declaration_index, (preview, endpoint)) in
+        previews.iter().zip(declaration_endpoints).enumerate()
+    {
+        let captured_identity = scoped_input.cloudformation.is_some();
+        let source_id = match scoped_input.cloudformation.as_ref() {
+            Some(capture) => captured_resource_id(Some(capture), preview.declaration_id()),
+            None => identity_exact_id(&preview.identity().authority()),
+        };
+        let scope_decision = declaration_scope_decision(
+            preview,
+            scoped_input.input,
+            scoped_input.cloudformation.as_ref(),
+            set.cdk_scopes,
+            *endpoint,
+        );
+        let duplicate_identity = duplicate_identities
+            .get(declaration_index)
+            .copied()
+            .ok_or(ConfigComparisonError::CountOverflow)?;
+        let declaration = PreviewDeclaration {
             preview,
             endpoint,
+            scope_decision,
             declaration_index,
-            properties,
-            observation,
-            index,
-            catalog,
-            comparisons,
-            counts,
-        ),
-        PreviewObservation::Unknown(resource, reason) => append_unknown_properties(
-            preview,
-            declaration_index,
-            properties,
-            resource,
-            reason,
-            comparisons,
-            counts,
-        ),
+            source_id,
+            duplicate_identity,
+            captured_identity,
+        };
+        let resolved = resolve_preview_observation(&declaration, observations);
+        append_preview_comparisons(&declaration, &resolved, properties, index, catalog, output)?;
     }
+    Ok(())
+}
+
+struct PreviewDeclaration<'d, 'e> {
+    preview: &'d DeclaredConfigPreview,
+    endpoint: &'d Endpoint<'e>,
+    scope_decision: DeploymentScopeDecision,
+    declaration_index: usize,
+    source_id: Option<&'d str>,
+    duplicate_identity: bool,
+    captured_identity: bool,
+}
+
+struct ComparisonOutput<'out, 'a> {
+    comparisons: &'out mut Vec<PropertyComparison<'a>>,
+    counts: &'out mut ConfigComparisonCounts,
+}
+
+fn append_preview_comparisons<'a>(
+    declaration: &PreviewDeclaration<'_, '_>,
+    resolved: &PreviewObservation<'a>,
+    properties: &[&'a str],
+    index: &EdgeIndex<'_, '_, '_>,
+    catalog: &RuntimeCatalog<'_>,
+    output: &mut ComparisonOutput<'_, 'a>,
+) -> Result<(), ConfigComparisonError> {
+    match resolved {
+        PreviewObservation::Found(observation) => {
+            for &property in properties {
+                let comparison = compare_observation_property(
+                    declaration,
+                    property,
+                    observation,
+                    index,
+                    catalog,
+                )?;
+                output.counts.include(&comparison)?;
+                output.comparisons.push(comparison);
+            }
+            Ok(())
+        }
+        PreviewObservation::Unknown(resource, reason) => {
+            append_unknown_properties(declaration, properties, *resource, reason, output)
+        }
+    }
+}
+
+fn append_unknown_properties<'a>(
+    declaration: &PreviewDeclaration<'_, '_>,
+    properties: &[&'a str],
+    resource: Option<&'a ResourceKey>,
+    reason: &ComparisonUnknownReason,
+    output: &mut ComparisonOutput<'_, 'a>,
+) -> Result<(), ConfigComparisonError> {
+    let declaration_index = declaration.declaration_index;
+    for &property in properties {
+        declaration.preview.configuration().property(property)?;
+        let comparison = unknown_comparison(declaration_index, resource, property, reason.clone());
+        output.counts.include(&comparison)?;
+        output.comparisons.push(comparison);
+    }
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -523,7 +570,7 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
             Some(present_capture) => {
                 captured_resource_id(Some(present_capture), preview.declaration_id())
             }
-            None => identity_exact_id(preview.identity().authority()),
+            None => identity_exact_id(&preview.identity().authority()),
         };
         if let Some(present_resource_id) = resource_id {
             identities.push((*endpoint, present_resource_id, index));
@@ -565,52 +612,7 @@ fn duplicate_declaration_identities<'identity, 'endpoint>(
     Ok(duplicates)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn append_resolved_properties<'a>(
-    preview: &DeclaredConfigPreview,
-    endpoint: Endpoint<'_>,
-    declaration_index: usize,
-    properties: &[&'a str],
-    observation: &'a Observation,
-    index: &EdgeIndex<'_, '_, '_>,
-    catalog: &RuntimeCatalog<'_>,
-    comparisons: &mut Vec<PropertyComparison<'a>>,
-    counts: &mut ConfigComparisonCounts,
-) -> Result<(), ConfigComparisonError> {
-    for &property in properties {
-        let comparison = compare_observation_property(
-            preview.configuration(),
-            endpoint,
-            declaration_index,
-            property,
-            observation,
-            index,
-            catalog,
-        )?;
-        counts.include(&comparison)?;
-        comparisons.push(comparison);
-    }
-    Ok(())
-}
-fn append_unknown_properties<'a>(
-    preview: &DeclaredConfigPreview,
-    declaration_index: usize,
-    properties: &[&'a str],
-    resource: Option<&'a ResourceKey>,
-    reason: ComparisonUnknownReason,
-    comparisons: &mut Vec<PropertyComparison<'a>>,
-    counts: &mut ConfigComparisonCounts,
-) -> Result<(), ConfigComparisonError> {
-    for &property in properties {
-        preview.configuration().property(property)?;
-        let comparison = unknown_comparison(declaration_index, resource, property, reason.clone());
-        counts.include(&comparison)?;
-        comparisons.push(comparison);
-    }
-    Ok(())
-}
-
-fn identity_exact_id(authority: DeclaredIdentityAuthority<'_>) -> Option<&str> {
+fn identity_exact_id<'a>(authority: &DeclaredIdentityAuthority<'a>) -> Option<&'a str> {
     match authority {
         DeclaredIdentityAuthority::CloudFormationPhysicalId(id)
         | DeclaredIdentityAuthority::CdkPhysicalId(id)
@@ -624,36 +626,26 @@ fn identity_exact_id(authority: DeclaredIdentityAuthority<'_>) -> Option<&str> {
 }
 
 fn resolve_preview_observation<'a>(
-    preview: &DeclaredConfigPreview,
-    declaration_endpoint: Endpoint<'_>,
-    scope_decision: DeploymentScopeDecision,
-    source_id: Option<&str>,
-    captured_identity: bool,
-    duplicate_identity: bool,
+    declaration: &PreviewDeclaration<'_, '_>,
     observations: &'a [&'a Observation],
 ) -> PreviewObservation<'a> {
-    match scope_decision {
-        DeploymentScopeDecision::Unbound => {
-            return PreviewObservation::Unknown(
-                None,
-                ComparisonUnknownReason::DeclarationScopeUnbound,
-            );
-        }
-        DeploymentScopeDecision::Invalid => {
-            return PreviewObservation::Unknown(
-                None,
-                ComparisonUnknownReason::DeclarationScopeInvalid,
-            );
-        }
+    let declaration_endpoint = declaration.endpoint;
+    let scope_error = match declaration.scope_decision {
+        DeploymentScopeDecision::Unbound => Some(ComparisonUnknownReason::DeclarationScopeUnbound),
+        DeploymentScopeDecision::Invalid => Some(ComparisonUnknownReason::DeclarationScopeInvalid),
         DeploymentScopeDecision::Mismatch => {
-            return PreviewObservation::Unknown(
-                None,
-                ComparisonUnknownReason::DeclarationScopeMismatch,
-            );
+            Some(ComparisonUnknownReason::DeclarationScopeMismatch)
         }
-        DeploymentScopeDecision::Matches => {}
+        DeploymentScopeDecision::Matches => None,
+    };
+    if let Some(reason) = scope_error {
+        return PreviewObservation::Unknown(None, reason);
     }
-    let inner_source_id = match (source_id, captured_identity, preview.identity().authority()) {
+    let inner_source_id = match (
+        declaration.source_id,
+        declaration.captured_identity,
+        declaration.preview.identity().authority(),
+    ) {
         (Some(id), _, _) => id,
         (None, true, _) => {
             return PreviewObservation::Unknown(
@@ -695,16 +687,23 @@ fn resolve_preview_observation<'a>(
             ComparisonUnknownReason::DeclarationIdentityMismatch,
         );
     }
-    if duplicate_identity {
+    if declaration.duplicate_identity {
         return PreviewObservation::Unknown(
             None,
             ComparisonUnknownReason::DeclarationIdentityAmbiguous,
         );
     }
-    let mut matching = observations
-        .iter()
-        .copied()
-        .filter(|observation| observation_endpoint(observation) == Some(declaration_endpoint));
+    matching_observation(declaration_endpoint, inner_source_id, observations)
+}
+
+fn matching_observation<'a>(
+    declaration_endpoint: &Endpoint<'_>,
+    inner_source_id: &str,
+    observations: &'a [&'a Observation],
+) -> PreviewObservation<'a> {
+    let mut matching = observations.iter().copied().filter(|observation| {
+        observation_endpoint(observation).as_ref() == Some(declaration_endpoint)
+    });
     let Some(observation) = matching.next() else {
         let reason = if observations
             .iter()
@@ -726,18 +725,18 @@ fn resolve_preview_observation<'a>(
 }
 
 fn compare_observation_property<'a>(
-    configuration: &DeclaredConfiguration,
-    declaration_endpoint: Endpoint<'_>,
-    declaration_index: usize,
+    declaration: &PreviewDeclaration<'_, '_>,
     property: &'a str,
     observation: &'a Observation,
     index: &EdgeIndex<'_, '_, '_>,
     catalog: &RuntimeCatalog<'_>,
 ) -> Result<PropertyComparison<'a>, ConfigComparisonError> {
+    let configuration = declaration.preview.configuration();
+    let declaration_index = declaration.declaration_index;
     let declared = configuration.property(property)?;
     let endpoint = observation_endpoint(observation);
     let identity_matches = endpoint.is_some_and(|inner_endpoint| {
-        decision::declaration_endpoint_admitted(declaration_endpoint == inner_endpoint, true)
+        decision::declaration_endpoint_admitted(declaration.endpoint == &inner_endpoint, true)
     });
     let scope_state =
         endpoint.map(|inner_endpoint| index.neighborhood(inner_endpoint).scope_state());

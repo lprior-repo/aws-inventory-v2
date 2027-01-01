@@ -56,6 +56,20 @@ struct EventBatchState<'a> {
     pages: &'a mut Vec<OrganizationHealthPage>,
 }
 
+struct CollectionContext<'a> {
+    consent: ReadConsent,
+    budget: &'a ReadBudget,
+    cancel: &'a CancellationToken,
+}
+
+struct EntityBatchState<'a> {
+    statuses: &'a mut [QueryCompletion],
+    entities: &'a mut [Vec<ResourceKey>],
+    seen: &'a mut [bool],
+    counts: &'a mut [usize],
+    pages: &'a mut Vec<OrganizationHealthPage>,
+}
+
 struct EntityQueryPlan {
     queries: Vec<OrganizationHealthQuery>,
     needs: Vec<ReadNeed<OrganizationHealthQuery>>,
@@ -79,7 +93,7 @@ pub fn organization_health_scopes(
     super::scope::assess(snapshot)
 }
 
-fn validate_budget(budget: ReadBudget) -> bool {
+fn validate_budget(budget: &ReadBudget) -> bool {
     budget.time_limit <= e03::MAX_TIME
         && budget.max_calls <= e03::MAX_CALLS
         && budget.max_response_bytes <= e03::MAX_RESPONSE_BYTES
@@ -176,7 +190,7 @@ fn build_queries(
 fn enrichment_request(
     needs: Vec<ReadNeed<OrganizationHealthQuery>>,
     consent: ReadConsent,
-    budget: ReadBudget,
+    budget: &ReadBudget,
 ) -> Result<EnrichmentRequest<OrganizationHealthQuery>, OrganizationHealthError> {
     let mut batches = crate::try_vec_exact(needs.len(), OrganizationHealthError::Allocation)?;
     for need in needs {
@@ -187,7 +201,7 @@ fn enrichment_request(
             MAX_ORGANIZATION_HEALTH_PAGE_COST_MICROS,
         ));
     }
-    Ok(EnrichmentRequest::new(batches, consent, budget))
+    Ok(EnrichmentRequest::new(batches, consent, *budget))
 }
 
 fn query_status(
@@ -236,33 +250,116 @@ fn valid_source_scope(provenance: &SourceProvenance, query: &OrganizationHealthQ
             .is_some_and(|value| value == query.region.as_str())
 }
 
+fn validate_completion(
+    effective_status: QueryCompletion,
+    status: QueryCompletion,
+    completion: e03::BatchCompletion,
+    last_status: Option<PageQueryStatus>,
+) -> Result<(), OrganizationHealthError> {
+    if effective_status == QueryCompletion::Complete
+        && (completion != e03::BatchCompletion::Complete
+            || last_status != Some(PageQueryStatus::Complete))
+    {
+        return Err(OrganizationHealthError::InvalidResponse);
+    }
+    if effective_status != QueryCompletion::Complete
+        && status != QueryCompletion::Complete
+        && completion == e03::BatchCompletion::Complete
+    {
+        return Err(OrganizationHealthError::InvalidResponse);
+    }
+    Ok(())
+}
+
+fn finish_batches<T>(
+    statuses: &[QueryCompletion],
+    seen: &[bool],
+    counts: &[usize],
+    values: &mut [Vec<T>],
+) -> Result<(), OrganizationHealthError> {
+    for (index, status) in statuses.iter().enumerate() {
+        if *status == QueryCompletion::Complete
+            && !seen
+                .get(index)
+                .copied()
+                .ok_or(OrganizationHealthError::InvalidResponse)?
+        {
+            return Err(OrganizationHealthError::InvalidResponse);
+        }
+        if !page_report_consistent(
+            *status == QueryCompletion::Complete,
+            *counts
+                .get(index)
+                .ok_or(OrganizationHealthError::InvalidResponse)?,
+        ) {
+            return Err(OrganizationHealthError::InvalidResponse);
+        }
+        if *status != QueryCompletion::Complete {
+            values
+                .get_mut(index)
+                .ok_or(OrganizationHealthError::InvalidResponse)?
+                .clear();
+        }
+    }
+    Ok(())
+}
+
+fn begin_batch<'a>(
+    entries: &'a [e03::QueryReport<OrganizationHealthQuery>],
+    queries: &[OrganizationHealthQuery],
+    seen: &mut [bool],
+    statuses: &[QueryCompletion],
+) -> Result<(&'a OrganizationHealthQuery, usize, QueryCompletion), OrganizationHealthError> {
+    let [entry] = entries else {
+        return Err(OrganizationHealthError::InvalidResponse);
+    };
+    let query = &entry.query;
+    let index = query_index(queries, query)?;
+    let status = entry.status;
+    let marker = seen
+        .get_mut(index)
+        .ok_or(OrganizationHealthError::InvalidResponse)?;
+    if *marker || statuses.get(index).copied() != Some(status) {
+        return Err(OrganizationHealthError::InvalidResponse);
+    }
+    *marker = true;
+    Ok((query, index, status))
+}
+
+fn record_page(
+    page: e03::PageReport<OrganizationHealthValue>,
+    scope_index: usize,
+    index: usize,
+    operation: OrganizationHealthOperation,
+    pages: &mut Vec<OrganizationHealthPage>,
+) -> Result<e03::PageQuery<OrganizationHealthValue>, OrganizationHealthError> {
+    let entry = page
+        .queries
+        .into_iter()
+        .next()
+        .ok_or(OrganizationHealthError::InvalidResponse)?;
+    if entry.query_index != 0 {
+        return Err(OrganizationHealthError::InvalidResponse);
+    }
+    pages.try_reserve(1)?;
+    pages.push(OrganizationHealthPage {
+        scope_index,
+        query_index: index,
+        operation,
+        page_index: page.page_index,
+        response_bytes: page.response_bytes,
+        status: entry.status,
+        provenance: page.provenance,
+    });
+    Ok(entry)
+}
+
 fn collect_event_batch(
     batch: e03::BatchReport<OrganizationHealthQuery, OrganizationHealthValue>,
     queries: &[OrganizationHealthQuery],
     state: &mut EventBatchState<'_>,
 ) -> Result<(), OrganizationHealthError> {
-    if batch.queries.len() != 1 {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    let query = batch
-        .queries
-        .first()
-        .map(|entry| &entry.query)
-        .ok_or(OrganizationHealthError::InvalidResponse)?;
-    let index = query_index(queries, query)?;
-    let status = batch
-        .queries
-        .first()
-        .map(|entry| entry.status)
-        .ok_or(OrganizationHealthError::InvalidResponse)?;
-    let marker = state
-        .seen
-        .get_mut(index)
-        .ok_or(OrganizationHealthError::InvalidResponse)?;
-    if *marker || state.statuses.get(index).copied() != Some(status) {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    *marker = true;
+    let (query, index, status) = begin_batch(&batch.queries, queries, state.seen, state.statuses)?;
     let target = state
         .events
         .get_mut(index)
@@ -287,25 +384,14 @@ fn collect_event_batch(
             return Ok(());
         };
         *count = next;
-        let entry = page
-            .queries
-            .into_iter()
-            .next()
-            .ok_or(OrganizationHealthError::InvalidResponse)?;
-        if entry.query_index != 0 {
-            return Err(OrganizationHealthError::InvalidResponse);
-        }
+        let entry = record_page(
+            page,
+            query.scope_index,
+            index,
+            OrganizationHealthOperation::Events,
+            state.pages,
+        )?;
         last_status = Some(entry.status);
-        state.pages.try_reserve(1)?;
-        state.pages.push(OrganizationHealthPage {
-            scope_index: query.scope_index,
-            query_index: index,
-            operation: OrganizationHealthOperation::Events,
-            page_index: page.page_index,
-            response_bytes: page.response_bytes,
-            status: entry.status,
-            provenance: page.provenance,
-        });
         if status == QueryCompletion::Complete && entry.status == PageQueryStatus::Complete {
             retain_event_values(entry.values, query, target, state.retained_events)?;
         }
@@ -315,28 +401,14 @@ fn collect_event_batch(
         .get(index)
         .copied()
         .ok_or(OrganizationHealthError::InvalidResponse)?;
-    if effective_status == QueryCompletion::Complete
-        && (batch.completion != e03::BatchCompletion::Complete
-            || last_status != Some(PageQueryStatus::Complete))
-    {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    if effective_status != QueryCompletion::Complete
-        && status != QueryCompletion::Complete
-        && batch.completion == e03::BatchCompletion::Complete
-    {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    Ok(())
+    validate_completion(effective_status, status, batch.completion, last_status)
 }
 
 async fn collect_events<R: PageReader<OrganizationHealthQuery, Value = OrganizationHealthValue>>(
     reader: &mut R,
     queries: &[OrganizationHealthQuery],
     needs: Vec<ReadNeed<OrganizationHealthQuery>>,
-    consent: ReadConsent,
-    budget: ReadBudget,
-    cancel: &CancellationToken,
+    context: CollectionContext<'_>,
 ) -> Result<EventCollection, OrganizationHealthError> {
     if queries.len() != needs.len() {
         return Err(OrganizationHealthError::InvalidResponse);
@@ -352,7 +424,12 @@ async fn collect_events<R: PageReader<OrganizationHealthQuery, Value = Organizat
             cost: 0,
         });
     }
-    let report = e03::execute(reader, enrichment_request(needs, consent, budget)?, cancel).await;
+    let report = e03::execute(
+        reader,
+        enrichment_request(needs, context.consent, context.budget)?,
+        context.cancel,
+    )
+    .await;
     if report.batches.len() > queries.len() {
         return Err(OrganizationHealthError::InvalidResponse);
     }
@@ -379,30 +456,7 @@ async fn collect_events<R: PageReader<OrganizationHealthQuery, Value = Organizat
             },
         )?;
     }
-    for (index, status) in statuses.iter().enumerate() {
-        if *status == QueryCompletion::Complete
-            && !batch_seen
-                .get(index)
-                .copied()
-                .ok_or(OrganizationHealthError::InvalidResponse)?
-        {
-            return Err(OrganizationHealthError::InvalidResponse);
-        }
-        if !page_report_consistent(
-            *status == QueryCompletion::Complete,
-            *page_counts
-                .get(index)
-                .ok_or(OrganizationHealthError::InvalidResponse)?,
-        ) {
-            return Err(OrganizationHealthError::InvalidResponse);
-        }
-        if *status != QueryCompletion::Complete {
-            events
-                .get_mut(index)
-                .ok_or(OrganizationHealthError::InvalidResponse)?
-                .clear();
-        }
-    }
+    finish_batches(&statuses, &batch_seen, &page_counts, &mut events)?;
     Ok(EventCollection {
         events,
         statuses,
@@ -549,33 +603,16 @@ fn supersede_changes(
 fn collect_entity_batch(
     batch: e03::BatchReport<OrganizationHealthQuery, OrganizationHealthValue>,
     queries: &[OrganizationHealthQuery],
-    statuses: &mut [QueryCompletion],
-    entities: &mut [Vec<ResourceKey>],
-    seen: &mut [bool],
-    counts: &mut [usize],
-    pages: &mut Vec<OrganizationHealthPage>,
+    state: EntityBatchState<'_>,
 ) -> Result<(), OrganizationHealthError> {
-    if batch.queries.len() != 1 {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    let query = batch
-        .queries
-        .first()
-        .map(|entry| &entry.query)
-        .ok_or(OrganizationHealthError::InvalidResponse)?;
-    let index = query_index(queries, query)?;
-    let status = batch
-        .queries
-        .first()
-        .map(|entry| entry.status)
-        .ok_or(OrganizationHealthError::InvalidResponse)?;
-    let marker = seen
-        .get_mut(index)
-        .ok_or(OrganizationHealthError::InvalidResponse)?;
-    if *marker || statuses.get(index).copied() != Some(status) {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    *marker = true;
+    let EntityBatchState {
+        statuses,
+        entities,
+        seen,
+        counts,
+        pages,
+    } = state;
+    let (query, index, status) = begin_batch(&batch.queries, queries, seen, statuses)?;
     let mut last_status = None;
     for page in batch.pages {
         if page.queries.len() != 1 || !valid_source_scope(&page.provenance, query) {
@@ -599,25 +636,14 @@ fn collect_entity_batch(
         *counts
             .get_mut(index)
             .ok_or(OrganizationHealthError::InvalidResponse)? = next;
-        let entry = page
-            .queries
-            .into_iter()
-            .next()
-            .ok_or(OrganizationHealthError::InvalidResponse)?;
-        if entry.query_index != 0 {
-            return Err(OrganizationHealthError::InvalidResponse);
-        }
+        let entry = record_page(
+            page,
+            query.scope_index,
+            index,
+            OrganizationHealthOperation::AffectedEntities,
+            pages,
+        )?;
         last_status = Some(entry.status);
-        pages.try_reserve(1)?;
-        pages.push(OrganizationHealthPage {
-            scope_index: query.scope_index,
-            query_index: index,
-            operation: OrganizationHealthOperation::AffectedEntities,
-            page_index: page.page_index,
-            response_bytes: page.response_bytes,
-            status: entry.status,
-            provenance: page.provenance,
-        });
         if status == QueryCompletion::Complete && entry.status == PageQueryStatus::Complete {
             collect_entity_values(
                 entry.values,
@@ -635,19 +661,7 @@ fn collect_entity_batch(
         .get(index)
         .copied()
         .ok_or(OrganizationHealthError::InvalidResponse)?;
-    if effective_status == QueryCompletion::Complete
-        && (batch.completion != e03::BatchCompletion::Complete
-            || last_status != Some(PageQueryStatus::Complete))
-    {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    if effective_status != QueryCompletion::Complete
-        && batch.completion == e03::BatchCompletion::Complete
-        && status != QueryCompletion::Complete
-    {
-        return Err(OrganizationHealthError::InvalidResponse);
-    }
-    Ok(())
+    validate_completion(effective_status, status, batch.completion, last_status)
 }
 
 async fn collect_entities<
@@ -656,9 +670,7 @@ async fn collect_entities<
     reader: &mut R,
     queries: &[OrganizationHealthQuery],
     needs: Vec<ReadNeed<OrganizationHealthQuery>>,
-    consent: ReadConsent,
-    budget: ReadBudget,
-    cancel: &CancellationToken,
+    context: CollectionContext<'_>,
 ) -> Result<EntityCollection, OrganizationHealthError> {
     if queries.len() != needs.len() {
         return Err(OrganizationHealthError::InvalidResponse);
@@ -674,7 +686,12 @@ async fn collect_entities<
             cost: 0,
         });
     }
-    let report = e03::execute(reader, enrichment_request(needs, consent, budget)?, cancel).await;
+    let report = e03::execute(
+        reader,
+        enrichment_request(needs, context.consent, context.budget)?,
+        context.cancel,
+    )
+    .await;
     if report.batches.len() > queries.len() {
         return Err(OrganizationHealthError::InvalidResponse);
     }
@@ -690,37 +707,16 @@ async fn collect_entities<
         collect_entity_batch(
             batch,
             queries,
-            &mut statuses,
-            &mut entities,
-            &mut seen,
-            &mut counts,
-            &mut pages,
+            EntityBatchState {
+                statuses: &mut statuses,
+                entities: &mut entities,
+                seen: &mut seen,
+                counts: &mut counts,
+                pages: &mut pages,
+            },
         )?;
     }
-    for (index, status) in statuses.iter().enumerate() {
-        if *status == QueryCompletion::Complete
-            && !seen
-                .get(index)
-                .copied()
-                .ok_or(OrganizationHealthError::InvalidResponse)?
-        {
-            return Err(OrganizationHealthError::InvalidResponse);
-        }
-        if !page_report_consistent(
-            *status == QueryCompletion::Complete,
-            *counts
-                .get(index)
-                .ok_or(OrganizationHealthError::InvalidResponse)?,
-        ) {
-            return Err(OrganizationHealthError::InvalidResponse);
-        }
-        if *status != QueryCompletion::Complete {
-            entities
-                .get_mut(index)
-                .ok_or(OrganizationHealthError::InvalidResponse)?
-                .clear();
-        }
-    }
+    finish_batches(&statuses, &seen, &counts, &mut entities)?;
     Ok(EntityCollection {
         entities,
         statuses,
@@ -764,7 +760,7 @@ fn collect_entity_values(
 }
 
 fn remaining_budget(
-    budget: ReadBudget,
+    budget: &ReadBudget,
     started: Instant,
     calls: usize,
     bytes: usize,
@@ -862,25 +858,12 @@ fn publish(
     Ok(events)
 }
 
-pub async fn fetch_organization_health<R>(
-    reader: &mut R,
-    snapshot: &SweepSnapshot,
-    consent: ReadConsent,
-    budget: ReadBudget,
-    cancel: &CancellationToken,
-) -> Result<OrganizationHealthResult, OrganizationHealthError>
-where
-    R: PageReader<OrganizationHealthQuery, Value = OrganizationHealthValue>,
-{
-    if !validate_budget(budget) {
-        return Err(OrganizationHealthError::InvalidBudget);
-    }
-    let started = Instant::now();
-    let mut scopes = organization_health_scopes(snapshot)?;
-    let (event_queries, event_needs) = event_queries(&scopes)?;
-    let event_report =
-        collect_events(reader, &event_queries, event_needs, consent, budget, cancel).await?;
-    for (index, status) in event_report.statuses.iter().copied().enumerate() {
+fn apply_event_statuses(
+    scopes: &mut [OrganizationHealthScope],
+    event_queries: &[OrganizationHealthQuery],
+    statuses: &[QueryCompletion],
+) -> Result<(), OrganizationHealthError> {
+    for (index, status) in statuses.iter().copied().enumerate() {
         if let QueryCompletion::Unavailable(reason) = status {
             let scope_index = event_queries
                 .get(index)
@@ -892,6 +875,37 @@ where
             scope.status = OrganizationHealthStatus::Unknown(unknown_for_unavailable(reason));
         }
     }
+    Ok(())
+}
+
+pub async fn fetch_organization_health<R>(
+    reader: &mut R,
+    snapshot: &SweepSnapshot,
+    consent: ReadConsent,
+    budget: ReadBudget,
+    cancel: &CancellationToken,
+) -> Result<OrganizationHealthResult, OrganizationHealthError>
+where
+    R: PageReader<OrganizationHealthQuery, Value = OrganizationHealthValue>,
+{
+    if !validate_budget(&budget) {
+        return Err(OrganizationHealthError::InvalidBudget);
+    }
+    let started = Instant::now();
+    let mut scopes = organization_health_scopes(snapshot)?;
+    let (event_queries, event_needs) = event_queries(&scopes)?;
+    let event_report = collect_events(
+        reader,
+        &event_queries,
+        event_needs,
+        CollectionContext {
+            consent,
+            budget: &budget,
+            cancel,
+        },
+    )
+    .await?;
+    apply_event_statuses(&mut scopes, &event_queries, &event_report.statuses)?;
     let entity_plan = entity_queries(
         &scopes,
         event_report.events,
@@ -899,7 +913,7 @@ where
         &event_report.statuses,
     )?;
     let remaining = remaining_budget(
-        budget,
+        &budget,
         started,
         event_report.calls,
         event_report.response_bytes,
@@ -909,9 +923,11 @@ where
         reader,
         &entity_plan.queries,
         entity_plan.needs,
-        consent,
-        remaining,
-        cancel,
+        CollectionContext {
+            consent,
+            budget: &remaining,
+            cancel,
+        },
     )
     .await?;
     let events = publish(

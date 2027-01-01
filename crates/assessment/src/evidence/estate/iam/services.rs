@@ -17,9 +17,9 @@ fn resource<'a>([account, region, _, id]: Key<'a>, service: &str) -> Option<&'a 
     (owner == account && regional_partition(region)? == partition).then_some(resource)
 }
 
-fn log_group<'a>(key: Key<'a>, fields: Fields<'a, '_>) -> Option<&'a str> {
-    let [_, _, _, id] = key;
-    let group = resource(key, "logs")?.strip_prefix("log-group:")?;
+fn log_group<'a>(key: &Key<'a>, fields: &Fields<'a, '_>) -> Option<&'a str> {
+    let [_, _, _, id] = *key;
+    let group = resource(*key, "logs")?.strip_prefix("log-group:")?;
     if group.contains(':')
         || fields.text("logGroupName")? != group
         || fields.text("logGroupArn")? != id
@@ -35,9 +35,9 @@ fn log_group<'a>(key: Key<'a>, fields: Fields<'a, '_>) -> Option<&'a str> {
     }
 }
 
-fn valid_topic(key: Key<'_>, fields: Fields<'_, '_>) -> Option<()> {
-    let [account, _, _, id] = key;
-    let topic = resource(key, "sns")?;
+fn valid_topic(key: &Key<'_>, fields: &Fields<'_, '_>) -> Option<()> {
+    let [account, _, _, id] = *key;
+    let topic = resource(*key, "sns")?;
     if topic.contains([':', '/']) || fields.text("TopicArn")? != id {
         return None;
     }
@@ -52,17 +52,17 @@ fn valid_topic(key: Key<'_>, fields: Fields<'_, '_>) -> Option<()> {
     Some(())
 }
 
-fn kms_key<'a>(key: Key<'a>, fields: Fields<'a, '_>) -> Option<&'a str> {
-    let [_, _, _, id] = key;
-    let key_id = resource(key, "kms")?.strip_prefix("key/")?;
+fn kms_key<'a>(key: &Key<'a>, fields: &Fields<'a, '_>) -> Option<&'a str> {
+    let [_, _, _, id] = *key;
+    let key_id = resource(*key, "kms")?.strip_prefix("key/")?;
     (fields.text("KeyArn")? == id
         && fields.text("KeyId")? == key_id
         && !key_id.contains([':', '/']))
     .then_some(key_id)
 }
 
-fn encrypted_by<'a>(key: Key<'a>, fields: Fields<'a, '_>) -> Option<(&'a str, &'static str)> {
-    let [_, _, kind, id] = key;
+fn encrypted_by<'a>(key: &Key<'a>, fields: &Fields<'a, '_>) -> Option<(&'a str, &'static str)> {
+    let [_, _, kind, id] = *key;
     match kind {
         GROUP => {
             log_group(key, fields)?;
@@ -76,7 +76,7 @@ fn encrypted_by<'a>(key: Key<'a>, fields: Fields<'a, '_>) -> Option<(&'a str, &'
             ))
         }
         SNAPSHOT => {
-            let snapshot = resource(key, "rds")?.strip_prefix("snapshot:")?;
+            let snapshot = resource(*key, "rds")?.strip_prefix("snapshot:")?;
             (fields.text("DBSnapshotArn")? == id
                 && fields.text("DBSnapshotIdentifier")? == snapshot
                 && matches!(fields.field("Encrypted"), Some(ValueRef::Bool(true))))
@@ -86,9 +86,9 @@ fn encrypted_by<'a>(key: Key<'a>, fields: Fields<'a, '_>) -> Option<(&'a str, &'
     }
 }
 
-fn actions<'a>(key: Key<'a>, fields: Fields<'a, '_>, name: &str) -> Option<BTreeSet<&'a str>> {
-    let [_, _, _, id] = key;
-    let alarm = resource(key, "cloudwatch")?.strip_prefix("alarm:")?;
+fn actions<'a>(key: &Key<'a>, fields: &Fields<'a, '_>, name: &str) -> Option<BTreeSet<&'a str>> {
+    let [_, _, _, id] = *key;
+    let alarm = resource(*key, "cloudwatch")?.strip_prefix("alarm:")?;
     if fields.text("AlarmArn")? != id
         || fields.text("AlarmName")? != alarm
         || !matches!(fields.field("ActionsEnabled"), Some(ValueRef::Bool(true)))
@@ -117,11 +117,11 @@ pub(super) fn append<'a>(
 ) {
     let mut groups = BTreeMap::new();
     let mut keys = BTreeMap::new();
-    for (&key, &value) in records {
+    for (key, value) in records {
         let Some(fields) = value else {
             continue;
         };
-        let [account, region, kind, _] = key;
+        let [account, region, kind, _] = *key;
         let (index, name) = match kind {
             GROUP => (&mut groups, log_group(key, fields)),
             KMS_KEY => (&mut keys, kms_key(key, fields)),
@@ -131,14 +131,14 @@ pub(super) fn append<'a>(
             index
                 .entry((account, region, present_name))
                 .and_modify(|k| *k = None)
-                .or_insert(Some(key));
+                .or_insert(Some(*key));
         }
     }
-    for (&key, &value) in records {
+    for (key, value) in records {
         let Some(fields) = value else {
             continue;
         };
-        let [account, region, kind, id] = key;
+        let [account, region, kind, id] = *key;
         match kind {
             ALARM => {
                 for (field, label, source) in [
@@ -155,10 +155,10 @@ pub(super) fn append<'a>(
                     };
                     for target in targets {
                         let topic = [account, region, TOPIC, target];
-                        if let Some(&Some(row)) = records.get(&topic)
-                            && valid_topic(topic, row).is_some()
+                        if let Some(Some(row)) = records.get(&topic)
+                            && valid_topic(&topic, row).is_some()
                         {
-                            edges.push(edge(key, topic, label, source));
+                            edges.push(edge(key, &topic, label, source));
                         }
                     }
                 }
@@ -170,14 +170,14 @@ pub(super) fn append<'a>(
                     && let Some(&Some(target)) = groups.get(&(account, region, group))
                     && fields.text("FunctionArn") == Some(id)
                     && let Some(name) =
-                        resource(key, "lambda").and_then(|r| r.strip_prefix("function:"))
+                        resource(*key, "lambda").and_then(|r| r.strip_prefix("function:"))
                     && !name.is_empty()
                     && !name.contains(':')
                     && fields.matches_optional_text("FunctionName", name)
                 {
                     edges.push(edge(
                         key,
-                        target,
+                        &target,
                         "LOGS_TO",
                         "record:LoggingConfig.LogGroup",
                     ));
@@ -191,27 +191,27 @@ pub(super) fn append<'a>(
                     && let Some(&Some(target)) = groups.get(&(account, region, group))
                     && target[3] == destination
                 {
-                    edges.push(edge(key, target, "LOGS_TO", "record:LogDestination"));
+                    edges.push(edge(key, &target, "LOGS_TO", "record:LogDestination"));
                 }
             }
             KMS_ALIAS => {
-                if let Some(alias) = resource(key, "kms")
+                if let Some(alias) = resource(*key, "kms")
                     && alias.starts_with("alias/")
                     && fields.text("AliasArn") == Some(id)
                     && fields.text("AliasName") == Some(alias)
                     && let Some(target_id) = fields.text("TargetKeyId")
                     && let Some(&Some(target)) = keys.get(&(account, region, target_id))
                 {
-                    edges.push(edge(key, target, "ALIAS_OF", "record:TargetKeyId"));
+                    edges.push(edge(key, &target, "ALIAS_OF", "record:TargetKeyId"));
                 }
             }
             GROUP | TOPIC | SNAPSHOT => {
                 if let Some((target_id, source)) = encrypted_by(key, fields)
-                    && let Some(&Some(row)) = records.get(&[account, region, KMS_KEY, target_id])
+                    && let Some(Some(row)) = records.get(&[account, region, KMS_KEY, target_id])
                 {
                     let target = [account, region, KMS_KEY, target_id];
-                    if kms_key(target, row).is_some() {
-                        edges.push(edge(key, target, "ENCRYPTED_BY", source));
+                    if kms_key(&target, row).is_some() {
+                        edges.push(edge(key, &target, "ENCRYPTED_BY", source));
                     }
                 }
             }

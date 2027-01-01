@@ -350,7 +350,7 @@ fn visit_association<'declaration, 'path, 'source, 'preview, 'artifact, D>(
         DeclarationAssociation::SourceLinked(linked) => matcher.associate(
             key(linked.declaration(), linked.kind(), linked.source().path),
             Arc::new(DeclarationSourceAssociation::SourceLinked {
-                source: ComparisonSource::from_key(linked.source(), linked.kind()),
+                source: ComparisonSource::from_key(&linked.source(), linked.kind()),
             }),
             provenance.is_ambiguous(linked.kind(), linked.source().path),
         ),

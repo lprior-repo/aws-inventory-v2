@@ -455,8 +455,7 @@ fn collect_relationship_results<'graph, 'data, 'scope>(
                 notice,
                 mappings,
                 relationship,
-                impacts,
-                ambiguous,
+                (impacts, ambiguous),
                 uncertain,
             )?;
         }
@@ -529,8 +528,10 @@ fn collect_relationship_mapping_results<'data>(
     notice: &RetirementNotice,
     mappings: &[ServiceRelationKind<'_>],
     relationship: &'data ReferenceOutcome<'data>,
-    impacts: &mut Vec<RetirementImpact<'data>>,
-    ambiguous: &mut Vec<RetirementImpact<'data>>,
+    (impacts, ambiguous): (
+        &mut Vec<RetirementImpact<'data>>,
+        &mut Vec<RetirementImpact<'data>>,
+    ),
     uncertain: &mut Vec<UncertainRelationship<'data>>,
 ) -> Result<(), RetirementImpactError> {
     for (mapping_index, mapping) in mappings.iter().enumerate() {

@@ -182,13 +182,13 @@ pub fn price_storage<'a>(
     index: &'a PriceIndex,
     query: StorageQuery<'_>,
 ) -> Result<StoragePrice<'a>, StoragePricingError> {
-    let inputs = storage_inputs(index, query)?;
+    let inputs = storage_inputs(index, &query)?;
     let components = price_components(
         index,
-        query,
-        inputs.capacity,
+        &query,
+        &inputs.capacity,
         (inputs.provisioned_iops, inputs.provisioned_throughput),
-        inputs.inclusions,
+        &inputs.inclusions,
     )?;
     validate_component_currencies(&components, query.currency)?;
     let total = components
@@ -213,7 +213,7 @@ pub fn price_storage<'a>(
 
 fn storage_inputs<'a>(
     index: &'a PriceIndex,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
 ) -> Result<StorageInputs<'a>, StoragePricingError> {
     if !can_publish_storage_price(query.capacity.is_some(), true) {
         return Err(StoragePricingError::Unknown(
@@ -290,10 +290,10 @@ fn validate_component_currencies(
 
 fn price_components<'a>(
     index: &'a PriceIndex,
-    query: StorageQuery<'_>,
-    capacity: UsageQuantity,
+    query: &StorageQuery<'_>,
+    capacity: &UsageQuantity,
     (provisioned_iops, provisioned_throughput): (UsageQuantity, UsageQuantity),
-    inclusions: StorageInclusions<'_>,
+    inclusions: &StorageInclusions<'_>,
 ) -> Result<StorageComponents<'a>, StoragePricingError> {
     let (capacity_interval, capacity_price) = price_component(
         index,
@@ -320,7 +320,7 @@ fn price_components<'a>(
         query,
         query.iops_sku,
         (query.iops_dimensions, query.iops_dimension),
-        iops_quantity,
+        &iops_quantity,
     )?;
     let throughput_quantity = UsageQuantity::new(
         Unit::MonthlyThroughput,
@@ -332,7 +332,7 @@ fn price_components<'a>(
         query,
         query.throughput_sku,
         (query.throughput_dimensions, query.throughput_dimension),
-        throughput_quantity,
+        &throughput_quantity,
     )?;
     if capacity_interval != iops_interval || capacity_interval != throughput_interval {
         return Err(StoragePricingError::InconsistentIntervals);
@@ -347,24 +347,24 @@ fn price_components<'a>(
 
 fn price_component<'a>(
     index: &'a PriceIndex,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
     sku: &str,
     (dimensions, dimension_code): (&[(&str, &str)], &str),
-    quantity: UsageQuantity,
+    quantity: &UsageQuantity,
 ) -> Result<((PriceInstant, Option<PriceInstant>), TieredPrice<'a>), StoragePricingError> {
     let offer = selected_offer(index, sku, dimensions)?;
-    let anchor = resolve_component(index, offer, &query, dimension_code, dimensions)?;
+    let anchor = resolve_component(index, offer, query, dimension_code, dimensions)?;
     let interval = (
         anchor.rate().effective_interval().starts_at(),
         anchor.rate().effective_interval().ends_at(),
     );
-    let price = price_dimension(anchor, &quantity)?;
+    let price = price_dimension(&anchor, quantity)?;
     Ok((interval, price))
 }
 
 fn validate_index_scope(
     index: &PriceIndex,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
 ) -> Result<(), StoragePricingError> {
     if index.partition() != query.partition || index.region() != query.region {
         return Err(StoragePricingError::Selection(
@@ -401,7 +401,7 @@ fn indexed_offer<'a>(
 fn inclusion_values<'a>(
     index: &'a PriceIndex,
     capacity_offer: &'a SkuOffer,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
     evidence: &StorageInclusionEvidence<'_>,
 ) -> Result<StorageInclusions<'a>, StoragePricingError> {
     if !std::ptr::eq(evidence.source, index)
@@ -425,7 +425,7 @@ fn inclusion_values<'a>(
 
 fn validate_capacity_profile(
     offer: &SkuOffer,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
     volume_api_name: &str,
 ) -> Result<(), StoragePricingError> {
     validate_component_profile(
@@ -439,7 +439,7 @@ fn validate_capacity_profile(
 
 fn validate_component_profile(
     offer: &SkuOffer,
-    query: StorageQuery<'_>,
+    query: &StorageQuery<'_>,
     usage_type: &str,
     prefix: &str,
     volume_api_name: &str,
@@ -523,7 +523,7 @@ fn resolve_component<'a>(
 }
 
 fn price_dimension<'a>(
-    anchor: ResolvedRate<'a>,
+    anchor: &ResolvedRate<'a>,
     quantity: &UsageQuantity,
 ) -> Result<TieredPrice<'a>, StoragePricingError> {
     let first = anchor.rate();
@@ -548,7 +548,7 @@ fn price_dimension<'a>(
         if !tier_matches_anchor(anchor.offer(), position, rate, first, &metadata) {
             continue;
         }
-        if let Some(resolved) = ResolvedRate::sibling_at(anchor, position) {
+        if let Some(resolved) = ResolvedRate::sibling_at(*anchor, position) {
             if rates.len() >= MAX_RATES {
                 return Err(StoragePricingError::Pricing(TieredPriceError::TooManyTiers));
             }

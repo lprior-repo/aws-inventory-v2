@@ -46,9 +46,9 @@ impl ConsumerInput<'_> {
         hash_part(&mut hash, source)?;
         hash.update(self.id.indexed().to_le_bytes());
         hash_resource(&mut hash, self.networking.resource)?;
-        hash_scope(&mut hash, self.observation_scope)?;
-        hash_scope(&mut hash, self.usage_scope)?;
-        hash_evidence(&mut hash, self.observation);
+        hash_scope(&mut hash, &self.observation_scope)?;
+        hash_scope(&mut hash, &self.usage_scope)?;
+        hash_evidence(&mut hash, &self.observation);
         hash_length(&mut hash, self.networking.resources.len())?;
         for resource in self.networking.resources {
             hash_component(&mut hash, resource.component)?;
@@ -67,7 +67,7 @@ impl ConsumerInput<'_> {
                 }
             }
         }
-        hash_optional_i128(&mut hash, self.networking.variable_bytes);
+        hash_optional_i128(&mut hash, self.networking.variable_bytes.as_ref());
         hash_length(&mut hash, self.networking.components.len())?;
         for spec in self.networking.components {
             hash_rate_spec(&mut hash, spec)?;
@@ -114,7 +114,7 @@ fn hash_optional_bytes(hash: &mut Sha256, value: Option<&[u8]>) -> Result<(), Co
     Ok(())
 }
 
-fn hash_optional_i128(hash: &mut Sha256, value: Option<i128>) {
+fn hash_optional_i128(hash: &mut Sha256, value: Option<&i128>) {
     match value {
         Some(present_value) => {
             hash.update([1]);
@@ -184,7 +184,7 @@ fn hash_resource(hash: &mut Sha256, resource: &ResourceKey) -> Result<(), Consum
     Ok(())
 }
 
-fn hash_scope(hash: &mut Sha256, scope: Scope<'_>) -> Result<(), ConsumerError> {
+fn hash_scope(hash: &mut Sha256, scope: &Scope<'_>) -> Result<(), ConsumerError> {
     hash_resource(hash, scope.resource)?;
     hash_part(hash, scope.region.as_str().as_bytes())?;
     hash.update(scope.interval.start_hour.to_le_bytes());
@@ -192,7 +192,7 @@ fn hash_scope(hash: &mut Sha256, scope: Scope<'_>) -> Result<(), ConsumerError> 
     Ok(())
 }
 
-fn hash_evidence(hash: &mut Sha256, evidence: Evidence) {
+fn hash_evidence(hash: &mut Sha256, evidence: &Evidence) {
     for value in [
         evidence.deployed,
         evidence.region_enabled,
@@ -403,6 +403,7 @@ fn report_amounts(
             Decision::Priced { .. } => Some(
                 result
                     .amount
+                    .as_ref()
                     .ok_or(ReportPublicationError::MissingPricedAmount)
                     .and_then(usd_amount_text)?,
             ),
@@ -473,7 +474,7 @@ pub fn assess_and_publish_batch<'view>(
     })
 }
 
-fn usd_amount_text(amount: Money) -> Result<String, ReportPublicationError> {
+fn usd_amount_text(amount: &Money) -> Result<String, ReportPublicationError> {
     if amount.currency().code() != *b"USD" || amount.scaled_units() < 0 {
         return Err(ReportPublicationError::AmountNotRepresentable);
     }
@@ -500,7 +501,7 @@ pub fn assess_batch(
     })
 }
 
-fn conflict_assessment(input: &ConsumerInput<'_>, policy: Policy) -> ConsumerAssessment {
+fn conflict_assessment(input: &ConsumerInput<'_>, policy: &Policy) -> ConsumerAssessment {
     let mut assessment = assess(
         input.id,
         policy_kind(input.id),
@@ -512,7 +513,7 @@ fn conflict_assessment(input: &ConsumerInput<'_>, policy: Policy) -> ConsumerAss
     assessment.charge = empty_charge();
     ConsumerAssessment {
         subject: input.networking.resource.clone(),
-        policy,
+        policy: *policy,
         observation: input.observation,
         assessment,
         amount: None,
@@ -582,7 +583,7 @@ fn policy_offer_matches(
 
 fn unpriced_assessment(
     input: &ConsumerInput<'_>,
-    policy: Policy,
+    policy: &Policy,
     quantity: i128,
 ) -> ConsumerAssessment {
     let charge = ChargeEvidence {
@@ -593,7 +594,7 @@ fn unpriced_assessment(
     let assessment = assess(input.id, policy_kind(input.id), input.observation, charge);
     ConsumerAssessment {
         subject: input.networking.resource.clone(),
-        policy,
+        policy: *policy,
         observation: input.observation,
         assessment,
         amount: None,
@@ -665,7 +666,7 @@ pub fn consume(
         && input.observation_scope.interval == input.usage_scope.interval
         && interval_valid(input.observation_scope.interval);
     if !scopes_match {
-        return Ok(conflict_assessment(&input, policy));
+        return Ok(conflict_assessment(&input, &policy));
     }
     let wanted = component(input.id);
     let matching = input
@@ -702,7 +703,7 @@ pub fn consume(
         });
     }
     if !policy_offer_matches(index, input.id, input.networking.components) {
-        return Ok(unpriced_assessment(&input, policy, quantity));
+        return Ok(unpriced_assessment(&input, &policy, quantity));
     }
     let price = resolve_networking_price(index, input.networking)?;
     let charge = price
@@ -714,9 +715,9 @@ pub fn consume(
     if let ComponentCharge::Priced(priced) = charge
         && priced.billed_hours().scaled_units() != quantity
     {
-        return Ok(conflict_assessment(&input, policy));
+        return Ok(conflict_assessment(&input, &policy));
     }
-    let (charge_evidence, amount, provenance) = charge_parts(&price, charge, quantity)?;
+    let (charge_evidence, amount, provenance) = charge_parts(&price, &charge, quantity)?;
     let assessment = assess(
         input.id,
         policy_kind(input.id),
@@ -739,7 +740,7 @@ pub fn consume(
 
 fn charge_parts(
     price: &crate::prices::p06::NetworkingFixedPrice<'_>,
-    charge: ComponentCharge<'_>,
+    charge: &ComponentCharge<'_>,
     quantity: i128,
 ) -> Result<(ChargeEvidence, Option<Money>, Option<PriceProvenance>), ConsumerError> {
     match charge {
@@ -772,7 +773,7 @@ fn charge_parts(
                 currency: None,
                 source: None,
                 provenance_present: false,
-                unpriced_reason: Some(unpriced_reason(reason)),
+                unpriced_reason: Some(unpriced_reason(*reason)),
             };
             Ok((evidence, None, None))
         }

@@ -75,7 +75,7 @@ impl PgStore {
         limit: u16,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        self.claim_batch_inner(sweep, now_ms, lease_ms, limit, guard, false)
+        self.claim_batch_inner(sweep, (now_ms, lease_ms), limit, guard, false)
             .await
     }
 
@@ -87,15 +87,14 @@ impl PgStore {
         limit: u16,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        self.claim_batch_inner(sweep, now_ms, lease_ms, limit, guard, true)
+        self.claim_batch_inner(sweep, (now_ms, lease_ms), limit, guard, true)
             .await
     }
 
     async fn claim_batch_inner(
         &self,
         sweep: &SweepId,
-        now_ms: i64,
-        lease_ms: i64,
+        (now_ms, lease_ms): (i64, i64),
         limit: u16,
         guard: Option<&fleet::FleetLease>,
         with_depth: bool,
@@ -141,7 +140,7 @@ impl PgStore {
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Option<WorkLease>, StoreError> {
         let mut leases = self
-            .claim_batch_inner(sweep, now_ms, lease_ms, 1, guard, true)
+            .claim_batch_inner(sweep, (now_ms, lease_ms), 1, guard, true)
             .await?;
         Ok(leases.pop())
     }

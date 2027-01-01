@@ -263,7 +263,7 @@ impl ContainersIntake {
         Ok(builder)
     }
 
-    fn current_period(&self, observation: ContainersObservation<'_>) -> Option<u64> {
+    fn current_period(&self, observation: &ContainersObservation<'_>) -> Option<u64> {
         self.sections
             .iter()
             .flat_map(|section| section.coverage.iter())
@@ -274,7 +274,7 @@ impl ContainersIntake {
             .max()
     }
 
-    fn stale_period(&self, observation: ContainersObservation<'_>) -> Option<u64> {
+    fn stale_period(&self, observation: &ContainersObservation<'_>) -> Option<u64> {
         self.current_period(observation)
             .filter(|period| observation.period < *period)
     }
@@ -282,8 +282,8 @@ impl ContainersIntake {
     fn replace_current(
         &mut self,
         section_id: &str,
-        observation: ContainersObservation<'_>,
-        finding: Option<Finding>,
+        observation: &ContainersObservation<'_>,
+        finding: Option<&Finding>,
         unknown: bool,
     ) -> Result<(), ContainersIntakeError> {
         for section in &mut self.sections {
@@ -301,7 +301,7 @@ impl ContainersIntake {
         let target = self.section_mut(section_id)?;
         if let Some(present_finding) = finding {
             target.current.push(CurrentFinding {
-                finding: present_finding,
+                finding: *present_finding,
                 resource: observation.resource.clone(),
             });
         }
@@ -319,7 +319,7 @@ impl ContainersIntake {
     fn add_duplicate_coverage(
         &mut self,
         section_id: &str,
-        observation: ContainersObservation<'_>,
+        observation: &ContainersObservation<'_>,
     ) -> Result<(), ContainersIntakeError> {
         let finding = self.sections.iter_mut().find_map(|section| {
             section
@@ -413,7 +413,7 @@ pub fn record_containers_observation(
             observation.classification,
         ));
     }
-    if let Some(current_period) = intake.stale_period(observation) {
+    if let Some(current_period) = intake.stale_period(&observation) {
         return Err(ContainersIntakeError::StaleObservation {
             observation_period: observation.period,
             current_period,
@@ -424,7 +424,7 @@ pub fn record_containers_observation(
         observation.classification,
         Classification::NotAssessed(_) | Classification::NotEligible
     ) {
-        record_unknown_observation(intake, observation, section_id)?;
+        record_unknown_observation(intake, &observation, section_id)?;
         return Err(ContainersIntakeError::Unpublishable(
             observation.classification,
         ));
@@ -449,9 +449,9 @@ pub fn record_containers_observation(
             )?,
         })?;
         if matches!(dedup, DedupOutcome::Duplicate { .. }) {
-            intake.add_duplicate_coverage(section_id, observation)?;
+            intake.add_duplicate_coverage(section_id, &observation)?;
         } else {
-            intake.replace_current(section_id, observation, None, false)?;
+            intake.replace_current(section_id, &observation, None, false)?;
         }
         return Ok(match dedup {
             DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
@@ -482,11 +482,11 @@ pub fn record_containers_observation(
             context,
         };
         let outcome = intake.log.record_observation(input)?;
-        let finding = recorded_finding(&intake.log, observation)?;
+        let finding = recorded_finding(&intake.log, &observation)?;
         if matches!(outcome, DedupOutcome::Duplicate { .. }) {
-            intake.add_duplicate_coverage(section_id, observation)?;
+            intake.add_duplicate_coverage(section_id, &observation)?;
         } else {
-            intake.replace_current(section_id, observation, Some(finding), false)?;
+            intake.replace_current(section_id, &observation, Some(&finding), false)?;
         }
         return Ok(match outcome {
             DedupOutcome::Added => ContainersIntakeOutcome::Published,
@@ -513,8 +513,8 @@ pub fn record_containers_observation(
         amount_basis,
     };
     let dedup = intake.log.record_observation(input)?;
-    let finding = recorded_finding(&intake.log, observation)?;
-    intake.replace_current(section_id, observation, Some(finding), false)?;
+    let finding = recorded_finding(&intake.log, &observation)?;
+    intake.replace_current(section_id, &observation, Some(&finding), false)?;
     Ok(match dedup {
         DedupOutcome::Duplicate { .. } => ContainersIntakeOutcome::Duplicate,
         DedupOutcome::Replaced { .. } => ContainersIntakeOutcome::Replaced,
@@ -524,7 +524,7 @@ pub fn record_containers_observation(
 
 fn record_unknown_observation(
     intake: &mut ContainersIntake,
-    observation: ContainersObservation<'_>,
+    observation: &ContainersObservation<'_>,
     section_id: &str,
 ) -> Result<(), ContainersIntakeError> {
     let mut destination_observed = false;
@@ -559,7 +559,7 @@ fn record_unknown_observation(
 
 fn recorded_finding(
     log: &FindingLog,
-    observation: ContainersObservation<'_>,
+    observation: &ContainersObservation<'_>,
 ) -> Result<Finding, ContainersIntakeError> {
     let subject_key = observation.resource.id.as_str().as_bytes();
     match log.entries().iter().find(|finding| {

@@ -124,8 +124,7 @@ impl StateExtractor {
     fn named_string_label(
         parent_map_path: Vec<FieldId>,
         field_name: &'static str,
-        true_value: &'static str,
-        true_label: &'static str,
+        (true_value, true_label): (&'static str, &'static str),
         false_value: &'static str,
         false_label: &'static str,
     ) -> Self {
@@ -163,8 +162,7 @@ impl SubjectFieldPath {
             extractor: StateExtractor::named_string_label(
                 parent_map_path,
                 "FifoQueue",
-                "true",
-                "fifo",
+                ("true", "fifo"),
                 "false",
                 "standard",
             ),
@@ -179,8 +177,7 @@ impl SubjectFieldPath {
             extractor: StateExtractor::named_string_label(
                 parent_map_path,
                 "FifoTopic",
-                "true",
-                "fifo",
+                ("true", "fifo"),
                 "false",
                 "standard",
             ),

@@ -20,7 +20,7 @@ pub(super) fn relevant(kind: &str) -> bool {
     )
 }
 
-fn maps<'a, 'c>(fields: Fields<'a, 'c>, name: &str) -> Option<Vec<Fields<'a, 'c>>> {
+fn maps<'a, 'c>(fields: &Fields<'a, 'c>, name: &str) -> Option<Vec<Fields<'a, 'c>>> {
     let ValueRef::List(list) = fields.field(name)? else {
         return None;
     };
@@ -33,7 +33,7 @@ fn maps<'a, 'c>(fields: Fields<'a, 'c>, name: &str) -> Option<Vec<Fields<'a, 'c>
             let ValueRef::Map(root) = item.ok()? else {
                 return None;
             };
-            Some(Fields { root, ..fields })
+            Some(Fields { root, ..*fields })
         })
         .collect()
 }
@@ -46,12 +46,12 @@ fn matches_arn([account, region, _, id]: Key<'_>, value: &str, prefix: &str) -> 
     })
 }
 
-fn ec2<'a, 'c>(records: &Records<'a, 'c>, key: Key<'a>) -> Option<Fields<'a, 'c>> {
-    let [account, region, kind, id] = key;
+fn ec2<'r, 'a, 'c>(records: &'r Records<'a, 'c>, key: &Key<'a>) -> Option<&'r Fields<'a, 'c>> {
+    let [account, region, kind, id] = *key;
     if !account_id(account) || regional_partition(region).is_none() {
         return None;
     }
-    let fields = (*records.get(&key)?)?;
+    let fields = records.get(key)?.as_ref()?;
     let (prefix, identity, owner) = match kind {
         VPC => ("vpc-", "VpcId", "OwnerId"),
         SUBNET => ("subnet-", "SubnetId", "OwnerId"),
@@ -77,14 +77,14 @@ fn ec2<'a, 'c>(records: &Records<'a, 'c>, key: Key<'a>) -> Option<Fields<'a, 'c>
     };
     if let Some((field, resource)) = optional
         && let Some(value) = fields.lookup(field)?
-        && !matches!(value, ValueRef::Text(inner_value) if matches_arn(key,inner_value,resource))
+        && !matches!(value, ValueRef::Text(inner_value) if matches_arn(*key,inner_value,resource))
     {
         return None;
     }
     Some(fields)
 }
 
-fn attachment<'a>(gateway: Fields<'a, '_>) -> Option<&'a str> {
+fn attachment<'a>(gateway: &Fields<'a, '_>) -> Option<&'a str> {
     let attachments = maps(gateway, "Attachments")?;
     let [attachment] = attachments.as_slice() else {
         return None;
@@ -102,25 +102,25 @@ fn subnet<'a>(
     vpc: &str,
 ) -> Option<Key<'a>> {
     let target = [account, region, SUBNET, id];
-    let row = ec2(records, target)?;
+    let row = ec2(records, &target)?;
     (row.text("VpcId")? == vpc && row.text("State")? == "available").then_some(target)
 }
 
-fn rule<'a>(records: &Records<'a, '_>, key: Key<'a>, edges: &mut Vec<GraphEdge>) -> Option<()> {
-    let [account, region, _, _] = key;
+fn rule<'a>(records: &Records<'a, '_>, key: &Key<'a>, edges: &mut Vec<GraphEdge>) -> Option<()> {
+    let [account, region, _, _] = *key;
     let fields = ec2(records, key)?;
     let parent = [account, region, GROUP, fields.text("GroupId")?];
-    let vpc = ec2(records, parent)?.text("VpcId")?;
-    edges.push(edge(key, parent, "RULE_OF", "record:GroupId"));
+    let vpc = ec2(records, &parent)?.text("VpcId")?;
+    edges.push(edge(key, &parent, "RULE_OF", "record:GroupId"));
     let reference = fields.child("ReferencedGroupInfo")?;
     let group = [account, region, GROUP, reference.text("GroupId")?];
     if reference.text("UserId")? == account
         && reference.matches_optional_text("VpcId", vpc)
-        && ec2(records, group)?.text("VpcId")? == vpc
+        && ec2(records, &group)?.text("VpcId")? == vpc
     {
         edges.push(edge(
             key,
-            group,
+            &group,
             "REFERENCES_GROUP",
             "record:ReferencedGroupInfo.GroupId",
         ));
@@ -130,10 +130,10 @@ fn rule<'a>(records: &Records<'a, '_>, key: Key<'a>, edges: &mut Vec<GraphEdge>)
 
 fn db_subnets<'a>(
     records: &Records<'a, '_>,
-    key: Key<'a>,
-    row: Fields<'a, '_>,
+    key: &Key<'a>,
+    row: &Fields<'a, '_>,
 ) -> Option<BTreeSet<Key<'a>>> {
-    let [account, region, _, id] = key;
+    let [account, region, _, id] = *key;
     let (partition, owner, resource) = arn(id, "rds", region)?;
     if regional_partition(region)? != partition
         || account != owner
@@ -147,7 +147,7 @@ fn db_subnets<'a>(
     for member in maps(row, "Subnets")? {
         if member.text("SubnetStatus") == Some("Active")
             && let Some(present_id) = member.text("SubnetIdentifier")
-            && let Some(target) = subnet(records, key, present_id, vpc)
+            && let Some(target) = subnet(records, *key, present_id, vpc)
         {
             targets.insert(target);
         }
@@ -157,11 +157,11 @@ fn db_subnets<'a>(
 
 pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) {
     let mut assigned = BTreeMap::new();
-    for (&key, &row) in records {
+    for (key, row) in records {
         let Some(fields) = row else {
             continue;
         };
-        let [account, region, kind, id] = key;
+        let [account, region, kind, id] = *key;
         match kind {
             TABLE => {
                 let Some(vpc) = ec2(records, key).and_then(|f| f.text("VpcId")) else {
@@ -175,12 +175,12 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
                             && matches!(a.field("Main"), Some(ValueRef::Bool(false)))
                             && let Some(sub) = a
                                 .text("SubnetId")
-                                .and_then(|name| subnet(records, key, name, vpc))
+                                .and_then(|name| subnet(records, *key, name, vpc))
                         {
                             assigned
                                 .entry(sub)
                                 .and_modify(|e| *e = None)
-                                .or_insert(Some(key));
+                                .or_insert(Some(*key));
                         }
                     }
                 }
@@ -190,12 +190,12 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
                         if route.text("State") == Some("active")
                             && let Some(gateway) = route.text("GatewayId")
                             && let target = [account, region, GATEWAY, gateway]
-                            && ec2(records, target).and_then(attachment) == Some(vpc)
+                            && ec2(records, &target).and_then(attachment) == Some(vpc)
                             && gateways.insert(target)
                         {
                             edges.push(edge(
                                 key,
-                                target,
+                                &target,
                                 "ROUTES_VIA",
                                 "record:Routes[].GatewayId",
                             ));
@@ -223,8 +223,8 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
                 };
                 if let Some(present_vpc) = vpc {
                     let target = [account, region, VPC, present_vpc];
-                    if ec2(records, target).and_then(|v| v.text("State")) == Some("available") {
-                        edges.push(edge(key, target, label, source));
+                    if ec2(records, &target).and_then(|v| v.text("State")) == Some("available") {
+                        edges.push(edge(key, &target, label, source));
                     }
                 }
             }
@@ -236,7 +236,7 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
                     for target in subnets {
                         edges.push(edge(
                             key,
-                            target,
+                            &target,
                             "USES_SUBNET",
                             "record:Subnets[].SubnetIdentifier",
                         ));
@@ -249,8 +249,8 @@ pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) 
     for (subnet, table) in assigned {
         if let Some(present_table) = table {
             edges.push(edge(
-                subnet,
-                present_table,
+                &subnet,
+                &present_table,
                 "USES_ROUTE_TABLE",
                 "record:RouteTable.Associations[].SubnetId",
             ));
