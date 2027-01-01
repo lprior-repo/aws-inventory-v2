@@ -1,4 +1,4 @@
-use makepad_widgets::*;
+use makepad_widgets::{ButtonRef, Cx, DrawText, LabelRef, Rect, TooltipPosition};
 
 pub(crate) const LABEL_INSET: f64 = 6.0;
 

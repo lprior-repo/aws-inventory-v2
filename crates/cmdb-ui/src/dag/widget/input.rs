@@ -1,5 +1,8 @@
 use makepad_widgets::event::DigitId;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Area, Cx, DVec2, Event, FingerUpEvent, Hit, KeyCode, MouseCursor, Vec2Index, WidgetActionCxExt,
+    WidgetNode, dvec2,
+};
 
 use super::{DagEdgeAction, DagOpenAction, DagSelectAction, DagView, DragState};
 use crate::dag::motion::scroll_zoom_factor;

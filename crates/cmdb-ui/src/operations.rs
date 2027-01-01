@@ -5,7 +5,22 @@ use inventory_read::model::{
     DatabaseCounts, LodSummary, ScopeFreshnessQuery, ScopeOutcomeCounts, ScopeOutcomeSelection,
 };
 use makepad_widgets::makepad_platform::thread::SignalToUI;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Apply, Area, ButtonAction, ButtonRef, ButtonWidgetExt, Cx, Cx2d, DVec2, DrawStep,
+    DrawStepApi, Event, LabelRef, LabelWidgetExt, LabelWidgetRefExt, LiveId, NextFrame, PortalList,
+    PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker,
+    ScriptHook, ScriptMod, ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue,
+    ScriptVm, ScriptVmCx, TextInputWidgetExt, Vec2d, View, ViewRef, ViewWidgetExt,
+    ViewWidgetRefExt, Walk, Widget, WidgetActionsApi, WidgetNode, WidgetRef, WidgetRegister,
+    WidgetUid, dvec2, id, ids, live_id, register_widget, script_apply_eval, script_proto_build_c,
+    script_proto_inner, script_type_check_c,
+};
+#[cfg(test)]
+use makepad_widgets::{
+    ButtonWidgetRefExt, DrawEvent, DrawList2d, DrawListExt, DrawPass, KeyCode, KeyEvent,
+    KeyFocusEvent, KeyModifiers, Layout, MouseButton, MouseDownEvent, MouseUpEvent, WindowId,
+    script_eval,
+};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};

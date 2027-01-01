@@ -1,4 +1,4 @@
-use makepad_widgets::*;
+use makepad_widgets::{Align, Cx2d, DVec2, DrawText, dvec2};
 
 use crate::dag::view::f32_of;
 

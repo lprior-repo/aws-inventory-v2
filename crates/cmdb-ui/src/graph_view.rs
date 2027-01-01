@@ -1,4 +1,8 @@
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Cx, LabelWidgetRefExt, LiveId, TextInputWidgetRefExt, WidgetRef, ids,
+};
+#[cfg(test)]
+use makepad_widgets::{ButtonWidgetRefExt, ScriptNew, ViewWidgetRefExt, WidgetActionCxExt};
 
 use crate::dag::widget::{DagOpenAction, DagSelectAction, DagView};
 use crate::data::Graph;

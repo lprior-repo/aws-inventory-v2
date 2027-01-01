@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    App, ChangedWithin, Filter, ResourceTable, TipRequest, ViewMode, dim_tab, highlight_tab,
+};
 use crate::dag::estate::scope::{
     CHIP_SLOTS, clamp_page, page_count, page_label, page_services, scope_line, service_chips,
     swatch, toggle,
@@ -11,6 +13,12 @@ use crate::overview::{OverviewAction, OverviewPanel};
 use crate::topology_path::Endpoint;
 use crate::workflows::{WorkflowAction, WorkflowPanel};
 use inventory_read::model::GraphNode;
+use makepad_widgets::{
+    Actions, ButtonRef, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, PortalListWidgetRefExt,
+    ScriptApply, ScriptMod, Splitter, SplitterAlign, SplitterCollapse, SplitterWidgetRefExt,
+    TextInputWidgetRefExt, TooltipPosition, ViewRef, ViewWidgetRefExt, WidgetActionsApi, WidgetRef,
+    WidgetUid, ids, script_apply_eval, vec4,
+};
 
 pub(super) const COMPACT_INSPECTOR_BREAKPOINT: f64 = 1_100.0;
 

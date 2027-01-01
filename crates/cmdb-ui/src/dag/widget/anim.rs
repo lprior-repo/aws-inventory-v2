@@ -1,4 +1,4 @@
-use makepad_widgets::*;
+use makepad_widgets::{Cx, NextFrame, WidgetNode};
 
 use super::DagView;
 use super::Presentation;

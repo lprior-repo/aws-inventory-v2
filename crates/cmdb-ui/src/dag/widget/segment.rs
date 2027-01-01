@@ -1,4 +1,4 @@
-use makepad_widgets::*;
+use makepad_widgets::{Cx2d, DVec2, Rect, Vec4f, dvec2, vec4};
 
 use super::DrawDagLine;
 

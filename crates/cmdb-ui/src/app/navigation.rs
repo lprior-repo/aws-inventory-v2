@@ -1,7 +1,8 @@
-use super::*;
+use super::{App, ChangedWithin, Filter, ResourceTable, ViewMode};
 use crate::dag::estate::EstateMap;
 use crate::ontology::ui::{KindPanel, ReturnPoint, Selection};
 use inventory_relationships::neighborhood::View;
+use makepad_widgets::{ButtonWidgetRefExt, Cx, LiveId, TextInputWidgetRefExt, ids};
 use std::collections::VecDeque;
 
 const LIMIT: usize = 64;

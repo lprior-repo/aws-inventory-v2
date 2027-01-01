@@ -22,7 +22,7 @@
 pub use makepad_widgets;
 
 use cmdb_ui::{dag, data, explore, frame_harness, investigate, operations};
-use makepad_widgets::*;
+use makepad_widgets::{AppMain, Cx, CxOsApi, Event, app_main};
 
 mod app;
 mod chrome;

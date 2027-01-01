@@ -9,7 +9,14 @@ mod tip;
 #[cfg(test)]
 mod tests;
 
-use makepad_widgets::*;
+use makepad_widgets::{
+    Apply, Area, Cx, Cx2d, DVec2, DrawStep, DrawStepApi, DrawText, Event, Layout, LiveId,
+    MouseCursor, NextFrame, Rect, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook,
+    ScriptMod, ScriptNew, ScriptObject, ScriptObjectRef, ScriptTypeId, ScriptTypeProps,
+    ScriptValue, ScriptVm, ScriptVmCx, Walk, Widget, WidgetActionCxExt, WidgetNode, WidgetRef,
+    WidgetRegister, WidgetUid, dvec2, live_id, register_widget, script_proto_build_c,
+    script_proto_inner, script_type_check_c,
+};
 
 use self::model::EstateModel;
 use crate::dag::motion::{Camera, Fade, frame_step};
@@ -25,7 +32,7 @@ pub use self::model::ServiceEntry;
 const PAN_KEEP: f64 = 64.0;
 const HOVER_RATE: f64 = 18.0;
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 

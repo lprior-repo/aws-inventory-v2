@@ -1,8 +1,8 @@
-use makepad_widgets::*;
+use makepad_widgets::{ScriptApply, ScriptMod, ScriptNew, ScriptValue, ScriptVm};
 
 use crate::app::App;
 
-script_mod! {
+makepad_widgets::script_mod! {
     use mod.prelude.widgets.*
     use mod.widgets.*
 

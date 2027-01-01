@@ -1,10 +1,15 @@
-use super::*;
+use super::{App, ChangedWithin, ResourceTable, ViewMode};
 use crate::dag::estate::EstateMap;
 use crate::dag::widget::DagView;
 use crate::data::Facet;
 use crate::palette::{
     MAX_ITEMS, PaletteAction, PaletteItem, app_applies_typing, palette_matches,
     retake_palette_focus,
+};
+use makepad_widgets::{
+    Actions, Animate, Area, ButtonRef, ButtonWidgetRefExt, CheckBoxWidgetRefExt, Cx, KeyCode,
+    LabelWidgetRefExt, LiveId, ModalWidgetRefExt, ScriptApply, ScriptMod, TextInputWidgetRefExt,
+    ids, script_apply_eval,
 };
 
 const PALETTE_FOCUS_ATTEMPTS: u8 = 8;
@@ -122,17 +127,16 @@ impl App {
 
     fn palette_items_for(&self, cx: &mut Cx, query: &str) -> Vec<PaletteItem> {
         if let Some(facet) = self.palette_facet {
-            return self
-                .table(cx)
-                .borrow::<ResourceTable>()
-                .map_or_else(Vec::new, |table| {
-                    let options = if self.view_mode == ViewMode::Overview {
-                        crate::overview::model::remaining(table.loaded_rows(), facet)
-                    } else {
-                        table.options(facet)
-                    };
-                    facet_matches(facet, options, query)
-                });
+            let table = self.table(cx);
+            let Some(table) = table.borrow::<ResourceTable>() else {
+                return Vec::new();
+            };
+            let options = if self.view_mode == ViewMode::Overview {
+                crate::overview::model::remaining(table.loaded_rows(), facet)
+            } else {
+                table.options(facet)
+            };
+            return facet_matches(facet, options, query);
         }
         self.table(cx).borrow::<ResourceTable>().map_or_else(
             || palette_matches(query, &[]),
@@ -195,6 +199,26 @@ impl App {
         }
     }
 
+    fn palette_facet_count(&self, cx: &mut Cx, item: &PaletteItem) -> Option<String> {
+        let PaletteItem::Filter { facet, value, .. } = item else {
+            return None;
+        };
+        let table = self.table(cx);
+        let table = table.borrow::<ResourceTable>()?;
+        let filter = table.filter();
+        let active = match facet {
+            Facet::Kind => filter.kind.is_some(),
+            Facet::Account => filter.account.is_some(),
+            Facet::Region => filter.region.is_some(),
+        };
+        if active || table.more_pending() || !table.can_drill() {
+            return None;
+        }
+        table
+            .facet_count(*facet, value)
+            .map(cmdb_ui::naming::grouped)
+    }
+
     fn render_palette(&self, cx: &mut Cx) {
         let start = self.palette_start();
         let total = self.palette_items.len();
@@ -211,48 +235,32 @@ impl App {
             let index = start.saturating_add(slot);
             let item = self.palette_items.get(index);
             self.ui.widget(cx, ids.slot).set_visible(cx, item.is_some());
-            if let Some(present_item) = item {
-                let button = self.ui.button(cx, ids.row);
-                button.set_text(cx, &present_item.label());
-                paint_row(cx, button, index == self.palette_cursor);
-                let count = if let PaletteItem::Filter { facet, value, .. } = present_item {
-                    self.table(cx).borrow::<ResourceTable>().and_then(|table| {
-                        let filter = table.filter();
-                        let active = match facet {
-                            Facet::Kind => filter.kind.is_some(),
-                            Facet::Account => filter.account.is_some(),
-                            Facet::Region => filter.region.is_some(),
-                        };
-                        if active || table.more_pending() || !table.can_drill() {
-                            return None;
-                        }
-                        table
-                            .facet_count(*facet, value)
-                            .map(cmdb_ui::naming::grouped)
-                    })
-                } else {
-                    None
-                };
-                self.ui.label(cx, ids.category).set_text(
-                    cx,
-                    count.as_deref().unwrap_or_else(|| present_item.category()),
-                );
-                let is_action = matches!(present_item, PaletteItem::Action(_));
-                let action_icon = self.ui.widget(cx, ids.action_icon);
-                let resource_icon = self.ui.widget(cx, ids.resource_icon);
-                action_icon.set_visible(cx, is_action);
-                resource_icon.set_visible(cx, !is_action);
-                let selected = index == self.palette_cursor;
-                let mut glyph = if is_action {
-                    action_icon
-                } else {
-                    resource_icon
-                };
-                if selected {
-                    script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.accent}});
-                } else {
-                    script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.text_muted}});
-                }
+            let Some(present_item) = item else {
+                continue;
+            };
+            let button = self.ui.button(cx, ids.row);
+            button.set_text(cx, &present_item.label());
+            paint_row(cx, button, index == self.palette_cursor);
+            let count = self.palette_facet_count(cx, present_item);
+            self.ui.label(cx, ids.category).set_text(
+                cx,
+                count.as_deref().unwrap_or_else(|| present_item.category()),
+            );
+            let is_action = matches!(present_item, PaletteItem::Action(_));
+            let action_icon = self.ui.widget(cx, ids.action_icon);
+            let resource_icon = self.ui.widget(cx, ids.resource_icon);
+            action_icon.set_visible(cx, is_action);
+            resource_icon.set_visible(cx, !is_action);
+            let selected = index == self.palette_cursor;
+            let mut glyph = if is_action {
+                action_icon
+            } else {
+                resource_icon
+            };
+            if selected {
+                script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.accent}});
+            } else {
+                script_apply_eval!(cx, glyph, {draw_icon +: {color: mod.tokens.text_muted}});
             }
         }
         let page;

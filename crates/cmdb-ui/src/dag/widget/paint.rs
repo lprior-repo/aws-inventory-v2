@@ -8,7 +8,7 @@ use crate::dag::graph::DagNode;
 use crate::dag::layout::LayoutRect;
 use crate::dag::motion::ease_out_cubic;
 use crate::dag::view::{LABEL_MIN_SCALE, f32_of};
-use makepad_widgets::*;
+use makepad_widgets::{Cx2d, DVec2, Rect, Vec4f, dvec2, vec4};
 
 const NODE_FILL: u32 = 0x1b1e27;
 const EXPANDED_MARK: u32 = 0x55d9cb;

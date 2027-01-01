@@ -5,7 +5,16 @@ mod worker;
 
 use crate::portable::PortableConfig;
 use inventory_read::model::GraphNode;
-use makepad_widgets::*;
+use makepad_widgets::{
+    Actions, Apply, Area, ButtonWidgetExt, ButtonWidgetRefExt, Cx, Cx2d, DVec2, DrawStep,
+    DrawStepApi, Event, LabelRef, LabelWidgetExt, LabelWidgetRefExt, LiveId, MatchEvent,
+    PortalList, PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply,
+    ScriptDeriveMarker, ScriptHook, ScriptMod, ScriptNew, ScriptObject, ScriptTypeId,
+    ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx, SignalToUI, TextInputWidgetExt, Vec2d,
+    View, ViewWidgetExt, ViewWidgetRefExt, Walk, Widget, WidgetNode, WidgetRef, WidgetRegister,
+    WidgetUid, id, ids, live_id, register_widget, script_apply_eval, script_proto_build_c,
+    script_proto_inner, script_type_check_c,
+};
 use presentation::{format_utc, identity_string, same_identity, state_message};
 use std::collections::BTreeSet;
 pub use tree::InvestigationRecord;

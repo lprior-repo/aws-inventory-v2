@@ -1,4 +1,8 @@
-use super::*;
+use super::{AgeBucket, badge, kind_pill_hugs};
+use makepad_widgets::{
+    Cx2d, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod, Vec4f, ViewWidgetRefExt, WidgetRef,
+    WidgetUid, ids, script_apply_eval,
+};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq)]
