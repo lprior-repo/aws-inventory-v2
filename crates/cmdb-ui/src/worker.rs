@@ -6,6 +6,7 @@ mod graph_tasks;
 mod lifecycle;
 mod ontology;
 mod supplement;
+mod tag_sources;
 mod waste;
 pub(crate) use cmdb_ui::portable::{projection, reader as portable};
 mod protocol;

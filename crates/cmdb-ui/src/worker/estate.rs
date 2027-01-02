@@ -134,6 +134,7 @@ pub(super) struct Deployed {
     unavailable: Option<&'static str>,
     observed_links: Vec<GraphEdge>,
     rows: std::sync::Arc<Vec<Row>>,
+    unsourced_tag_kinds: Vec<String>,
 }
 
 impl Deployed {
@@ -209,6 +210,11 @@ impl Deployed {
         let Ok(catalog) = Catalog::borrow(&bytes) else {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
+        let unsourced_tag_kinds = match snapshot.stored_kinds().await {
+            Ok(kinds) => super::tag_sources::unsourced_kinds(&bytes, kinds.iter().map(String::as_str))
+                .unwrap_or_default(),
+            Err(_) => Vec::new(),
+        };
         let confirmed = super::customer::confirmed()?;
         let mut policies = HashSet::new();
         let mut classifier = EstateClassifier::with_rule(rule);
@@ -243,6 +249,7 @@ impl Deployed {
         let assigned = supplemental.attached_sso_roles(&policies);
         let mut pass = Self {
             generation,
+            unsourced_tag_kinds,
             ..Self::default()
         };
         pass.classify_observed(classifier, catalog, inputs, &confirmed, &assigned)
@@ -405,6 +412,7 @@ impl Deployed {
             unreadable: self.unreadable,
             records: std::sync::Arc::clone(&self.records),
             edges_truncated: false,
+            unsourced_tag_kinds: self.unsourced_tag_kinds.clone(),
         };
         let error = self
             .collect_edges(snapshot, &mut estate)
