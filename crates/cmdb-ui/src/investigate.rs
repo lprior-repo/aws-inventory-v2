@@ -737,7 +737,7 @@ impl InvestigationPanel {
             } else {
                 self.set_record_status(
                     cx,
-                    "Load a record value before pinning",
+                    "This record is too large to pin; the detail limit is 256 KiB",
                     StatusRole::Warning,
                 );
             }

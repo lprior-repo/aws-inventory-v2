@@ -1,9 +1,9 @@
 # Fleet end-to-end runbook
 
 For a release gate with a disposable account, use the
-[controlled live AWS check](DISPOSABLE_AWS_E2E.md).
-For a load test that needs thousands of real resources, see the separate
-[disposable benchmark fixture](../bench/aws-benchmark-fixture/README.md).
+[configured-account runbook](#run-against-a-configured-aws-account).
+For a load test that needs thousands of real resources, use the separate
+disposable benchmark fixture in `../bench/aws-benchmark-fixture`.
 It uses its own provisioning identity; the collector stays read-only.
 
 ## Run against a configured AWS account
@@ -146,16 +146,16 @@ The command stages selected rows in a temporary file and writes nothing to stdou
 
 When AWS documents that a service or an individual API feature is unavailable in a Region, the collector does not call it and records that scope as unobserved, not empty. These exclusions do not make an otherwise complete run partial. Network errors and authorization failures are not evidence of Regional unavailability.
 
-To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Overview**. **Resources** counts deployments before filters. **Show name breakdown** groups them by ID prefix without assigning a purpose. Use **Inventory** for the list, **Tags** to filter by tag name or value, **Resource map** for the whole map, or press **Ctrl+K** to find a resource by name or ID from any screen. Inventory loads all matching pages automatically. Filters search the database, including rows beyond the first page. Use **Refresh** to retry a failed load.
+To browse the collected data, set `INVENTORY_DATABASE_URL` to the URL for a read-only role and run `cargo run --locked -p cmdb-ui -- --database-env INVENTORY_DATABASE_URL`. The viewer opens in **Overview**. **Resources** counts deployments before filters. **Show name breakdown** groups them by ID prefix without assigning a purpose. Use **Inventory** for the list, **Tags** to filter by tag name or value, or **Resource map** for the whole map. Press **Ctrl+K** to open Inventory and search the database by name or ID. The command palette on **Ctrl+P** searches loaded rows only. Inventory loads all matching pages automatically. Filters search the database, including rows beyond the first page. In the default deployed-only Inventory, use **Refresh all** to clear filters and retry the load. Other record modes and views keep their filters when they refresh.
 
 - **Collection status** summarizes the latest saved checks. It separates successful checks, planned skips and incomplete checks, with suggested next steps. **Reload results** rereads the database; it does not start an AWS scan. **Technical details** opens the individual results on **Failed or partial**. Select a coverage card to inspect inaccessible, unsupported, or unobserved checks separately; unobserved includes known regional skips. Combine **Older than 7 days** with search and an outcome card to find checks whose latest saved observation is more than seven days old. Filters apply before the 250-row limit. Coverage cards still count all checks. A recent failure can leave old inventory behind. Use **Failed or partial** with the age filter off and inspect **Last completed** or **Never completed** to find these cases. **Open region** applies the selected check’s account and Region to Inventory.
-- Select **Configuration** in the resource inspector to see the resource's typed configuration. Search nested paths and copy values. Larger records retain their identity, lifecycle, and hash even when configuration exceeds the interactive decoding limit.
-- **Pin current** keeps one loaded configuration observation while you locate another resource. The configuration screen shows the field differences and both observed values. **Find path A → B** opens the relationship view with the pinned and current resources as its endpoints.
-- Select **Relationships** in the resource inspector to see the selected resource's neighborhood. Set one selected resource as the start and another as the target, then choose **Find path**. The search follows stored edge direction in PostgreSQL and reports when its bounds prevent a definitive no-path result. **Copy path** includes stable resource identities and relationship provenance.
+- Select a resource row, then choose **Configuration** in the resource inspector to see its typed configuration. Search nested paths and copy values. When a record value exceeds the 256 KiB detail limit, the screen shows its identity, lifecycle and size, but not the value detail. The Configuration screen does not show a hash.
+- **Pin current** keeps one loaded configuration observation while you locate another resource. A record over the 256 KiB detail limit is too large to pin. The configuration screen shows the field differences and both observed values. **Find path A → B** opens the relationship view with the pinned and current resources as its endpoints. In portable mode without PostgreSQL, it opens the endpoints but cannot run the path search or show a result.
+- Select **Relationships** in the resource inspector to see the selected resource's neighborhood. Set one selected resource as the start and another as the target, then choose **Find path**. The search follows stored edge direction in PostgreSQL and reports when its bounds prevent a definitive no-path result. It stops at 6 hops, 256 resources or 96 branches. **Copy path** includes stable resource identities and relationship provenance.
 - **Map focus** expands the canvas. In a neighborhood, select incoming or outgoing edges relative to the selected resource, or type part of a relationship name. The count shows how many loaded edges match. Select a neighbor to explore its connections and use **Back** to return.
-- **Resource map** shows the deployed resources across the saved inventory and the recorded connections between them. Pan and zoom to explore, choose **Fit** to see the whole map, or select a resource and choose **View relationships**.
-- **Trace incoming** in the relationship view counts distinct resources that can reach the selected resource through up to three stored relationships. The graph shows one evidence route for each resource, and **Copy evidence** includes relationship provenance. If the scan hits its limits, the count is a lower bound and the hop groups describe the distances observed.
-- **Saved views**, in the Inventory filter sidebar, preserves named filters and bookmarks on the local machine. Search either list by its contents, then select the entry you want to reopen. **Investigate bookmark** reads the current record and compares its stored configuration hash and lifecycle evidence with the bookmark. The TSV action copies loaded inventory rows and reports the copied count.
+- **Resource map** shows the deployed resources across the saved inventory and the recorded connections between them. Pan and zoom to explore, choose **Fit** to see the whole map, or select a resource and choose **Relationships**.
+- **Trace incoming** in the relationship view counts distinct resources that can reach the selected resource through up to three stored relationships. It stops at 120 dependents or 64 edges per resource. The graph shows one evidence route for each resource, and **Copy evidence** includes relationship provenance. If the scan hits its limits, the count is a lower bound and the hop groups describe the distances observed.
+- **Saved views**, in the Inventory filter sidebar, preserves named filters and bookmarks on the local machine. Search either list by its contents and select an entry. Choose **Apply filter** to reopen a saved filter or **Investigate bookmark** to open a bookmark. Saved filters do not store or restore the **CHANGED** time window. **Investigate bookmark** compares the current record's stored configuration hash and lifecycle evidence with the bookmark. The TSV action copies loaded inventory rows and reports the copied count.
 
 Run the native operations smoke test from the repository root with PostgreSQL
 18+ tools on `PATH`. It starts a disposable database with 1,201 resources,
@@ -164,7 +164,6 @@ screens through Makepad's test interface, and restarts the
 desktop to verify its saved filters and bookmarks. The script prints the
 artifact directory for the event logs and screenshots. A second disposable
 database adds a connected EC2, RDS, and VPC fixture for the map checks.
-See the [topology capability comparison](TOPOLOGY_COMPARISON.md) for the evidence behind each view.
 
 ```bash
 cargo build --locked -p cmdb-ui -p inventory-harness --bins
@@ -210,8 +209,9 @@ exits unsuccessfully if the measured p95 exceeds that limit or is unavailable.
 Use the same build profile, display size, device,
 and cache state when comparing changes. The offscreen backend measures
 completed draws. A physical display is required to measure presentation cadence.
-Managed Linux desktops using Mesa can [provision the shader cache](CMDB_UI_SOFTWARE_RENDERER_CACHE.md)
-during image preparation to reduce compilation on the first user launch.
+Managed Linux desktops using Mesa can set `CMDB_FRAME_CACHE` to reuse the
+shader cache created by `../crates/cmdb-ui/tests/operations/frame-scale.sh`.
+This reduces compilation on later frame-test runs.
 
 **Inventory** starts with **Resources**. In the diagnostic workspace, **Metadata** shows versions, settings and defaults. They describe what’s already in the account and aren’t separate deployed resources. Choose **Unclassified** for items that need more evidence, or **Collection status → Technical details** for the total number of stored records. Check collection status before treating the inventory as complete.
 
@@ -219,7 +219,7 @@ Select a resource to inspect its identity, lifecycle timestamps, and tag observa
 
 New inventory databases include an index for paging resources in key order. For an existing database, reopen it once with the current inventory writer to build the cursor index concurrently. The read-only desktop can open an older database while that index is absent.
 
-Open **Relationships** in the inspector to see the selected resource's recorded neighborhood. By default, the viewer reads direct relationships from PostgreSQL. Select a neighbor to explore its relationships. Supply both `--graph-url` and `--graph-name` to use an existing FalkorDB projection, which can also provide tag affiliations and deeper neighborhoods. **Trace** centers the selected lineage and **Fit** restores the neighborhood view. **Reduce motion** turns off graph camera tweening, inertia, and animated keyboard scrolling for the session.
+Open **Relationships** in the inspector to see the selected resource's recorded neighborhood. By default, the viewer reads direct relationships from PostgreSQL. Select a neighbor to explore its relationships. Supply both `--graph-url` and `--graph-name` to use an existing FalkorDB projection, which can also provide tag affiliations and deeper neighborhoods. **Trace** centers the selected lineage and **Fit** restores the neighborhood view. The **Reduce motion** switch in the left rail turns off graph camera tweening, inertia, and animated keyboard scrolling for the session. The separate Resource map hides that rail; use **Toggle reduce motion** in the command palette there.
 
 From a Linux desktop with PostgreSQL 18+ tools on `PATH`, run the native graph smoke test against a disposable fixture. It starts the desktop executable, checks that Makepad draws four PostgreSQL resources and two relationships, and reports sample counts and timing percentiles.
 

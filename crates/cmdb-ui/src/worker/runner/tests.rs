@@ -323,7 +323,7 @@ fn given_selection_superseded_after_admission_when_native_query_completes_then_p
 #[test]
 fn given_full_queue_when_refresh_is_rejected_then_real_runner_commits_accepted_snapshot()
 -> TestResult {
-    supervised(|| {
+    crate::worker::tests::isolation::postgres_supervised(|| {
         let runtime = runtime()?;
         let _entered = runtime.enter();
         let fixture = runtime.block_on(Fixture::new())?;
