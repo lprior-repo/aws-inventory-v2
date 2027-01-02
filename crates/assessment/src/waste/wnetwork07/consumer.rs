@@ -400,13 +400,10 @@ fn report_amounts(
         .map_err(|_| ReportPublicationError::Allocation)?;
     for result in assessments {
         let amount = match result.assessment.decision {
-            Decision::Priced { .. } => Some(
-                result
-                    .amount
-                    .as_ref()
-                    .ok_or(ReportPublicationError::MissingPricedAmount)
-                    .and_then(usd_amount_text)?,
-            ),
+            Decision::Priced { .. } => match result.amount.as_ref() {
+                Some(amount) if amount.scaled_units() > 0 => Some(usd_amount_text(amount)?),
+                _ => None,
+            },
             Decision::BelowThreshold { .. }
             | Decision::Unpriced(_)
             | Decision::NoMatch

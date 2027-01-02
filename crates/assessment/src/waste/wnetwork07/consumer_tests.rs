@@ -1692,3 +1692,36 @@ fn unpriced_and_unsupported_service_kind_fail_closed() {
     assert!(wrong_kind.amount.is_none());
     assert!(wrong_kind.provenance.is_none());
 }
+
+#[test]
+fn report_amounts_blanks_zero_negative_and_missing_priced_amounts() {
+    let base = evaluate(
+        &index(true),
+        PolicyId::UnreferencedEndpoint,
+        "AWS::EC2::VPCEndpoint",
+        observation(),
+    )
+    .expect("priced base assessment");
+    assert!(matches!(
+        base.assessment.decision,
+        Decision::Priced { .. }
+    ));
+    let mut zero = base.clone();
+    zero.amount = Some(Money::new(0, Currency::USD));
+    zero.assessment.decision = Decision::Priced { amount_minor: 0 };
+    let mut negative = base.clone();
+    negative.amount = Some(Money::new(-5, Currency::USD));
+    negative.assessment.decision = Decision::Priced { amount_minor: -5 };
+    let mut missing = base.clone();
+    missing.amount = None;
+    let mut positive = base.clone();
+    positive.amount = Some(Money::new(100, Currency::USD));
+    positive.assessment.decision = Decision::Priced { amount_minor: 100 };
+    let amounts = report_amounts(&[zero, negative, missing, positive])
+        .expect("one bad price does not fail the batch");
+    assert_eq!(amounts.len(), 4);
+    assert_eq!(amounts[0], None);
+    assert_eq!(amounts[1], None);
+    assert_eq!(amounts[2], None);
+    assert!(amounts[3].is_some());
+}
