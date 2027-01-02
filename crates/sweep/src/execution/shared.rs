@@ -628,6 +628,36 @@ mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn standalone_page_limit_bounds_concurrent_page_tasks_to_the_limit() {
+        let limit = std::num::NonZeroU16::new(3).expect("limit");
+        let slots = PageSlots::standalone(limit);
+        let primary = Arc::clone(slots.primary());
+        let current = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(tokio::sync::Barrier::new(3));
+        let mut handles = Vec::new();
+        for _ in 0..6 {
+            let primary = Arc::clone(&primary);
+            let current = Arc::clone(&current);
+            let peak = Arc::clone(&peak);
+            let barrier = Arc::clone(&barrier);
+            handles.push(tokio::spawn(async move {
+                let _permit = primary.acquire_owned().await.expect("acquire");
+                let now = current.fetch_add(1, Ordering::SeqCst) + 1;
+                let _ = peak.fetch_max(now, Ordering::SeqCst);
+                barrier.wait().await;
+                current.fetch_sub(1, Ordering::SeqCst);
+            }));
+        }
+        for handle in handles {
+            handle.await.expect("page task");
+        }
+        assert_eq!(peak.load(Ordering::SeqCst), 3);
+        assert_eq!(current.load(Ordering::SeqCst), 0);
+        assert_eq!(slots.available_permits(), 3);
+    }
+
     #[test]
     fn fleet_page_slots_keep_the_configured_single_semaphore() {
         let slots = PageSlots::new(4);

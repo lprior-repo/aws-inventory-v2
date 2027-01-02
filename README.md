@@ -218,6 +218,11 @@ graph delivery and the final report. Use `sweep --direct-page-commits` to
 compare individual transactions on the same workload. This option is
 incompatible with `--memory-shadow`.
 
+`--max-in-flight-pages N` bounds outstanding pages across all workers, including
+staged successors. The default is no limit. Use it to bound memory on a
+standalone scan, for example when sharing a machine or a PostgreSQL instance
+with another workload; a value of `1` serializes page admission.
+
 `sweep` uses listed resource identities by default. It skips single-resource
 detail reads when the listing supplies the same identity and no downstream
 operation needs the detail response. This can omit detail fields, tags or
