@@ -34,11 +34,13 @@ pub(super) async fn persist(
     {
         return Err(StoreError::Invalid("previous scope identity differs"));
     }
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| i64::try_from(d.as_millis()).unwrap_or(0)).unwrap_or(0);
     let current = sqlx::query_as::<_, (Vec<u8>, Vec<u8>, Option<Vec<u8>>)>(
-        "SELECT bindings,context,admitted_by_scope FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2 AND state=1 AND generation>0 AND authority_generation=generation",
+        "SELECT bindings,context,admitted_by_scope FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2 AND state=1 AND generation>0 AND authority_generation=generation AND lease_until>$3",
     )
     .bind(lease.sweep().as_str())
     .bind(&current_scope)
+    .bind(now_ms)
     .fetch_optional(&mut **tx)
     .await?
     .ok_or(StoreError::StaleLease)?;
@@ -64,6 +66,20 @@ pub(super) async fn persist(
             "current scope has no full-sweep authority",
         ));
     };
+    let resource_key = persisted_scope(&current_scope)?.parent().ok_or(StoreError::Invalid("carried scope has no parent"))?;
+    let resource_alive: Option<i64> = sqlx::query_scalar("SELECT last_changed FROM inventory.resources WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4")
+        .bind(resource_key.account.as_str())
+        .bind(resource_key.region.as_str())
+        .bind(resource_key.kind.as_str())
+        .bind(resource_key.id.as_str())
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(last_changed) = resource_alive else {
+        return Err(StoreError::Invalid("carried resource deleted since previous observation"));
+    };
+    if last_changed > previous.3 {
+        return Err(StoreError::Invalid("carried resource changed since previous observation"));
+    }
     let resources = sqlx::query(
         "UPDATE inventory.resource_scopes SET observed_sweep=$1,work_scope_key=$2,planned_root_scope_key=$3,authority_fingerprint=$4,missing_complete=0,completed_sweep='' WHERE scope_key=$5 AND work_scope_key=$6 AND observed_sweep=$7 AND missing_complete=0 AND completed_sweep=''",
     )
@@ -96,11 +112,12 @@ pub(super) async fn persist(
         ));
     }
     sqlx::query(
-        "UPDATE inventory.tag_observations SET selected_sweep=$1,observation_sweep=$1,dedicated_sweep=$1 WHERE observation_scope=$2 AND observation_sweep=$3 AND selected_sweep=$3",
+        "UPDATE inventory.tag_observations SET selected_sweep=$1,observation_sweep=$1,dedicated_sweep=$1,observed_at=$4,selected_observed_at=$4,dedicated_observed_at=$4 WHERE observation_scope=$2 AND observation_sweep=$3 AND selected_sweep=$3",
     )
     .bind(lease.sweep().as_str())
     .bind(&source)
     .bind(previous_sweep.as_str())
+    .bind(previous.3)
     .execute(&mut **tx)
     .await?;
     Ok(previous.3)
@@ -196,7 +213,8 @@ mod tests {
         let scope = child_scope();
         let work = WorkSpec::new(sweep.clone(), scope, None, vec![1u8; 32])?;
         store.seed_works(&[work]).await?;
-        let lease = store.claim(sweep, 100_000, 60_000).await?.expect("lease");
+        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+        let lease = store.claim(sweep, now_ms, 60_000).await?.expect("lease");
         Ok(lease)
     }
 
@@ -269,6 +287,42 @@ mod tests {
         let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2")
             .bind(third.as_str()).bind(encode_scope(&child_scope())?).fetch_one(&store.pool).await?;
         assert_eq!(row, 42_000);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::tests::*;
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carry_after_lease_expiry_is_stale() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-exp-prev".to_owned())?;
+        let current = SweepId::new("carry-exp-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let scope = child_scope();
+        let work = WorkSpec::new(current.clone(), scope, None, vec![1u8; 32])?;
+        store.seed_works(&[work]).await?;
+        let lease = store.claim(&current, 100_000, 60_000).await?.expect("lease");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let error = store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await.expect_err("expired lease must be refused");
+        assert!(matches!(error, StoreError::StaleLease));
+        Ok(())
+    }
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carry_deleted_resource_is_refused() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-del-prev".to_owned())?;
+        let current = SweepId::new("carry-del-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        sqlx::query("DELETE FROM inventory.resources WHERE id='fn-1'").execute(&store.pool).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let lease = claim_current(&store, &current).await?;
+        let error = store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await.expect_err("deleted resource must be refused");
+        assert!(matches!(error, StoreError::Invalid("carried resource deleted since previous observation")));
         Ok(())
     }
 }
