@@ -369,3 +369,23 @@ fn given_hand_row_wrong_column_count_then_error_names_file_line_column() -> Test
     assert!(matches!(error, Err(KindMapError::InvalidRow { .. })));
     Ok(())
 }
+
+#[test]
+fn given_real_hand_file_then_instance_subnet_rule_is_loaded() -> TestResult {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let bytes = std::fs::read(root.join(crate::relations::HAND_PATH))?;
+    let base = MappingSource {
+        cfn: &[
+            CfnMapping::canonical("AWS::EC2::Instance"),
+            CfnMapping::canonical("AWS::EC2::Subnet"),
+        ],
+        relations: &[],
+        ..MappingSource::default()
+    }
+    .compile(&Exceptions::none())?;
+    let loaded = base.with_hand_relations(&bytes)?;
+    let row = loaded.relations().iter().find(|row| row.source_kind == "AWS::EC2::Instance" && row.relation == "IN_SUBNET").ok_or("missing Instance SubnetId hand row")?;
+    assert_eq!(row.target_kinds.primary(), "AWS::EC2::Subnet");
+    assert_eq!(row.scope, "account_region");
+    Ok(())
+}
