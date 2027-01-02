@@ -1290,7 +1290,6 @@ dependencies = [
  "criterion",
  "inventory-assessment",
  "inventory-core",
- "inventory-cost-runners",
  "inventory-deployment",
  "inventory-engine",
  "inventory-graph",
