@@ -136,7 +136,8 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
     plan: &CallablePlan<'_>,
 ) -> Option<PageStage> {
     let family = ChildFamily::for_scope(plan.service_name(), plan.operation_name())?;
-    if !ChildFamily::is_child_scope(lease.scope())
+    if !ChildFamily::history_covers_child_changes(plan.service_name(), plan.operation_name())
+        || !ChildFamily::is_child_scope(lease.scope())
         || context.repeat_scan.is_bypassed(lease.scope())
     {
         return None;

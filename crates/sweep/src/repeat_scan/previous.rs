@@ -78,6 +78,11 @@ impl ChildFamily {
     }
 
     #[must_use]
+    pub fn history_covers_child_changes(service: &str, operation: &str) -> bool {
+        !(service == "lambda" && operation == "ListProvisionedConcurrencyConfigs")
+    }
+
+    #[must_use]
     pub fn event_source(self) -> &'static str {
         match self {
             Self::Lambda => "lambda.amazonaws.com",
@@ -182,7 +187,7 @@ impl PreviousComplete {
 
     #[must_use]
     pub fn window_since_ms(&self) -> i64 {
-        self.min_observed_at()
+        self.watermark_ms
     }
 
     #[must_use]

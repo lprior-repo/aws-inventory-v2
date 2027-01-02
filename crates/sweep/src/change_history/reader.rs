@@ -429,6 +429,32 @@ mod tests {
     }
 
     #[test]
+    fn lambda_create_alias_marks_parent_fn_1_changed() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "CreateAlias", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateAlias"]), &mut events).expect("append");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].parent.kind, "AWS::Lambda::Function");
+        assert_eq!(events[0].parent.id, "fn-1");
+    }
+
+    #[test]
+    fn sfn_create_state_machine_version_marks_parent_sm_1_changed() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "CreateStateMachineVersion", "states.amazonaws.com", "AWS::StepFunctions::StateMachine", "sm-1", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        append_page(&record, fields, "states.amazonaws.com", "AWS::StepFunctions::StateMachine", &BTreeSet::from(["CreateStateMachineVersion"]), &mut events).expect("append");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].parent.kind, "AWS::StepFunctions::StateMachine");
+        assert_eq!(events[0].parent.id, "sm-1");
+    }
+
+    #[test]
     fn non_text_next_token_forces_full_read() {
         let services = cloudtrail_services();
         let service = services.get("cloudtrail").expect("cloudtrail");

@@ -170,6 +170,24 @@ fn parent_identity_matches_qualified_arn_to_bare_name() {
 }
 
 #[test]
+fn window_since_uses_watermark_not_min_observed() {
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let s2 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-2")));
+    let previous = previous(vec![(s1.clone(), 2000), (s2.clone(), 2000)]);
+    assert_eq!(previous.watermark_ms, 1000);
+    assert_eq!(previous.window_since_ms(), 1000);
+    assert_eq!(previous.min_observed_at(), 2000);
+}
+
+#[test]
+fn history_covers_child_changes_except_provisioned_concurrency() {
+    assert!(ChildFamily::history_covers_child_changes("lambda", "ListAliases"));
+    assert!(ChildFamily::history_covers_child_changes("lambda", "ListVersionsByFunction"));
+    assert!(ChildFamily::history_covers_child_changes("sfn", "ListStateMachineVersions"));
+    assert!(!ChildFamily::history_covers_child_changes("lambda", "ListProvisionedConcurrencyConfigs"));
+}
+
+#[test]
 fn min_observed_at_uses_earliest_scope_not_latest() {
     let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
     let s2 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-2")));
