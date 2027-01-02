@@ -1,0 +1,273 @@
+use super::decision::ChangeWindow;
+use super::events::{ChangeEvent, EventName, HistoryError, ParentRef};
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::record::{FieldId, Key, Record, Time, Value, ValueRef};
+use inventory_sdk_runtime::{Context, SdkErrorKind, SdkServiceError};
+use inventory_wire::{MemberIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind, invoke_at};
+use std::collections::BTreeMap;
+
+const MAX_PAGES: usize = 64;
+const MAX_EVENTS: usize = 100_000;
+
+struct EventFields {
+    events: FieldId,
+    name: FieldId,
+    time: FieldId,
+    resources: FieldId,
+    resource_type: FieldId,
+    resource_name: FieldId,
+}
+
+pub trait HistoryReader {
+    fn read(
+        &self,
+        window: ChangeWindow,
+    ) -> impl Future<Output = Result<Vec<ChangeEvent>, HistoryError>> + Send;
+}
+
+pub struct LookupEventsReader<'a> {
+    services: Services<'a>,
+    context: &'a Context,
+    signing_name: &'a str,
+}
+
+impl<'a> LookupEventsReader<'a> {
+    pub fn new(
+        runtime: &'a RuntimeCatalog<'a>,
+        context: &'a Context,
+        signing_name: &'a str,
+    ) -> Result<Self, HistoryError> {
+        let mut services = Services::from_runtime(runtime).map_err(|_| HistoryError::Unreadable)?;
+        services
+            .admit_read_operation("cloudtrail", "LookupEvents")
+            .map_err(|_| HistoryError::Unreadable)?;
+        Ok(Self {
+            services,
+            context,
+            signing_name,
+        })
+    }
+}
+
+impl HistoryReader for LookupEventsReader<'_> {
+    async fn read(&self, window: ChangeWindow) -> Result<Vec<ChangeEvent>, HistoryError> {
+        let service = self
+            .services
+            .get("cloudtrail")
+            .map_err(|_| HistoryError::Unreadable)?;
+        let operation = service
+            .operation("LookupEvents")
+            .ok_or(HistoryError::Unreadable)?;
+        let output = service
+            .shape(operation.output)
+            .map_err(|_| HistoryError::Unreadable)?;
+        let events_member = shape_member(output, "Events")?;
+        let token_field = shape_member(output, "NextToken")?.field;
+        let event_shape = member_element_shape(service, events_member)?;
+        let name_field = shape_member(event_shape, "EventName")?.field;
+        let time_field = shape_member(event_shape, "EventTime")?.field;
+        let resources_member = shape_member(event_shape, "Resources")?;
+        let resources_field = resources_member.field;
+        let resource_shape = member_element_shape(service, resources_member)?;
+        let resource_type_field = shape_member(resource_shape, "ResourceType")?.field;
+        let resource_name_field = shape_member(resource_shape, "ResourceName")?.field;
+        let mut events: Vec<ChangeEvent> = Vec::new();
+        let mut token: Option<String> = None;
+        for _ in 0..MAX_PAGES {
+            let mut fields = vec![
+                (
+                    "StartTime",
+                    Value::Time(time_from_ms(window.effective_since_ms())?),
+                ),
+                ("EndTime", Value::Time(time_from_ms(window.until_ms)?)),
+            ];
+            if let Some(value) = token.take() {
+                fields.push(("NextToken", Value::Text(value)));
+            }
+            let input = operation_input(service, operation.input, fields)?;
+            let page = invoke_at(
+                &self.services,
+                self.context,
+                "cloudtrail",
+                "LookupEvents",
+                input,
+                self.signing_name,
+            )
+            .await
+            .map_err(classify_error)?;
+            append_page(
+                &page.record,
+                EventFields {
+                    events: events_member.field,
+                    name: name_field,
+                    time: time_field,
+                    resources: resources_field,
+                    resource_type: resource_type_field,
+                    resource_name: resource_name_field,
+                },
+                &mut events,
+            )?;
+            if events.len() > MAX_EVENTS {
+                return Err(HistoryError::Truncated);
+            }
+            token = next_token(&page.record, token_field)?;
+            if token.is_none() {
+                return Ok(events);
+            }
+        }
+        Err(HistoryError::Truncated)
+    }
+}
+
+fn time_from_ms(milliseconds: i64) -> Result<Time, HistoryError> {
+    let seconds = milliseconds.div_euclid(1_000);
+    let nanos = u32::try_from(milliseconds.rem_euclid(1_000))
+        .map(|millis| millis.saturating_mul(1_000_000))
+        .map_err(|_| HistoryError::Unreadable)?;
+    Time::new(seconds, nanos).map_err(|_| HistoryError::Unreadable)
+}
+
+fn classify_error(error: SdkServiceError) -> HistoryError {
+    match error.kind {
+        SdkErrorKind::Throttled => HistoryError::Throttled,
+        _ => HistoryError::Unreadable,
+    }
+}
+
+fn shape_member<'a>(shape: &'a ShapeIr, name: &str) -> Result<&'a MemberIr, HistoryError> {
+    shape
+        .member_by_name(name)
+        .map(|(_, member)| member)
+        .ok_or(HistoryError::Unreadable)
+}
+
+fn member_element_shape<'a>(
+    service: &'a ServiceIr,
+    member: &MemberIr,
+) -> Result<&'a ShapeIr, HistoryError> {
+    let target = service
+        .shape(member.target)
+        .map_err(|_| HistoryError::Unreadable)?;
+    let ShapeKind::List(list) = &target.kind else {
+        return Err(HistoryError::Unreadable);
+    };
+    service
+        .shape(list.element.target)
+        .map_err(|_| HistoryError::Unreadable)
+}
+
+fn append_page(
+    record: &Record,
+    fields: EventFields,
+    events: &mut Vec<ChangeEvent>,
+) -> Result<(), HistoryError> {
+    let ValueRef::List(items) = record
+        .root()
+        .get_field(fields.events)
+        .map_err(|_| HistoryError::Unreadable)?
+        .ok_or(HistoryError::Unreadable)?
+    else {
+        return Err(HistoryError::Unreadable);
+    };
+    for item in items.try_iter().map_err(|_| HistoryError::Unreadable)? {
+        let ValueRef::Map(event) = item.map_err(|_| HistoryError::Unreadable)? else {
+            return Err(HistoryError::Unreadable);
+        };
+        let Some(ValueRef::Text(name)) = event
+            .get_field(fields.name)
+            .map_err(|_| HistoryError::Unreadable)?
+        else {
+            return Err(HistoryError::Unreadable);
+        };
+        let Some(ValueRef::Time(time)) = event
+            .get_field(fields.time)
+            .map_err(|_| HistoryError::Unreadable)?
+        else {
+            return Err(HistoryError::Unreadable);
+        };
+        let occurred_at_ms = time
+            .seconds()
+            .checked_mul(1_000)
+            .and_then(|value| value.checked_add(i64::from(time.nanoseconds() / 1_000_000)))
+            .ok_or(HistoryError::Unreadable)?;
+        let Some(parent) = resource_parent(
+            event,
+            fields.resources,
+            fields.resource_type,
+            fields.resource_name,
+        )?
+        else {
+            return Err(HistoryError::UnknownEvent(String::from(name)));
+        };
+        events.push(ChangeEvent {
+            name: EventName(String::from(name)),
+            parent,
+            occurred_at_ms,
+        });
+    }
+    Ok(())
+}
+
+fn resource_parent(
+    event: inventory_core::record::MapRef<'_>,
+    resources_field: FieldId,
+    resource_type_field: FieldId,
+    resource_name_field: FieldId,
+) -> Result<Option<ParentRef>, HistoryError> {
+    let Some(ValueRef::List(resources)) = event
+        .get_field(resources_field)
+        .map_err(|_| HistoryError::Unreadable)?
+    else {
+        return Ok(None);
+    };
+    for resource in resources.try_iter().map_err(|_| HistoryError::Unreadable)? {
+        let ValueRef::Map(resource) = resource.map_err(|_| HistoryError::Unreadable)? else {
+            return Err(HistoryError::Unreadable);
+        };
+        let (Some(ValueRef::Text(kind)), Some(ValueRef::Text(name))) = (
+            resource
+                .get_field(resource_type_field)
+                .map_err(|_| HistoryError::Unreadable)?,
+            resource
+                .get_field(resource_name_field)
+                .map_err(|_| HistoryError::Unreadable)?,
+        ) else {
+            return Err(HistoryError::Unreadable);
+        };
+        if name.is_empty() {
+            continue;
+        }
+        return Ok(Some(ParentRef {
+            kind: String::from(kind),
+            id: String::from(name),
+        }));
+    }
+    Ok(None)
+}
+
+fn next_token(record: &Record, token_field: FieldId) -> Result<Option<String>, HistoryError> {
+    match record
+        .root()
+        .get_field(token_field)
+        .map_err(|_| HistoryError::Unreadable)?
+    {
+        Some(ValueRef::Text(token)) if !token.is_empty() => Ok(Some(String::from(token))),
+        _ => Ok(None),
+    }
+}
+
+fn operation_input(
+    service: &ServiceIr,
+    input_id: ShapeId,
+    fields: Vec<(&str, Value)>,
+) -> Result<Value, HistoryError> {
+    let input = service
+        .shape(input_id)
+        .map_err(|_| HistoryError::Unreadable)?;
+    let mut values: BTreeMap<Key, Value> = BTreeMap::new();
+    for (name, value) in fields {
+        let member = shape_member(input, name)?;
+        values.insert(Key::Field(member.field), value);
+    }
+    Ok(Value::Map(values))
+}
