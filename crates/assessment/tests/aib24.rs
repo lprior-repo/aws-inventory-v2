@@ -428,6 +428,55 @@ fn service_totals_preserve_gpu_unclassified_and_missing_resource_charges()
 }
 
 #[test]
+fn ec2_documented_gpu_sizes_preserve_classified_signed_spend() -> Result<(), Box<dyn Error>> {
+    let rows = [
+        line(
+            "AmazonEC2",
+            "USE1-BoxUsage:g4dn.metal",
+            None,
+            "1.0000000000",
+        )?,
+        line(
+            "AmazonEC2",
+            "USE1-BoxUsage:g5g.16xlarge",
+            None,
+            "2.0000000000",
+        )?,
+        line(
+            "AmazonEC2",
+            "USE1-BoxUsage:g5g.metal",
+            None,
+            "-0.5000000000",
+        )?,
+        line(
+            "AmazonEC2",
+            "USE1-BoxUsage:g5g.metal.extra",
+            None,
+            "3.0000000000",
+        )?,
+    ];
+    let report = aggregate_gpu_sagemaker(&rows)
+        .map_err(|error| contextual_error("compute spend aggregates", error))?;
+    require_eq(report.line_count(), 4, "all EC2 rows retained")?;
+    require_eq(report.totals().len(), 4, "distinct compute buckets")?;
+    let recognized = report
+        .totals()
+        .iter()
+        .filter(|total| total.product() == ComputeProduct::Ec2Gpu)
+        .fold(0i128, |sum, total| sum + total.spend().scaled_units());
+    let unclassified = report
+        .unclassified_totals()
+        .fold(0i128, |sum, total| sum + total.spend().scaled_units());
+    require_eq(recognized, 25_000_000_000, "signed GPU spend")?;
+    require_eq(unclassified, 30_000_000_000, "unsupported near-miss spend")?;
+    require_eq(
+        recognized + unclassified,
+        55_000_000_000,
+        "grand spend conservation",
+    )
+}
+
+#[test]
 fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope()
 -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(concat!(
