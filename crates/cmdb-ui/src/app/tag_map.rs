@@ -26,6 +26,11 @@ pub(super) struct Cache {
     counts_untagged: usize,
     counts_unknown: usize,
     counts_grouping_key: Option<String>,
+    shown_counts_source: std::sync::Weak<Vec<Row>>,
+    shown_counts_key: String,
+    shown_counts_fingerprint: u64,
+    shown_counts_untagged: usize,
+    shown_counts_unknown: usize,
 }
 
 pub struct KeyScoped<'a> {
@@ -123,16 +128,14 @@ pub fn group_member_count(estate: &Estate) -> usize {
 }
 
 pub fn grouping_counts(estate: &Estate, key: &str) -> (Vec<(String, usize)>, usize, usize) {
-    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut by_value: std::collections::BTreeMap<String, std::collections::HashSet<&str>> = std::collections::BTreeMap::new();
     for row in estate.nodes.iter() {
         for tag in row.tags.iter().filter(|tag| tag.key == key) {
-            if seen.insert(row.key.as_str()) {
-                *counts.entry(tag.value.clone()).or_default() += 1;
-            }
+            by_value.entry(tag.value.clone()).or_default().insert(row.key.as_str());
         }
     }
-    (counts.into_iter().collect(), untagged_count(estate, key), unknown_count(estate, key))
+    let counts = by_value.into_iter().map(|(value, rows)| (value, rows.len())).collect();
+    (counts, untagged_count(estate, key), unknown_count(estate, key))
 }
 
 pub fn untagged_count(estate: &Estate, key: &str) -> usize {
@@ -215,16 +218,29 @@ impl Cache {
 impl Cache {
     pub(super) fn get_group(&mut self, estate: &Estate, key: &str, value: &str) -> (&Estate, u64) {
         let source = std::sync::Arc::downgrade(&estate.nodes);
-        if !self.group_source.ptr_eq(&source) || self.group_key != key || self.group_value != value || self.group_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+        if !self.group_source.ptr_eq(&source) || self.group_key != key || self.group_value != value || self.group_fingerprint != crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63) {
             self.group_source = source;
             self.group_key.clear();
             self.group_key.push_str(key);
             self.group_value.clear();
             self.group_value.push_str(value);
             self.group_graph = select_group(estate, key, value);
-            self.group_fingerprint = crate::dag::estate::model::fingerprint(&self.group_graph) ^ (1_u64 << 63);
+            self.group_fingerprint = crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63);
         }
         (&self.group_graph, self.group_fingerprint)
+    }
+
+    pub(super) fn counts_for_shown(&mut self, estate: &Estate, key: &str) -> (usize, usize) {
+        let source = std::sync::Arc::downgrade(&estate.nodes);
+        if !self.shown_counts_source.ptr_eq(&source) || self.shown_counts_key != key || self.shown_counts_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+            self.shown_counts_source = source;
+            self.shown_counts_key.clear();
+            self.shown_counts_key.push_str(key);
+            self.shown_counts_fingerprint = crate::dag::estate::model::fingerprint(estate);
+            self.shown_counts_untagged = untagged_count(estate, key);
+            self.shown_counts_unknown = unknown_count(estate, key);
+        }
+        (self.shown_counts_untagged, self.shown_counts_unknown)
     }
 
     pub(super) fn counts_for(&mut self, estate: &Estate, key: &str) -> (usize, usize, Option<String>) {
@@ -241,12 +257,12 @@ impl Cache {
 
     pub(super) fn get_key_scoped(&mut self, estate: &Estate, key: &str) -> (&Estate, u64) {
         let source = std::sync::Arc::downgrade(&estate.nodes);
-        if !self.key_source.ptr_eq(&source) || self.key_key != key || self.key_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+        if !self.key_source.ptr_eq(&source) || self.key_key != key || self.key_fingerprint != crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63) {
             self.key_source = source;
             self.key_key.clear();
             self.key_key.push_str(key);
             self.key_graph = project_key_scoped(estate, key);
-            self.key_fingerprint = crate::dag::estate::model::fingerprint(&self.key_graph);
+            self.key_fingerprint = crate::dag::estate::model::fingerprint(estate) ^ (1_u64 << 63);
         }
         (&self.key_graph, self.key_fingerprint)
     }
@@ -547,6 +563,40 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
         assert_ne!(first_fp, cache.get_key_scoped(&estate, "team").1);
         assert!(!std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
+    }
+
+    #[test]
+    fn group_cache_second_call_hits_and_tag_only_change_misses() {
+        let estate = Estate {
+            nodes: vec![row("a", &[("app", "alpha")]), row("b", &[("app", "beta")])].into(),
+            ..Estate::default()
+        };
+        let mut cache = Cache::default();
+        let (first, first_fp) = cache.get_group(&estate, "app", "alpha");
+        let first_nodes = first.nodes.clone();
+        assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_group(&estate, "app", "alpha").0.nodes));
+        assert_eq!(first_fp, cache.get_group(&estate, "app", "alpha").1);
+        let mut tagged = Estate {
+            nodes: std::sync::Arc::new(vec![row("a", &[("app", "alpha"), ("env", "prod")]), row("b", &[("app", "beta")])]),
+            ..Estate::default()
+        };
+        assert_ne!(first_fp, cache.get_group(&tagged, "app", "alpha").1);
+    }
+
+    #[test]
+    fn grouping_counts_counts_a_resource_in_both_values_of_one_key() {
+        let estate = Estate {
+            nodes: vec![
+                row("a", &[("Team", "Ops"), ("Team", "Dev")]),
+                row("b", &[("Team", "Ops")]),
+            ]
+            .into(),
+            ..Estate::default()
+        };
+        let (groups, _, _) = grouping_counts(&estate, "Team");
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups.iter().find(|(value, _)| value == "Ops").map(|(_, count)| *count), Some(2));
+        assert_eq!(groups.iter().find(|(value, _)| value == "Dev").map(|(_, count)| *count), Some(1));
     }
 
     #[test]

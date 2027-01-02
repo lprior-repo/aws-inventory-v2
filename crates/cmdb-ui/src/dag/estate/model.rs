@@ -73,6 +73,13 @@ fn short_kind(kind: &str) -> &str {
 
 pub fn fingerprint(estate: &Estate) -> u64 {
     let nodes = estate.nodes.iter().map(|row| {
+        let tags = row.tags.iter().fold(0_u64, |hash, tag| {
+            (hash ^ fnv(tag.key.as_bytes()) ^ fnv(tag.value.as_bytes()).rotate_left(19))
+                .wrapping_mul(0x0100_0000_01b3)
+        });
+        let coverage = row.tag_observation.as_ref().map_or(0, |observation| {
+            fnv(observation.coverage.as_str().as_bytes()) ^ fnv(&observation.observed_at_ms.to_le_bytes()).rotate_left(29)
+        });
         fnv(row.key.as_bytes())
             ^ fnv(row.name.as_bytes()).rotate_left(23)
             ^ fnv(row.kind.as_bytes()).rotate_left(41)
@@ -83,6 +90,8 @@ pub fn fingerprint(estate: &Estate) -> u64 {
                 .last_changed_ms
                 .map_or(0, |ms| fnv(&ms.to_le_bytes()))
                 .rotate_left(53)
+            ^ tags.rotate_left(37)
+            ^ coverage.rotate_left(47)
     });
     let edges = estate
         .edges

@@ -788,6 +788,20 @@ impl App {
         } else {
             (0, 0, None)
         };
+        let shown_key = if self.tag_mode && self.tag_key.contains('=') {
+            self.tag_key.split_once('=').map_or_else(|| self.tag_key.clone(), |(key, _)| key.to_owned())
+        } else if self.tag_mode && !self.tag_key.is_empty() {
+            self.tag_key.clone()
+        } else if self.tag_mode && grouping_key.is_some() {
+            grouping_key.clone().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let (shown_untagged, shown_unknown) = if self.tag_mode && !shown_key.is_empty() {
+            self.tag_projection.counts_for_shown(present_table.estate(), &shown_key)
+        } else {
+            (0, 0)
+        };
         let (shown, fingerprint) = if self.tag_mode && self.tag_key.contains('=') {
             let (key, value) = self.tag_key.split_once('=').unwrap_or_default();
             self.tag_projection.get_group(present_table.estate(), key, value)
@@ -805,14 +819,10 @@ impl App {
         self.ui
             .widget(cx, ids!(estate_tag_key))
             .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
-        let (untagged, unknown) = if self.tag_mode && !self.tag_key.is_empty() {
-            (untagged, unknown)
-        } else {
-            (0, 0)
-        };
+        let (untagged, unknown) = (shown_untagged, shown_unknown);
         let untagged_label = self.ui.label(cx, ids!(estate_tag_untagged));
-        untagged_label.set_visible(cx, self.tag_mode && !self.tag_key.is_empty() && self.view_mode == ViewMode::Estate);
-        untagged_label.set_text(cx, &crate::app::tag_map::tag_scope_label(&self.tag_key, crate::app::tag_map::resource_shown_count(&shown), untagged, unknown));
+        untagged_label.set_visible(cx, self.tag_mode && !shown_key.is_empty() && self.view_mode == ViewMode::Estate);
+        untagged_label.set_text(cx, &crate::app::tag_map::tag_scope_label(&shown_key, crate::app::tag_map::resource_shown_count(&shown), untagged, unknown));
         self.ui.button(cx, ids!(estate_tags)).set_text(
             cx,
             if self.tag_mode {
