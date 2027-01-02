@@ -783,6 +783,16 @@ impl App {
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = present_table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
         let (shown, fingerprint) = if self.tag_mode {
+        let grouping_key = self.tag_mode.then(|| crate::app::tag_map::pick_grouping_key(present_table.estate())).flatten();
+        let (shown, fingerprint) = if self.tag_mode && self.tag_key.contains('=') {
+            let (key, value) = self.tag_key.split_once('=').unwrap_or_default();
+            (crate::app::tag_map::select_group(present_table.estate(), key, value), present_table.estate_fingerprint())
+        } else if self.tag_mode && !self.tag_key.is_empty() {
+            self.tag_projection
+                .get_key_scoped(present_table.estate(), &self.tag_key)
+        } else if self.tag_mode && grouping_key.is_some() {
+            self.tag_projection.get_key_scoped(present_table.estate(), grouping_key.as_deref().unwrap_or_default())
+        } else if self.tag_mode {
             self.tag_projection
                 .get(present_table.estate(), &self.tag_query)
         } else {
