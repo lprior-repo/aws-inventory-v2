@@ -84,3 +84,21 @@ fn literal_values_remain_distinct_from_empty_value_chip() {
     assert_eq!(tag_value_text(" "), r#"" ""#);
     assert_eq!(tag_value_text("a\nb"), r#""a\nb""#);
 }
+
+#[test]
+fn every_declared_unsourced_kind_is_reported_once_and_sorted() {
+    let declared = vec![
+        "AWS::Retired::Thing".to_owned(),
+        "AWS::Lambda::Function".to_owned(),
+        "AWS::Lambda::Function".to_owned(),
+    ];
+    assert_eq!(
+        stored_unsourced_kinds(&declared),
+        ["AWS::Lambda::Function".to_owned(), "AWS::Retired::Thing".to_owned()]
+    );
+}
+
+#[test]
+fn no_unsourced_kinds_reports_nothing() {
+    assert!(stored_unsourced_kinds(&[]).is_empty());
+}

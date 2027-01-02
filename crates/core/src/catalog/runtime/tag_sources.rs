@@ -27,6 +27,25 @@ pub fn kinds_without_tag_source(catalog: &RuntimeCatalog<'_>) -> Vec<Kind> {
         .collect()
 }
 
+pub fn stored_kinds_without_tag_source<'a>(
+    catalog: &RuntimeCatalog<'_>,
+    stored_kinds: impl IntoIterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    let declared: BTreeSet<&str> = catalog
+        .schemas()
+        .iter()
+        .map(|schema| schema.kind().as_str())
+        .collect();
+    let missing = kinds_without_tag_source(catalog);
+    let unsourced: BTreeSet<&str> = missing.iter().map(|kind| kind.as_str()).collect();
+    stored_kinds
+        .into_iter()
+        .filter(|kind| !declared.contains(kind) || unsourced.contains(kind))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 fn source_emission<'a>(
     sourced: &mut BTreeSet<&'a Kind>,
     emission: &'a crate::catalog::runtime::ResourceEmissionPlan,

@@ -134,6 +134,7 @@ pub(super) struct Deployed {
     unavailable: Option<&'static str>,
     observed_links: Vec<GraphEdge>,
     rows: std::sync::Arc<Vec<Row>>,
+    tag_kinds: Option<Vec<String>>,
 }
 
 impl Deployed {
@@ -247,6 +248,11 @@ impl Deployed {
         };
         pass.classify_observed(classifier, catalog, inputs, &confirmed, &assigned)
             .await?;
+        let stored_kinds = snapshot.stored_kinds().await.map_err(|error| error.to_string())?;
+        pass.tag_kinds = super::tag_sources::unsourced_kinds(
+            &bytes,
+            stored_kinds.iter().map(String::as_str),
+        );
         Ok(pass)
     }
 
@@ -380,6 +386,10 @@ impl Deployed {
         std::sync::Arc::clone(&self.rows)
     }
 
+    pub(super) fn set_tag_kinds(&mut self, kinds: Option<Vec<String>>) {
+        self.tag_kinds = kinds;
+    }
+
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
         self.replace_shared_rows(std::sync::Arc::new(rows));
     }
@@ -405,6 +415,7 @@ impl Deployed {
             unreadable: self.unreadable,
             records: std::sync::Arc::clone(&self.records),
             edges_truncated: false,
+            unsourced_tag_kinds: self.tag_kinds.clone(),
         };
         let error = self
             .collect_edges(snapshot, &mut estate)

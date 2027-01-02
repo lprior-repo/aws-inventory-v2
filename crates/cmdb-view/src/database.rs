@@ -107,6 +107,7 @@ shared_queries! {
     edges_page(node: &GraphNode, request: EdgePageRequest) -> EdgePage;
     lod_summary() -> LodSummary;
     reviewed_catalog() -> Option<Vec<u8>>;
+    stored_kinds() -> Vec<String>;
 }
 
 snapshot_queries! {

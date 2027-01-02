@@ -103,6 +103,20 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             ..
         } => catalog::costs::report(trace.as_deref()).map(CommandOutput::Report),
         Command::Catalog {
+            tag_sources: true,
+            stored: true,
+            database,
+            database_env,
+            ..
+        } => execute(async move {
+            catalog::stored_tag_source_check(
+                database.as_ref().map(|url| url.as_str()),
+                database_env.as_deref(),
+            )
+            .await
+            .map(CommandOutput::Report)
+        }),
+        Command::Catalog {
             tag_sources: true, ..
         } => catalog::tag_source_report().map(CommandOutput::Report),
         Command::Catalog { .. } => catalog::render_models().map(CommandOutput::Text),

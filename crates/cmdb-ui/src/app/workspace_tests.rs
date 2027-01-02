@@ -1762,6 +1762,51 @@ fn tags_distinguish_partial_pages_failed_loads_and_a_complete_empty_result() -> 
 }
 
 #[test]
+fn tags_screen_reports_stored_types_with_no_tag_source_as_not_collected() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let mut lambda = row("function");
+    lambda.kind = "AWS::Lambda::Function".into();
+    let mut ec2 = row("instance");
+    ec2.kind = "AWS::EC2::Instance".into();
+    load(&mut app, &mut cx, vec![lambda, ec2]);
+    if let Some(mut table) = app.table(&mut cx).borrow_mut::<ResourceTable>() {
+        table.apply_estate(
+            &mut cx,
+            Estate {
+                unsourced_tag_kinds: Some(vec!["AWS::Lambda::Function".into()]),
+                ..Estate::default()
+            },
+            None,
+        );
+    }
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_browse_tags));
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    let note = label(&app, &mut cx, ids!(tags_unsourced));
+    assert!(
+        note.contains("AWS::Lambda::Function"),
+        "the unsourced kind must be named: {note}"
+    );
+    assert!(
+        !note.contains("AWS::EC2::Instance"),
+        "sourced kinds must not be reported: {note}"
+    );
+    assert!(label(&app, &mut cx, ids!(tags_summary)).contains("No tag source for 1 resource type"));
+    Ok(())
+}
+
+#[test]
+fn tags_screen_hides_the_unsourced_note_when_every_stored_type_has_a_source() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("instance")]);
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_browse_tags));
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    assert!(!app.ui.widget(&mut cx, ids!(tags_unsourced)).visible());
+    Ok(())
+}
+
+#[test]
 fn drilling_two_overview_tags_preserves_the_first_and_can_clear_only_tags() -> TestResult {
     use inventory_read::model::ResourceTag;
     let (mut cx, mut app) = app()?;
