@@ -20,7 +20,7 @@ pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
 #[derive(Default)]
 pub struct State {
     previous: AsyncMutex<Option<Option<PreviousComplete>>>,
-    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), OnceCell<HistoryOutcome>>>,
+    history: AsyncMutex<BTreeMap<(ChildFamily, String, String, String, String), OnceCell<HistoryOutcome>>>,
     plan_fingerprint: Mutex<Option<[u8; 32]>>,
     bypass: Mutex<BTreeSet<ScopeKey>>,
 }
@@ -83,8 +83,10 @@ async fn ensure_history<S: InventoryStore>(
     previous: &PreviousComplete,
     family: ChildFamily,
     region: &str,
+    service: &str,
+    operation: &str,
 ) -> HistoryOutcome {
-    let key = history_key(family, region, context.account.as_str());
+    let key = history_key(family, region, context.account.as_str(), service, operation);
     let mut guard = context.repeat_scan.history.lock().await;
     let cell = guard.entry(key).or_default();
     if let Some(history) = cell.get() {
@@ -118,8 +120,20 @@ async fn ensure_history<S: InventoryStore>(
     history
 }
 
-fn history_key(family: ChildFamily, region: &str, account: &str) -> (ChildFamily, String, String) {
-    (family, region.to_owned(), account.to_owned())
+fn history_key(
+    family: ChildFamily,
+    region: &str,
+    account: &str,
+    service: &str,
+    operation: &str,
+) -> (ChildFamily, String, String, String, String) {
+    (
+        family,
+        region.to_owned(),
+        account.to_owned(),
+        service.to_owned(),
+        operation.to_owned(),
+    )
 }
 
 fn needs_full_read(previous: &PreviousComplete, history: &HistoryOutcome, scope: &ScopeKey, family: ChildFamily) -> bool {
@@ -144,7 +158,10 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
         return None;
     }
     let previous = ensure_previous(context).await?;
-    if !previous.compatible(context.repeat_scan.plan_fingerprint()) {
+    if !previous.compatible(context.repeat_scan.plan_fingerprint())
+        || !previous.is_complete()
+        || !previous.is_fresh(now_ms())
+    {
         return None;
     }
     let history = ensure_history(
@@ -152,13 +169,15 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
         &previous,
         family,
         lease.scope().region().as_str(),
+        plan.service_name(),
+        plan.operation_name(),
     )
     .await;
     let changed = needs_full_read(&previous, &history, lease.scope(), family);
     if changed {
         return None;
     }
-    let Some(observed_at_ms) = previous.previous_observed_at(lease.scope()) else {
+    let Some(observed_at_ms) = previous.previous_observed_at_exact(lease.scope()) else {
         return None;
     };
     Some(PageStage::CarryForward {
@@ -231,8 +250,30 @@ mod tests {
     }
     #[test]
     fn history_key_differs_by_account() {
-        assert_ne!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012"), history_key(ChildFamily::Lambda, "us-east-1", "210987654321"));
-        assert_eq!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012"), history_key(ChildFamily::Lambda, "us-east-1", "123456789012"));
+        assert_ne!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012", "lambda", "ListAliases"), history_key(ChildFamily::Lambda, "us-east-1", "210987654321", "lambda", "ListAliases"));
+        assert_eq!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012", "lambda", "ListAliases"), history_key(ChildFamily::Lambda, "us-east-1", "123456789012", "lambda", "ListAliases"));
+    }
+    #[test]
+    fn history_key_differs_by_region() {
+        assert_ne!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012", "lambda", "ListAliases"), history_key(ChildFamily::Lambda, "eu-west-1", "123456789012", "lambda", "ListAliases"));
+    }
+    #[test]
+    fn history_key_differs_by_service_operation() {
+        assert_ne!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012", "lambda", "ListAliases"), history_key(ChildFamily::Lambda, "us-east-1", "123456789012", "lambda", "ListVersionsByFunction"));
+    }
+    #[test]
+    fn previous_observed_at_exact_requires_exact_scope() {
+        let prev = previous();
+        assert_eq!(prev.previous_observed_at_exact(&scope("lambda", "ListAliases", parent_key("fn-1"))), Some(1_000));
+        assert_eq!(prev.previous_observed_at_exact(&scope("lambda", "ListVersionsByFunction", parent_key("fn-1"))), None);
+        assert_eq!(prev.previous_observed_at_exact(&scope("lambda", "ListAliases", parent_key("fn-2"))), None);
+    }
+    #[test]
+    fn delete_event_forces_full_read() {
+        let prev = previous();
+        let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
+        let deleted = evaluate_history(window, vec![ChangeEvent { name: EventName("DeleteFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500, failed: false }], &ChildFamily::Lambda.known_event_names());
+        assert!(needs_full_read(&prev, &deleted, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
     #[test]
     fn scope_unknown_to_previous_needs_full_read() {

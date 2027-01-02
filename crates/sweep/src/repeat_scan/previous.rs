@@ -4,6 +4,7 @@ use inventory_engine::inventory::{CompletedSweep, SweepId};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const HISTORY_OVERLAP_MS: i64 = 900_000;
+pub const MAX_AGE_MS: i64 = 86_400_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ChildFamily {
@@ -147,6 +148,7 @@ pub struct PreviousComplete {
     pub watermark_ms: i64,
     pub authority_fingerprint: [u8; 32],
     pub observations: BTreeMap<ScopeKey, i64>,
+    pub complete: bool,
 }
 
 impl PreviousComplete {
@@ -157,7 +159,25 @@ impl PreviousComplete {
             watermark_ms: snapshot.started_at_ms,
             authority_fingerprint: snapshot.authority_fingerprint,
             observations: snapshot.observations.into_iter().collect(),
+            complete: true,
         }
+    }
+
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    #[must_use]
+    pub fn is_fresh(&self, now_ms: i64) -> bool {
+        self.watermark_ms > 0
+            && now_ms >= self.watermark_ms
+            && now_ms - self.watermark_ms <= MAX_AGE_MS
+    }
+
+    #[must_use]
+    pub fn previous_observed_at_exact(&self, scope: &ScopeKey) -> Option<i64> {
+        self.observations.get(scope).copied()
     }
 
     #[must_use]

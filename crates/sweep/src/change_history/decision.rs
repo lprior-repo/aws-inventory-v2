@@ -67,6 +67,9 @@ pub fn changed_parents(
         if !window.contains(event.occurred_at_ms) {
             continue;
         }
+        if event.failed {
+            return Err(HistoryError::FailedEvent);
+        }
         changed.insert(event.parent);
     }
     Ok(changed)

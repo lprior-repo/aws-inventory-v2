@@ -25,6 +25,7 @@ pub enum HistoryError {
     UnknownEvent(String),
     Unreadable,
     UnresolvableParent,
+    FailedEvent,
 }
 
 impl std::fmt::Display for HistoryError {
@@ -38,6 +39,7 @@ impl std::fmt::Display for HistoryError {
             Self::UnresolvableParent => {
                 formatter.write_str("event history contains an unresolvable parent identity")
             }
+            Self::FailedEvent => formatter.write_str("event history contains a failed event"),
         }
     }
 }

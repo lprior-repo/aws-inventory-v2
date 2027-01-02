@@ -33,6 +33,16 @@ fn previous(scopes: Vec<(ScopeKey, i64)>) -> PreviousComplete {
     })
 }
 
+fn previous_incomplete(scopes: Vec<(ScopeKey, i64)>) -> PreviousComplete {
+    PreviousComplete {
+        sweep_id: SweepId::new("previous-incomplete".to_owned()).unwrap(),
+        watermark_ms: 1_000,
+        authority_fingerprint: [7; 32],
+        observations: scopes.into_iter().collect(),
+        complete: false,
+    }
+}
+
 #[test]
 fn lambda_child_operations_are_recognized() {
     for op in [
@@ -197,6 +207,23 @@ fn min_observed_at_uses_earliest_scope_not_latest() {
 }
 
 #[test]
+fn is_fresh_within_age_limit() {
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let prev = previous(vec![(s1, 1_000)]);
+    assert!(prev.is_fresh(1_000 + super::MAX_AGE_MS));
+    assert!(!prev.is_fresh(1_000 + super::MAX_AGE_MS + 1));
+    assert!(!prev.is_fresh(999));
+}
+
+#[test]
+fn incomplete_previous_is_not_complete() {
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let prev = previous_incomplete(vec![(s1, 1_000)]);
+    assert!(!prev.is_complete());
+    let prev = previous(vec![(scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1"))), 1_000)]);
+    assert!(prev.is_complete());
+}
+
 fn is_new_detects_unknown_scopes() {
     let known = scope(
         "lambda",
