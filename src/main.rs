@@ -118,7 +118,7 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
                 value
                     .get("stored_kinds_without_tag_source")
                     .cloned()
-                    .unwrap_or(Value::Null),
+                    .unwrap_or(serde_json::Value::Null),
             )?;
             if !kinds.is_empty() {
                 return Err(anyhow::anyhow!(
