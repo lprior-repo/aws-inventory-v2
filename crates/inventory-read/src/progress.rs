@@ -24,14 +24,6 @@ pub struct ScanProgress {
     pub finished: u64,
     pub waiting_services: u64,
     pub services: Vec<ServiceWait>,
-    pub wait_service: Option<String>,
-    pub wait_delay_ms: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WaitKind {
-    Throttled,
-    RetryDelay,
 }
 
 impl ScanProgress {
@@ -85,20 +77,6 @@ impl ScanProgress {
                 grouped(self.pending())
             )
         }
-    }
-
-    #[must_use]
-    pub fn wait_signal(&self) -> Option<String> {
-        if self.ended_at_ms.is_some() || self.pending() == 0 {
-            return None;
-        }
-        self.wait_service.as_ref().map(|service| {
-            if self.wait_delay_ms > 0 {
-                format!("Waiting on {service} ({} ms)", self.wait_delay_ms)
-            } else {
-                format!("Working on {service} (leased)")
-            }
-        })
     }
 
     #[must_use]
@@ -219,8 +197,6 @@ mod tests {
             leased: 28,
             finished: 34_216,
             waiting_services: 4,
-            wait_service: None,
-            wait_delay_ms: 0,
             services: vec![
                 ServiceWait {
                     service: "lambda".to_owned(),
@@ -270,21 +246,6 @@ mod tests {
         assert_eq!(progress.headline(9_000_000), "Scan finished in 1m 30s");
         assert_eq!(progress.counts_line(), "43,144 checks done");
         assert_eq!(progress.waiting_summary(), None);
-    }
-
-    #[test]
-    fn wait_signal_from_leased_service_and_disappears_when_done() {
-        let mut progress = progress();
-        progress.wait_service = Some("lambda".to_owned());
-        progress.wait_delay_ms = 0;
-        assert_eq!(progress.wait_signal().as_deref(), Some("Working on lambda (leased)"));
-        let mut delayed = progress.clone();
-        delayed.wait_delay_ms = 42;
-        assert_eq!(delayed.wait_signal().as_deref(), Some("Waiting on lambda (42 ms)"));
-        let mut done = progress;
-        done.wait_service = None;
-        done.wait_delay_ms = 0;
-        assert_eq!(done.wait_signal(), None);
     }
 
     #[test]

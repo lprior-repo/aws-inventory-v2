@@ -110,11 +110,8 @@ impl Progress {
         if !self.enabled() {
             return;
         }
-        if let Some(event) = scan_progress_event(summary, self.last_known_total.load(Ordering::Relaxed)) {
-            self.last_known_total.store(
-                scan_progress_known_total(&event),
-                Ordering::Relaxed,
-            );
+        if let Some((known_total, event)) = scan_progress_event(summary, self.last_known_total.load(Ordering::Relaxed)) {
+            self.last_known_total.store(known_total, Ordering::Relaxed);
             self.emit(|| event);
         }
         if let Some(event) = scope_event(&summary.outcomes) {
@@ -123,8 +120,13 @@ impl Progress {
     }
 }
 
-fn scan_progress_event(summary: &SweepSummary, previous_known_total: u64) -> Option<ProgressEvent> {
-    let done = summary.outcomes.complete;
+fn scan_progress_event(summary: &SweepSummary, previous_known_total: u64) -> Option<(u64, ProgressEvent)> {
+    let done = summary.outcomes.complete
+        .saturating_add(summary.outcomes.partial)
+        .saturating_add(summary.outcomes.inaccessible)
+        .saturating_add(summary.outcomes.unsupported)
+        .saturating_add(summary.outcomes.failed)
+        .saturating_add(summary.outcomes.unobserved);
     let known_total = done
         .saturating_add(summary.work_remaining)
         .saturating_add(summary.graph_pending);
@@ -148,19 +150,12 @@ fn scan_progress_event(summary: &SweepSummary, previous_known_total: u64) -> Opt
                     delay_ms: limit.longest_retry_chain_ms,
                 })
         });
-    Some(ProgressEvent::ScanProgress {
+    Some((known_total, ProgressEvent::ScanProgress {
         done,
         known_total,
         previous_known_total: (previous_known_total != 0).then_some(previous_known_total),
         wait,
-    })
-}
-
-fn scan_progress_known_total(event: &ProgressEvent) -> u64 {
-    match event {
-        ProgressEvent::ScanProgress { known_total, .. } => *known_total,
-        _ => 0,
-    }
+    }))
 }
 
 fn queue_event(pending: Option<u64>, in_flight: usize) -> Option<ProgressEvent> {

@@ -12,10 +12,7 @@ impl ScanStatusPanel {
     pub fn apply(&mut self, scan: &ScanProgress, now_ms: i64) -> &mut Self {
         self.headline = scan.headline_growing(now_ms, self.previous_known_total);
         self.counts = scan.counts_line();
-        self.wait = scan
-            .wait_signal()
-            .or_else(|| scan.waiting_summary())
-            .unwrap_or_default();
+        self.wait = scan.waiting_summary().unwrap_or_default();
         self.previous_known_total = Some(scan.total());
         self
     }
@@ -43,8 +40,6 @@ mod tests {
             leased,
             finished,
             waiting_services: 1,
-            wait_service: None,
-            wait_delay_ms: 0,
             services: vec![inventory_read::ServiceWait {
                 service: "lambda".to_owned(),
                 ready,
@@ -88,6 +83,6 @@ mod tests {
         panel.apply(&done, 6_000);
         assert_eq!(panel.headline, "Scan finished in 4s");
         assert_eq!(panel.counts, "42 checks done");
-        assert_eq!(panel.wait, "Waiting on lambda (42 leased)");
+        assert_eq!(panel.wait, "");
     }
 }
