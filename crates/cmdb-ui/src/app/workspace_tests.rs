@@ -303,6 +303,171 @@ fn estate_view_containment_button_switches_map_to_containment() -> TestResult {
     Ok(())
 }
 
+fn wait_for_estate_view(
+    app: &mut App,
+    cx: &mut Cx,
+    view: crate::dag::estate::views::EstateView,
+) {
+    for _ in 0..200 {
+        let done = app
+            .ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow::<crate::dag::estate::EstateMap>()
+            .is_some_and(|map| map.current_view() == view && !map.view_waiting());
+        if done {
+            return;
+        }
+        gated(app, |item_app| {
+            item_app.handle_event(cx, &Event::Signal);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("estate view did not finish: {view:?}");
+}
+
+#[test]
+fn estate_view_containment_keeps_selected_resource_b_after_switching() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    select(&mut app, &mut cx, "b");
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    wait_for_estate_view(
+        &mut app,
+        &mut cx,
+        crate::dag::estate::views::EstateView::Containment,
+    );
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Containment
+    );
+    assert_eq!(map.selected_key(), Some("key-b"));
+    Ok(())
+}
+
+#[test]
+fn estate_view_sync_again_with_unchanged_data_submits_no_second_build() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    wait_for_estate_view(
+        &mut app,
+        &mut cx,
+        crate::dag::estate::views::EstateView::Containment,
+    );
+    let builds = app
+        .ui
+        .widget(&mut cx, ids!(estate_canvas))
+        .borrow::<crate::dag::estate::EstateMap>()
+        .map(|map| map.view_builds())
+        .ok_or("missing estate map")?;
+    assert_eq!(builds, 1);
+    gated(&mut app, |item_app| {
+        item_app.handle_event(&mut cx, &Event::Signal);
+    });
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(map.view_builds(), 1);
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Containment
+    );
+    Ok(())
+}
+
+#[test]
+fn estate_view_back_to_connections_ignores_late_event_flow_view() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    click(&mut app, &mut cx, ids!(estate_view_event_flow));
+    wait_for_estate_view(
+        &mut app,
+        &mut cx,
+        crate::dag::estate::views::EstateView::EventFlow,
+    );
+    click(&mut app, &mut cx, ids!(estate_view_connections));
+    gated(&mut app, |item_app| {
+        item_app.handle_event(&mut cx, &Event::Signal);
+    });
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(
+        map.current_view(),
+        crate::dag::estate::views::EstateView::Estate
+    );
+    assert_eq!(map.view_builds(), 1);
+    Ok(())
+}
+
+#[test]
+fn estate_view_toolbar_has_exactly_one_active_view_each_time() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: vec![row("a"), row("b")].into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::Estate
+    );
+    click(&mut app, &mut cx, ids!(estate_view_containment));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::Containment
+    );
+    click(&mut app, &mut cx, ids!(estate_view_event_flow));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::EventFlow
+    );
+    click(&mut app, &mut cx, ids!(estate_view_connections));
+    assert_eq!(
+        app.estate_view,
+        crate::dag::estate::views::EstateView::Estate
+    );
+    Ok(())
+}
+
 #[test]
 fn given_a_large_estate_when_the_map_opens_then_it_appears_once_its_layout_is_ready() -> TestResult
 {

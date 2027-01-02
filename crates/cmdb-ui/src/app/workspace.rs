@@ -726,9 +726,25 @@ impl App {
             },
         );
         if estate {
+            self.sync_estate_view_tabs(cx);
             self.sync_estate_map(cx);
         } else {
             refresh.set_visible(cx, true);
+        }
+    }
+
+    fn sync_estate_view_tabs(&mut self, cx: &mut Cx) {
+        for (id, view) in [
+            (ids!(estate_view_connections), crate::dag::estate::views::EstateView::Estate),
+            (ids!(estate_view_containment), crate::dag::estate::views::EstateView::Containment),
+            (ids!(estate_view_event_flow), crate::dag::estate::views::EstateView::EventFlow),
+        ] {
+            let tab = self.ui.button(cx, id);
+            if self.estate_view == view {
+                highlight_tab(cx, tab);
+            } else {
+                dim_tab(cx, tab);
+            }
         }
     }
 

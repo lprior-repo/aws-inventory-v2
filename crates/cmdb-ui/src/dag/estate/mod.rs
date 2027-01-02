@@ -145,6 +145,8 @@ pub struct EstateMap {
     #[rust]
     view_waiting: bool,
     #[rust]
+    view_builds: usize,
+    #[rust]
     layout_waiting: bool,
     #[rust]
     message: String,
@@ -299,6 +301,44 @@ fn estate_message(state: &EstateState<'_>, estate: &Estate) -> String {
 }
 
 impl EstateMap {
+    fn replace_model(&mut self, cx: &mut Cx, replacement: EstateModel) -> EstateModel {
+        self.alternate_layout = None;
+        let selected = self
+            .selected
+            .and_then(|node| self.model.key(node))
+            .map(str::to_owned);
+        let old = std::mem::replace(&mut self.model, replacement);
+        self.labels.clear();
+        self.label_hits.clear();
+        self.lit = vec![false; self.model.layout().node_count()];
+        self.hover = None;
+        self.hover_fade = Fade::default();
+        self.drag = None;
+        self.selected = selected.and_then(|key| self.model.index_of(&key));
+        self.scope = self
+            .scope
+            .take()
+            .filter(|name| scope::is_service(self.model.services(), name));
+        if !self.home_scope_seeded {
+            let largest = self
+                .model
+                .largest_service_group()
+                .and_then(|group| group.service)
+                .and_then(|rank| self.model.services().get(rank));
+            if let Some(service) = largest {
+                self.home_scope_seeded = true;
+                if self.scope.is_none() {
+                    self.scope = Some(service.name.clone());
+                }
+            }
+        }
+        self.camera.stop();
+        self.needs_fit = true;
+        self.tip_changed(cx);
+        self.redraw(cx);
+        old
+    }
+
     pub fn set_view(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>, view: views::EstateView) -> bool {
         let view_bits = match view {
             views::EstateView::Estate => 0,
@@ -306,22 +346,34 @@ impl EstateMap {
             views::EstateView::EventFlow => 1_u64 << 61,
         };
         let fingerprint = model::fingerprint(estate) ^ view_bits;
+        self.layout_waiting = false;
         self.current_view = view;
         self.message = estate_message(&state, estate);
+        if fingerprint == self.model.fingerprint() {
+            self.model.refresh_recent(crate::age::now_ms());
+            self.redraw(cx);
+            return false;
+        }
         if let Some(mut built) = self.view_worker.take(fingerprint) {
             built.refresh_recent(crate::age::now_ms());
-            self.model = built;
-            self.labels.clear();
-            self.label_hits.clear();
-            self.lit = vec![false; self.model.layout().node_count()];
             self.view_waiting = false;
-            self.redraw(cx);
+            self.view_builds += 1;
+            self.replace_model(cx, built);
             return true;
         }
-        self.view_worker.submit(estate, view, fingerprint);
-        self.view_waiting = true;
-        self.redraw(cx);
-        true
+        if self.view_worker.submit(estate, view, fingerprint) {
+            self.view_waiting = true;
+            if self.message.is_empty() && self.model.layout().node_count() == 0 {
+                "Laying out the map…".clone_into(&mut self.message);
+            }
+            self.redraw(cx);
+            true
+        } else {
+            self.view_waiting = false;
+            self.message = "Failed to lay out the map".to_owned();
+            self.redraw(cx);
+            true
+        }
     }
 
     pub fn set_estate(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>) -> bool {
@@ -337,6 +389,7 @@ impl EstateMap {
         options: EstateDisplayOptions,
     ) -> bool {
         self.current_view = views::EstateView::Estate;
+        self.view_waiting = false;
         self.message = estate_message(&state, estate);
         let converted_fingerprint = options.fingerprint
             ^ (u64::from(options.sample) << 63)
@@ -368,45 +421,12 @@ impl EstateMap {
         } else {
             build_display_model(estate, options, converted_fingerprint)
         };
-        self.alternate_layout = None;
-        let selected = self
-            .selected
-            .and_then(|node| self.model.key(node))
-            .map(str::to_owned);
-        let old = std::mem::replace(&mut self.model, replacement);
+        let old = self.replace_model(cx, replacement);
         if (options.all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
             || (crate::data::deployed_only() && !old.layout().edges().is_empty())
         {
             self.alternate_layout = Some(old);
         }
-        self.labels.clear();
-        self.label_hits.clear();
-        self.lit = vec![false; self.model.layout().node_count()];
-        self.hover = None;
-        self.hover_fade = Fade::default();
-        self.drag = None;
-        self.selected = selected.and_then(|key| self.model.index_of(&key));
-        self.scope = self
-            .scope
-            .take()
-            .filter(|name| scope::is_service(self.model.services(), name));
-        if !self.home_scope_seeded {
-            let largest = self
-                .model
-                .largest_service_group()
-                .and_then(|group| group.service)
-                .and_then(|rank| self.model.services().get(rank));
-            if let Some(service) = largest {
-                self.home_scope_seeded = true;
-                if self.scope.is_none() {
-                    self.scope = Some(service.name.clone());
-                }
-            }
-        }
-        self.camera.stop();
-        self.needs_fit = true;
-        self.tip_changed(cx);
-        self.redraw(cx);
         true
     }
 
@@ -416,6 +436,16 @@ impl EstateMap {
 
     pub fn view_finished(&mut self) -> bool {
         self.view_worker.collect() && self.view_waiting
+    }
+
+    #[must_use]
+    pub const fn view_waiting(&self) -> bool {
+        self.view_waiting
+    }
+
+    #[must_use]
+    pub const fn view_builds(&self) -> usize {
+        self.view_builds
     }
 
     #[must_use]
