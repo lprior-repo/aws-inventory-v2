@@ -90,9 +90,7 @@ impl<'a> Context<'a> {
             network: network::Inventory::build(catalog, records, |resource, service, operation| {
                 scope_complete(resource, service, operation)
             }),
-            containers: containers::Inventory::build(catalog, records, |resource, service, operation| {
-                scope_complete(resource, service, operation)
-            }),
+            containers: containers::Inventory::build(catalog),
             observed_at_ms,
             scope_complete: Box::new(scope_complete),
         }
