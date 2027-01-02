@@ -21,3 +21,7 @@ Test the positive pair, a missing peer, an ambiguous or foreign peer and any rel
 The `inventory-relationships` crate uses `no_std` and `alloc`. It accepts resource and edge data without database access, network calls, widget state or a clock. A directory indexes members and linked endpoints once per projection. Paging reads the requested slice and clamps stale page numbers when a refresh reduces the total. Shared tags use exact key and value pairs and a hub per pair, avoiding a clique among resources with common metadata.
 
 Keep network and storage adapters outside this crate. Move a rule into the domain layer when its inputs can be explicit and its result can be tested without a running viewer.
+
+## How to add a relation rule
+
+Add one row to `catalog/relations.tsv`, seven tab-separated columns: `relation`, source kind, source path, target kind, target path, relation label, scope. The loader validates kind, operation and scope at catalog generation time and reports file, line and column. A row that duplicates a Rust `relation_rows!` rule fails instead of merging silently. Regenerate the catalog; do not edit `catalog/relations.generated.tsv`.
