@@ -31,12 +31,12 @@ fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     )?)
 }
 
-fn library_query(
-    library: &InventoryLibrary<'_>,
+fn library_query<'lib>(
+    library: &'lib InventoryLibrary<'lib>,
     schema: &SnapshotSchema,
     subject: Subject,
     question: Question,
-) -> Result<q07::ValidatedNamedQuery<'_>, Box<dyn std::error::Error>> {
+) -> Result<q07::ValidatedNamedQuery<'lib>, Box<dyn std::error::Error>> {
     let pack = library
         .pack(subject)
         .ok_or_else(|| -> Box<dyn std::error::Error> { "library pack missing".into() })?;

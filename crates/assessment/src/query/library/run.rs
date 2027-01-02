@@ -1,4 +1,4 @@
-use super::capture_decision::{self, Reason};
+use super::capture_decision::Reason;
 use super::projection::{CapturedInventory, CapturedProjection, ProjectionError, Subject};
 use super::{InventoryLibrary, InventoryRunOptions, LibraryRunError, Question, inventory_snapshot_schema};
 use crate::query::{
@@ -61,7 +61,7 @@ const fn projection_refusal(error: &ProjectionError) -> Reason {
 }
 
 fn covered_scopes(
-    projection: &inventory_assessment::query::library::projection::Projection,
+    projection: &super::projection::Projection,
     account: Option<&AccountId>,
     region: Option<&Region>,
 ) -> Vec<(AccountId, Region)> {

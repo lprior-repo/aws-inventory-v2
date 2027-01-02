@@ -346,7 +346,7 @@ fn capture_limits_name_scopes_first_then_bytes() -> TestResult {
     let scan = resources
         .iter()
         .try_fold((0, 0), |(rows, bytes), (key, record)| {
-            decision::scan_step(
+            capture_decision::scan_step(
                 rows,
                 bytes,
                 resource_charge(key, record),
