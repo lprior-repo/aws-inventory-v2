@@ -283,6 +283,8 @@ pub enum SweepError {
     Api(#[from] inventory_engine::limiter::ApiError),
     #[error("inventory store error: {0}")]
     Store(#[from] inventory_engine::inventory::StoreError),
+    #[error(transparent)]
+    SweepPlan(#[from] inventory_engine::inventory::SweepPlanError),
     #[error("inventory feature or singleton absent: {0}")]
     Absent(String),
     #[error("sweep operation failed: {0}")]

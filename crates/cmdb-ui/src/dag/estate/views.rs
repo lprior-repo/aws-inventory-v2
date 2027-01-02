@@ -74,16 +74,10 @@ fn is_vpc(row: &Row) -> bool {
     row.kind.eq_ignore_ascii_case("AWS::EC2::VPC") || row.kind.eq_ignore_ascii_case("AWS::EC2::Vpc")
 }
 
-fn is_subnet(row: &Row) -> bool {
-    row.kind.eq_ignore_ascii_case("AWS::EC2::Subnet")
-}
-
 #[derive(Default)]
 struct Placement {
     vpc_key: String,
-    vpc_scanned: bool,
     subnet_key: String,
-    subnet_scanned: bool,
 }
 
 fn build<'a>(estate: &'a Estate) -> EstateTree<'a> {
@@ -112,10 +106,8 @@ fn build<'a>(estate: &'a Estate) -> EstateTree<'a> {
         let rk = key_of(row);
         let place = if is_vpc(row) {
             Placement {
-                vpc_key: rk.clone(),
-                vpc_scanned: true,
+                vpc_key: rk,
                 subnet_key: NO_SUBNET.to_owned(),
-                subnet_scanned: false,
             }
         } else if let Some(subnet) = in_subnet.get(&rk) {
             let vpc = in_vpc
@@ -124,23 +116,17 @@ fn build<'a>(estate: &'a Estate) -> EstateTree<'a> {
                 .unwrap_or_else(|| NO_VPC.to_owned());
             Placement {
                 vpc_key: vpc,
-                vpc_scanned: true,
                 subnet_key: subnet.clone(),
-                subnet_scanned: true,
             }
         } else if let Some(vpc) = in_vpc.get(&rk) {
             Placement {
                 vpc_key: vpc.clone(),
-                vpc_scanned: true,
                 subnet_key: NO_SUBNET.to_owned(),
-                subnet_scanned: false,
             }
         } else {
             Placement {
                 vpc_key: NO_VPC.to_owned(),
-                vpc_scanned: false,
                 subnet_key: NO_SUBNET.to_owned(),
-                subnet_scanned: false,
             }
         };
         let vpc_node = accounts
@@ -159,17 +145,19 @@ fn build<'a>(estate: &'a Estate) -> EstateTree<'a> {
         if place.subnet_key == NO_SUBNET {
             vpc_node.resources.push(ResourceNode::new(row));
         } else {
-            let at = vpc_node.subnets.iter().position(|s| s.key == place.subnet_key).unwrap_or_else(|| {
-                vpc_node.subnets.push(SubnetNode {
-                    key: place.subnet_key.clone(),
+            match vpc_node
+                .subnets
+                .iter_mut()
+                .find(|subnet| subnet.key == place.subnet_key)
+            {
+                Some(subnet) => subnet.resources.push(ResourceNode::new(row)),
+                None => vpc_node.subnets.push(SubnetNode {
                     scanned: by_key.contains_key(&place.subnet_key),
-                    resources: Vec::new(),
+                    key: place.subnet_key,
+                    resources: vec![ResourceNode::new(row)],
                     count: 0,
-                });
-                vpc_node.subnets.len() - 1
-            });
-            let subnet_node = &mut vpc_node.subnets[at];
-            subnet_node.resources.push(ResourceNode::new(row));
+                }),
+            }
         }
     }
     let mut accounts_out = Vec::new();
@@ -180,12 +168,16 @@ fn build<'a>(estate: &'a Estate) -> EstateTree<'a> {
             for (_, mut vpc) in vpcs {
                 for subnet in &mut vpc.subnets {
                     subnet.count = subnet.resources.len();
-                    subnet.resources.sort_by(|a, b| key_of(a.row).cmp(&key_of(b.row)));
+                    subnet.resources.sort_by_cached_key(|node| key_of(node.row));
                 }
                 vpc.subnets.sort_by(|a, b| a.key.cmp(&b.key));
-                vpc.resources.sort_by(|a, b| key_of(a.row).cmp(&key_of(b.row)));
-                vpc.count = vpc.subnets.iter().map(|s| s.count).sum::<usize>()
-                    + vpc.resources.len();
+                vpc.resources.sort_by_cached_key(|node| key_of(node.row));
+                vpc.count = vpc
+                    .subnets
+                    .iter()
+                    .map(|s| s.count)
+                    .sum::<usize>()
+                    .saturating_add(vpc.resources.len());
                 vpcs_out.push(vpc);
             }
             vpcs_out.sort_by(|a, b| a.key.cmp(&b.key));
@@ -201,6 +193,7 @@ fn build<'a>(estate: &'a Estate) -> EstateTree<'a> {
     EstateTree { accounts: accounts_out, count }
 }
 
+#[must_use]
 pub fn estate_tree(estate: &Estate) -> EstateTree<'_> {
     build(estate)
 }
@@ -234,6 +227,7 @@ fn chain_edge(from: &Row, to: &Row, label: &str) -> Edge {
     }
 }
 
+#[must_use]
 pub fn containment_estate(estate: &Estate) -> Estate {
     let tree = estate_tree(estate);
     let mut nodes: Vec<Row> = Vec::new();
@@ -287,6 +281,7 @@ pub const EVENT_KINDS: &[&str] = &[
     "AWS::StepFunctions::StateMachine",
 ];
 
+#[must_use]
 pub fn event_flow_estate(estate: &Estate) -> Estate {
     let nodes: Vec<Row> = estate.nodes.iter().filter(|row| EVENT_KINDS.contains(&row.kind.as_str())).cloned().collect();
     let keys: HashSet<&str> = nodes.iter().map(|row| row.key.as_str()).collect();

@@ -64,21 +64,6 @@ impl QuestionPanel {
         self.refresh(cx);
     }
 
-    fn tab_counts(entries: &[Entry], matches: &[usize]) -> [usize; 4] {
-        let mut counts = [0_usize; 4];
-        for &index in matches {
-            if let Some(entry) = entries.get(index) {
-                counts[0] += 1;
-                counts[match entry.state {
-                    State::Answered => 1,
-                    State::NotAssessed => 2,
-                    State::Failed => 3,
-                }] += 1;
-            }
-        }
-        counts
-    }
-
     fn write_figures(&self, cx: &mut Cx) {
         let counts = counts(&self.entries);
         let figures = [
@@ -106,10 +91,9 @@ impl QuestionPanel {
         self.generation = self.generation.wrapping_add(1);
         let query = self.view.text_input(cx, ids!(find_question)).text();
         self.matches = matching(&self.entries, &query, self.filter);
-        let tab_counts = Self::tab_counts(&self.entries, &self.matches);
         self.write_figures(cx);
         for (state, id) in FILTERS {
-            let count = tab_counts[state.map_or(0, |s| match s { State::Answered => 1, State::NotAssessed => 2, State::Failed => 3 })];
+            let count = matching(&self.entries, &query, state).len();
             let tab = self.view.button(cx, id);
             tab.set_text(
                 cx,

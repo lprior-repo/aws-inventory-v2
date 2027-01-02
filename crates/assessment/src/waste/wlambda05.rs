@@ -1212,3 +1212,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(inventory_verus)))]
+mod consumer_tests;

@@ -431,7 +431,7 @@ fn versions_scope(fixture: &Fixture) -> TestResult<inventory_core::inventory::Sc
         account: fixture.scope.account().clone(),
         region: fixture.scope.region().clone(),
         kind: inventory_core::inventory::Kind::parse("AWS::StepFunctions::StateMachine")?,
-        id: inventory_core::inventory::ResourceId::parse("state-machine-1")?,
+        id: inventory_core::inventory::ResourceId::parse(MACHINE)?,
     };
     Ok(inventory_core::inventory::ScopeKey::new(
         fixture.scope.account().clone(),
@@ -442,14 +442,54 @@ fn versions_scope(fixture: &Fixture) -> TestResult<inventory_core::inventory::Sc
     )?)
 }
 
-async fn seed_versions_lease(fixture: &Fixture) -> TestResult<WorkLease> {
+fn versions_catalog() -> TestResult<Vec<u8>> {
+    crate::execution::test_catalog::compile_services(&[(
+        "sfn",
+        "2016-11-23",
+        &["ListStateMachines", "ListStateMachineVersions"],
+    )])
+}
+
+const MACHINE: &str = "arn:aws:states:us-east-1:123456789012:stateMachine:example";
+
+fn versions_request(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+) -> TestResult<Vec<u8>> {
+    use inventory_core::{
+        catalog::runtime::{BindingSource, BindingValue},
+        record::{Key, Record, Value},
+    };
+    let fields = catalog
+        .lookup("sfn", "ListStateMachineVersions")
+        .ok_or("versions plan absent")?
+        .bindings()
+        .iter()
+        .map(|binding| {
+            let [field] = binding.path.as_ref() else {
+                return Err("versions request field is nested".into());
+            };
+            let value = match &binding.source {
+                BindingSource::Fixed(BindingValue::Integer(value)) => Value::Int(*value),
+                BindingSource::Operation { .. } => Value::Text(MACHINE.into()),
+                _ => return Err("unexpected versions request binding".into()),
+            };
+            Ok((Key::Field(*field), value))
+        })
+        .collect::<TestResult<std::collections::BTreeMap<_, _>>>()?;
+    Ok(Record::encode(&Value::Map(fields))?.into_bytes())
+}
+
+async fn seed_versions_lease(
+    fixture: &Fixture,
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+) -> TestResult<WorkLease> {
     fixture
         .store
         .seed_works(&[inventory_engine::inventory::WorkSpec::new(
             fixture.sweep.clone(),
             versions_scope(fixture)?,
             None,
-            Vec::new(),
+            versions_request(catalog)?,
         )?])
         .await?;
     Ok(fixture
@@ -469,72 +509,81 @@ async fn wait_signal(
     Ok(*changed)
 }
 
-#[tokio::test]
-#[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn given_empty_versions_first_page_no_next_then_alias_signal_is_true() -> TestResult {
-    let fixture = Fixture::new("page-loop-versions-empty-done").await?;
-    let lease = seed_versions_lease(&fixture).await?;
+async fn alias_signal(
+    name: &str,
+    pages: u16,
+    fail_at: Option<u16>,
+    with_version: bool,
+) -> TestResult<Option<bool>> {
+    let bytes = versions_catalog()?;
+    let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
+    let fixture = Fixture::with_catalog(name, &catalog, "sfn", "ListStateMachines").await?;
+    let lease = seed_versions_lease(&fixture, &catalog).await?;
     let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
-    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
     let evidence = crate::execution::evidence::Evidence::test_machines();
     let progress = crate::control::Progress::new(None);
     let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
-    let pager = Pager::new(&fixture, 1, None);
-    let stage = pager.stage(lease.clone(), true);
-    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
-    crate::execution::page::commit_stage(&context, stage, lease).await?;
-    assert_eq!(wait_signal(&mut rx).await?, Some(true));
-    fixture.finish().await
+    let mut rx = context
+        .evidence
+        .signal(lease.scope())
+        .ok_or("state machine signal absent")?
+        .subscribe();
+    assert_eq!(*rx.borrow(), None);
+    let mut stage = Pager::new(&fixture, pages, fail_at).stage(lease.clone(), false);
+    if with_version {
+        let page::PageStage::Commit { commit, .. } = &mut stage else {
+            return Err("version page was not staged".into());
+        };
+        commit.observations.push(version_row(&fixture)?);
+        assert!(context.evidence.pending(&lease, &stage).is_none());
+    } else {
+        crate::execution::page::commit_stage(&context, stage, lease).await?;
+    }
+    let signal = wait_signal(&mut rx).await?;
+    drop(context);
+    fixture.finish().await?;
+    Ok(signal)
+}
+
+fn version_row(fixture: &Fixture) -> TestResult<inventory_core::inventory::Observation> {
+    use inventory_core::record::{Exclusions, Record, Value};
+    Ok(inventory_core::inventory::Observation::new(
+        inventory_core::inventory::ResourceKey {
+            account: fixture.scope.account().clone(),
+            region: fixture.scope.region().clone(),
+            kind: inventory_core::inventory::Kind::parse("AWS::StepFunctions::StateMachineVersion")?,
+            id: inventory_core::inventory::ResourceId::parse(&format!("{MACHINE}:1"))?,
+        },
+        Record::encode(&Value::Map(std::collections::BTreeMap::new()))?,
+        &Exclusions::none(),
+        None,
+    )?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_empty_versions_first_page_no_next_then_alias_signal_is_true() -> TestResult {
+    assert_eq!(alias_signal("page-loop-versions-empty-done", 1, None, false).await?, Some(true));
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_versions_page_with_next_then_alias_signal_is_false() -> TestResult {
-    let fixture = Fixture::new("page-loop-versions-empty-next").await?;
-    let lease = seed_versions_lease(&fixture).await?;
-    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
-    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
-    let evidence = crate::execution::evidence::Evidence::test_machines();
-    let progress = crate::control::Progress::new(None);
-    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
-    let pager = Pager::new(&fixture, 2, None);
-    let stage = pager.stage(lease.clone(), true);
-    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
-    assert_eq!(wait_signal(&mut rx).await?, Some(false));
-    fixture.finish().await
+    assert_eq!(alias_signal("page-loop-versions-empty-next", 2, None, false).await?, Some(false));
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_versions_page_with_version_then_alias_signal_is_false() -> TestResult {
-    let fixture = Fixture::new("page-loop-versions-with-version").await?;
-    let lease = seed_versions_lease(&fixture).await?;
-    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
-    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
-    let evidence = crate::execution::evidence::Evidence::test_machines();
-    let progress = crate::control::Progress::new(None);
-    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
-    let pager = Pager::new(&fixture, 1, None);
-    let stage = pager.stage(lease.clone(), true);
-    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
-    assert_eq!(wait_signal(&mut rx).await?, Some(false));
-    fixture.finish().await
+    assert_eq!(alias_signal("page-loop-versions-with-version", 1, None, true).await?, Some(false));
+    Ok(())
 }
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_failed_versions_listing_then_alias_signal_is_false() -> TestResult {
-    let fixture = Fixture::new("page-loop-versions-failed").await?;
-    let lease = seed_versions_lease(&fixture).await?;
-    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
-    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
-    let evidence = crate::execution::evidence::Evidence::test_machines();
-    let progress = crate::control::Progress::new(None);
-    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
-    let pager = Pager::new(&fixture, 1, Some(1));
-    let stage = pager.stage(lease.clone(), true);
-    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
-    crate::execution::page::commit_stage(&context, stage, lease).await?;
-    assert_eq!(wait_signal(&mut rx).await?, Some(false));
-    fixture.finish().await
+    assert_eq!(alias_signal("page-loop-versions-failed", 1, Some(1), false).await?, Some(false));
+    Ok(())
 }

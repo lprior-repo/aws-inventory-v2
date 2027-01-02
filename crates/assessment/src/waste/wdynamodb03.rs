@@ -581,3 +581,6 @@ pub use consumer::*;
 mod tests {
     include!("wdynamodb03/tests.rs");
 }
+
+#[cfg(all(test, not(inventory_verus)))]
+mod consumer_tests;

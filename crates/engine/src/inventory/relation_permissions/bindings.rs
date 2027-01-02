@@ -1,4 +1,4 @@
-use super::{StoreError, scalar, unreviewed};
+use super::{PermissionError, scalar, unreviewed};
 use inventory_core::{
     catalog::runtime::{
         BindingSource, BindingTransform, BindingValue, CallablePlan, ExecutionBranch,
@@ -15,7 +15,7 @@ pub(super) struct FixedBinding {
 pub(super) fn compile(
     plan: &CallablePlan<'_>,
     branch: Option<&ExecutionBranch>,
-) -> Result<Vec<FixedBinding>, StoreError> {
+) -> Result<Vec<FixedBinding>, PermissionError> {
     plan.effective_bindings(branch)
         .filter_map(|binding| match fixed_value(&binding.source) {
             Ok(Some(mut value)) => {
@@ -31,7 +31,7 @@ pub(super) fn compile(
         .collect()
 }
 
-pub(super) fn validate(bindings: &[FixedBinding], request: &[u8]) -> Result<(), StoreError> {
+pub(super) fn validate(bindings: &[FixedBinding], request: &[u8]) -> Result<(), PermissionError> {
     if bindings.is_empty() {
         return Ok(());
     }
@@ -51,7 +51,7 @@ pub(super) fn validate(bindings: &[FixedBinding], request: &[u8]) -> Result<(), 
     Ok(())
 }
 
-fn fixed_value(source: &BindingSource) -> Result<Option<BindingValue>, StoreError> {
+fn fixed_value(source: &BindingSource) -> Result<Option<BindingValue>, PermissionError> {
     match source {
         BindingSource::Fixed(value) => Ok(Some(value.clone())),
         BindingSource::Transformed {
@@ -110,7 +110,7 @@ fn normalize(value: &mut BindingValue) {
     }
 }
 
-fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, StoreError> {
+fn same(expected: &BindingValue, actual: &ValueRef<'_>) -> Result<bool, PermissionError> {
     let equal = match (expected, actual) {
         (BindingValue::String(string_expected), ValueRef::Text(text_actual)) => {
             string_expected.as_str() == *text_actual

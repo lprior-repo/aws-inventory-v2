@@ -12,7 +12,7 @@ mod memory_sweep;
 mod page_admission;
 #[cfg(feature = "memory-shadow")]
 pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
-pub use page_admission::AdmittedPage;
+pub use page_admission::{AdmittedPage, PageAdmissionError};
 pub mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
@@ -33,18 +33,19 @@ mod sweep_plan;
 mod unobserved;
 mod validation;
 mod work;
-pub use work::persisted_scope as decode_scope_key;
+pub use work::transitions::decode_scope as decode_scope_key;
 pub use work::transitions::ownership_scope_bytes;
 
 pub fn encode_scope_key(
     scope: &inventory_core::inventory::ScopeKey,
-) -> Result<Vec<u8>, StoreError> {
+) -> Result<Vec<u8>, work::transitions::ScopeKeyError> {
     work::transitions::encode_scope(scope)
 }
 
 pub use sweep_plan::{
     MAX_SWEEP_PLAN_BYTES, MAX_SWEEP_PLAN_SCOPES, SWEEP_PLAN_VERSION, SweepPartition, SweepPlan,
-    SweepPlanFingerprintInput, SweepSelection, SweepSelectionMode, sweep_plan_fingerprint,
+    SweepPlanError, SweepPlanFingerprintInput, SweepSelection, SweepSelectionMode,
+    sweep_plan_fingerprint,
 };
 #[cfg(test)]
 mod scope_key_tests;
@@ -117,6 +118,12 @@ pub enum StoreError {
     Record(#[from] inventory_core::record::RecordError),
     #[error("inventory domain value is invalid: {0}")]
     Domain(#[from] inventory_core::inventory::InventoryError),
+    #[error(transparent)]
+    ScopeKey(#[from] work::transitions::ScopeKeyError),
+    #[error(transparent)]
+    WorkContext(#[from] work::WorkContextError),
+    #[error(transparent)]
+    Permission(#[from] relation_permissions::PermissionError),
     #[error("another sweep is active; resume its persisted identity before seeding new work")]
     ActiveSweepConflict,
     #[error("work lease generation is exhausted")]
@@ -130,6 +137,10 @@ pub enum StoreError {
         inventory_core::inventory::AccountId,
         Option<inventory_core::inventory::AccountId>,
     ),
+    #[error(transparent)]
+    SweepPlan(#[from] sweep_plan::SweepPlanError),
+    #[error(transparent)]
+    PageAdmission(#[from] page_admission::PageAdmissionError),
 }
 
 #[derive(Clone, Debug)]

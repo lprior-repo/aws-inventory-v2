@@ -26,6 +26,7 @@ pub enum Reason {
 }
 
 impl Reason {
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::UnknownId => "unknown_id",
@@ -62,10 +63,12 @@ impl std::fmt::Display for Reason {
 
 impl std::error::Error for Reason {}
 
+#[must_use]
 pub fn position_of(ids: &[u32], wanted: u32) -> Option<usize> {
     ids.iter().position(|id| *id == wanted)
 }
 
+#[must_use]
 pub fn library_coordinates(id: u32) -> Option<(u8, u8)> {
     let pack = u8::try_from(id.checked_div(10)?).ok()?;
     let ordinal = u8::try_from(id.checked_rem(10)?).ok()?;
@@ -122,6 +125,7 @@ impl ScopeFold {
     }
 }
 
+#[must_use]
 pub const fn early_gate(observed_scopes: usize, all_complete: bool) -> Option<Reason> {
     if observed_scopes == 0 {
         Some(Reason::NotSwept)
@@ -132,6 +136,7 @@ pub const fn early_gate(observed_scopes: usize, all_complete: bool) -> Option<Re
     }
 }
 
+#[must_use]
 pub const fn over(count: usize, limit: usize) -> bool {
     count > limit
 }
@@ -155,6 +160,7 @@ pub const fn scan_step(
     }
 }
 
+#[must_use]
 pub const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> Reason {
     if over(captured_scopes, max_scopes) {
         Reason::TooManyScopes
@@ -163,6 +169,7 @@ pub const fn capture_limit(captured_scopes: usize, max_scopes: usize) -> Reason 
     }
 }
 
+#[must_use]
 pub const fn truncation(elapsed: bool) -> Reason {
     if elapsed {
         Reason::Timeout

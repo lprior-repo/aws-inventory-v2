@@ -477,9 +477,9 @@ fn terraform_expression_step<'a>(
     let frame = frames.get_mut(*depth).ok_or(NestingLimitExceeded)?;
     match frame {
         QuotedTemplate => {
-            return Ok(TerraformStep::Continue(terraform_quoted_template_step(
+            Ok(TerraformStep::Continue(terraform_quoted_template_step(
                 frames, depth, byte, rest,
-            )?));
+            )?))
         }
         Expression { .. } => {
             let remaining = match (frame, byte, rest) {
@@ -551,7 +551,7 @@ fn terraform_expression_step<'a>(
                 }
                 (QuotedTemplate, _, _) => rest,
             };
-            return Ok(TerraformStep::Continue(remaining));
+            Ok(TerraformStep::Continue(remaining))
         }
     }
 }

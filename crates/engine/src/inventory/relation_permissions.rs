@@ -7,6 +7,20 @@ mod trust;
 
 mod typed;
 use super::{PageCommit, StoreError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum PermissionError {
+    #[error("schema or stored data is invalid: {0}")]
+    Invalid(&'static str),
+    #[error(transparent)]
+    Record(#[from] inventory_core::record::RecordError),
+    #[error(transparent)]
+    Domain(#[from] inventory_core::inventory::InventoryError),
+    #[error(transparent)]
+    Catalog(#[from] inventory_core::catalog::CatalogError),
+    #[error(transparent)]
+    RuntimeCatalog(#[from] inventory_core::catalog::runtime::RuntimeCatalogError),
+}
 pub(super) use dependencies::{edge_references, reference_dependencies};
 use inventory_core::{
     catalog::runtime::{
@@ -43,7 +57,7 @@ pub(super) struct Permissions {
 }
 
 impl Permissions {
-    pub(super) fn new(bytes: &[u8], catalog: &RuntimeCatalog<'_>) -> Result<Self, StoreError> {
+    pub(super) fn new(bytes: &[u8], catalog: &RuntimeCatalog<'_>) -> Result<Self, PermissionError> {
         let mut operations: Operations = BTreeMap::new();
         for plan in catalog.plans() {
             operations
@@ -83,7 +97,7 @@ impl Permissions {
     fn checked_stage(
         &self,
         lease: &super::WorkLease,
-    ) -> Result<(&Authority, stages::Output), StoreError> {
+    ) -> Result<(&Authority, stages::Output), PermissionError> {
         let scope = lease.scope();
         self.operations
             .get(scope.service().as_str())
@@ -92,7 +106,7 @@ impl Permissions {
             .checked(scope, lease.bindings())
     }
 
-    fn authority(&self, lease: &super::WorkLease) -> Result<&Authority, StoreError> {
+    fn authority(&self, lease: &super::WorkLease) -> Result<&Authority, PermissionError> {
         let (authority, output) = self.checked_stage(lease)?;
         if output != stages::Output::Metadata {
             return Err(unreviewed());
@@ -103,11 +117,11 @@ impl Permissions {
         matches!(self.checked_stage(lease), Ok((_, stages::Output::Tags)))
     }
 
-    pub(super) fn validate_completion(&self, lease: &super::WorkLease) -> Result<(), StoreError> {
+    pub(super) fn validate_completion(&self, lease: &super::WorkLease) -> Result<(), PermissionError> {
         self.checked_stage(lease).map(|_| ())
     }
 
-    pub(super) fn validate_page(&self, page: &PageCommit) -> Result<(), StoreError> {
+    pub(super) fn validate_page(&self, page: &PageCommit) -> Result<(), PermissionError> {
         let (authority, output) = self.checked_stage(&page.lease)?;
         if output != stages::Output::Metadata {
             if !page.observations.is_empty()
@@ -128,7 +142,7 @@ impl Permissions {
             .map(|observation| (observation.key(), observation))
             .collect();
         if sources.len() != page.observations.len() {
-            return Err(StoreError::Invalid(
+            return Err(PermissionError::Invalid(
                 "duplicate relationship source observations",
             ));
         }
@@ -161,7 +175,7 @@ impl Permissions {
     pub(super) fn validate_reference(
         &self,
         reference: &UnresolvedReference,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), PermissionError> {
         if self
             .relations
             .get(&reference.from.kind)
@@ -211,7 +225,7 @@ impl Authority {
         lease: &super::WorkLease,
         source: &Observation,
         reference: &UnresolvedReference,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), PermissionError> {
         for rule in &self.relations {
             if matches_reference(rule, reference) && source_matches(rule, lease, source, reference)?
             {
@@ -234,7 +248,7 @@ impl Authority {
         source: &Observation,
         target: &Observation,
         edge: &Edge,
-    ) -> Result<(), StoreError> {
+    ) -> Result<(), PermissionError> {
         for rule in &self.relations {
             let Some(reference) = rule_reference(rule, lease, source, target, edge)? else {
                 continue;
@@ -407,14 +421,14 @@ fn execution_arn_matches(from: &ResourceKey, region: &Region, value: &str) -> bo
 pub(super) fn scalar<'a>(
     root: MapRef<'a>,
     path: &[FieldId],
-) -> Result<Option<ValueRef<'a>>, StoreError> {
+) -> Result<Option<ValueRef<'a>>, PermissionError> {
     let Some((last, parents)) = path.split_last() else {
         return Ok(root.get_name("$")?);
     };
     let parent =
         parents
             .iter()
-            .try_fold(Some(root), |current, field| -> Result<_, StoreError> {
+            .try_fold(Some(root), |current, field| -> Result<_, PermissionError> {
                 match current
                     .map(|map| map.get_field(*field))
                     .transpose()?
@@ -438,8 +452,8 @@ pub(super) fn scalar<'a>(
         .flatten())
 }
 
-fn unreviewed() -> StoreError {
-    StoreError::Invalid("relationship evidence is not permitted by the checked catalog")
+fn unreviewed() -> PermissionError {
+    PermissionError::Invalid("relationship evidence is not permitted by the checked catalog")
 }
 
 #[cfg(test)]

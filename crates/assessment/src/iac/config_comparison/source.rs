@@ -569,9 +569,9 @@ fn cdk_stack_paths<'preview, 'path>(
     Ok(Some(paths))
 }
 
-fn collect_stack_ids<'preview>(
-    previews: &'preview [DeclaredConfigPreview],
-) -> Result<Vec<&'preview str>, ConfigComparisonError> {
+fn collect_stack_ids(
+    previews: &[DeclaredConfigPreview],
+) -> Result<Vec<&str>, ConfigComparisonError> {
     let mut stack_ids = crate::try_vec_exact(previews.len(), ConfigComparisonError::Allocation)?;
     for preview in previews {
         if let Some((stack_id, _)) = preview.declaration_id().rsplit_once('/') {

@@ -13,7 +13,7 @@
     reason = "integration tests are checked for behavior, not production lint policy"
 )]
 
-use inventory_engine::sql::{Bounds, Budget, MAX_SQL_BYTES, SqlError, validate};
+use inventory_engine::sql::{Bounds, BoundsError, Budget, MAX_SQL_BYTES, PolicyError, SqlError, validate};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -49,7 +49,7 @@ fn given_identifier_dollar_suffix_when_validating_then_semicolon_ends_the_statem
     );
     assert!(matches!(
         error,
-        SqlError::QueryDenied("multiple SQL statements are forbidden")
+        PolicyError::QueryDenied("multiple SQL statements are forbidden")
     ));
     Ok(())
 }
@@ -178,12 +178,12 @@ fn given_result_budgets_when_charging_then_each_bound_is_distinct() -> TestResul
     cells.charge_row(2)?;
     assert!(matches!(
         cells.charge_row(1),
-        Err(SqlError::ResultTooLarge { bound: "cells" })
+        Err(BoundsError::ResultTooLarge { bound: "cells" })
     ));
     let mut columns = Budget::new(bounds)?;
     assert!(matches!(
         columns.charge_columns(["a", "b", "c"]),
-        Err(SqlError::ResultTooLarge { bound: "columns" })
+        Err(BoundsError::ResultTooLarge { bound: "columns" })
     ));
     Ok(())
 }
@@ -339,7 +339,7 @@ fn given_unicode_identifiers_when_validating_then_all_names_are_refused() -> Tes
         );
         assert!(matches!(
             error,
-            SqlError::QueryDenied("Unicode-escaped SQL identifiers are forbidden")
+            PolicyError::QueryDenied("Unicode-escaped SQL identifiers are forbidden")
         ));
     }
     Ok(())

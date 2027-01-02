@@ -17,10 +17,12 @@ use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
     "Skipped: parent unchanged since previous complete scan";
 
+type HistoryKey = (ChildFamily, String, String, String, String);
+
 #[derive(Default)]
 pub struct State {
     previous: AsyncMutex<Option<Option<PreviousComplete>>>,
-    history: AsyncMutex<BTreeMap<(ChildFamily, String, String, String, String), OnceCell<HistoryOutcome>>>,
+    history: AsyncMutex<BTreeMap<HistoryKey, OnceCell<HistoryOutcome>>>,
     plan_fingerprint: Mutex<Option<[u8; 32]>>,
     bypass: Mutex<BTreeSet<ScopeKey>>,
 }
@@ -119,8 +121,7 @@ async fn ensure_history<S: InventoryStore>(
         },
         Err(error) => HistoryOutcome::ForceFullRead(error),
     };
-    let _ = cell.set(history.clone());
-    history
+    cell.get_or_init(|| async { history }).await.clone()
 }
 
 fn history_key(
@@ -129,7 +130,7 @@ fn history_key(
     account: &str,
     service: &str,
     operation: &str,
-) -> (ChildFamily, String, String, String, String) {
+) -> HistoryKey {
     (
         family,
         region.to_owned(),
