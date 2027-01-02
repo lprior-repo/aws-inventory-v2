@@ -186,3 +186,18 @@ fn is_new_detects_unknown_scopes() {
     assert!(!previous.is_new(&known));
     assert!(previous.is_new(&unknown));
 }
+
+#[test]
+fn late_event_after_scan2_carry_still_uses_scan1_observed_time_minus_overlap() {
+    use crate::change_history::decision::{ChangeWindow, evaluate_history};
+    use crate::change_history::events::{ChangeEvent, EventName, ParentRef};
+    let s1 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-1")));
+    let previous = previous(vec![(s1.clone(), 1_000)]);
+    let window = ChangeWindow { since_ms: previous.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
+    let event = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_000 - 900_000 + 1 };
+    let outcome = evaluate_history(window, vec![event], &ChildFamily::Lambda.known_event_names());
+    assert!(matches!(outcome, crate::change_history::decision::HistoryOutcome::Complete(_)));
+    let late = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_000 - 900_000 - 1 };
+    let outcome = evaluate_history(window, vec![late], &ChildFamily::Lambda.known_event_names());
+    assert!(matches!(outcome, crate::change_history::decision::HistoryOutcome::Complete(_)));
+}
