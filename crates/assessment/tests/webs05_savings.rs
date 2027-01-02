@@ -1335,25 +1335,53 @@ fn amount_checked_before_currency_and_period() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
     let outcome = classify(STOPPED, valid_stopped_evidence(31)?)?;
     let finding = finding_for(b"ord://webs05-amount-first", MONTHLY_MICROS_U64)?;
-    let view = view_for(&finding, &key, b"ord://webs05-amount-first", SectionStatus::Complete)?;
+    let view = view_for(
+        &finding,
+        &key,
+        b"ord://webs05-amount-first",
+        SectionStatus::Complete,
+    )?;
     let assessment = relation_assessment(view.findings().next().ok_or("no finding")?, outcome)?;
     let amount = priced_amount(assessment.outcome)?;
-    // EUR/Annual with mismatched amount -> amount error, not currency/period
     ensure!(matches!(
-        recommendation_for_assessment(&assessment, view.sections(), projection_context("EUR", BillingPeriod::Annual), assessment.outcome, "0.999999"),
+        recommendation_for_assessment(
+            &assessment,
+            view.sections(),
+            projection_context("EUR", BillingPeriod::Annual),
+            assessment.outcome,
+            "0.999999"
+        ),
         Err(ProjectionError::AmountMismatch)
     ));
-    // EUR/Monthly with matching amount -> currency error
     ensure!(matches!(
-        recommendation_for_assessment(&assessment, view.sections(), projection_context("EUR", BillingPeriod::Monthly), assessment.outcome, &amount),
+        recommendation_for_assessment(
+            &assessment,
+            view.sections(),
+            projection_context("EUR", BillingPeriod::Monthly),
+            assessment.outcome,
+            &amount
+        ),
         Err(ProjectionError::CurrencyMismatch)
     ));
-    // USD/Annual with matching amount -> period error
     ensure!(matches!(
-        recommendation_for_assessment(&assessment, view.sections(), projection_context("USD", BillingPeriod::Annual), assessment.outcome, &amount),
+        recommendation_for_assessment(
+            &assessment,
+            view.sections(),
+            projection_context("USD", BillingPeriod::Annual),
+            assessment.outcome,
+            &amount
+        ),
         Err(ProjectionError::BillingPeriodMismatch)
     ));
-    // USD/Monthly with matching amount succeeds
-    ensure!(recommendation_for_assessment(&assessment, view.sections(), projection_context("USD", BillingPeriod::Monthly), assessment.outcome, &amount)?.is_some());
+    ensure!(
+        recommendation_for_assessment(
+            &assessment,
+            view.sections(),
+            projection_context("USD", BillingPeriod::Monthly),
+            assessment.outcome,
+            &amount
+        )?
+        .is_some()
+    );
     Ok(())
 }
