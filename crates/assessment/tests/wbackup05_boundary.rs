@@ -2303,8 +2303,6 @@ fn invalid_currency_leaves_no_partial_amount() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dyn Error>> {
-#[test]
 fn priced_recommendation_requires_usd_and_monthly() -> Result<(), Box<dyn Error>> {
     let key = key_with_id("22")?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;

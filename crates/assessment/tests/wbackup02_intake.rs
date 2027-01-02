@@ -140,8 +140,6 @@ fn classified_backup_observation_is_hygiene_only_and_emits_no_savings_amount() {
 }
 
 #[test]
-fn redundant_copy_uses_separate_rule_identity_and_hygiene_effect() {
-#[test]
 fn current_savings_requires_usd_and_monthly() {
     let key = key();
     let intake = BackupIntake::new();

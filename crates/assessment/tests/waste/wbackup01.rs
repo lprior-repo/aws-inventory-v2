@@ -1532,8 +1532,6 @@ fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
-fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
-#[test]
 fn usd_monthly_terms_require_usd_and_monthly() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
     let key = snapshot_resource_key()?;
