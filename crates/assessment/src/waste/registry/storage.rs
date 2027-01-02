@@ -229,7 +229,7 @@ impl<'a> Inventory<'a> {
         let image_snapshot = drill_field(catalog, EC2, "DescribeImages", &["BlockDeviceMappings", "Ebs", "SnapshotId"]);
         let image_public = item_field(catalog, EC2, "DescribeImages", "Public");
         let instance_image_id = drill_field(catalog, EC2, "DescribeInstances", &["ImageId"]);
-        let launch_template_image_id = drill_field(catalog, EC2, "DescribeLaunchTemplateVersions", &["LaunchTemplateData", "ImageId"]);
+        let launch_template_image_id = drill_field(catalog, EC2, "DescribeLaunchTemplates", &["LaunchTemplateData", "ImageId"]);
         let launch_config_image_id = item_field(catalog, AS, "DescribeLaunchConfigurations", "ImageId");
         let efs_id = item_field(catalog, EFS, "DescribeFileSystems", "FileSystemId");
         let efs_throughput_mode = item_field(catalog, EFS, "DescribeFileSystems", "ThroughputMode");
@@ -243,7 +243,7 @@ impl<'a> Inventory<'a> {
         for (resource, _) in records {
             let op: Option<(&'static str, &'static str)> = match resource.kind.as_str() {
                 INSTANCE_KIND => Some((EC2, "DescribeInstances")),
-                LAUNCH_TEMPLATE_VERSION_KIND => Some((EC2, "DescribeLaunchTemplateVersions")),
+                LAUNCH_TEMPLATE_VERSION_KIND => Some((EC2, "DescribeLaunchTemplates")),
                 LAUNCH_CONFIGURATION_KIND => Some((AS, "DescribeLaunchConfigurations")),
                 EFS_MOUNT_TARGET_KIND => Some((EFS, "DescribeMountTargets")),
                 _ => None,
@@ -265,7 +265,7 @@ impl<'a> Inventory<'a> {
                         }
                     }
                 }
-                LAUNCH_TEMPLATE_VERSION_KIND if complete(resource, EC2, "DescribeLaunchTemplateVersions") => {
+                LAUNCH_TEMPLATE_VERSION_KIND if complete(resource, EC2, "DescribeLaunchTemplates") => {
                     if let Some(id) = launch_template_image_id {
                         match text_field(record.root(), id) {
                             Some(image) if image.starts_with("resolve:ssm:") => {
@@ -405,7 +405,7 @@ pub fn stale_ami_backing_chain(
         return Disposition::NotAssessed("reviewed EC2 DescribeImages catalog schema");
     };
     if inv.instance_image_id.is_none() || inv.launch_template_image_id.is_none() || inv.launch_config_image_id.is_none() {
-        return Disposition::NotAssessed("readable ImageId in complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope");
+        return Disposition::NotAssessed("readable ImageId in complete DescribeInstances, DescribeLaunchTemplates and DescribeLaunchConfigurations scope");
     }
     match protection_state(inv.image_tags, record.root()) {
         ProtectionState2::Protected => return Disposition::NoFinding,
@@ -414,10 +414,10 @@ pub fn stale_ami_backing_chain(
     }
     if !complete(context, resource, EC2, "DescribeImages")
         || !complete(context, resource, EC2, "DescribeInstances")
-        || !complete(context, resource, EC2, "DescribeLaunchTemplateVersions")
+        || !complete(context, resource, EC2, "DescribeLaunchTemplates")
         || !complete(context, resource, AS, "DescribeLaunchConfigurations")
     {
-        return Disposition::NotAssessed("complete DescribeImages, DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope for this image's account and region");
+        return Disposition::NotAssessed("complete DescribeImages, DescribeInstances, DescribeLaunchTemplates and DescribeLaunchConfigurations scope for this image's account and region");
     }
     let Some(image) = text_field(record.root(), id) else {
         return Disposition::NotAssessed("ImageId matching the inventory resource ID");
@@ -438,11 +438,11 @@ pub fn stale_ami_backing_chain(
     }
     let empty = Refs::default();
     let refs = inv.scoped.get(&scope(resource)).unwrap_or(&empty);
-    if incomplete(refs, &[("ec2", "DescribeInstances"), ("ec2", "DescribeLaunchTemplateVersions"), ("autoscaling", "DescribeLaunchConfigurations")]) {
-        return Disposition::NotAssessed("complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope for this image's account and region");
+    if incomplete(refs, &[("ec2", "DescribeInstances"), ("ec2", "DescribeLaunchTemplates"), ("autoscaling", "DescribeLaunchConfigurations")]) {
+        return Disposition::NotAssessed("complete DescribeInstances, DescribeLaunchTemplates and DescribeLaunchConfigurations scope for this image's account and region");
     }
     if refs.instance_unreadable || refs.launch_template_unreadable || refs.launch_config_unreadable {
-        return Disposition::NotAssessed("readable ImageId in complete DescribeInstances, DescribeLaunchTemplateVersions and DescribeLaunchConfigurations scope");
+        return Disposition::NotAssessed("readable ImageId in complete DescribeInstances, DescribeLaunchTemplates and DescribeLaunchConfigurations scope");
     }
     if refs.instance_image_ids.contains(image) || refs.launch_template_image_ids.contains(image) || refs.launch_config_image_ids.contains(image) {
         return Disposition::NoFinding;
@@ -658,7 +658,7 @@ mod tests {
         let inst_id = drill(&cat, EC2, "DescribeInstances", &["Reservations", "Instances", "ImageId"])?;
         let inst = record(&[(inst_id, Value::Text(image.into()))])?;
         assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, unprotected.clone()), (key(INSTANCE_KIND, "i-01234567")?, inst)], true, stale_ami_backing_chain), Disposition::NoFinding);
-        let lt_id = drill(&cat, EC2, "DescribeLaunchTemplateVersions", &["LaunchTemplateData", "ImageId"])?;
+        let lt_id = drill(&cat, EC2, "DescribeLaunchTemplates", &["LaunchTemplateData", "ImageId"])?;
         let lt = record(&[(lt_id, Value::Text(image.into()))])?;
         assert_eq!(eval(cat.clone(), vec![(key(IMAGE_KIND, image)?, unprotected.clone()), (key(LAUNCH_TEMPLATE_VERSION_KIND, "lt-01234567")?, lt)], true, stale_ami_backing_chain), Disposition::NoFinding);
         let lc_id = field_id(&cat, AS, "DescribeLaunchConfigurations", "ImageId")?;
