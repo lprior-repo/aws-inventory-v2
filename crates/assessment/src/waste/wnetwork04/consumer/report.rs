@@ -70,15 +70,19 @@ fn matching_finding<'view>(
     found
 }
 
-fn amount_text(amount: i128) -> Result<String, ReportProjectionError> {
-    crate::waste::priced_consumer::scaled_amount_text(amount).map_err(|error| match error {
-        crate::waste::priced_consumer::AmountError::Invalid => {
-            ReportProjectionError::AmountNotRepresentable
-        }
-        crate::waste::priced_consumer::AmountError::Allocation => {
-            ReportProjectionError::AllocationFailed
-        }
-    })
+fn monthly_amount_text(
+    component: &super::PricedComponent<'_>,
+) -> Result<String, ReportProjectionError> {
+    crate::waste::priced_consumer::monthly_amount(component.amount(), component.quantity_scaled())
+        .and_then(crate::waste::priced_consumer::scaled_amount_text)
+        .map_err(|error| match error {
+            crate::waste::priced_consumer::AmountError::Invalid => {
+                ReportProjectionError::AmountNotRepresentable
+            }
+            crate::waste::priced_consumer::AmountError::Allocation => {
+                ReportProjectionError::AllocationFailed
+            }
+        })
 }
 
 pub fn evaluate_savings_batch<'data>(
@@ -122,14 +126,13 @@ fn bound_assessment_row<'view, 'data>(
     let CoreDecision::Priced { amount } = assessment.decision() else {
         return Err(ReportProjectionError::NotPriced(assessment.decision()));
     };
-    if !priced_component_matches(assessment, amount) {
-        return Err(ReportProjectionError::NotPriced(assessment.decision()));
-    }
+    let component = matching_priced_component(assessment, amount)
+        .ok_or(ReportProjectionError::NotPriced(assessment.decision()))?;
     Ok((
         BoundReportRow {
             check_id: assessment.check_id(),
             finding,
-            amount: amount_text(amount)?,
+            amount: monthly_amount_text(&component)?,
         },
         (assessment.check_id(), assessment.subject()),
     ))
@@ -170,14 +173,16 @@ fn finding_belongs_to_assessment(
         && finding.resource().kind.as_str() == present_subject.kind.aws_kind()
 }
 
-fn priced_component_matches(assessment: &Assessment<'_>, amount: i128) -> bool {
-    assessment.savings() == Some(amount)
-        && match assessment.component() {
-            Some(component) => {
-                component.check_id() == assessment.check_id() && component.amount() == amount
-            }
-            None => false,
-        }
+fn matching_priced_component<'data>(
+    assessment: &Assessment<'data>,
+    amount: i128,
+) -> Option<super::PricedComponent<'data>> {
+    if assessment.savings() != Some(amount) {
+        return None;
+    }
+    assessment.component().filter(|component| {
+        component.check_id() == assessment.check_id() && component.amount() == amount
+    })
 }
 
 fn verify_view_findings(
@@ -221,13 +226,14 @@ fn encode_report_rows(
         .try_reserve_exact(rows.len())
         .map_err(|_| ReportProjectionError::AllocationFailed)?;
     for row in rows {
-        let period = match row.check_id {
-            super::CheckId::FirewallEndpoint => BillingPeriod::Daily,
-            super::CheckId::Accelerator => BillingPeriod::Monthly,
-        };
         recommendations.push(
-            SavingsRecommendationInput::new(row.finding, Some(row.amount.as_str()), "USD", period)
-                .map_err(ReportProjectionError::InvalidSavingsInput)?,
+            SavingsRecommendationInput::new(
+                row.finding,
+                Some(row.amount.as_str()),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .map_err(ReportProjectionError::InvalidSavingsInput)?,
         );
     }
     Ok(encode_savings_csv(view, safe_report, &recommendations)?)

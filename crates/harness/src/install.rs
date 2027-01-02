@@ -193,12 +193,20 @@ fn extract(package: &Path, destination: &Path) -> Result<(), HarnessError> {
 
 fn curl_command(url: &str, limit: u64) -> Command {
     let mut command = Command::new("curl");
+    #[cfg(test)]
+    let proto = if url.starts_with("file://") {
+        "=file"
+    } else {
+        "=https"
+    };
+    #[cfg(not(test))]
+    let proto = "=https";
     command
         .args([
             "-q",
             "--globoff",
             "--proto",
-            "=https",
+            proto,
             "--proto-redir",
             "=https",
             "--fail",
@@ -319,4 +327,61 @@ fn path_text(path: &Path) -> Result<String, HarnessError> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| HarnessError::invalid("path is not valid UTF-8"))
+}
+
+#[cfg(test)]
+mod fetch_tests {
+    use super::*;
+
+    fn local_source(
+        dir: &std::path::Path,
+        name: &str,
+        body: &[u8],
+    ) -> Result<String, HarnessError> {
+        let source = dir.join(name);
+        std::fs::write(&source, body)?;
+        Ok(format!("file://{}", source.display()))
+    }
+
+    fn sha256_hex(body: &[u8]) -> String {
+        let mut digest = Sha256::new();
+        digest.update(body);
+        hex::encode(digest.finalize())
+    }
+
+    #[test]
+    fn fetch_body_larger_than_limit_is_refused_by_curl_size_limit() -> Result<(), HarnessError> {
+        let root = tempfile::tempdir()?;
+        let url = local_source(root.path(), "body", b"0123456789")?;
+        let destination = root.path().join("downloaded");
+        let result = fetch(&url, &destination, 4);
+        assert!(
+            matches!(result, Err(HarnessError::Invalid(message)) if message == "curl failed with exit status: 63")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fetch_body_at_limit_returns_digest_and_contents() -> Result<(), HarnessError> {
+        let root = tempfile::tempdir()?;
+        let body = b"0123456789";
+        let url = local_source(root.path(), "body", body)?;
+        let destination = root.path().join("downloaded");
+        let digest = fetch(&url, &destination, body.len() as u64)?;
+        assert_eq!(digest, sha256_hex(body));
+        assert_eq!(std::fs::read(&destination)?, body);
+        Ok(())
+    }
+
+    #[test]
+    fn fetch_body_under_limit_returns_digest_and_contents() -> Result<(), HarnessError> {
+        let root = tempfile::tempdir()?;
+        let body = b"hello";
+        let url = local_source(root.path(), "body", body)?;
+        let destination = root.path().join("downloaded");
+        let digest = fetch(&url, &destination, 64)?;
+        assert_eq!(digest, sha256_hex(body));
+        assert_eq!(std::fs::read(&destination)?, body);
+        Ok(())
+    }
 }

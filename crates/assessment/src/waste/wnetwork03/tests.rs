@@ -749,7 +749,7 @@ fn assert_priced(publication: &Publication, policy: PolicyId) {
 
 fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) -> Result<(), ReportError> {
     assert_eq!(consumer.findings().count(), 1);
-    let ids = consumer.finding_ids().unwrap();
+    let ids = consumer.finding_ids()?;
     assert_eq!(ids.len(), 1);
     assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
     assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), [""]);
@@ -863,7 +863,11 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         let publication = apply_one(&mut consumer, valid.clone());
         if policy == PolicyId::VpnSustainedIdle {
             assert_eq!(
-                publication.evidence.as_ref().unwrap().series,
+                publication
+                    .evidence
+                    .as_ref()
+                    .ok_or(ReportError::MissingResource)?
+                    .series,
                 submitted_series
             );
         }
@@ -874,7 +878,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
                 if amount.quantity_scaled() == 10 * PRICE_SCALE
                     && amount.minor() == 500_000_000_000
         ));
-        let ids = consumer.finding_ids().unwrap();
+        let ids = consumer.finding_ids()?;
         assert_eq!(ids.len(), 1);
         assert_eq!(ids.first().map(|(item_id, _)| *item_id), Some(policy));
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
@@ -1134,7 +1138,7 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() -> Result<()
         publication.decision == Decision::Match && matches!(publication.savings, Savings::Priced(_))
     }));
     assert_eq!(consumer.findings().count(), 2);
-    let ids = consumer.finding_ids().unwrap();
+    let ids = consumer.finding_ids()?;
     assert_eq!(ids.len(), 2);
     assert_eq!(
         ids.iter().map(|(policy, _)| *policy).collect::<Vec<_>>(),
@@ -1152,7 +1156,7 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() -> Result<()
     let next_publications = consumer.apply(&batch).unwrap();
     assert_eq!(next_publications.len(), 2);
     assert_eq!(consumer.findings().count(), 2);
-    assert_eq!(consumer.finding_ids().unwrap(), ids);
+    assert_eq!(consumer.finding_ids()?, ids);
     assert_eq!(
         amounts(&consumer.savings_csv(&priced_policy())?),
         ["50", "50"]
@@ -1183,7 +1187,7 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() -> Result<(), Report
         sorted_amounts(&consumer.savings_csv(&priced_policy())?),
         ["50", "60", "70"],
     );
-    let finding_ids = consumer.finding_ids().unwrap();
+    let finding_ids = consumer.finding_ids()?;
     assert_eq!(finding_ids.len(), 3);
     let mut ids_iter = finding_ids.iter().map(|(_, id)| *id);
     let first_id = ids_iter.next();

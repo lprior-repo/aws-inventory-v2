@@ -146,7 +146,7 @@ mod tests {
             median_ns: median,
             p95_ns: (sorted.len() >= 20).then(|| quantile(95)),
             p99_ns: (sorted.len() >= 100).then(|| quantile(99)),
-            maximum_ns: *sorted.last().expect("nonempty"),
+            maximum_ns: *sorted.last()?,
             median_absolute_deviation_ns: deviations[deviations.len().div_ceil(2) - 1],
         })
     }

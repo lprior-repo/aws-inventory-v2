@@ -53,7 +53,9 @@ where
     for (finding, _) in &bindings {
         let amount_text = match finding.finding().envelope().amount_basis() {
             crate::evidence::fact::AmountBasis::Gross { usd_micros } => {
-                Some(super::public::micros_text(i128::from(usd_micros)))
+                let check = super::CheckId::from_rule_id(finding.finding().rule_id())
+                    .ok_or(BalanceError::UnsupportedRule)?;
+                Some(super::public::monthly_text(check, usd_micros)?)
             }
             crate::evidence::fact::AmountBasis::Absent
             | crate::evidence::fact::AmountBasis::Uncertain { .. } => None,

@@ -178,9 +178,11 @@ fn parse_and_replace_certificate_batch<'a>(
     evidence: Vec<certificate_expiry::CertificateEvidence>,
 ) -> Result<(), CertificateBatchError> {
     *expiries = parse_certificate_expiries(evidence)?;
-    calendar
-        .replace(&[], &[], expiries, &[])
-        .expect("certificate-only replacement fits the calendar limit");
+    assert_eq!(
+        calendar.replace(&[], &[], expiries, &[]),
+        Ok(()),
+        "certificate-only replacement fits the calendar limit"
+    );
     Ok(())
 }
 
