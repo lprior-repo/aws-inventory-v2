@@ -393,10 +393,12 @@ impl Call<'_, '_> {
         let response = inventory_wire::invoke_at(
             self.services,
             context,
-            self.plan.service_name(),
-            self.plan.operation_name(),
+            inventory_wire::OperationTarget {
+                service: self.plan.service_name(),
+                operation: self.plan.operation_name(),
+                signing_name: Some(&self.endpoint.signing_name),
+            },
             input,
-            &self.endpoint.signing_name,
         )
         .await;
         self.metrics.aws_response();

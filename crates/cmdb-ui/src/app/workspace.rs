@@ -707,6 +707,9 @@ impl App {
             (ids!(estate_status), estate),
             (ids!(estate_tags), estate && crate::data::deployed_only()),
             (ids!(estate_tag_search), estate && self.tag_mode),
+            (ids!(estate_view_connections), estate),
+            (ids!(estate_view_containment), estate),
+            (ids!(estate_view_event_flow), estate),
             (ids!(estate_open), estate),
             (ids!(estate_fit), estate),
             (ids!(estate_limit), false),
@@ -723,9 +726,25 @@ impl App {
             },
         );
         if estate {
+            self.sync_estate_view_tabs(cx);
             self.sync_estate_map(cx);
         } else {
             refresh.set_visible(cx, true);
+        }
+    }
+
+    fn sync_estate_view_tabs(&mut self, cx: &mut Cx) {
+        for (id, view) in [
+            (ids!(estate_view_connections), crate::dag::estate::views::EstateView::Estate),
+            (ids!(estate_view_containment), crate::dag::estate::views::EstateView::Containment),
+            (ids!(estate_view_event_flow), crate::dag::estate::views::EstateView::EventFlow),
+        ] {
+            let tab = self.ui.button(cx, id);
+            if self.estate_view == view {
+                highlight_tab(cx, tab);
+            } else {
+                dim_tab(cx, tab);
+            }
         }
     }
 
@@ -734,7 +753,7 @@ impl App {
             .ui
             .widget(cx, ids!(estate_canvas))
             .borrow_mut::<EstateMap>()
-            .is_some_and(|mut map| map.layout_finished());
+            .is_some_and(|mut map| map.layout_finished() || map.view_finished());
         if finished {
             self.sync_estate_map(cx);
         }
@@ -853,12 +872,16 @@ impl App {
         } else {
             state
         };
-        map.set_display(
-            cx,
-            shown,
-            display_state,
-            EstateDisplayOptions::new(self.tag_mode || all || no_bench, sample, fingerprint),
-        );
+        if self.estate_view == crate::dag::estate::views::EstateView::Estate {
+            map.set_display(
+                cx,
+                shown,
+                display_state,
+                EstateDisplayOptions::new(self.tag_mode || all || no_bench, sample, fingerprint),
+            );
+        } else {
+            map.set_view(cx, shown, display_state, self.estate_view);
+        }
         map.reveal_scope();
         let selected = present_table.selected_key();
         map.select_key(cx, selected.as_deref());
@@ -1023,6 +1046,18 @@ impl App {
         if self.handle_tag_controls(cx, actions, true) {
             self.sync_estate_map(cx);
             return;
+        }
+        if self.ui.button(cx, ids!(estate_view_connections)).clicked(actions) {
+            self.estate_view = crate::dag::estate::views::EstateView::Estate;
+            self.sync_estate_map(cx);
+        }
+        if self.ui.button(cx, ids!(estate_view_containment)).clicked(actions) {
+            self.estate_view = crate::dag::estate::views::EstateView::Containment;
+            self.sync_estate_map(cx);
+        }
+        if self.ui.button(cx, ids!(estate_view_event_flow)).clicked(actions) {
+            self.estate_view = crate::dag::estate::views::EstateView::EventFlow;
+            self.sync_estate_map(cx);
         }
         if self.ui.button(cx, ids!(estate_limit)).clicked(actions) {
             self.estate_sample = !self.estate_sample;

@@ -1,6 +1,6 @@
 use super::{
-    RelationSource, StoreError, matches_reference, reference_matches_observation, rule_reference,
-    source_matches, unreviewed,
+    PermissionError, RelationSource, matches_reference, reference_matches_observation,
+    rule_reference, source_matches, unreviewed,
 };
 use crate::inventory::{SchemaRegistry, WorkLease};
 use inventory_core::{
@@ -15,7 +15,7 @@ pub(in crate::inventory) fn reference_dependencies(
     lease: &WorkLease,
     source: &Observation,
     reference: &UnresolvedReference,
-) -> Result<Dependencies, StoreError> {
+) -> Result<Dependencies, PermissionError> {
     if source.key() != &reference.from {
         return Err(unreviewed());
     }
@@ -55,7 +55,7 @@ pub(in crate::inventory) fn reference_dependencies(
     checked_paths(paths)
 }
 
-fn checked_paths(mut paths: Vec<Vec<Vec<FieldId>>>) -> Result<Dependencies, StoreError> {
+fn checked_paths(mut paths: Vec<Vec<Vec<FieldId>>>) -> Result<Dependencies, PermissionError> {
     if paths.is_empty() {
         return Err(unreviewed());
     }
@@ -70,7 +70,7 @@ pub(in crate::inventory) fn edge_references(
     source: &Observation,
     target: &Observation,
     edge: &Edge,
-) -> Result<Vec<UnresolvedReference>, StoreError> {
+) -> Result<Vec<UnresolvedReference>, PermissionError> {
     if source.key() != &edge.from || target.key() != &edge.to {
         return Err(unreviewed());
     }
@@ -114,7 +114,7 @@ fn push_reference(
     edge: &Edge,
     path: &[FieldId],
     value: &str,
-) -> Result<(), StoreError> {
+) -> Result<(), PermissionError> {
     if references.iter().any(|reference| {
         reference.target.path() == path && reference.target.value().as_str() == value
     }) {
@@ -125,7 +125,7 @@ fn push_reference(
         edge.to.region.clone(),
         edge.to.kind.clone(),
         path.to_vec(),
-        inventory_core::inventory::ResourceId::parse(value)?,
+        inventory_core::inventory::ResourceId::parse(value).map_err(PermissionError::from)?,
     )?;
     references.push(UnresolvedReference {
         from: edge.from.clone(),

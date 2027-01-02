@@ -11,7 +11,6 @@ mod actions;
 #[path = "app/command_palette.rs"]
 mod command_palette;
 mod cost;
-mod cost_runners;
 mod drill;
 #[path = "app/exploration.rs"]
 mod exploration;
@@ -72,6 +71,8 @@ pub struct App {
     navigation: navigation::History,
     #[rust]
     estate_sample: bool,
+    #[rust]
+    estate_view: crate::dag::estate::views::EstateView,
     #[rust]
     tag_mode: bool,
     #[rust]

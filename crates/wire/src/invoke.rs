@@ -54,64 +54,39 @@ fn declared(catalog: &Catalog<'_>, service: &str, operation: &str) -> Result<boo
     Ok(false)
 }
 
-struct Invocation<'a, 'services> {
-    services: &'a Services<'services>,
-    context: &'a Context,
-    service: &'a str,
-    operation: &'a str,
-    input: Value,
-    signing_name: Option<&'a str>,
+pub struct OperationTarget<'a> {
+    pub service: &'a str,
+    pub operation: &'a str,
+    pub signing_name: Option<&'a str>,
 }
 
 pub async fn invoke(
     services: &Services<'_>,
     context: &Context,
-    service: &str,
-    operation: &str,
+    target: OperationTarget<'_>,
     input: Value,
 ) -> Result<Page, SdkServiceError> {
-    dispatch(Invocation {
-        services,
-        context,
-        service,
-        operation,
-        input,
-        signing_name: None,
-    })
-    .await
+    dispatch(services, context, target, input).await
 }
 
 pub async fn invoke_at(
     services: &Services<'_>,
     context: &Context,
-    service: &str,
-    operation: &str,
+    target: OperationTarget<'_>,
     input: Value,
-    signing_name: &str,
 ) -> Result<Page, SdkServiceError> {
-    dispatch(Invocation {
-        services,
-        context,
-        service,
-        operation,
-        input,
-        signing_name: Some(signing_name),
-    })
-    .await
+    dispatch(services, context, target, input).await
 }
 
-async fn dispatch(invocation: Invocation<'_, '_>) -> Result<Page, SdkServiceError> {
-    let Invocation {
-        services,
-        context,
-        service,
-        operation,
-        input,
-        signing_name,
-    } = invocation;
-    let call = services.call(service, operation).map_err(unsupported)?;
-    refuse_ungated(services, service, operation, &call)?;
-    let signing_name = match signing_name {
+async fn dispatch(
+    services: &Services<'_>,
+    context: &Context,
+    target: OperationTarget<'_>,
+    input: Value,
+) -> Result<Page, SdkServiceError> {
+    let call = services.call(target.service, target.operation).map_err(unsupported)?;
+    refuse_ungated(services, target.service, target.operation, &call)?;
+    let signing_name = match target.signing_name {
         Some(signing_name) => signing_name,
         None => call.signing_name.ok_or_else(|| WireError::SigningName {
             service: call.service.name.clone(),

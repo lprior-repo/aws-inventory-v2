@@ -1,4 +1,4 @@
-use super::{Check, Runner, containers, ebs, empty_eks, kinds, network, snapshots};
+use super::{Check, Runner, containers, databases, ebs, empty_eks, kinds, network, snapshots};
 use crate::waste;
 
 macro_rules! check {
@@ -330,7 +330,7 @@ snapshot_policies! {
     }
     wrds03::CheckId {
          61 OverprovisionedProxyCapacity => (Self::OverprovisionedProxyCapacity.as_str(), &[kinds::RDS_DB_PROXY], "RDS proxy configuration and target identity"; "complete 30-day proxy connection-demand samples and failover headroom policy"),
-         62 IdleAuroraCluster => (Self::IdleAuroraCluster.as_str(), &[kinds::RDS_DB_CLUSTER], "Aurora cluster and member identities"; "complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication"),
+         62 IdleAuroraCluster => (Self::IdleAuroraCluster.as_str(), &[kinds::RDS_DB_CLUSTER], "Aurora cluster and member identities; not checked: complete 30-day cluster queries/connections and standby-role evidence, with cluster/member cost deduplication", Runner::Snapshot(databases::empty_db_cluster)),
     }
     wrds04::CheckId {
         145 OversizedServerlessMinimum => (Self::OversizedServerlessMinimum.as_str(), &[kinds::RDS_DB_CLUSTER], "serverless capacity range"; "complete 30-day capacity series, billed ACU-hours and required floor"),
@@ -346,7 +346,7 @@ snapshot_policies! {
     }
     wrds07::CheckId {
          59 UnmatchedReservedDb => ("rds.unmatched_reserved_db", kinds::RDS_DB_INSTANCE_OR_CLUSTER, "DB and reservation attributes"; "complete 30-day eligible DB instance-hour matching, not just CUR charges"),
-         60 StoppedRetainedCapacity => ("rds.stopped_retained_capacity", kinds::RDS_DB_INSTANCE_OR_CLUSTER, "DB lifecycle state and allocated storage"; "continuous stopped-state history and retention protection"),
+         60 StoppedRetainedCapacity => ("rds.stopped_retained_capacity", kinds::RDS_DB_INSTANCE_OR_CLUSTER, "DB lifecycle state and allocated storage; not checked: continuous stopped-state history and retention protection", Runner::Snapshot(databases::stopped_retained_capacity)),
     }
     wrds08::CheckId {
         142 ExpiredTemporaryClone => (Self::ExpiredTemporaryClone.as_str(), &[kinds::RDS_DB_CLUSTER, kinds::RDS_DB_INSTANCE], "DB identity and tags"; "owner-declared clone expiry, lineage, child references and retention"),

@@ -31,7 +31,7 @@ pub mod sign;
 use inventory_core::catalog::CatalogError;
 use inventory_sdk_runtime::SdkServiceError;
 
-pub use invoke::{invoke, invoke_at, supports};
+pub use invoke::{OperationTarget, invoke, invoke_at, supports};
 pub use ir::{
     Binding, ElementIr, ErrorIr, HostSegment, ListIr, MapIr, MemberIr, OperationIr, QueryLiteral,
     ServiceIr, ShapeId, ShapeIr, ShapeKind, UriPattern, UriSegment, XmlNamespaceIr,

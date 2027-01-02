@@ -1,4 +1,6 @@
 use super::*;
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 
 #[test]
 fn given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows() -> TestResult {
@@ -232,8 +234,10 @@ async fn given_each_classified_kind_with_wrong_request_evidence_when_committed_t
         assert!(
             matches!(
                 error.downcast_ref::<inventory_engine::inventory::StoreError>(),
-                Some(inventory_engine::inventory::StoreError::Invalid(
-                    "relationship evidence is not permitted by the checked catalog"
+                Some(inventory_engine::inventory::StoreError::PageAdmission(
+                    PageAdmissionError::Permissions(PermissionError::Invalid(
+                        "relationship evidence is not permitted by the checked catalog"
+                    ))
                 ))
             ),
             "{value}"

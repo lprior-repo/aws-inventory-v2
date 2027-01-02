@@ -163,7 +163,7 @@ impl NestedFixture {
             target_mode: RelationTargetMode::SelectedFields,
             guard: None,
             components: Box::new([]),
-    json_doc: None,
+            json_doc: None,
         };
         let scope = ScopeKey::new(
             account.clone(),
@@ -194,7 +194,7 @@ impl NestedFixture {
         &self,
         source: &Observation,
         target: &Observation,
-    ) -> Result<Option<UnresolvedReference>, StoreError> {
+    ) -> Result<Option<UnresolvedReference>, PermissionError> {
         let edge = Edge {
             from: self.source_key.clone(),
             to: target.key().clone(),

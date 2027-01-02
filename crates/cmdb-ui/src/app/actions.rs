@@ -597,7 +597,6 @@ impl AppMain for App {
         crate::overview::script_mod(vm);
         crate::tags::script_mod(vm);
         crate::cost::script_mod(vm);
-        crate::cost_runners::script_mod(vm);
         crate::question_library::script_mod(vm);
         crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);

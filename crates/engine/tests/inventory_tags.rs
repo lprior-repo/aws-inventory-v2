@@ -50,7 +50,9 @@ mod source_order;
 #[path = "inventory_tags/state.rs"]
 mod state;
 
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::inventory::{InventoryError, Region, Tag, TagCoverage, TagObservation};
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{PgStore, ProjectionAck, ProjectionStore, StoreError, SweepId};
 use inventory_harness::postgres::TestDatabase;
 use sqlx::{Connection, PgConnection};
@@ -304,9 +306,9 @@ async fn given_invalid_page_snapshots_when_committed_then_resource_tags_and_outb
     ];
     assert!(matches!(
         store.commit_page(page).await,
-        Err(StoreError::Invalid(
-            "page contains duplicate resource tag observations"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::DuplicateTags
+        )))
     ));
     let mut next_page = support::page(
         lease.clone(),
@@ -331,9 +333,9 @@ async fn given_invalid_page_snapshots_when_committed_then_resource_tags_and_outb
     page_token.tags = vec![TagObservation::new(key, TagCoverage::Complete, vec![])?];
     assert!(matches!(
         store.commit_page(page_token).await,
-        Err(StoreError::Invalid(
-            "page contains data outside its leased account and region"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Identity
+        )))
     ));
     assert_eq!(
         tags(&directory).await?,

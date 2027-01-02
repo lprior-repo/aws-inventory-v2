@@ -512,24 +512,50 @@ fn recorded_unconfigured_services_do_not_mask_other_errors() {
         ),
     ] {
         assert_eq!(
-            messages::verdict(service, operation, code, message, ACCOUNT, REGION),
+            messages::verdict(
+                messages::ServiceOperationCode {
+                    service,
+                    operation,
+                    code,
+                },
+                message,
+                messages::AccountRegion {
+                    account: ACCOUNT,
+                    region: REGION,
+                },
+            ),
             Some(expected),
             "{service}:{operation}"
         );
         assert_eq!(
             messages::verdict(
-                service,
-                operation,
-                code,
+                messages::ServiceOperationCode {
+                    service,
+                    operation,
+                    code,
+                },
                 "invalid resource selector",
-                ACCOUNT,
-                REGION
+                messages::AccountRegion {
+                    account: ACCOUNT,
+                    region: REGION,
+                },
             ),
             None
         );
         if message.contains(ACCOUNT) {
             assert_eq!(
-                messages::verdict(service, operation, code, message, "111111111111", REGION),
+                messages::verdict(
+                    messages::ServiceOperationCode {
+                        service,
+                        operation,
+                        code,
+                    },
+                    message,
+                    messages::AccountRegion {
+                        account: "111111111111",
+                        region: REGION,
+                    },
+                ),
                 None
             );
         }
@@ -545,12 +571,16 @@ fn missing_user_keyspaces_table_stays_a_failure() {
     );
     assert_eq!(
         verdict(
-            "keyspaces",
-            "GetTable",
-            "ResourceNotFoundException",
+            messages::ServiceOperationCode {
+                service: "keyspaces",
+                operation: "GetTable",
+                code: "ResourceNotFoundException",
+            },
             &error,
-            ACCOUNT,
-            REGION
+            messages::AccountRegion {
+                account: ACCOUNT,
+                region: REGION,
+            },
         ),
         None
     );
@@ -639,7 +669,18 @@ fn near_miss_provider_messages_do_not_match_new_outcome_rules() {
         ),
     ] {
         assert_eq!(
-            messages::verdict(service, operation, code, message, ACCOUNT, REGION),
+            messages::verdict(
+                messages::ServiceOperationCode {
+                    service,
+                    operation,
+                    code,
+                },
+                message,
+                messages::AccountRegion {
+                    account: ACCOUNT,
+                    region: REGION,
+                },
+            ),
             None,
             "{service}:{operation} {message}"
         );

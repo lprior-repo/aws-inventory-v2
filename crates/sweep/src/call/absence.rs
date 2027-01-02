@@ -39,7 +39,17 @@ pub(super) fn classify(
                 status.is_client_error() && status != StatusCode::TOO_MANY_REQUESTS
             })
         })
-        .and_then(|code| verdict(service, operation, code, &error, account, region));
+        .and_then(|code| {
+            verdict(
+                messages::ServiceOperationCode {
+                    service,
+                    operation,
+                    code,
+                },
+                &error,
+                messages::AccountRegion { account, region },
+            )
+        });
     match outcome {
         Some(Verdict::Absent) => Ok(ValidatedResponse::Absent(error.message)),
         Some(Verdict::Unsupported) => Err(ApiError::UnsupportedType(error.message)),
@@ -58,30 +68,20 @@ enum Verdict {
 }
 
 fn verdict(
-    service: &str,
-    operation: &str,
-    code: &str,
+    key: messages::ServiceOperationCode<'_>,
     error: &SdkServiceError,
-    account: &str,
-    region: &str,
+    scope: messages::AccountRegion<'_>,
 ) -> Option<Verdict> {
     if header_body_codes_disagree(error) {
         return None;
     }
-    if known(service, operation, code) {
+    if known(key.service, key.operation, key.code) {
         return Some(Verdict::Absent);
     }
-    if unsupported_code(service, operation, code) {
+    if unsupported_code(key.service, key.operation, key.code) {
         return Some(Verdict::Unsupported);
     }
-    messages::verdict(
-        service,
-        operation,
-        code,
-        error.service_message(),
-        account,
-        region,
-    )
+    messages::verdict(key, error.service_message(), scope)
 }
 
 fn unsupported_code(service: &str, operation: &str, code: &str) -> bool {

@@ -16,32 +16,37 @@ pub(super) const REQUEST_DEADLINE: Duration = Duration::from_secs(30);
 
 mod fleet;
 mod standalone;
-pub(super) use fleet::collect_shared;
+pub(super) use fleet::{SharedCollection, collect_shared};
 pub use standalone::{BootstrapCatalog, PreparedSweep};
+
+pub(in crate::execution) struct WorkPlanSelection<'a> {
+    pub account: &'a AccountId,
+    pub home: &'a RegionId,
+    pub work: &'a [WorkSpec],
+    pub filtered: bool,
+    pub selected_regions: Vec<Region>,
+}
 
 pub(in crate::execution) fn plan_for_work(
     store: &impl InventoryStore,
-    account: &AccountId,
-    home: &RegionId,
-    work: &[WorkSpec],
-    filtered: bool,
-    selected_regions: Vec<Region>,
+    selection: WorkPlanSelection<'_>,
 ) -> Result<Option<SweepPlan>, SweepError> {
-    if work.is_empty() {
+    if selection.work.is_empty() {
         return Ok(None);
     }
-    let partition = SweepPartition::from_home_region(home.as_str()).map_err(SweepError::from)?;
-    let (mode, regions) = if filtered {
-        (SweepSelectionMode::Selected, selected_regions)
+    let partition =
+        SweepPartition::from_home_region(selection.home.as_str()).map_err(SweepError::from)?;
+    let (mode, regions) = if selection.filtered {
+        (SweepSelectionMode::Selected, selection.selected_regions)
     } else {
         (SweepSelectionMode::Full, Vec::new())
     };
-    let selection =
-        SweepSelection::from_dimensions(mode, account.clone(), partition, regions, &[])?;
+    let sweep_selection =
+        SweepSelection::from_dimensions(mode, selection.account.clone(), partition, regions, &[])?;
     let plan = SweepPlan::new(
-        selection,
+        sweep_selection,
         *store.registry().digest(),
-        work.iter().map(WorkSpec::scope),
+        selection.work.iter().map(WorkSpec::scope),
     )?;
     Ok(Some(plan))
 }

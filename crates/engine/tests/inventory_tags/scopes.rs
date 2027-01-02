@@ -1,9 +1,11 @@
 use super::{acknowledge, state, support};
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::inventory::{
     AccountId, Observation, OperationId, Region, ResourceKey, ScopeKey, ServiceId, Tag,
     TagCoverage, TagObservation,
 };
 use inventory_core::record::{Exclusions, Record, Value};
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{
     ProjectionSnapshotRead, ProjectionStore, StoreError, SweepId, WorkSpec,
 };
@@ -154,9 +156,9 @@ async fn same_region_kind_id_across_accounts_and_global_scopes_never_leak_or_rep
     invalid.tags = vec![TagObservation::new(foreign, TagCoverage::Complete, vec![])?];
     assert!(matches!(
         store.commit_page(invalid).await,
-        Err(StoreError::Invalid(
-            "page contains data outside its leased account and region"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Identity
+        )))
     ));
     assert_eq!(state::database_state(&pool).await?, before);
     store

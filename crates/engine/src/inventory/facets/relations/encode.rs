@@ -64,6 +64,7 @@ impl Encoder<'_> {
                 "checked facet source authority is absent",
             ))?
             .reference_authority(reference)
+            .map_err(StoreError::from)
     }
 }
 
@@ -74,6 +75,7 @@ fn target_key(target: &ReferenceTarget) -> Result<Vec<u8>, StoreError> {
         kind: target.kind().clone(),
         id: target.value().clone(),
     })
+    .map_err(StoreError::from)
 }
 
 fn candidate_kinds(target: &ReferenceTarget) -> Value {

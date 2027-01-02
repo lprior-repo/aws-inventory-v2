@@ -7,6 +7,7 @@ use inventory_core::{
     inventory::{AccountId, ScopeKey, ScopeOutcome},
     record::ContentHash,
 };
+use inventory_engine::inventory::WorkContextError;
 use inventory_engine::inventory::{
     ChangeStats, DatabaseUrl, InventoryStore, PgStore, PgWriteConfig, SchemaRegistry, StoreError,
     SweepId, SweepSummary, WorkLease, WorkSpec, decode_scope_key, last_completed_sweep,
@@ -457,9 +458,7 @@ async fn collect_late(store: &impl InventoryStore, seeds: &LateSeeds) -> TestRes
 
     assert!(matches!(
         store.seed_works(&seeds.rejected).await,
-        Err(StoreError::Invalid(
-            "work discovery context digest mismatch"
-        ))
+        Err(StoreError::WorkContext(WorkContextError::ContextDigestMismatch))
     ));
     store.seed_works(&seeds.after_page).await?;
     store
