@@ -103,6 +103,32 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
             ..
         } => catalog::costs::report(trace.as_deref()).map(CommandOutput::Report),
         Command::Catalog {
+            tag_sources: true,
+            stored: true,
+            database,
+            database_env,
+            ..
+        } => execute(async move {
+            let value = catalog::stored_tag_source_check(
+                database.as_ref().map(|url| url.as_str()),
+                database_env.as_deref(),
+            )
+            .await?;
+            let kinds: Vec<String> = serde_json::from_value(
+                value
+                    .get("stored_kinds_without_tag_source")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            )?;
+            if !kinds.is_empty() {
+                return Err(anyhow::anyhow!(
+                    "stored resource types have no tag source: {}",
+                    kinds.join(", ")
+                ));
+            }
+            Ok(CommandOutput::Report(value))
+        }),
+        Command::Catalog {
             tag_sources: true, ..
         } => catalog::tag_source_report().map(CommandOutput::Report),
         Command::Catalog { .. } => catalog::render_models().map(CommandOutput::Text),
