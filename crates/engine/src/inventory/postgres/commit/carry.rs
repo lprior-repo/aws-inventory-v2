@@ -339,4 +339,25 @@ mod tests {
         assert_eq!(row, 42_000);
         Ok(())
     }
+
+    #[tokio::test]
+    #[ignore = "requires INVENTORY_POSTGRES_URL"]
+    async fn carried_tag_keeps_old_observed_time() -> TestResult {
+        let (_db, store) = store().await?;
+        let previous = SweepId::new("carry-tag-prev".to_owned())?;
+        let current = SweepId::new("carry-tag-cur".to_owned())?;
+        seed_previous(&store, &previous, 42_000).await?;
+        let encoded = encode_scope(&child_scope())?;
+        let source = ownership_scope_bytes(&child_scope(), &vec![1u8; 32])?;
+        sqlx::query("INSERT INTO inventory.tag_observations(account,region,kind,id,coverage,observed_at,last_complete_at,dedicated_sweep,dedicated_coverage,observation_scope,observation_sweep,selected_sweep,selected_observed_at) VALUES($1,$2,$3,$4,'complete',$5,$5,$6,'complete',$7,$8,$8,$5)")
+            .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(42_000).bind(previous.as_str()).bind(&source).bind(previous.as_str())
+            .execute(&store.pool).await?;
+        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        let lease = claim_current(&store, &current).await?;
+        store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
+        let row: (i64, String) = sqlx::query_as("SELECT observed_at,selected_sweep FROM inventory.tag_observations WHERE observation_scope=$1 AND observation_sweep=$2").bind(&source).bind(previous.as_str()).fetch_one(&store.pool).await?;
+        assert_eq!(row.0, 42_000);
+        assert_eq!(row.1, current.as_str());
+        Ok(())
+    }
 }
