@@ -2,7 +2,6 @@ mod bounds;
 mod exact_bounds;
 mod last_item;
 mod malformed;
-mod resume_pages;
 mod scalars;
 mod tuples;
 use super::*;

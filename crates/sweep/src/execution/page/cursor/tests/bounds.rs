@@ -21,7 +21,7 @@ fn given_reached_page_bound_when_tuple_continues_then_partial_checkpoint_is_reta
     let plan = plan()?;
     let first = advance(&plan, &response()?)?;
     let next = restored(&first)?
-        .next(&plan, &response()?, &http::HeaderMap::new(), 1)?
+        .next(&plan, &response()?, &http::HeaderMap::new(), 2)?
         .ok_or("expected partial checkpoint")?;
     let cursor = restored(&next)?;
     assert_eq!(cursor.pages, 2);
