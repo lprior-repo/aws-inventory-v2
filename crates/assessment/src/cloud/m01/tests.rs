@@ -684,3 +684,26 @@ fn hex_nibble(byte: u8) -> Option<u8> {
         _ => None,
     }
 }
+#[test]
+fn gcp_kind_double_slash_is_rejected() {
+    assert_eq!(
+        key_from_parts(
+            Some("gcp"),
+            "123456789012",
+            "us-central1",
+            "compute.googleapis.com//Instance",
+            "id",
+        ),
+        Err(CloudKeyError::Kind)
+    );
+    assert!(
+        key_from_parts(
+            Some("gcp"),
+            "123456789012",
+            "us-central1",
+            "compute.googleapis.com/Instance",
+            "id",
+        )
+        .is_ok()
+    );
+}
