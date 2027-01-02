@@ -900,14 +900,6 @@ impl App {
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
             }
-            crate::data::append_additional_records(&mut status, present_table.estate().excluded);
-            if present_table.estate().unclassified > 0 || present_table.estate().unreadable > 0 {
-                status.push_str(&format!(
-                    " · {} unknown · {} unreadable",
-                    present_table.estate().unclassified,
-                    present_table.estate().unreadable,
-                ));
-            }
             status
         } else if inventory_error.is_some() {
             String::from("Couldn't load estate")
@@ -934,6 +926,17 @@ impl App {
             );
             if shown.edges_truncated {
                 status.push_str(" · incomplete");
+            }
+        }
+        if ready {
+            // Both display modes describe the same original inventory snapshot.
+            crate::data::append_additional_records(&mut status, present_table.estate().excluded);
+            if present_table.estate().unclassified > 0 || present_table.estate().unreadable > 0 {
+                status.push_str(&format!(
+                    " · {} unknown · {} unreadable",
+                    present_table.estate().unclassified,
+                    present_table.estate().unreadable,
+                ));
             }
         }
         if ready && inventory_error.is_some() {
@@ -1278,12 +1281,6 @@ fn estate_status(
     } else {
         vec![plural(layout.node_count(), "resource", "resources")]
     };
-    if estate.nodes.is_empty() && (estate.unclassified > 0 || estate.unreadable > 0) {
-        parts = vec![format!(
-            "No deployed resources verified in this snapshot · {} unknown · {} unreadable",
-            estate.unclassified, estate.unreadable,
-        )];
-    }
     parts.extend([
         plural(estate.edges.len(), "connection", "connections"),
         plural(layout.connected_groups(), "group", "groups"),
