@@ -46,11 +46,11 @@ impl KindMap {
         let hand = self
             .relations
             .iter()
-            .map(|row| (&row.source_kind, &row.source))
+            .map(|row| (row.source_kind.clone(), row.source.clone()))
             .collect::<BTreeSet<_>>();
         let mut seen = BTreeSet::new();
         for_each_row(bytes, |index, held, row| {
-            if held || hand.contains(&(&row.source_kind, &row.source)) {
+            if held || hand.contains(&(row.source_kind.clone(), row.source.clone())) {
                 return Ok(());
             }
             if !seen.insert((

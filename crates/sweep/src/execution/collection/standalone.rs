@@ -46,8 +46,22 @@ pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     regions: Vec<Region>,
     page_slots: Option<shared::PageSlots>,
     bulk_lambda: Option<inventory_core::record::FieldId>,
-    listed_identities: Option<&'a [String]>,
+    listings: Option<Listings<'a>>,
     sweep: Option<SweepId>,
+}
+
+#[derive(Clone, Copy)]
+enum Listings<'a> {
+    Identities(&'a [String]),
+    Full(&'a [String]),
+}
+
+impl<'a> Listings<'a> {
+    const fn selectors(self) -> &'a [String] {
+        match self {
+            Self::Identities(selectors) | Self::Full(selectors) => selectors,
+        }
+    }
 }
 
 impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
@@ -118,7 +132,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             regions,
             page_slots: None,
             bulk_lambda: None,
-            listed_identities: None,
+            listings: None,
             sweep: None,
         })
     }
@@ -129,9 +143,17 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         self
     }
 
-    pub fn with_listed_identities(mut self, selectors: &'a [String]) -> Result<Self, SweepError> {
-        self.listed_identities = Some(selectors);
-        self.bulk_lambda = lambda::bulk_version_field(self.catalog, selectors)?;
+    pub fn with_listed_identities(self, selectors: &'a [String]) -> Result<Self, SweepError> {
+        self.with_listings(Listings::Identities(selectors))
+    }
+
+    pub fn with_full_listings(self, selectors: &'a [String]) -> Result<Self, SweepError> {
+        self.with_listings(Listings::Full(selectors))
+    }
+
+    fn with_listings(mut self, listings: Listings<'a>) -> Result<Self, SweepError> {
+        self.bulk_lambda = lambda::bulk_version_field(self.catalog, listings.selectors())?;
+        self.listings = Some(listings);
         Ok(self)
     }
 
@@ -218,18 +240,25 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             )?;
             context.page_slots = self.page_slots.as_ref();
             context.bulk_lambda = self.bulk_lambda;
-            if let Some(selectors) = self.listed_identities
+            if let Some(Listings::Identities(selectors)) = self.listings
                 && let page::consumer_index::ConsumerIndexRef::Owned(index) = &mut context.consumers
             {
                 index.prefer_listed_identities(selectors).map_err(|_| {
                     SweepError::Operation("could not prepare listed resource identities")
                 })?;
+            }
+            if let Some(listings) = self.listings {
+                let selectors = listings.selectors();
                 if !self.config.resume && self.config.endpoint.is_none() {
-                    context.evidence = evidence::Evidence::listed(
-                        self.catalog,
-                        selectors,
-                        self.page_slots.is_none(),
-                    );
+                    let uncapped = self.page_slots.is_none();
+                    context.evidence = match listings {
+                        Listings::Identities(_) => {
+                            evidence::Evidence::listed(self.catalog, selectors, uncapped)
+                        }
+                        Listings::Full(_) => {
+                            evidence::Evidence::full(self.catalog, selectors, uncapped)
+                        }
+                    };
                 }
                 if lambda::uses_version_evidence(
                     self.catalog,
@@ -244,8 +273,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             }
             let home = resources.home.clone();
             let account = self.account.clone();
-            let filtered =
-                self.config.requested_region()?.is_some() || self.listed_identities.is_some();
+            let filtered = self.config.requested_region()?.is_some()
+                || matches!(self.listings, Some(Listings::Identities(_)));
             let selected_regions = self
                 .config
                 .requested_region()?
