@@ -1493,6 +1493,7 @@ fn overview_counts_deployments_not_versions_or_filtered_graph_nodes() -> TestRes
         id: id.to_owned(),
         disposition,
         reason: EstateReason::OwnerCreated,
+        exclusion: None,
         evidence: Default::default(),
     })
     .collect::<Vec<_>>();

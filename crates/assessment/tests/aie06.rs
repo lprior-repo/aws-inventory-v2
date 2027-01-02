@@ -357,6 +357,7 @@ fn absence_case<'a>(
         id: key.id.as_str().to_owned(),
         disposition: EstateDisposition::Deployed,
         reason: EstateReason::OwnerCreated,
+        exclusion: None,
         evidence: Default::default(),
     };
     let stored = inventory_read::model::StoredTagObservation {

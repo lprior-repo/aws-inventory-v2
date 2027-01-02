@@ -262,6 +262,7 @@ pub(crate) fn client_value(report: &Report<'_>) -> Value {
             "resource_id": item.key.id.as_str(),
             "disposition": disposition_name(item.disposition),
             "reason": reason_name(item.reason),
+            "exclusion": item.exclusion,
         })).collect::<Vec<_>>(),
         "scopes": report.scopes.iter().map(|scope| json!({
             "account": scope.key.account().as_str(),
@@ -424,6 +425,7 @@ fn estate_rows(selected: &[Selected<'_>]) -> impl Iterator<Item = Vec<String>> {
             item.key.id.as_str().to_owned(),
             disposition_name(item.disposition).to_owned(),
             reason_name(item.reason).to_owned(),
+            item.exclusion.unwrap_or("").to_owned(),
         ]
     })
 }
@@ -579,7 +581,7 @@ fn own_files(
         (
             "estate.csv",
             csv_text(
-                "account,region,resource_type,resource_id,disposition,reason",
+                "account,region,resource_type,resource_id,disposition,reason,exclusion",
                 estate_rows(report.selected),
             )?
             .into_bytes(),
@@ -682,13 +684,14 @@ fn estate_lines(report: &Report<'_>) -> Vec<String> {
     ];
     lines.extend(report.selected.iter().map(|item| {
         format!(
-            "{} {} {} {}: {} ({})",
+            "{} {} {} {}: {} ({}{})",
             item.key.account.as_str(),
             item.key.region.as_str(),
             item.key.kind.as_str(),
             pdf_value(item.key.id.as_str()),
             disposition_name(item.disposition),
-            reason_name(item.reason)
+            reason_name(item.reason),
+            item.exclusion.map_or_else(String::new, |reason| format!(": {reason}"))
         )
     }));
     lines

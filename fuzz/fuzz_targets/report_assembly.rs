@@ -181,6 +181,7 @@ fuzz_target!(|data: &[u8]| {
             key,
             disposition: *disposition,
             reason: EstateReason::NoDeploymentRule,
+            exclusion: None,
         })
         .collect::<Vec<_>>();
     selected.sort_unstable_by(|left, right| left.key.cmp(right.key));

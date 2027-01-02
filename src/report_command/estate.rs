@@ -15,6 +15,7 @@ pub(crate) struct Selected<'a> {
     pub key: &'a ResourceKey,
     pub disposition: Disposition,
     pub reason: EstateReason,
+    pub exclusion: Option<&'static str>,
 }
 
 pub(crate) const fn disposition(value: EstateDisposition) -> Disposition {
@@ -44,6 +45,7 @@ pub(crate) const fn reason_name(reason: EstateReason) -> &'static str {
         EstateReason::MissingSecurityGroupEvidence => "missing_security_group_evidence",
         EstateReason::MissingRoleEvidence => "missing_role_evidence",
         EstateReason::MissingKmsAliasEvidence => "missing_kms_alias_evidence",
+        EstateReason::MissingFunctionEvidence => "missing_function_evidence",
         EstateReason::AmbiguousVpcEvidence => "ambiguous_vpc_evidence",
         EstateReason::IncompleteVpcEvidence => "incomplete_vpc_evidence",
         EstateReason::IncompleteResource => "incomplete_resource",
@@ -94,6 +96,7 @@ pub(crate) fn classify<'a>(
             key,
             disposition: disposition(estate.disposition),
             reason: estate.reason,
+            exclusion: estate.exclusion,
         })
         .collect::<Vec<_>>();
     selected.sort_unstable_by(|left, right| left.key.cmp(right.key));

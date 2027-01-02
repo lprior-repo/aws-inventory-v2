@@ -3,7 +3,7 @@ use inventory_core::{
     catalog::Catalog,
     record::{MapRef, ValueRef},
 };
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 const VPC: &str = "AWS::EC2::VPC";
 const SECURITY_GROUP: &str = "AWS::EC2::SecurityGroup";
@@ -11,7 +11,6 @@ const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
 const FUNCTION: &str = "AWS::Lambda::Function";
 const VERSION: &str = "AWS::Lambda::Version";
-const ALIAS_KIND: &str = "AWS::Lambda::Alias";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
@@ -110,8 +109,8 @@ pub(crate) struct Scope {
 
     keys: HashMap<String, LinkedFlag>,
 
-    functions: BTreeSet<Box<str>>,
-}
+    pub(crate) functions: HashMap<String, EvidenceSource>,
+    pub(crate) functions: BTreeSet<Box<str>>,
 
 impl Scope {
     pub(crate) fn vpc_state(&self, vpc: &str) -> VpcEvidenceState {
@@ -174,7 +173,6 @@ fn evidence_family(kind: &str) -> Option<EvidenceFamily> {
     }
 }
 
-fn linked_provenance(
     key: Result<Option<&str>, ClassifyError>,
     values: &HashMap<String, LinkedFlag>,
     result: &mut EvidenceProvenance,
@@ -204,7 +202,6 @@ const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     }
 }
 impl Evidence {
-    #[must_use]
     pub fn lambda_parent(&self, stored: Stored<'_>) -> Option<Deployment> {
         if stored.kind != VERSION && stored.kind != ALIAS_KIND {
             return None;
@@ -220,6 +217,9 @@ impl Evidence {
         })
     }
 
+    #[must_use]
+    pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
+        self.scope(&stored).vpc_state(vpc)
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
         self.scope(&stored).vpc_state(vpc)
@@ -258,6 +258,7 @@ impl Evidence {
                 None => result.missing = true,
             },
             "AWS::KMS::Key" => self.key_provenance(root, &stored, &catalog, &mut result),
+            },
             _ => {}
         }
         result.sources.sort_unstable_by(source_order);
@@ -497,15 +498,7 @@ impl Evidence {
                     evidence_source(&stored),
                 );
             }
-            FUNCTION => {
-                if text(root, &["FunctionArn"], &catalog)? == Some(stored.id)
-                    && super::lambda_function_arn(stored.id, stored.account, stored.region)
-                        .is_some()
-                {
-                    self.scope_mut(&stored).functions.insert(stored.id.into());
-                }
-            }
-            _ => {
+            ALIAS => {
                 if let (Some(alias), Some(key)) = (
                     text(root, &["AliasName"], &catalog)?,
                     text(root, &["TargetKeyId"], &catalog)?,
@@ -519,7 +512,6 @@ impl Evidence {
                     );
                 }
             }
-        }
         Ok(())
     }
 
@@ -553,7 +545,6 @@ pub fn needs_evidence(kind: &str) -> bool {
             | "AWS::ApiOnly::Ec2SecurityGroupRule"
             | "AWS::IAM::RolePolicy"
             | "AWS::KMS::Key"
-    )
 }
 
 pub(super) fn role_policy(

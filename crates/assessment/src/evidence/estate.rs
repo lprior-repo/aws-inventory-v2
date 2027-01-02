@@ -22,6 +22,7 @@ pub struct EstateRecord {
     pub id: String,
     pub disposition: EstateDisposition,
     pub reason: EstateReason,
+    pub exclusion: Option<&'static str>,
     pub evidence: EvidenceProvenance,
 }
 
@@ -170,7 +171,7 @@ fn evidence_complete_for_owned(
     incomplete_evidence: &HashMap<String, HashMap<String, IncompleteEvidence>>,
     stored: &Stored<'_>,
 ) -> bool {
-    if stored.kind == "AWS::EC2::VPC" {
+    if matches!(stored.kind, "AWS::EC2::VPC" | "AWS::Lambda::Function") {
         return true;
     }
     match required_evidence_family(stored.kind) {
@@ -309,9 +310,11 @@ impl EstateClassifier {
             self.mark_unreadable(identity.clone())?;
             self.mark_incomplete(&identity)?;
         }
-        let incomplete_role = stored.kind == "AWS::IAM::Role"
-            && (self.rule)(stored, catalog, &self.evidence).is_err();
-        if (observation_failed || incomplete_role)
+        let incomplete_parent = matches!(
+            stored.kind,
+            "AWS::IAM::Role" | "AWS::Lambda::Function"
+        ) && (self.rule)(stored, catalog, &self.evidence).is_err();
+        if (observation_failed || incomplete_parent)
             && let Some(family) = evidence_family(stored.kind)
         {
             mark_incomplete_owned(&mut self.incomplete_evidence, &stored, family)?;
@@ -483,6 +486,10 @@ impl EstateClassifier {
             id: stored.id.to_owned(),
             disposition: estate_disposition(decision),
             reason: reason(stored.kind, decision, evidence_complete, &evidence),
+            exclusion: (decision == EstateDecision::Excluded)
+                .then(|| inventory_deployment::record_exclusion_reason(stored, catalog))
+                .transpose()?
+                .flatten(),
             evidence,
         })
     }

@@ -338,6 +338,7 @@ fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRec
     identity_fingerprint(record)
         ^ disposition_code(record.disposition)
         ^ (reason_code(record.reason) << 8)
+        ^ record.exclusion.map_or(0, |reason| fnv(reason.as_bytes()))
         ^ sources_fingerprint(record)
         ^ evidence_flags(record)
 }
@@ -367,6 +368,7 @@ fn reason_code(reason: EstateReason) -> u64 {
         EstateReason::MissingSecurityGroupEvidence => 5,
         EstateReason::MissingRoleEvidence => 6,
         EstateReason::MissingKmsAliasEvidence => 7,
+        EstateReason::MissingFunctionEvidence => 17,
         EstateReason::AmbiguousVpcEvidence => 8,
         EstateReason::IncompleteVpcEvidence => 9,
         EstateReason::IncompleteResource => 10,
@@ -522,6 +524,9 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
         inventory_assessment::evidence::estate::EstateReason::MissingKmsAliasEvidence => {
             "missing KMS alias evidence"
         }
+        inventory_assessment::evidence::estate::EstateReason::MissingFunctionEvidence => {
+            "missing function evidence"
+        }
         inventory_assessment::evidence::estate::EstateReason::AmbiguousVpcEvidence => {
             "ambiguous VPC evidence"
         }
@@ -549,6 +554,9 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
             "parent resource not found"
         }
     };
+    let exclusion = record
+        .exclusion
+        .map_or_else(String::new, |reason| format!(" · {reason}"));
     let sources = record
         .evidence
         .sources
@@ -562,10 +570,10 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
         .collect::<Vec<_>>()
         .join(", ");
     if sources.is_empty() {
-        format!("{} {}: {} ({reason})", record.kind, record.id, disposition)
+        format!("{} {}: {} ({reason}{exclusion})", record.kind, record.id, disposition)
     } else {
         format!(
-            "{} {}: {} ({reason}) · evidence: {sources}",
+            "{} {}: {} ({reason}{exclusion}) · evidence: {sources}",
             record.kind, record.id, disposition
         )
     }

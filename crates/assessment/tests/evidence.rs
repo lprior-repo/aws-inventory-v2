@@ -22,5 +22,7 @@ mod aie07;
 mod aiedge;
 #[path = "aiestate.rs"]
 mod aiestate;
+#[path = "aiestate_lambda.rs"]
+mod aiestate_lambda;
 #[path = "aifact.rs"]
 mod aifact;
