@@ -356,3 +356,21 @@ mod tests {
         assert!(matches!(run(cat, vec![(key(DB_CLUSTER_KIND, "cluster-1"), untagged)], true, empty_db_cluster), Disposition::NotAssessed(_)));
     }
 }
+#[cfg(test)]
+mod catalog_resolves {
+    use super::*;
+    #[test]
+    fn every_field_lookup_resolves_against_real_catalog() {
+        let cat = RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog bytes");
+        for (op, names) in [("DescribeDBInstances", vec!["DBInstanceIdentifier", "DBInstanceStatus", "AllocatedStorage", "DBClusterIdentifier"]), ("DescribeDBClusters", vec!["DBClusterIdentifier", "Status", "AllocatedStorage"])] {
+            let plan = cat.lookup(RDS, op).expect("plan");
+            let emission = plan.resource_emissions().primary();
+            let item = item_shape(plan, emission).expect("item shape");
+            let svc = plan.service();
+            for name in names {
+                assert!(member(&svc, item, name).is_some(), "{op} {name}");
+            }
+            assert!(emission.tags().is_some(), "{op} tags");
+        }
+    }
+}
