@@ -21,7 +21,9 @@ pub(crate) fn load_hand(root: &Path, map: KindMap) -> Result<KindMap, KindMapErr
 
 impl KindMap {
     pub fn with_hand_relations(mut self, bytes: &[u8]) -> Result<Self, KindMapError> {
-        for_each_row(bytes, |index, held, row| {
+        for (index, held, row) in
+            parse_rows(bytes, "relation row requires seven tab-separated columns")?
+        {
             if held {
                 return Err(row_error(index, "hand relation must use the relation tag"));
             }
@@ -31,14 +33,13 @@ impl KindMap {
             ) {
                 return Err(row_error(index, "hand relation has an unsupported scope"));
             }
-            let duplicate = self.relations.iter().any(|reviewed| {
+            if self.relations.iter().any(|reviewed| {
                 reviewed.source_kind == row.source_kind && reviewed.source == row.source
-            });
-            if duplicate {
+            }) {
                 return Err(row_error(index, "duplicate hand relation source"));
             }
-            push_row(&mut self, row)
-        })?;
+            push_row(&mut self.relations, row)?;
+        }
         finish(self)
     }
 
@@ -46,12 +47,16 @@ impl KindMap {
         let hand = self
             .relations
             .iter()
-            .map(|row| (row.source_kind.clone(), row.source.clone()))
+            .map(|row| (&row.source_kind, &row.source))
             .collect::<BTreeSet<_>>();
         let mut seen = BTreeSet::new();
-        for_each_row(bytes, |index, held, row| {
-            if held || hand.contains(&(row.source_kind.clone(), row.source.clone())) {
-                return Ok(());
+        let mut added = Vec::new();
+        for (index, held, row) in parse_rows(
+            bytes,
+            "generated relation requires seven tab-separated columns",
+        )? {
+            if held || hand.contains(&(&row.source_kind, &row.source)) {
+                continue;
             }
             if !seen.insert((
                 row.source_kind.clone(),
@@ -63,20 +68,25 @@ impl KindMap {
             )) {
                 return Err(row_error(index, "duplicate generated relation"));
             }
-            push_row(&mut self, row)
-        })?;
+            if self.relations.len() + added.len() >= super::MAX_ROWS {
+                return Err(KindMapError::TooManyRows);
+            }
+            added.push(row);
+        }
+        self.relations.extend(added);
         finish(self)
     }
 }
 
-fn for_each_row(
+fn parse_rows(
     bytes: &[u8],
-    mut apply: impl FnMut(usize, bool, super::ReviewedRelation) -> Result<(), KindMapError>,
-) -> Result<(), KindMapError> {
+    context: &'static str,
+) -> Result<Vec<(usize, bool, super::ReviewedRelation)>, KindMapError> {
     if bytes.len() > super::MAX_BYTES {
         return Err(KindMapError::TooLarge);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| row_error(0, "invalid UTF-8"))?;
+    let mut rows = Vec::new();
     for (index, line) in text.lines().enumerate() {
         if index >= super::MAX_ROWS {
             return Err(KindMapError::TooManyRows);
@@ -84,18 +94,21 @@ fn for_each_row(
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some((held, row)) = parse(line, index)? {
-            apply(index, held, row)?;
+        if let Some((held, row)) = parse(line, index, context)? {
+            rows.push((index, held, row));
         }
     }
-    Ok(())
+    Ok(rows)
 }
 
-fn push_row(map: &mut KindMap, row: super::ReviewedRelation) -> Result<(), KindMapError> {
-    if map.relations.len() >= super::MAX_ROWS {
+fn push_row(
+    rows: &mut Vec<super::ReviewedRelation>,
+    row: super::ReviewedRelation,
+) -> Result<(), KindMapError> {
+    if rows.len() >= super::MAX_ROWS {
         return Err(KindMapError::TooManyRows);
     }
-    map.relations.push(row);
+    rows.push(row);
     Ok(())
 }
 
@@ -116,6 +129,7 @@ fn finish(mut map: KindMap) -> Result<KindMap, KindMapError> {
 fn parse(
     line: &str,
     index: usize,
+    context: &'static str,
 ) -> Result<Option<(bool, super::ReviewedRelation)>, KindMapError> {
     let mut cells = line.split('\t');
     let source = (cells.next(), cells.next(), cells.next());
@@ -141,10 +155,7 @@ fn parse(
             )?;
             Ok(Some((tag == "relation-held", row)))
         }
-        _ => Err(row_error(
-            index,
-            "relation row requires seven tab-separated columns",
-        )),
+        _ => Err(row_error(index, context)),
     }
 }
 
