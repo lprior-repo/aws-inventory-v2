@@ -259,8 +259,6 @@ impl Policy {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndpointKind {
     Interface,
     Gateway,
