@@ -729,7 +729,21 @@ impl App {
         if self.graph_enter_opens_selection(cx, key) {
             return;
         }
-        if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
+        if key.modifiers.control || key.modifiers.logo {
+            return;
+        }
+        if self.view_mode == ViewMode::Estate
+            && !key.modifiers.alt
+            && !cx.key_focus_takes_text()
+            && let Some(mut map) = self
+                .ui
+                .widget(cx, ids!(estate_canvas))
+                .borrow_mut::<crate::dag::estate::EstateMap>()
+        {
+            map.press_key(cx, key.key_code);
+            return;
+        }
+        if self.view_mode != ViewMode::Table {
             return;
         }
         self.handle_table_key(cx, key.key_code, key.modifiers.alt);

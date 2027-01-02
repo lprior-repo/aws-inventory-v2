@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
@@ -8,6 +9,8 @@ use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason};
 use inventory_deployment::EvidenceSource;
 
 pub(super) const HUB_DEGREE: usize = 10;
+const LABEL_CHARS: usize = 21;
+const HUB_LABEL_CHARS: usize = 44;
 const PALETTE: [u32; 11] = [
     0x6f9fd8, 0xd2b06e, 0x6fbf9a, 0xd48c8c, 0xa696d4, 0x6fb5c2, 0xd4a072, 0x9ebd7d, 0xc69ab8,
     0x8e9ed6, 0xbcb27e,
@@ -246,6 +249,15 @@ impl EstateModel {
 
     pub fn label(&self, node: usize) -> &str {
         self.labels.get(node).map_or("", String::as_str)
+    }
+
+    pub(super) fn short_label(&self, node: usize) -> Cow<'_, str> {
+        let longest = if self.layout.degree(node) >= HUB_DEGREE {
+            HUB_LABEL_CHARS
+        } else {
+            LABEL_CHARS
+        };
+        crate::naming::elide_middle(self.map_label(node), longest)
     }
 
     pub(super) fn map_label(&self, node: usize) -> &str {

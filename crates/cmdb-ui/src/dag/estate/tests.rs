@@ -363,13 +363,13 @@ fn hover_slop_does_not_turn_blank_pixels_into_clicks() {
         size: dvec2(900.0, 700.0),
     };
     let [x, y] = layout.point(0).unwrap_or_default();
-    for scale in [0.1, 1.0, 2.0] {
+    for scale in [0.1, 1.0, 2.0, 4.0] {
         let view = ViewTransform {
             scale,
             ..Default::default()
         };
         let centre = view.to_screen(map, x, y);
-        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale.min(1.25_f32))).max(2.0);
         let inside = dvec2(centre.x + radius - 0.2, centre.y);
         let outside = dvec2(centre.x + radius + 0.5, centre.y);
         assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));
@@ -396,7 +396,7 @@ fn minimum_painted_dot_stays_hoverable_at_very_low_zoom() {
             ..Default::default()
         };
         let centre = view.to_screen(map, x, y);
-        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale.min(1.25_f32))).max(2.0);
         let inside = dvec2(centre.x + radius - 0.2, centre.y);
         let outside = dvec2(centre.x + radius + 0.5, centre.y);
         assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));

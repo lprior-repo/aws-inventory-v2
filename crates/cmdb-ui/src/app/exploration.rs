@@ -1182,8 +1182,7 @@ impl App {
         if !self.explore_active() {
             return;
         }
-        let selected_full = self.selected_row(cx);
-        let selected = selected_full.as_ref().map(|row| row.key.clone());
+        let selected = self.selected_row(cx).map(|row| row.key);
         let expanded = match (marks, selected.as_deref()) {
             (Some(present_marks), Some(key)) => present_marks.expanded.contains(key),
             _ => false,
@@ -1191,29 +1190,6 @@ impl App {
         let rows: Vec<NeighbourRow> = selected
             .as_deref()
             .map_or_else(Vec::new, |key| self.explore.neighbour_rows(key));
-        let identity = selected_full.as_ref().map(|row| {
-            crate::explore::IdentityHeader::from_row(
-                &row.name,
-                &row.kind,
-                &row.account,
-                &row.region,
-                &row.id,
-            )
-        });
-        self.ui
-            .widget(cx, ids!(identity_header))
-            .set_visible(cx, identity.is_some());
-        if let Some(present) = identity {
-            self.ui
-                .label(cx, ids!(identity_name))
-                .set_text(cx, &present.title());
-            self.ui
-                .label(cx, ids!(identity_meta))
-                .set_text(cx, &present.meta());
-            self.ui
-                .label(cx, ids!(identity_id))
-                .set_text(cx, &present.id_line());
-        }
         let note = match (selected.is_some(), expanded, rows.is_empty()) {
             (false, _, _) => "Select a resource to list its neighbours.".to_owned(),
             (true, false, _) => "Not expanded yet. Expand it to load its neighbours.".to_owned(),
@@ -1304,8 +1280,8 @@ impl App {
                 cx,
                 &format!(
                     "{} of {}{}",
-                    present_row.shown,
-                    present_row.total,
+                    cmdb_ui::naming::grouped(u64::try_from(present_row.shown).unwrap_or(u64::MAX)),
+                    cmdb_ui::naming::grouped(u64::try_from(present_row.total).unwrap_or(u64::MAX)),
                     if present_row.partial { "+" } else { "" }
                 ),
             );

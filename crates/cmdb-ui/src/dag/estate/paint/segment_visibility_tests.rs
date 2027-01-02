@@ -37,17 +37,17 @@ fn a_large_hub_keeps_every_spoke_even_in_a_tiny_viewport() -> Result<(), &'stati
 }
 
 #[test]
-fn hub_label_skips_dot_collisions_but_respects_featured_and_placed_text() {
+fn a_label_never_covers_a_dot_or_placed_text() {
     use makepad_widgets::{Rect, dvec2};
     let plate = |x| Rect {
         pos: dvec2(x, 10.0),
         size: dvec2(10.0, 10.0),
     };
     let placed = [plate(0.0), plate(20.0), plate(40.0), plate(60.0)];
-    assert!(!super::label_clear(&placed, plate(0.0), &(1..3)));
-    assert!(super::label_clear(&placed, plate(20.0), &(1..3)));
-    assert!(!super::label_clear(&placed, plate(40.0), &(0..0)));
-    assert!(!super::label_clear(&placed, plate(60.0), &(1..3)));
+    for covered in &placed {
+        assert!(!super::clear_of(&placed, covered));
+    }
+    assert!(super::clear_of(&placed, &plate(80.0)));
 }
 
 #[test]
@@ -216,10 +216,7 @@ fn check_label_bands(
         let y = top + height * f64::from(index * 13 % 32) / 32.0;
         for delta in [-20.0, -19.9, 0.0, 19.9, 20.0] {
             let area = plate(x, y + delta);
-            assert_eq!(
-                bands.available(area),
-                super::label_clear(&placed, area, &(0..0))
-            );
+            assert_eq!(bands.available(area), super::clear_of(&placed, &area));
         }
         let area = plate(x, y);
         bands.insert(area);

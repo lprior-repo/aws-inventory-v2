@@ -10,7 +10,7 @@ mod tip;
 mod tests;
 
 use makepad_widgets::{
-    Apply, Area, Cx, Cx2d, DVec2, DrawStep, DrawStepApi, DrawText, Event, Layout, LiveId,
+    Apply, Area, Cx, Cx2d, DVec2, DrawStep, DrawStepApi, DrawText, Event, KeyCode, Layout, LiveId,
     MouseCursor, NextFrame, Rect, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook,
     ScriptMod, ScriptNew, ScriptObject, ScriptObjectRef, ScriptTypeId, ScriptTypeProps,
     ScriptValue, ScriptVm, ScriptVmCx, Walk, Widget, WidgetActionCxExt, WidgetNode, WidgetRef,
@@ -446,6 +446,12 @@ impl EstateMap {
         self.move_camera(cx, home);
     }
 
+    pub fn press_key(&mut self, cx: &mut Cx, key: KeyCode) {
+        if !cx.has_key_focus(self.draw_bg.area()) {
+            input::key_down(self, cx, key);
+        }
+    }
+
     pub fn show_key(&mut self, cx: &mut Cx, key: &str) -> bool {
         let Some([x, y]) = self
             .model
@@ -600,8 +606,7 @@ impl EstateMap {
             return;
         };
         let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-        let radius =
-            (f64::from(self.model.layout().radius(node)) * f64::from(self.view.scale)).max(2.0);
+        let radius = input::dot_radius(self.model.layout(), node, self.view.scale).max(2.0);
         self.tip_shown = true;
         cx.widget_action(
             self.uid,

@@ -11,7 +11,7 @@ pub use model::{
     ExploreGraph, GroupTotal, Hood, HoodEdge, HoodNode, Legend, LegendRow, Merge, NeighbourGroup,
     PageRequest, View, ViewEdge, ViewNode, source_words,
 };
-pub use panel::{IdentityHeader, NeighbourRow};
+pub use panel::NeighbourRow;
 
 pub const MAX_NODES: usize = 600;
 pub const FOLD_OVER: usize = 12;

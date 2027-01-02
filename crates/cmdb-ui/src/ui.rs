@@ -1020,18 +1020,6 @@ makepad_widgets::script_mod! {
                                         ScrollYView{
                                             width: Fill height: Fill
                                             flow: Down spacing: 14
-                                            identity_header := RoundedView{
-                                                width: Fill height: Fit visible: false
-                                                flow: Down spacing: 4
-                                                padding: Inset{left: 12 right: 12 top: 10 bottom: 10}
-                                                draw_bg.color: mod.tokens.surface_raised
-                                                draw_bg.border_color: mod.tokens.border_subtle
-                                                draw_bg.border_size: 1.0
-                                                draw_bg.border_radius: 7.0
-                                                identity_name := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_strong draw_text.text_style: theme.font_bold}
-                                                identity_meta := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_body_s}
-                                                identity_id := Label{width: Fill height: Fit max_lines: 2 text_overflow: Ellipsis text: "" draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_s}
-                                            }
                                             edge_card := RoundedView{
                                                 width: Fill height: Fit visible: false
                                                 flow: Down spacing: 6

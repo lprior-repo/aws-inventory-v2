@@ -16,6 +16,7 @@ const VELOCITY_BLEND: f64 = 0.6;
 const HIT_SLOP: f64 = 4.0;
 const KEY_PAN: f64 = 80.0;
 const KEY_ZOOM: f32 = 1.25;
+const LARGEST_DOT_SCALE: f32 = 1.25;
 
 pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     let area = map.draw_bg.area();
@@ -64,7 +65,7 @@ pub(super) fn handle_event(map: &mut EstateMap, cx: &mut Cx, event: &Event) {
     }
 }
 
-fn key_down(map: &mut EstateMap, cx: &mut Cx, key: KeyCode) {
+pub(super) fn key_down(map: &mut EstateMap, cx: &mut Cx, key: KeyCode) {
     let pan = match key {
         KeyCode::Escape => return select(map, cx, None),
         KeyCode::Equals | KeyCode::NumpadAdd => return key_zoom(map, cx, KEY_ZOOM),
@@ -242,6 +243,25 @@ pub(super) fn minimum_dot(layout: &EstateLayout, scale: f32) -> f64 {
     if is_dense(layout, scale) { 1.15 } else { 2.0 }
 }
 
+pub(super) fn dot_radius(layout: &EstateLayout, node: usize, scale: f32) -> f64 {
+    f64::from(layout.radius(node)) * f64::from(scale.min(LARGEST_DOT_SCALE))
+}
+
+fn painted_node(
+    layout: &EstateLayout,
+    view: &ViewTransform,
+    at: (f32, f32),
+    slop: f32,
+    minimum: f32,
+) -> Option<usize> {
+    let (x, y) = at;
+    let node = layout.pick(x, y, slop, minimum)?;
+    let point = layout.point(node)?;
+    let painted = dot_radius(layout, node, view.scale) / f64::from(view.scale.max(f32::EPSILON));
+    let reach = f32_of(painted).max(minimum) + slop;
+    ((point[0] - x).hypot(point[1] - y) <= reach).then_some(node)
+}
+
 pub(super) fn click_target(map: &EstateMap, abs: DVec2) -> Option<usize> {
     if !map.message.is_empty() {
         return None;
@@ -271,7 +291,7 @@ pub(super) fn painted_at(
     }
     let (x, y) = view.to_world(*map_rect, *abs);
     let minimum = f32_of(minimum_dot(layout, view.scale) / f64::from(view.scale.max(f32::EPSILON)));
-    layout.pick(x, y, 0.0, minimum)
+    painted_node(layout, view, (x, y), 0.0, minimum)
 }
 
 pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
@@ -304,5 +324,5 @@ pub(super) fn hit_at(
     let painted_minimum =
         f32_of(minimum_dot(layout, view.scale) / f64::from(view.scale.max(f32::EPSILON)));
     let minimum = (painted_minimum - slop).max(0.0);
-    layout.pick(x, y, slop, minimum)
+    painted_node(layout, view, (x, y), slop, minimum)
 }
