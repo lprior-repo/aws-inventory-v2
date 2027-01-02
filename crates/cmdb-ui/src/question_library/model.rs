@@ -102,6 +102,20 @@ pub(crate) fn catalog() -> Vec<Entry> {
     entries
 }
 
+fn missing_data_reason(subject: Subject, question: Question) -> String {
+    format!(
+        "Missing stored data: no complete capture of {} resources in this database, so {} cannot be answered yet. Run a full sweep for {} first.",
+        subject.native_kind(),
+        name_for(subject, question),
+        subject.native_kind()
+    )
+}
+
+pub(crate) fn is_answerable(entry: &Entry) -> bool {
+    entry.state == State::Answered
+        && entry.answer.as_ref().is_some_and(|answer| !answer.rows.is_empty())
+}
+
 fn unrun(subject: Subject, question: Question) -> Entry {
     Entry {
         subject,
@@ -112,7 +126,7 @@ fn unrun(subject: Subject, question: Question) -> Entry {
         subject_label: subject.native_kind().to_owned(),
         state: State::NotAssessed,
         answer: None,
-        missing: "not run yet: needs complete coverage for this subject".to_owned(),
+        missing: missing_data_reason(subject, question),
         documentation: question.documentation_for(subject),
     }
 }
@@ -167,6 +181,13 @@ fn answered(
     rows: Vec<EvalRow>,
     revision: String,
 ) -> Entry {
+    if rows.is_empty() {
+        return Entry {
+            state: State::NotAssessed,
+            missing: missing_data_reason(subject, question),
+            ..unrun(subject, question)
+        };
+    }
     Entry {
         answer: Some(Answer {
             columns: column_names(&columns),
@@ -521,6 +542,20 @@ mod tests {
     fn detail_says_what_is_missing_when_not_assessed() {
         let entry = catalog().into_iter().next().expect("first entry");
         assert!(entry.detail().contains("Not assessed"));
-        assert!(entry.detail().contains("not run yet"));
+        assert!(entry.detail().contains("Missing stored data"));
+    }
+
+    #[test]
+    fn every_question_is_answerable_or_names_the_missing_data() {
+        for entry in catalog() {
+            if is_answerable(&entry) {
+                assert!(!entry.missing.is_empty() || entry.answer.is_some());
+                assert!(entry.answer.as_ref().is_some_and(|answer| !answer.rows.is_empty()));
+            } else {
+                assert!(entry.answer.is_none());
+                assert!(entry.missing.starts_with("Missing stored data:"));
+                assert!(entry.missing.contains("cannot be answered"));
+            }
+        }
     }
 }
