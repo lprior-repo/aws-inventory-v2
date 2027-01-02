@@ -25,27 +25,12 @@ const DATABASE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15)
 
 pub const NATIVE_INSTRUCTIONS: &str = "No working Podman or Docker runtime. Use a native PostgreSQL 18+ server: set INVENTORY_POSTGRES_URL to its administrative URL; or run inventory-harness postgres up, then export INVENTORY_POSTGRES_URL=\"$(inventory-harness postgres url)\".";
 
-pub const ADMIN_URL_FILE: &str = "inventory-pg-admin-url";
-
 pub fn admin_url() -> Result<String, HarnessError> {
-    let url = std::env::var("INVENTORY_POSTGRES_URL")
-        .or_else(|_| admin_url_from_file().map_err(|_| std::env::VarError::NotPresent))
-        .map_err(|_| {
-            HarnessError::invalid("Set INVENTORY_POSTGRES_URL to an existing PostgreSQL 18+ server's administrative URL, or run inventory-harness postgres up and inventory-harness postgres url.")
-        })?;
+    let url = std::env::var("INVENTORY_POSTGRES_URL").map_err(|_| {
+        HarnessError::invalid("Set INVENTORY_POSTGRES_URL to an existing PostgreSQL 18+ server's administrative URL, or run inventory-harness postgres up and inventory-harness postgres url.")
+    })?;
     database::options(&url)?;
     Ok(url)
-}
-
-fn admin_url_from_file() -> Result<String, std::io::Error> {
-    let tmpdir = std::env::var("TMPDIR").ok().ok_or(std::io::Error::from_raw_os_error(2))?;
-    admin_url_from_tmpdir(&tmpdir)
-}
-
-fn admin_url_from_tmpdir(tmpdir: &str) -> Result<String, std::io::Error> {
-    let path = std::path::Path::new(tmpdir).join(ADMIN_URL_FILE);
-    let url = std::fs::read_to_string(path)?;
-    Ok(url.trim().to_owned())
 }
 
 async fn bounded<T>(

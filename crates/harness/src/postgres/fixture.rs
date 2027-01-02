@@ -9,7 +9,7 @@ use sqlx::{ConnectOptions, postgres::PgConnection};
 use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 
-use super::{bounded, database, ADMIN_URL_FILE};
+use super::{bounded, database};
 use crate::HarnessError;
 
 fn fixture_options() -> Result<(Option<u16>, bool), HarnessError> {
@@ -60,10 +60,6 @@ pub async fn run_fixture_command(mut command: Command) -> Result<ExitCode, Harne
     let data = root.path().join("data");
     let password = uuid::Uuid::new_v4().simple().to_string();
     initialize(root.path(), &data, &password, statements).await?;
-    let admin_dir = tempfile::Builder::new()
-        .prefix("inventory-pg-admin.")
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()?;
     let result = async {
         let port = start_server(root.path(), &data, requested_port).await?;
         let (mut url, ca) = fixture_address(root.path(), &password, port)?;
@@ -73,8 +69,6 @@ pub async fn run_fixture_command(mut command: Command) -> Result<ExitCode, Harne
             code = &mut stopped => return Ok(ExitCode::from(code)),
             ready = ready_database(&mut url, statements) => ready?,
         }
-        write_admin_url_file(&admin_dir, &url)?;
-        command.env("TMPDIR", admin_dir.path());
         command.env("INVENTORY_POSTGRES_URL", url.as_str());
         run_child(&mut command, stopped).await
     }
@@ -90,13 +84,6 @@ pub async fn run_fixture_command(mut command: Command) -> Result<ExitCode, Harne
         return result.and(Err(error));
     }
     result
-}
-
-pub(super) fn write_admin_url_file(dir: &tempfile::TempDir, url: &url::Url) -> Result<(), HarnessError> {
-    let path = dir.path().join(ADMIN_URL_FILE);
-    std::fs::write(&path, url.as_str())?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    Ok(())
 }
 
 fn configure_fixture(command: &mut Command, port: u16, ca: &Path, password: &str) {
