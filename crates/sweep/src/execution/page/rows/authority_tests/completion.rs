@@ -6,9 +6,9 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (database, store, pool) = store_with_reader(&catalog).await?;
-    single(&store, &catalog, "initial", 0, true, 1).await?;
+    single(SingleFixture { store: &store, catalog: &catalog, sweep: "initial", ordinal: 0, positive: true, at: 1 }).await?;
     let original_seen = first_seen(&pool).await?;
-    single(&store, &catalog, "missing-once", 1, false, 3).await?;
+    single(SingleFixture { store: &store, catalog: &catalog, sweep: "missing-once", ordinal: 1, positive: false, at: 3 }).await?;
     let sweep = SweepId::new("late-discovery".to_owned())?;
     let root = ScopeKey::new(
         AccountId::parse("123456789012")?,
@@ -116,12 +116,12 @@ async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_or
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     for positive_first in [false, true] {
         let (database, store, pool) = store_with_reader(&catalog).await?;
-        single(&store, &catalog, "initial", 0, true, 1).await?;
+        single(SingleFixture { store: &store, catalog: &catalog, sweep: "initial", ordinal: 0, positive: true, at: 1 }).await?;
         let original = crate::test_store::projection_resource(&store, &key()?)
             .await?
             .ok_or("initial resource absent")?;
         let original_seen = first_seen(&pool).await?;
-        single(&store, &catalog, "missing-once", 1, false, 3).await?;
+        single(SingleFixture { store: &store, catalog: &catalog, sweep: "missing-once", ordinal: 1, positive: false, at: 3 }).await?;
         assert_eq!(ownership(&pool).await?, (1, 1));
         let (first, second) = pair(&store, "duplicate-positive", 2, 5).await?;
         let observations = if positive_first {
@@ -184,8 +184,8 @@ async fn given_equivalent_partial_and_complete_executions_when_sweep_drains_then
     let bytes = compiled()?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)?;
     let (database, store, pool) = store_with_reader(&catalog).await?;
-    single(&store, &catalog, "initial", 0, true, 1).await?;
-    single(&store, &catalog, "missing-once", 1, false, 3).await?;
+    single(SingleFixture { store: &store, catalog: &catalog, sweep: "initial", ordinal: 0, positive: true, at: 1 }).await?;
+    single(SingleFixture { store: &store, catalog: &catalog, sweep: "missing-once", ordinal: 1, positive: false, at: 3 }).await?;
     let (complete, partial) = pair(&store, "partial-and-complete", 2, 5).await?;
     page(&store, complete, Vec::new(), Vec::new(), 6).await?;
     store
@@ -198,7 +198,7 @@ async fn given_equivalent_partial_and_complete_executions_when_sweep_drains_then
         "partial completion must preserve the resource"
     );
     assert_eq!(ownership(&pool).await?, (1, 1));
-    single(&store, &catalog, "actual-second-miss", 4, false, 8).await?;
+    single(SingleFixture { store: &store, catalog: &catalog, sweep: "actual-second-miss", ordinal: 4, positive: false, at: 8 }).await?;
     assert!(
         crate::test_store::projection_resource(&store, &key()?)
             .await?

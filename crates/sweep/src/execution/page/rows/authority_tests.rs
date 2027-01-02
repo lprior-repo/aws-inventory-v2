@@ -98,14 +98,17 @@ async fn page(
     Ok(())
 }
 
-async fn single(
-    store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    sweep: &str,
+struct SingleFixture<'a> {
+    store: &'a PgStore,
+    catalog: &'a RuntimeCatalog<'a>,
+    sweep: &'a str,
     ordinal: u32,
     positive: bool,
     at: i64,
-) -> TestResult {
+}
+
+async fn single(fixture: SingleFixture<'_>) -> TestResult {
+    let SingleFixture { store, catalog, sweep, ordinal, positive, at } = fixture;
     let owned_sweep = SweepId::new(sweep.to_owned())?;
     crate::test_store::seed_under_root(store, vec![contextual_work(&owned_sweep, ordinal, None)?])
         .await?;
