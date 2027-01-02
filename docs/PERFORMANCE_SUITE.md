@@ -488,7 +488,7 @@ Use the existing lanes for the rest of the system:
 |---|---|
 | Full collector, emulator, graph projection and account readiness | `cmdb-bench sweep`, plus [fleet end-to-end verification](FLEET_E2E.md) |
 | Scheduler completion/claim behavior | `cargo test --release -p inventory-sweep benchmark_ready_completion_claims -- --ignored --nocapture` |
-| Real account endpoints, permissions, service-specific behavior and quotas | [disposable AWS verification](DISPOSABLE_AWS_E2E.md) and the live-account runbook |
+| Real account endpoints, permissions, service-specific behavior and quotas | [Live-account runbook](FLEET_E2E.md#run-against-a-configured-aws-account) |
 | Native graph server plans and traversal | Existing opt-in `inventory-graph` Falkor integration tests |
 | Allocation counts, CPU instructions, cache misses and flamegraphs | An external allocator/hardware profiler on a controlled worker; these are not reported as collected by this suite |
 

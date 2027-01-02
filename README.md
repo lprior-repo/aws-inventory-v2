@@ -457,13 +457,13 @@ cargo run -p cmdb-ui -- --database-env INVENTORY_POSTGRES_URL
 
 On Windows, set `INVENTORY_POSTGRES_URL` to a read-only inventory database URL and run `.\View.cmd` from PowerShell. The launcher builds and opens the viewer from this checkout. It does not start a database, sign in to AWS, or run a scan. An AWS Console browser session is not a database connection.
 
-Use **Back** at the upper left to retrace your steps across the workspace. On macOS, press **Command + [**. Back first steps out of an open relationship pair or returns to the preceding node in the explorer. It can then return you to the previous tab, service scope or filtered list. The viewer keeps up to 64 locations in memory and clears them when you switch data sources.
+Use **Back** at the upper left to retrace your steps across the workspace. Press **Command + [**, **Ctrl + [**, or **Alt + Left Arrow**. Back first steps out of an open relationship pair or returns to the preceding node in the explorer. It can then return you to the previous tab, service scope or filtered list. The viewer keeps up to 64 locations in memory and clears them when you switch data sources.
 
 A direct desktop launch opens **Overview**. **Resources** counts everything deployed in the snapshot before filters. **Metadata** includes versions, settings and defaults that describe what’s already in your account, not separate deployed resources. Choose **Show name breakdown** to compare resource IDs with and without a part starting with `awsi-bench-`. Both groups are deployed. This is a name match, not a statement about purpose or ownership.
 
-Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Resource map**. The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click a row to explore relationships. Right-click a resource on the table or a graph to inspect it in Inventory. Refresh in Inventory clears filters. Use **Shared tags** in **Resource map** and **Resource types** to see exact key/value memberships. Click a tag hub on the map to open its members. **Dependencies** returns to resource links.
+Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Resource map**. The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click a row to explore relationships. Right-click a resource on the table or a graph to open a menu, then choose **Open in Inventory** to inspect it there. In the default deployed-only Inventory, **Refresh all** clears filters and reloads the data. Other record modes and views keep their filters when they refresh. Use **Shared tags** in **Resource map** and **Resource types** to see exact key/value memberships. Click a tag hub on the map to open its members. **Dependencies** returns to resource links.
 
-**Collection status** explains which checks succeeded, which did not apply and which need attention. Checks are not resources. **Reload results** rereads saved data without contacting AWS. Use **Technical details** for individual operations, errors, run IDs and diagnostic counts.
+**Collection status** explains which checks succeeded, which did not apply and which need attention. Checks are not resources. **Reload results** rereads saved data without contacting AWS. Use **Technical details** for individual operations, errors, sweep IDs and diagnostic counts.
 
 For PostgreSQL snapshots, optional local evidence files use JSON arrays. `CMDB_UI_TAG_FILE` takes objects with account, region, kind, id and tags (Key and Value pairs). `CMDB_UI_EDGE_FILE` takes from and to arrays in account, region, kind, id order plus label and provenance. Confirmed IAM ListEntitiesForPolicy attachments from a customer managed policy include its Identity Center role in the deployed view. `CMDB_UI_CUSTOMER_KEYS` takes private records with account, region, kind, id and key_manager set to CUSTOMER for KMS keys verified with DescribeKey. Use trusted files from the same snapshot. Replace them when rescanning and reopen the viewer. These files are read locally and do not modify the database.
 
@@ -471,9 +471,9 @@ Set `CMDB_UI_RECORDS=checks` for the diagnostic workspace. It opens Inventory on
 
 The resource map draws up to 20,000 nodes. In **All**, choose **12k view** for a stable 12,000-node sample that prioritizes nodes with connections. **Show all** restores the full map up to the drawing limit. The sample only changes the map. Pair `CMDB_UI_START_VIEW=estate-12k` with `CMDB_UI_RECORDS=all` to launch directly into this view.
 
-Open **Tags** to see exact tag names, values and resource counts. Search either column or both, choose **No value** for empty values, or select a column heading to sort. **View resources** opens the matching Inventory rows and keeps the current resource filters. **Enter** opens the first match; **Esc** clears the tag search. **Show all resources** clears the inventory filters. Configuration and Saved views are available from Inventory.
+Open **Tags** to see exact tag names, values and resource counts. Search either column or both, choose **No value** for empty values, or select a column heading to sort. **View resources** opens the matching Inventory rows and keeps the current resource filters. Press **Enter** in either tag search field to open the first match. **Esc** clears the tag search. **Show all resources** clears the inventory filters but stays in Tags. Select a resource row before choosing **Configuration** in the inspector. Saved views are available from the Inventory filter sidebar.
 
-Keys: Ctrl+K (or the logo key with K) focuses resource search, and Ctrl+P opens the command palette. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row.
+Keys: Ctrl+K (or the logo key with K) opens Inventory and focuses its database-backed name or ID search. Ctrl+P (or the logo key with P) opens the command palette. Palette resource results cover loaded rows only. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row. Click **NAME**, **ID**, **KIND**, **REGION** or **ACCOUNT** to cycle that column through ascending, descending and unsorted. **Export CSV** copies up to 5,000 loaded rows or 2 MiB to the clipboard. Its toolbar button is hidden in the compact layout, but the command palette offers it from any view. The **CHANGED** chips filter by last-change time: **Any**, **24h**, **7d** or **30d**. The command palette also provides **Toggle reduce motion**, **Clear filters** and **Fit map**.
 
 ### Resource types
 
@@ -481,35 +481,35 @@ The deployed map opens around IAM roles when they have recorded links. The accou
 
 Choose a connection label to see the actual pairs. Search by name, ID, account or region, then click either endpoint to explore it. Right-click a resource for **Open in Inventory**, **Show relationships** or **View configuration**. On macOS, Control-click also opens this menu. **Back** restores your previous list, search and page. Use **Resources** to browse instances of the selected kind.
 
-Double-click a kind to focus its neighborhood. **All kinds** opens the full schema and **IAM roles** returns to role-centered navigation. **Find kind** cycles through matches with Enter. **Shared tags** shows exact tag memberships separately. Use a tag hub to inspect its members. A shared tag alone carries no evidence of direct access.
+Double-click a kind to focus its neighborhood. **All kinds** opens the full schema and **IAM roles** returns to role-centered navigation. **Find kind** cycles through matches with Enter. Its counter reads **1 of N** and then the current position, or **No kind matches** when there are none. **Shared tags** shows exact tag memberships separately. Use a tag hub to inspect its members. A shared tag alone carries no evidence of direct access.
 
-The viewer reports when the graph is incomplete. The diagnostic relationship scan has a limit of 200,000 edges. See [domain boundaries](docs/DOMAIN_BOUNDARIES.md) for the rules behind these views.
+The viewer reports when the graph is incomplete. The diagnostic relationship scan has a limit of 200,000 edges. **Find path** searches at most 6 hops, 256 resources and 96 branches. **Trace incoming** searches at most 3 hops, 120 dependents and 64 edges per resource. See [domain boundaries](docs/DOMAIN_BOUNDARIES.md) for the rules behind these views.
 
 ### Relationships explorer
 
 Relationships opens on one resource and maps its neighbours. Expand adds the selected resource's neighbours to the map in place. Collapse removes the resources that only that expansion brought in. Pin keeps a resource on the map through collapses, and Start over returns to the first resource. Double-click or Enter on a resource expands it.
 
-Neighbours that share a kind, a relation and a direction fold into one stack. A stack reads `+615 · Instance`, which means 615 Instance neighbours are folded into it. A second `+` after the number means the store holds more than the explorer has loaded. Double-click or Enter on a stack unfolds its next members.
+Neighbours that share a kind, a relation and a direction can fold into one stack when the grouping thresholds and available capacity allow it. A stack reads `+615 · Instance`. When the loader supplies a total, 615 is that total minus the unstacked members. It can therefore include neighbours that are not loaded. Without a total, the number counts loaded stack members. A second `+` marks a partial loader total; it does not prove that this stack has more members. Double-click or Enter on a stack unfolds its next members.
 
 Panel shows or hides the side panel. It has three parts:
 
-- Neighbours lists each group of neighbours around the selected resource. Add unfolds the next members of a group, and All shown appears once every member is on the map.
-- Legend lists the kinds and relationship types on the map with their counts. Clicking one hides it, and its row reads "hidden" until it is clicked again.
-- Find matches names and IDs on the map, shows the number of matches, and Enter moves to the next match.
+- Neighbours lists each group of neighbours around the selected resource. **Add** unfolds the next members of a stacked group. **Shown** marks a group with no stack to unfold. **Limit** marks a stack that cannot unfold another page. **Add one page of each** unfolds every eligible visible group. At most 12 groups have rows; the rest collapse into **+ N more groups**.
+- Legend lists the kinds and relationship types with counts that include folded and hidden items. Each row has a **Hide** or **Show** button. A hidden name appears faint. At most 16 kind rows and 16 relationship rows appear, with **+ N more** for the rest.
+- Find matches loaded names and IDs, stops at 50 matches, and uses Enter to move to the next match. The count can therefore stop at 50 even when more matches exist.
 
-Selecting an edge shows an edge card with the relationship and its two resources. The card also says where the relationship came from: "Stated by the AWS API model", "Inferred from an exact identifier match" or "From a reviewed reference rule". Any other source reads "Recorded by the collector".
+Keep **Panel** open to see the edge card after selecting an edge. It shows the relationship and its two resources. The card also says where the relationship came from: "Stated by the AWS API model", "Inferred from an exact identifier match" or "From a reviewed reference rule". Any other source reads "Recorded by the collector". The panel opens by default at window widths of at least 1,280 pixels.
 
-The explorer keeps at most 600 resources, and stacks count towards that limit. The status line gives the resources, relationships and expanded resources, for example "145 resources · 341 relationships · 1 expanded". If a neighbourhood load was cut short, the status line adds "some neighbours not loaded". When the explorer reaches 600, it adds "limit of 600 reached", and further expansions add nothing.
+The explorer shows at most 600 nodes, including stacks, and holds at most 10,000 loaded records, including folded members. At the 600-node limit, an expansion can still load records, mark its root expanded, and add folded members and edges without adding more shown nodes. The status line normally gives shown resources and relationships, plus expanded resources, for example "145 resources · 341 relationships · 1 expanded". When some records are hidden or not shown, it uses forms such as "100 of 145 resources" and gives the corresponding relationship counts. If a neighbourhood load was cut short, the status line adds "some neighbours not loaded". It adds "limit of 600 reached" at the shown-node limit or "limit of 10,000 loaded reached" at the held-record limit. The 10,000-record notice takes precedence.
 
 ### Resource map services and panes
 
-The Resource map tab shows up to 12 service chips at a time, ordered by resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". When there are more than 12 services, the chip row pages with ‹ / › and a page label such as "1–12 of 37". View relationships opens the Relationships explorer on the selected resource.
+The Resource map tab shows up to 12 service chips at a time, ordered by resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". When there are more than 12 services, the chip row pages with ‹ / › and a page label such as "1–12 of 37". **Relationships** opens the Relationships explorer on the selected resource.
 
-The facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 200 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins.
+Outside Resource map, the facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 200 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins. Resource map hides the left rail and its splitter; the inspector remains available.
 
 When a label, chip or table value is cut short, hovering over it shows the full text in a small tip. The tip hides when the view scrolls, or when you click or drag. Dots on the resource map show their own tip when hovered.
 
-The "Reduce motion" switch turns off the viewer's animations. Counts and rings then show their final values at once.
+The **Reduce motion** switch in the left rail turns off the viewer's animations. Counts and rings then show their final values at once. Resource map does not show this rail or switch. There, use **Toggle reduce motion** in the command palette.
 
 ## License
 
