@@ -9,26 +9,8 @@ repository.workspace = true
 keywords.workspace = true
 categories = ["development-tools"]
 
-[lints.rust]
-unsafe_op_in_unsafe_fn = "deny"
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(inventory_verus)", "cfg(flux)", "cfg(kani)"] }
-unused_must_use = "deny"
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-panic = "deny"
-panic_in_result_fn = "deny"
-todo = "deny"
-unimplemented = "deny"
-dbg_macro = "deny"
-indexing_slicing = "deny"
-string_slice = "deny"
-get_unwrap = "deny"
-arithmetic_side_effects = "deny"
-as_conversions = "deny"
-let_underscore_must_use = "deny"
-await_holding_lock = "deny"
+[lints]
+workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tokio.workspace = true
