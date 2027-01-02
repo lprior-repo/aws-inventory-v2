@@ -123,23 +123,6 @@ pub(super) async fn finalize(
     finalize_at(store, lease, outcome, detail, now_ms()?).await
 }
 
-pub(super) async fn finalize_at(
-    store: &impl InventoryStore,
-    lease: WorkLease,
-    outcome: StoredOutcome,
-    detail: Option<&str>,
-    observed_at_ms: i64,
-) -> Result<SweepSummary, SweepError> {
-    match store
-        .finish_scope(lease, outcome, observed_at_ms, detail)
-        .await
-    {
-        Ok(stats) => Ok(summary(outcome, 0, stats.resources_deleted)),
-        Err(StoreError::StaleLease) => Ok(SweepSummary::default()),
-        Err(error) => Err(SweepError::Store(error)),
-    }
-}
-
 pub(super) async fn carry_forward(
     store: &impl InventoryStore,
     lease: WorkLease,

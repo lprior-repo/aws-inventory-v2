@@ -119,19 +119,6 @@ impl ParentIdentity {
     }
 
     #[must_use]
-    pub fn as_parent_ref(&self) -> ParentRef {
-        ParentRef {
-            kind: self.kind.clone(),
-            id: self.id.clone(),
-        }
-    }
-
-    #[must_use]
-    pub fn matches(&self, family: ChildFamily, event: &ParentRef) -> bool {
-        self.match_event(family, event) == ParentMatch::Changed
-    }
-
-    #[must_use]
     pub fn match_event(&self, family: ChildFamily, event: &ParentRef) -> ParentMatch {
         let expected_kind = family.parent_kind();
         if self.kind != expected_kind || event.kind != expected_kind {

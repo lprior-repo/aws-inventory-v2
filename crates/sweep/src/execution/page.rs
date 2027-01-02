@@ -21,7 +21,7 @@ use inventory_core::{
 };
 use inventory_engine::inventory::{InventoryStore, PageCommit, StoreError, WorkLease, WorkSpec};
 use inventory_sdk_runtime::dispatch;
-use settlement::{finalize, finalize_at, finish_error, summary};
+use settlement::{finalize, finish_error, summary};
 
 use super::{RuntimeContext, discovery, now_ms};
 use crate::{CredentialSource, ScopeOutcomes, SweepError, SweepSummary, call};
@@ -500,11 +500,6 @@ pub(crate) enum PageStage {
         outcome: StoredOutcome,
         detail: Option<&'static str>,
     },
-    FinalizeAt {
-        outcome: StoredOutcome,
-        detail: Option<&'static str>,
-        observed_at_ms: i64,
-    },
     CarryForward {
         previous_sweep: inventory_engine::inventory::SweepId,
         observed_at_ms: i64,
@@ -527,7 +522,6 @@ impl PageStage {
                 .map(|token| lease.provisional_continuation(token.clone())),
             Self::Commit { .. }
             | Self::Finalize { .. }
-            | Self::FinalizeAt { .. }
             | Self::CarryForward { .. }
             | Self::Failure { .. } => None,
         }
@@ -701,14 +695,6 @@ pub(super) async fn commit_stage(
         PageStage::Finalize { outcome, detail } => settled(
             context.bootstrap.metrics,
             finalize(context.store, lease, outcome, detail).await,
-        ),
-        PageStage::FinalizeAt {
-            outcome,
-            detail,
-            observed_at_ms,
-        } => settled(
-            context.bootstrap.metrics,
-            finalize_at(context.store, lease, outcome, detail, observed_at_ms).await,
         ),
         PageStage::CarryForward {
             previous_sweep,

@@ -20,17 +20,6 @@ impl ChangeWindow {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ReadDecision {
-    Read,
-    Skip(SkipReason),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SkipReason {
-    ParentUnchanged,
-}
-
 #[derive(Clone, Debug)]
 pub enum HistoryOutcome {
     Complete(BTreeSet<ParentRef>),
@@ -46,23 +35,6 @@ pub fn evaluate_history(
     match changed_parents(window, events, known_event_names) {
         Ok(changed) => HistoryOutcome::Complete(changed),
         Err(error) => HistoryOutcome::ForceFullRead(error),
-    }
-}
-
-#[must_use]
-pub fn decide(outcome: &HistoryOutcome, parent: &ParentRef, parent_is_new: bool) -> ReadDecision {
-    if parent_is_new {
-        return ReadDecision::Read;
-    }
-    match outcome {
-        HistoryOutcome::ForceFullRead(_) => ReadDecision::Read,
-        HistoryOutcome::Complete(changed) => {
-            if changed.contains(parent) {
-                ReadDecision::Read
-            } else {
-                ReadDecision::Skip(SkipReason::ParentUnchanged)
-            }
-        }
     }
 }
 
@@ -100,10 +72,3 @@ pub fn changed_parents(
     Ok(changed)
 }
 
-#[must_use]
-pub fn force_full_read_reasons(outcome: &HistoryOutcome) -> Option<&HistoryError> {
-    match outcome {
-        HistoryOutcome::ForceFullRead(error) => Some(error),
-        HistoryOutcome::Complete(_) => None,
-    }
-}

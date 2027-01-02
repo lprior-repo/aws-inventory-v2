@@ -23,7 +23,6 @@ pub enum HistoryError {
     Throttled,
     Truncated,
     UnknownEvent(String),
-    OlderThanRetention,
     Unreadable,
     UnresolvableParent,
 }
@@ -35,9 +34,6 @@ impl std::fmt::Display for HistoryError {
             Self::Throttled => formatter.write_str("event history was throttled"),
             Self::Truncated => formatter.write_str("event history was truncated"),
             Self::UnknownEvent(name) => write!(formatter, "unknown event name: {name}"),
-            Self::OlderThanRetention => {
-                formatter.write_str("event history is older than retention")
-            }
             Self::Unreadable => formatter.write_str("event history could not be read"),
             Self::UnresolvableParent => {
                 formatter.write_str("event history contains an unresolvable parent identity")
