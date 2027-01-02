@@ -196,6 +196,31 @@ fn measured_idle_node_group_without_catalog_offer_is_not_assessed_for_savings()
 }
 
 #[test]
+fn unpriced_finding_amount_basis_before_usd_monthly() -> Result<(), TestCaseError> {
+    let key = node_group_key()?;
+    let mut intake = ContainersIntake::new();
+    assert_eq!(
+        record_containers_observation(
+            &mut intake,
+            idle_observation(&key, idle_evidence(0), 1),
+            SECTION
+        ),
+        Ok(ContainersIntakeOutcome::Published),
+    );
+    let builder = view(&intake)?;
+    let identity = ContainersFindingIdentity {
+        check: ContainerCheck::IdleEksNodeGroup,
+        resource: &key,
+        period: 1,
+    };
+    let mut amount = String::new();
+    assert!(current_savings_recommendation(&builder, &identity, SECTION, &mut amount, "EUR", BillingPeriod::Monthly).is_ok());
+    assert!(current_savings_recommendation(&builder, &identity, SECTION, &mut amount, "USD", BillingPeriod::Annual).is_ok());
+    assert!(current_savings_recommendation(&builder, &identity, SECTION, &mut amount, "USD", BillingPeriod::Monthly).is_ok());
+    Ok(())
+}
+
+#[test]
 fn measured_low_cpu_pod_without_catalog_offer_is_not_assessed_for_savings()
 -> Result<(), TestCaseError> {
     let key = pod_key()?;

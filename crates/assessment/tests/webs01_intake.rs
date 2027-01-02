@@ -1867,6 +1867,59 @@ fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
 }
 
 #[test]
+fn priced_amount_basis_before_usd_monthly_order() {
+    let key = key();
+    let mut log = FindingLog::new();
+    let mut publications = Vec::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        record_observation(
+            &mut log,
+            &mut publications,
+            observation(&key, CheckId::UnattachedVolume, 1, 1_000)
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    publish_observations(&log, &mut builder, &publications).must("publish initial observation");
+    let identity = Webs01FindingIdentity {
+        rule_id: UNATTACHED_RULE_ID,
+        rule_version: RULE_VERSION,
+        resource: &key,
+        period: 1,
+    };
+    assert_eq!(
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            UNATTACHED_SECTION,
+            "EUR",
+            BillingPeriod::Monthly
+        ),
+        Err(Webs01ProjectionError::UnsupportedCurrency)
+    );
+    assert_eq!(
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            UNATTACHED_SECTION,
+            "USD",
+            BillingPeriod::Annual
+        ),
+        Err(Webs01ProjectionError::UnsupportedBillingPeriod)
+    );
+    assert!(
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            UNATTACHED_SECTION,
+            "USD",
+            BillingPeriod::Monthly
+        )
+        .is_ok()
+    );
+}
+
+#[test]
 fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
     let key = key();
     let mut log = FindingLog::new();

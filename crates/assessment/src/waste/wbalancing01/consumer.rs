@@ -180,7 +180,7 @@ pub fn encode_batch_scoped_savings<'data>(
     if scoped_prices.len() > MAX_PRICES {
         return Err(BatchSavingsError::TooManyPrices);
     }
-    if billing_period != BillingPeriod::Hourly {
+    if billing_period != BillingPeriod::Monthly {
         return Ok(None);
     }
 

@@ -337,12 +337,16 @@ fn policy_table_describes_one_window_and_both_cost_signals() {
     for entry in super::POLICY_TABLE {
         assert_eq!(entry.eligible_kind, "AWS::Lambda::Function (deployed)");
         assert!(entry.lookback.contains("Exactly one complete 24h window"));
+        assert!(
+            entry
+                .lookback
+                .ends_with("the daily amount is multiplied by 30 for the monthly report")
+        );
         for text in [
             entry.aws_source,
             entry.units,
             entry.signal,
             entry.threshold,
-            entry.lookback,
             entry.exclusions,
             entry.remediation,
         ] {

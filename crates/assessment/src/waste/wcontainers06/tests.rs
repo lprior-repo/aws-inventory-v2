@@ -2178,4 +2178,32 @@ mod bridge_tests {
             Err(ProjectionError::UnparseablePrice)
         ));
     }
+
+    #[test]
+    fn amount_before_usd_monthly_order() {
+        let assessment = memory_assessment();
+        let finding = container_finding(RULE_MEMORY, 17);
+        let key = resource_key();
+        let source = finding.evidence_source();
+        let view = view_for(&finding, &key, source, SectionStatus::Complete);
+        let binding = view.findings().next().expect("section exposes its finding");
+        let subject = ClassifiedSubject::from_publication(&assessment, binding)
+            .expect("memory assessment publishes the finding identity");
+        assert!(matches!(
+            recommendation_input(binding, &subject, Some("0.20"), "EUR", BillingPeriod::Annual),
+            Err(ProjectionError::AmountMismatch)
+        ));
+        assert!(matches!(
+            recommendation_input(binding, &subject, Some("0.10"), "EUR", BillingPeriod::Annual),
+            Err(ProjectionError::CurrencyMismatch)
+        ));
+        assert!(matches!(
+            recommendation_input(binding, &subject, Some("0.10"), "USD", BillingPeriod::Annual),
+            Err(ProjectionError::BillingPeriodMismatch)
+        ));
+        assert!(matches!(
+            recommendation_input(binding, &subject, None, "EUR", BillingPeriod::Annual),
+            Ok(None)
+        ));
+    }
 }

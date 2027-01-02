@@ -1622,7 +1622,7 @@ mod tests {
         ] {
             assert!(matches!(
                 projection.savings_inputs(period),
-                Err(ReportProjectionError::InvalidBillingPeriod)
+                Ok(inputs) if inputs.is_empty()
             ));
         }
     }

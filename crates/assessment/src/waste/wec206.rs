@@ -855,6 +855,9 @@ pub fn recommendation_for_finding<'a>(
     *amount_buffer = priced_amount_decimal(classification);
     match amount_buffer.as_deref() {
         Some(amount) => {
+            if currency != "USD" || period != BillingPeriod::Monthly {
+                return Err(Wec206IntakeError::UnfittedEvidence);
+            }
             SavingsRecommendationInput::new(view_finding, Some(amount), currency, period)
                 .map(Some)
                 .map_err(|_| Wec206IntakeError::UnfittedEvidence)

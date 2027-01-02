@@ -2071,10 +2071,10 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         &fixture.index,
         fixture.evidence()?,
         &safe_report,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?
     .ok_or_else(|| std::io::Error::other("valid deployed evidence produced no savings row"))?;
-    assert!(production_csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
+    assert!(production_csv.ends_with("123456789012,1460,USD,monthly,known\r\n"));
     let mut missing_signal = observed;
     missing_signal.signal = None;
     assert_eq!(
@@ -2087,7 +2087,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             index: &fixture.index,
             price_evidence: fixture.evidence()?,
             safe_report: &safe_report,
-            billing_period: BillingPeriod::Hourly,
+            billing_period: BillingPeriod::Monthly,
         })?,
         None
     );
@@ -2100,7 +2100,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         index: &fixture.index,
         price_evidence: fixture.evidence()?,
         safe_report: &safe_report,
-        billing_period: BillingPeriod::Hourly,
+        billing_period: BillingPeriod::Monthly,
     })?
     .ok_or_else(|| std::io::Error::other("valid observation produced no savings row"))?;
     assert_eq!(recovered_csv, production_csv);
@@ -2125,7 +2125,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &fixture.index,
             fixture.evidence()?,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
@@ -2137,7 +2137,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &fixture.index,
             fixture.evidence()?,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         Some(production_csv.clone())
     );
@@ -2150,10 +2150,10 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         &view,
         &log,
         &safe_report,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?
     .ok_or_else(|| std::io::Error::other("valid batch produced no savings row"))?;
-    assert!(batch_csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
+    assert!(batch_csv.ends_with("123456789012,1460,USD,monthly,known\r\n"));
     let next_adverse_deployed = match id {
         CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
             target_health_interval: None,
@@ -2177,7 +2177,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
@@ -2198,10 +2198,10 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         &safe_report,
         &valid,
         &scoped,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?
     .ok_or_else(|| std::io::Error::other("valid assessment produced no savings row"))?;
-    assert!(csv.ends_with("123456789012,6,USD,hourly,known\r\n"));
+    assert!(csv.ends_with("123456789012,1460,USD,monthly,known\r\n"));
     for role in match id {
         CheckId::LoadBalancerNoTargets => [RoleEvidence::Failover, RoleEvidence::WarmTarget],
         CheckId::LoadBalancerEmptyListeners => [
@@ -2250,7 +2250,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
                 &view,
                 &log,
                 &safe_report,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             )?,
             None
         );
@@ -2282,7 +2282,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
                 &view,
                 &log,
                 &safe_report,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             )?,
             None
         );
@@ -2297,14 +2297,14 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         Some(csv.clone())
     );
     for period in [
+        BillingPeriod::Hourly,
         BillingPeriod::Daily,
         BillingPeriod::Weekly,
-        BillingPeriod::Monthly,
         BillingPeriod::Quarterly,
         BillingPeriod::Annual,
     ] {
@@ -2330,7 +2330,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &safe_report,
             &missing_classification,
             &scoped,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
@@ -2354,7 +2354,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
@@ -2366,7 +2366,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         &safe_report,
         &recovered,
         &scoped,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?
     .ok_or_else(|| std::io::Error::other("recovered assessment produced no savings row"))?;
     assert_eq!(next_recovered_csv, csv);
@@ -2388,7 +2388,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
             &safe_report,
             &active_classification,
             &scoped,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
@@ -2476,12 +2476,12 @@ proptest! {
                 &fixture.index,
                 fixture.evidence().map_err(|error| TestCaseError::fail(format!("pricing evidence failed: {error:?}")))?,
                 &safe_report,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             )
             .map_err(|error| TestCaseError::fail(format!("savings encoding failed: {error:?}")))?;
 
             let expected = if scenario == 5 {
-                Some("account,amount,currency,period,coverage\r\n123456789012,6,USD,hourly,known\r\n")
+                Some("account,amount,currency,period,coverage\r\n123456789012,1460,USD,monthly,known\r\n")
             } else {
                 None
             };
@@ -2584,11 +2584,11 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
         &view,
         &log,
         &safe_report,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?
     .ok_or_else(|| std::io::Error::other("valid batch produced no savings report"))?;
     assert_eq!(csv.lines().count(), 3);
-    assert_eq!(csv.matches(",6,USD,hourly,known").count(), 2);
+    assert_eq!(csv.matches(",1460,USD,monthly,known").count(), 2);
     for (id, expected_other) in [
         (
             CheckId::LoadBalancerNoTargets,
@@ -2660,11 +2660,11 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?
         .ok_or_else(|| std::io::Error::other("other policy's valid item was not reportable"))?;
         assert_eq!(adverse_report.lines().count(), 2);
-        assert_eq!(adverse_report.matches(",6,USD,hourly,known").count(), 1);
+        assert_eq!(adverse_report.matches(",1460,USD,monthly,known").count(), 1);
     }
     assert_eq!(
         encode_batch_scoped_savings(
@@ -2673,7 +2673,7 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         ),
         Err(BatchSavingsError::MissingScopedPrice)
     );
@@ -2684,7 +2684,7 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view()
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         ),
         Err(BatchSavingsError::AmbiguousScopedPrice)
     );
@@ -2731,7 +2731,7 @@ fn real_cross_resource_and_cross_period_prices_are_rejected_for_each_id()
                 &crossed_safe,
                 &valid,
                 &scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(SavingsReportError::Identity(IdentityError::FindingNotFound))
         ));
@@ -2782,7 +2782,7 @@ fn real_cross_resource_and_cross_period_prices_are_rejected_for_each_id()
                 &later_safe,
                 &valid,
                 &scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(SavingsReportError::Identity(IdentityError::PeriodMismatch))
         ));
@@ -2827,7 +2827,7 @@ fn same_period_replacement_and_view_log_divergence_reject_old_prices()
                 &replaced_safe,
                 &valid,
                 &scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(SavingsReportError::Identity(
                 IdentityError::EvidenceMismatch
@@ -2865,7 +2865,7 @@ fn same_period_replacement_and_view_log_divergence_reject_old_prices()
                 &reprovenanced_safe,
                 &valid,
                 &scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(SavingsReportError::Identity(
                 IdentityError::EvidenceMismatch
@@ -2883,7 +2883,7 @@ fn same_period_replacement_and_view_log_divergence_reject_old_prices()
                 &original_safe,
                 &valid,
                 &scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(SavingsReportError::Identity(IdentityError::LogMismatch))
         ));
@@ -2930,7 +2930,7 @@ fn duplicate_resource_orderings_are_ambiguous_at_price_and_report_gates()
                     &duplicate_safe,
                     &valid,
                     &scoped,
-                    BillingPeriod::Hourly,
+                    BillingPeriod::Monthly,
                 ),
                 Err(SavingsReportError::Identity(
                     IdentityError::AmbiguousFinding
@@ -2977,7 +2977,7 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
                 &safe_report,
                 &Classification::Match(forged),
                 &scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             )?,
             None,
         );
@@ -3089,7 +3089,7 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
                 &invalid_view,
                 &invalid_log,
                 &invalid_safe,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(BatchSavingsError::Report(
                 SavingsReportError::InvalidFindingEnvelope | SavingsReportError::AmountMismatch
@@ -3102,7 +3102,7 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
                 &invalid_safe,
                 &invalid_classification,
                 &invalid_scoped,
-                BillingPeriod::Hourly,
+                BillingPeriod::Monthly,
             ),
             Err(SavingsReportError::InvalidFindingEnvelope | SavingsReportError::AmountMismatch),
         ));
@@ -3140,7 +3140,7 @@ fn batch_consumer_rejects_oversized_and_forged_public_batches()
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         ),
         Err(BatchSavingsError::TooManyObservations),
     );
@@ -3161,7 +3161,7 @@ fn batch_consumer_rejects_oversized_and_forged_public_batches()
             &view,
             &log,
             &safe_report,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         ),
         Err(BatchSavingsError::InvalidBatchAssessment),
     );

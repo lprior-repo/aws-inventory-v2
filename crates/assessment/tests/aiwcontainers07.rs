@@ -276,6 +276,85 @@ fn ecr_finding() -> Result<Finding, Box<dyn Error>> {
 }
 
 #[test]
+fn unpriced_amount_basis_before_usd_monthly_order() -> Result<(), Box<dyn Error>> {
+    let provider = provider_key()?;
+    let provider_record = provider_record(Some(0), Some(0))?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &provider,
+        Eligibility::Eligible,
+        true,
+        b"aws.containers.scan",
+    )];
+    let source_links = [(&provider, b"aws.containers.scan" as &'static [u8])];
+    let findings = [&provider_finding()? as &Finding];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "containers-waste",
+        status: SectionStatus::Partial,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    let view = builder.finish();
+    let next_finding = view.sections()[0].findings()[0];
+    assert!(
+        project_inventory_savings(
+            InventorySavingsAssessment {
+                check: CheckId::EmptyEcsCapacityProvider,
+                resource: &provider,
+                record: &provider_record,
+                fields: fields()?,
+                finding: next_finding
+            },
+            "EUR",
+            BillingPeriod::Monthly
+        )
+        .is_ok()
+    );
+    assert!(
+        project_inventory_savings(
+            InventorySavingsAssessment {
+                check: CheckId::EmptyEcsCapacityProvider,
+                resource: &provider,
+                record: &provider_record,
+                fields: fields()?,
+                finding: next_finding
+            },
+            "USD",
+            BillingPeriod::Annual
+        )
+        .is_ok()
+    );
+    assert!(
+        project_inventory_savings(
+            InventorySavingsAssessment {
+                check: CheckId::EmptyEcsCapacityProvider,
+                resource: &provider,
+                record: &provider_record,
+                fields: fields()?,
+                finding: next_finding
+            },
+            "USD",
+            BillingPeriod::Monthly
+        )
+        .is_ok()
+    );
+    Ok(())
+}
+
+#[test]
 fn inventory_projection_accepts_only_isolated_contract_examples() -> Result<(), Box<dyn Error>> {
     let provider = provider_key()?;
     let provider_record = provider_record(Some(0), Some(0))?;
