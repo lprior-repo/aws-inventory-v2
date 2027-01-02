@@ -22,11 +22,7 @@ async fn oam_page(
 ) -> TestResult<PageCommit> {
     oam_page_in_scope(
         store,
-        catalog,
-        operation,
-        account,
-        at,
-        ("us-east-1", LINK, SINK),
+        &OamPageFixture { catalog, operation, account, at, home: "us-east-1", link: LINK, sink: SINK },
     )
     .await
 }

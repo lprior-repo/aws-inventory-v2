@@ -51,7 +51,7 @@ async fn persist(
 ) -> TestResult {
     persist_scoped(
         store,
-        &PersistScopedFixture { catalog, operation, body, account: "123456789012", region: "us-east-1", at },
+        PersistScopedFixture { catalog, operation, body, account: "123456789012", region: "us-east-1", at },
     )
     .await
 }
@@ -65,7 +65,7 @@ struct PersistScopedFixture<'a> {
     at: i64,
 }
 
-async fn persist_scoped(store: &PgStore, fixture: &PersistScopedFixture<'_>) -> TestResult {
+async fn persist_scoped(store: &PgStore, fixture: PersistScopedFixture<'_>) -> TestResult {
     let catalog = fixture.catalog;
     let operation = fixture.operation;
     let body = fixture.body;

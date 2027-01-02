@@ -466,7 +466,7 @@ async fn wait_signal(
         .await
         .map_err(|_| "signal wait timed out")?
         .map_err(|_| "signal sender dropped")?;
-    Ok(*changed.borrow())
+    Ok(*changed)
 }
 
 #[tokio::test]

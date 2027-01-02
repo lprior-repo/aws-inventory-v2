@@ -75,7 +75,7 @@ struct CommitFixture<'a> {
     time: i64,
 }
 
-async fn commit(store: &PgStore, fixture: &CommitFixture<'_>) -> TestResult {
+async fn commit(store: &PgStore, fixture: CommitFixture<'_>) -> TestResult {
     let registry = fixture.registry;
     let service = fixture.service;
     let operation = fixture.operation;
@@ -172,7 +172,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     assert_eq!(reference.target.value().as_str(), VPC);
     commit(
         &store,
-        &CommitFixture { registry: &registry, service: "elastic-load-balancing-v2", operation: "DescribeTargetGroups", observation: target_group, request: production_record(&compiled, &[("PageSize", Value::Int(400))])?, references, time: 1000 },
+        CommitFixture { registry: &registry, service: "elastic-load-balancing-v2", operation: "DescribeTargetGroups", observation: target_group, request: production_record(&compiled, &[("PageSize", Value::Int(400))])?, references, time: 1000 },
     )
     .await?;
     assert!(
@@ -186,7 +186,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     let target_key = vpc.key().clone();
     commit(
         &store,
-        &CommitFixture { registry: &registry, service: "ec2", operation: "DescribeVpcs", observation: vpc, request: typed_record([])?, references: Vec::new(), time: 1002 },
+        CommitFixture { registry: &registry, service: "ec2", operation: "DescribeVpcs", observation: vpc, request: typed_record([])?, references: Vec::new(), time: 1002 },
     )
     .await?;
     let projection = crate::test_store::projection_edges_for(&store, &source_key, None, 10).await?;
