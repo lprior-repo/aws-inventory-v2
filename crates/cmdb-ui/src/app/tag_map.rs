@@ -90,6 +90,11 @@ pub fn tag_scope_label(key: &str, shown: usize, untagged: usize, unknown: usize)
     parts.join(" ")
 }
 
+pub fn tag_group_from_hub(id: &str) -> Option<String> {
+    let pair = inventory_relationships::tags::TagPair::from_hub_id(id)?;
+    Some(format!("{}={}", pair.key, pair.value))
+}
+
 pub fn group_member_count(estate: &Estate) -> usize {
     estate.nodes.len()
 }
@@ -480,6 +485,14 @@ mod tests {
         assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
         assert_ne!(first_fp, cache.get_key_scoped(&estate, "team").1);
         assert!(!std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
+    }
+
+    #[test]
+    fn tag_group_from_hub_round_trips_hub_id_to_key_value() {
+        let hub = inventory_relationships::tags::TagPair { key: "app", value: "alpha" }.hub_id();
+        assert_eq!(tag_group_from_hub(&hub), Some("app=alpha".to_string()));
+        assert_eq!(tag_group_from_hub("a"), None);
+        assert_eq!(tag_group_from_hub("tag-hub:3:apx"), None);
     }
 
     #[test]

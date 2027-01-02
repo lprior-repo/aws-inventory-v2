@@ -1044,6 +1044,13 @@ impl App {
             }
             return;
         };
+        if self.tag_mode && let Some(group) = crate::app::tag_map::tag_group_from_hub(&present_key) {
+            self.remember_location(cx);
+            self.tag_key = group;
+            self.ui.text_input(cx, ids!(estate_tag_key)).set_text(cx, &self.tag_key);
+            self.sync_estate_map(cx);
+            return;
+        }
         if let Some(tag) = super::drill::hub_filter(&present_key) {
             self.open_tag(cx, tag);
             return;
