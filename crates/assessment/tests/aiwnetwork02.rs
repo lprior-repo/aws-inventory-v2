@@ -512,7 +512,7 @@ fn savings_are_rate_derived_and_credible_zero_price_is_not_unknown() {
     }
 }
 
-mod real_price_consumer {
+mod real_price_consumer_inline {
     use super::*;
     use inventory_assessment::evidence::fact::EvidenceReference;
     use inventory_assessment::prices::p01::Currency as PriceCurrency;
@@ -899,3 +899,6 @@ mod real_price_consumer {
         ));
     }
 }
+
+#[path = "aiwnetwork02/real_price_consumer.rs"]
+mod real_price_consumer;
