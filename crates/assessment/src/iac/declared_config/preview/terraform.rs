@@ -50,11 +50,7 @@ impl<'a> IndexBudget<'a> {
                 match typed.get("value") {
                     Some(Value::String(index)) => return self.charge(index.len()),
                     Some(number @ Value::Number(_)) => number,
-                    Some(Value::Null)
-                    | Some(Value::Bool(_))
-                    | Some(Value::Array(_))
-                    | Some(Value::Object(_))
-                    | None => return Ok(()),
+                    _ => return Ok(()),
                 }
             }
             Value::Null
@@ -255,11 +251,7 @@ fn parse_step<'a>(
                     Ok(PathStep::Attribute(attribute.as_str()))
                 }
                 (Some("index"), Some(present_value)) => parse_index(indices, present_value),
-                (Some("get_attr"), _)
-                | (Some("index"), _)
-                | (Some(_), _)
-                | (_, Some(_))
-                | (None, None) => Err(DeclaredConfigPreviewError::MalformedSource),
+                _ => Err(DeclaredConfigPreviewError::MalformedSource),
             }
         }
         Value::Null

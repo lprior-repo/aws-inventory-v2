@@ -179,7 +179,7 @@ impl<'a> Schema<'a> {
 
     fn compile_element(&mut self, element: &'a Value<'_>, depth: usize) -> Option<usize> {
         let ty = self.compile(element, depth)?;
-        let Ok(()) = self.elements.try_reserve(1) else { return None };
+        self.elements.try_reserve(1).ok()?;
         let index = self.elements.len();
         self.elements.push(ty);
         Some(index)
@@ -192,7 +192,7 @@ impl<'a> Schema<'a> {
         depth: usize,
     ) -> Option<ObjectType<'a>> {
         let mut attributes = Vec::new();
-        let Ok(()) = attributes.try_reserve_exact(types.len()) else { return None };
+        attributes.try_reserve_exact(types.len()).ok()?;
         for (name, descriptor) in types {
             attributes.push(Attribute {
                 name: name.as_ref(),
@@ -204,7 +204,7 @@ impl<'a> Schema<'a> {
             optional: Vec::new(),
         };
         let mut optional_attributes = Vec::new();
-        let Ok(()) = optional_attributes.try_reserve_exact(optional.len()) else { return None };
+        optional_attributes.try_reserve_exact(optional.len()).ok()?;
         for name in optional {
             let index = object.attribute_index(name.as_str()?)?;
             optional_attributes.push(index);
