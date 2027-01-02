@@ -257,6 +257,109 @@ impl Policy {
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndpointZoneEvidence {
+    pub distinct_azs: u32,
+    pub resource_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InventoryResource {
+    pub kind: &'static str,
+    pub resource_id: &'static str,
+    pub record: inventory_core::record::Record,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndpointZoneEvidenceError {
+    MissingSubnetIds,
+    MissingSubnetRecord,
+    MissingAvailabilityZone,
+    InvalidRecord,
+}
+
+fn record_text_field(
+    record: &inventory_core::record::Record,
+    field: inventory_core::record::FieldId,
+) -> Result<Option<String>, EndpointZoneEvidenceError> {
+    let Some(value) = record
+        .root()
+        .get_field(field)
+        .map_err(|_| EndpointZoneEvidenceError::InvalidRecord)?
+    else {
+        return Ok(None);
+    };
+    let inventory_core::record::ValueRef::Text(text) = value else {
+        return Err(EndpointZoneEvidenceError::InvalidRecord);
+    };
+    Ok(Some(text.to_owned()))
+}
+
+fn record_text_list(
+    record: &inventory_core::record::Record,
+    field: inventory_core::record::FieldId,
+) -> Result<Option<Vec<String>>, EndpointZoneEvidenceError> {
+    let Some(value) = record
+        .root()
+        .get_field(field)
+        .map_err(|_| EndpointZoneEvidenceError::InvalidRecord)?
+    else {
+        return Ok(None);
+    };
+    let inventory_core::record::ValueRef::List(list) = value else {
+        return Err(EndpointZoneEvidenceError::InvalidRecord);
+    };
+    let mut items = Vec::new();
+    for entry in list
+        .try_iter()
+        .map_err(|_| EndpointZoneEvidenceError::InvalidRecord)?
+    {
+        let entry = entry.map_err(|_| EndpointZoneEvidenceError::InvalidRecord)?;
+        let inventory_core::record::ValueRef::Text(text) = entry else {
+            return Err(EndpointZoneEvidenceError::InvalidRecord);
+        };
+        items.push(text.to_owned());
+    }
+    Ok(Some(items))
+}
+
+impl EndpointZoneEvidence {
+    pub fn from_inventory(
+        resource: &InventoryResource,
+        subject: Subject<'_>,
+        subnet_ids_field: inventory_core::record::FieldId,
+        subnet_resources: &[InventoryResource],
+        subnet_id_field: inventory_core::record::FieldId,
+        availability_zone_field: inventory_core::record::FieldId,
+    ) -> Result<Self, EndpointZoneEvidenceError> {
+        let Some(subnet_ids) = record_text_list(&resource.record, subnet_ids_field)?
+        else {
+            return Err(EndpointZoneEvidenceError::MissingSubnetIds);
+        };
+        if subnet_ids.is_empty() {
+            return Err(EndpointZoneEvidenceError::MissingSubnetIds);
+        }
+        let mut zones: std::collections::HashSet<String> = std::collections::HashSet::new();
+        for subnet_id in subnet_ids {
+            let subnet = subnet_resources
+                .iter()
+                .find(|candidate| {
+                    record_text_field(&candidate.record, subnet_id_field)
+                        .map(|value| value.as_deref() == Some(subnet_id.as_str()))
+                        .unwrap_or(false)
+                })
+                .ok_or(EndpointZoneEvidenceError::MissingSubnetRecord)?;
+            let zone = record_text_field(&subnet.record, availability_zone_field)?
+                .ok_or(EndpointZoneEvidenceError::MissingAvailabilityZone)?;
+            zones.insert(zone);
+        }
+        Ok(Self {
+            distinct_azs: zones.len().try_into().map_err(|_| EndpointZoneEvidenceError::InvalidRecord)?,
+            resource_id: subject.resource_id.to_owned(),
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub kind: Option<NetworkKind>,
@@ -439,6 +542,22 @@ fn price_decision(
     }
     if present_price.quantity <= 0
         || Some(present_price.quantity) != interval_quantity(evidence.interval)
+        || (id == CheckId::EndpointSustainedZeroTraffic
+            && (match observation.endpoint_zones {
+                Some(zones) if zones.distinct_azs > 0 => {
+                    let hours = i128::from(evidence.interval.end_hour)
+                        .checked_sub(i128::from(evidence.interval.start_hour));
+                    let expected = hours.and_then(|hours| {
+                        i128::from(zones.distinct_azs)
+                            .checked_mul(hours)
+                            .and_then(|zone_hours| zone_hours.checked_mul(MONEY_SCALE))
+                    });
+                    expected != Some(present_price.quantity)
+                }
+                _ => true,
+            }))
+        || (id == CheckId::NatSustainedZeroTraffic
+            && Some(present_price.quantity) != interval_quantity(evidence.interval))
     {
         return PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity);
     }
@@ -773,21 +892,21 @@ pub enum BatchError {
 }
 
 pub fn assess_batch<'a>(inputs: &[AssessmentInput<'a>]) -> Result<Vec<Assessment<'a>>, BatchError> {
-    let mut unique: Vec<AssessmentInput<'a>> = Vec::new();
+    let mut unique: std::collections::BTreeMap<(CheckId, Subject<'a>), AssessmentInput<'a>> =
+        std::collections::BTreeMap::new();
     for input in inputs {
-        if let Some(existing) = unique
-            .iter_mut()
-            .find(|existing| existing.id == input.id && existing.subject == input.subject)
-        {
-            if existing.observation != input.observation || existing.price != input.price {
-                return Err(BatchError::ConflictingEvidence);
+        match unique.get(&(input.id, input.subject)) {
+            Some(existing) => {
+                if existing.observation != input.observation || existing.price != input.price {
+                    return Err(BatchError::ConflictingEvidence);
+                }
             }
-        } else {
-            unique.push(*input);
+            None => {
+                unique.insert((input.id, input.subject), *input);
+            }
         }
     }
-    unique.sort_by_key(|input| (input.id, input.subject));
-    Ok(unique.into_iter().map(assess).collect())
+    Ok(unique.into_values().map(assess).collect())
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -840,6 +959,22 @@ pub fn price_from_fixed(
     if derived_amount(rate_minor_per_hour, quantity) != Some(priced_charge.amount().scaled_units())
     {
         return Err(UnpricedReason::InvalidAmount);
+    if quantity <= 0 {
+        return Err(UnpricedReason::InvalidAmount);
+    }
+    let rate_minor_per_hour = rate.amount().scaled_units();
+    if derived_amount(rate_minor_per_hour, quantity) != Some(priced_charge.amount().scaled_units()) {
+        return Err(UnpricedReason::InvalidAmount);
+    }
+    let mut hasher = blake3::Hasher::new();
+    for part in [
+        priced_charge.rate().offer_term_code(),
+        priced_charge.rate().dimension_code(),
+        priced_charge.rate().identity(),
+    ] {
+        let len = u64::try_from(part.len()).map_err(|_| UnpricedReason::InvalidAmount)?;
+        hasher.update(&len.to_le_bytes());
+        hasher.update(part.as_bytes());
     }
     Ok(PriceComponent {
         component: expected_component(id),

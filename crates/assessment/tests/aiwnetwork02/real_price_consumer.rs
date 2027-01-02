@@ -225,6 +225,42 @@ fn project(input: FixedAssessmentInput<'_, '_, '_>, key: &ResourceKey) -> Option
     .assert_ok("real report path preserves assessment evidence")
 }
 
+fn observation_for_subject(id: CheckId, _subject: Subject<'static>) -> Observation {
+    observation(id)
+}
+
+fn metrics_for_subject(id: CheckId, _subject: Subject<'static>, bytes: i128) -> MetricEvidence {
+    metrics(id, bytes)
+}
+
+fn with_coverage(mut sample: MetricSample, _interval_hours: i64, timestamps: &[i64]) -> MetricSample {
+    sample.interval = Some(Interval {
+        start_hour: 0,
+        end_hour: timestamps.last().copied().unwrap_or(0),
+    });
+    sample
+}
+
+fn endpoint_zone_evidence(
+    subject: Subject<'static>,
+    zones: &[(&'static str, &'static str)],
+) -> EndpointZoneEvidence {
+    let mut distinct: Vec<&'static str> = Vec::new();
+    for (_, az) in zones {
+        if !distinct.contains(az) {
+            distinct.push(az);
+        }
+    }
+    EndpointZoneEvidence {
+        distinct_azs: distinct.len() as u32,
+        resource_id: subject.resource_id.to_owned(),
+    }
+}
+
+fn fixture_resource(kind: &'static str, resource_id: &'static str, record: Record) -> InventoryResource {
+    InventoryResource { kind, resource_id, record }
+}
+
 fn published_envelope(
     finding: Option<Finding>,
 ) -> Option<(CoverageClass, ReasonCode, AmountBasis)> {
@@ -421,6 +457,7 @@ fn endpoint_missing_or_zero_availability_zones_are_unpriced_without_savings() {
             FieldId::new(1).expect("fixture field ID is valid"),
             &[],
             FieldId::new(2).expect("fixture field ID is valid"),
+            FieldId::new(3).expect("fixture field ID is valid"),
         ),
         Err(wnetwork02::EndpointZoneEvidenceError::MissingSubnetIds)
     ));

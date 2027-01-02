@@ -84,7 +84,15 @@ verus! {
                     if price.component != expected_component_spec(id) {
                         PriceDecision::Unpriced(UnpricedReason::ComponentMismatch)
                     } else if price.quantity <= 0
-                        || Some(price.quantity) != interval_quantity_spec(evidence.interval) {
+                        || if id == CheckId::EndpointSustainedZeroTraffic {
+                            match observation.endpoint_zones {
+                                Some(zones) => zones.distinct_azs == 0
+                                    || Some(price.quantity) != interval_quantity_spec(evidence.interval).and_then(|hours| Some(i128::from(zones.distinct_azs) * hours)),
+                                None => true,
+                            }
+                        } else {
+                            Some(price.quantity) != interval_quantity_spec(evidence.interval)
+                        } {
                         PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity)
                     } else if price.unit != Unit::Hours {
                         PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit)
