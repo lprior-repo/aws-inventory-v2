@@ -401,9 +401,7 @@ fn report_amounts(
     for result in assessments {
         let amount = match result.assessment.decision {
             Decision::Priced { .. } => match result.amount.as_ref() {
-                Some(amount)
-                    if amount.currency().code() == *b"USD" && amount.scaled_units() > 0 =>
-                    Some(usd_amount_text(amount)?),
+                Some(amount) if amount.scaled_units() > 0 => Some(usd_amount_text(amount)?),
                 _ => None,
             },
             Decision::BelowThreshold { .. }
