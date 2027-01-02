@@ -1,6 +1,6 @@
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
-use super::{BatchBudget, EventBudget, MAX_HEALTH_BATCH_EVIDENCE_BYTES};
+use super::{BatchBudget, EventBudget, EventMetadata, MAX_HEALTH_BATCH_EVIDENCE_BYTES};
 use crate::ops::health_change::{HealthEventCategory, HealthEventRecord, HealthEventStatus};
 
 fn resource_key() -> ResourceKey {
@@ -29,8 +29,14 @@ fn record(resource_count: usize) -> HealthEventRecord {
 #[test]
 fn event_target_admission_checks_the_maximum_count_without_overallocating() {
     let resource = resource_key();
-    let mut budget =
-        EventBudget::new("arn", "source", &Region::Global, None, None).expect("metadata admitted");
+    let mut budget = EventBudget::new(&EventMetadata {
+        event_arn: "arn",
+        source_id: "source",
+        region: &Region::Global,
+        start: None,
+        end: None,
+    })
+    .expect("metadata admitted");
     for _ in 0..4096 {
         budget
             .admit_target(&resource)
