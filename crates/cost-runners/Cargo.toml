@@ -1,0 +1,28 @@
+[package]
+name = "inventory-cost-runners"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Run the cost question library against the inventory and present results"
+repository.workspace = true
+keywords.workspace = true
+categories = ["development-tools"]
+
+[dependencies]
+inventory-assessment = { path = "../assessment" }
+inventory-core = { workspace = true, default-features = false }
+inventory-read.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tokio-util.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "cost-runners"
+path = "src/main.rs"
+
