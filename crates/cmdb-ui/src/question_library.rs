@@ -60,6 +60,16 @@ impl QuestionPanel {
         self.refresh(cx);
     }
 
+    pub(crate) fn fail_selected(&mut self, cx: &mut Cx, error: String) {
+        if let Some(entry) = self
+            .selected
+            .and_then(|selected| self.entries.get_mut(selected))
+        {
+            entry.fail(error);
+        }
+        self.refresh(cx);
+    }
+
     fn write_figures(&self, cx: &mut Cx) {
         let counts = counts(&self.entries);
         let figures = [

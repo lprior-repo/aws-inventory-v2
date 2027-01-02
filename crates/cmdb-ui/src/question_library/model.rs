@@ -48,6 +48,11 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    pub(crate) fn fail(&mut self, error: String) {
+        self.state = State::Failed;
+        self.answer = None;
+        self.missing = error;
+    }
     pub(crate) fn detail(&self) -> String {
         let mut text = String::new();
         text.push_str(&format!("{}\n{}\n", self.id, self.title));
@@ -70,7 +75,7 @@ impl Entry {
                 text.push_str(&answer.provenance);
             }
             None => {
-                text.push_str(&format!("Not assessed: {}\n", self.missing));
+                text.push_str(&format!("{}: {}\n", self.state.label(), self.missing));
             }
         }
         text
@@ -338,6 +343,19 @@ mod tests {
         assert_eq!(all, 100);
         assert!(identifiers > 0 && identifiers < all);
         assert!(matching(&entries, "identifiers", Some(State::Answered)).is_empty());
+    }
+
+    #[test]
+    fn a_question_that_could_not_run_shows_why_and_drops_the_old_answer() {
+        let mut entry = complete_entry();
+        entry.fail("the database is not connected yet".to_owned());
+        assert_eq!(entry.state, State::Failed);
+        assert_eq!(entry.answer, None);
+        assert!(
+            entry
+                .detail()
+                .contains("Failed: the database is not connected yet")
+        );
     }
 
     #[test]

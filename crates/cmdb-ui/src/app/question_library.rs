@@ -26,8 +26,7 @@ impl App {
     }
 
     pub(super) fn apply_question_error(&mut self, cx: &mut Cx, error: String) {
-        let _ = error;
-        self.with_question_panel(cx, QuestionPanel::load_catalog);
+        self.with_question_panel(cx, |panel, panel_cx| panel.fail_selected(panel_cx, error));
     }
 
     pub(super) fn handle_question_actions(&mut self, cx: &mut Cx, actions: &makepad_widgets::Actions) {
