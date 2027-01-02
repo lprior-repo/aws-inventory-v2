@@ -379,6 +379,7 @@ fn given_hand_row_duplicate_of_rust_rule_then_error_names_source_column() -> Tes
         relation: "IN_VPC",
         scope: "account_region",
         guard: None,
+        json_doc: None,
     };
     let base = given_map(&[hand])?;
     let error = base.with_hand_relations(

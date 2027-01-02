@@ -12,12 +12,14 @@ const EC2: &str = "ec2";
 const RESOLVER: &str = "route53resolver";
 const ASG: &str = "auto-scaling";
 
+#[cfg(test)]
 const LB_KIND: &str = "AWS::ElasticLoadBalancingV2::LoadBalancer";
 const LISTENER_KIND: &str = "AWS::ElasticLoadBalancingV2::Listener";
 const TARGET_GROUP_KIND: &str = "AWS::ElasticLoadBalancingV2::TargetGroup";
 const RULE_KIND: &str = "AWS::ElasticLoadBalancingV2::Rule";
 const ROUTE_TABLE_KIND: &str = "AWS::EC2::RouteTable";
 const NAT_KIND: &str = "AWS::EC2::NatGateway";
+#[cfg(test)]
 const TGW_KIND: &str = "AWS::EC2::TransitGateway";
 const TGW_ATTACHMENT_KIND: &str = "AWS::EC2::TransitGatewayAttachment";
 const VPC_ENDPOINT_KIND: &str = "AWS::EC2::VpcEndpoint";
@@ -515,18 +517,13 @@ pub fn lb_empty_listeners(context: &Context<'_>, resource: &ResourceKey, record:
     };
     if incomplete_scope(refs, &[(ELBV2, "DescribeListeners")]) { return Disposition::NotAssessed("complete DescribeListeners scope for this load balancer's account and region"); }
     if refs.lb_unreadable { return Disposition::NotAssessed("readable LoadBalancerArn in DescribeListeners scope"); }
-    match Some(refs) {
-        Some(refs) if !refs.lb_unreadable && refs.lb_listeners.contains(arn) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "load balancer with no listener in complete DescribeListeners scope; listener health and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "load balancer with no listener in complete DescribeListeners scope; listener health and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.lb_listeners.contains(arn) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "load balancer with no listener in complete DescribeListeners scope; listener health and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 
@@ -546,18 +543,13 @@ pub fn lb_no_targets(context: &Context<'_>, resource: &ResourceKey, record: &Rec
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::Finding { reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown", age_days: None, savings: None }; };
     if incomplete_scope(refs, &[(ELBV2, "DescribeTargetGroups"), (ELBV2, "DescribeListeners"), (ELBV2, "DescribeRules")]) { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners and DescribeRules scope for this load balancer's account and region"); }
     if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadable { return Disposition::NotAssessed("readable target group evidence in complete ELBv2 scope"); }
-    match Some(refs) {
-        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadable && (refs.tg_lb_arns.contains(arn) || refs.lb_redirect_listeners.contains(arn)) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.tg_lb_arns.contains(arn) || refs.lb_redirect_listeners.contains(arn) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 
@@ -583,18 +575,13 @@ pub fn nat_without_route_references(context: &Context<'_>, resource: &ResourceKe
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this NAT gateway's account and region"); };
     if incomplete_scope(refs, &[(EC2, "DescribeRouteTables")]) { return Disposition::NotAssessed("complete DescribeRouteTables scope for this NAT gateway's account and region"); }
     if refs.route_nat_unreadable || refs.route_unreadable { return Disposition::NotAssessed("readable NatGatewayId in DescribeRouteTables scope"); }
-    match Some(refs) {
-        Some(refs) if !refs.route_unreadable && refs.route_nat_ids.contains(id) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "NAT gateway with no route in complete DescribeRouteTables scope; 24-hour route coverage and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "NAT gateway with no route in complete DescribeRouteTables scope; 24-hour route coverage and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.route_nat_ids.contains(id) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "NAT gateway with no route in complete DescribeRouteTables scope; 24-hour route coverage and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 
@@ -617,18 +604,13 @@ pub fn unattached_target_group(context: &Context<'_>, resource: &ResourceKey, re
     let (own, bad) = list_text_set(record.root(), tg.lb_arns);
     if bad { return Disposition::NotAssessed("readable LoadBalancerArns in target group record"); }
     if !own.is_empty() { return Disposition::NoFinding; }
-    match Some(refs) {
-        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadable && !refs.asg_unreadable && (refs.tg_lb_arns.contains(arn) || refs.listener_tg_arns.contains(arn) || refs.rule_tg_arns.contains(arn) || refs.asg_tg_arns.contains(arn)) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "target group with no listener, rule or Auto Scaling group reference in complete scope; listener and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "target group with no listener, rule or Auto Scaling group reference in complete scope; listener and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.tg_lb_arns.contains(arn) || refs.listener_tg_arns.contains(arn) || refs.rule_tg_arns.contains(arn) || refs.asg_tg_arns.contains(arn) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "target group with no listener, rule or Auto Scaling group reference in complete scope; listener and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 
@@ -648,18 +630,13 @@ pub fn empty_transit_gateway(context: &Context<'_>, resource: &ResourceKey, reco
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTransitGatewayAttachments scope for this transit gateway's account and region"); };
     if incomplete_scope(refs, &[(EC2, "DescribeTransitGatewayAttachments")]) { return Disposition::NotAssessed("complete DescribeTransitGatewayAttachments scope for this transit gateway's account and region"); }
     if refs.tgw_unreadable { return Disposition::NotAssessed("readable TransitGatewayId and State in DescribeTransitGatewayAttachments scope"); }
-    match Some(refs) {
-        Some(refs) if !refs.tgw_unreadable && refs.tgw_attach_ids.contains(id) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "transit gateway with no available attachment in complete DescribeTransitGatewayAttachments scope; attachment and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "transit gateway with no available attachment in complete DescribeTransitGatewayAttachments scope; attachment and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.tgw_attach_ids.contains(id) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "transit gateway with no available attachment in complete DescribeTransitGatewayAttachments scope; attachment and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 
@@ -685,18 +662,13 @@ pub fn unreferenced_endpoint(context: &Context<'_>, resource: &ResourceKey, reco
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this endpoint's account and region"); };
     if incomplete_scope(refs, &[(EC2, "DescribeRouteTables")]) { return Disposition::NotAssessed("complete DescribeRouteTables scope for this endpoint's account and region"); }
     if refs.route_gateway_unreadable || refs.route_unreadable { return Disposition::NotAssessed("readable GatewayId in DescribeRouteTables scope"); }
-    match Some(refs) {
-        Some(refs) if !refs.route_unreadable && refs.route_gateway_ids.contains(id) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "Gateway endpoint with no route in complete DescribeRouteTables scope; consumer and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "Gateway endpoint with no route in complete DescribeRouteTables scope; consumer and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.route_gateway_ids.contains(id) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "Gateway endpoint with no route in complete DescribeRouteTables scope; consumer and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 
@@ -722,18 +694,13 @@ pub fn unreferenced_resolver_endpoint(context: &Context<'_>, resource: &Resource
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete ListResolverRules scope for this resolver endpoint's account and region"); };
     if incomplete_scope(refs, &[(RESOLVER, "ListResolverRules")]) { return Disposition::NotAssessed("complete ListResolverRules scope for this resolver endpoint's account and region"); }
     if refs.resolver_unreadable { return Disposition::NotAssessed("readable ResolverEndpointId in ListResolverRules scope"); }
-    match Some(refs) {
-        Some(refs) if !refs.resolver_unreadable && refs.resolver_rule_ep_ids.contains(id) => Disposition::NoFinding,
-        _ => Disposition::Finding {
-            reason: "OUTBOUND resolver endpoint with no rule in complete ListResolverRules scope; rule and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
-        None => Disposition::Finding {
-            reason: "OUTBOUND resolver endpoint with no rule in complete ListResolverRules scope; rule and billed hour unknown",
-            age_days: None,
-            savings: None,
-        },
+    if refs.resolver_rule_ep_ids.contains(id) {
+        return Disposition::NoFinding;
+    }
+    Disposition::Finding {
+        reason: "OUTBOUND resolver endpoint with no rule in complete ListResolverRules scope; rule and billed hour unknown",
+        age_days: None,
+        savings: None,
     }
 }
 

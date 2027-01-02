@@ -146,26 +146,6 @@ impl<'a> RelationMapping<'a> {
         }
     }
 
-    pub(in crate::kind_map) const fn selected_json_doc_account_region(
-        source_kind: &'a str,
-        source_path: &'a str,
-        target_kind: &'a str,
-        target_path: &'a str,
-        relation: &'a str,
-        json_doc: i64,
-    ) -> Self {
-        Self {
-            source_kind,
-            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
-            target_kind,
-            target: selected_field(target_path),
-            relation,
-            scope: "account_region",
-            guard: None,
-            json_doc: Some(json_doc),
-        }
-    }
-
     pub(in crate::kind_map) const fn selected_guarded_account_region(
         source_kind: &'a str,
         source_path: &'a str,

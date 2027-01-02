@@ -28,6 +28,7 @@ pub(in crate::execution::page) struct ChildWorkContext<'a, R, B, F>
 where
     R: RecordRead,
     B: AsRef<ResourceKey>,
+    F: FnMut(&dyn RecordRead, &DiscoveryContext, &mut [WorkSpec]) -> Result<(), SweepError>,
 {
     pub context: &'a Context<'a, 'a>,
     pub rows: &'a [R],

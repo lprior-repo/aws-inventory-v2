@@ -3,10 +3,7 @@ use super::{
     snapshots::{field, item_shape, member},
 };
 use inventory_core::{
-    catalog::{
-        Target,
-        runtime::{RuntimeCatalog},
-    },
+    catalog::runtime::RuntimeCatalog,
     inventory::ResourceKey,
     record::{FieldId, MapRef, Record, ValueRef},
 };
