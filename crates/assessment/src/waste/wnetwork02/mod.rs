@@ -151,6 +151,7 @@ pub enum PriceProvenance {
 pub enum PriceComponentId {
     NatGatewayHours,
     VpcEndpointHours,
+    GatewayLoadBalancerHours,
     Other,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -258,6 +259,22 @@ impl Policy {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndpointKind {
+    Interface,
+    Gateway,
+    GatewayLoadBalancer,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndpointZoneEvidence {
+    pub distinct_azs: u32,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observation {
     pub kind: Option<NetworkKind>,
     pub deployed: Option<bool>,
@@ -266,6 +283,8 @@ pub struct Observation {
     pub dependency_scope: Option<DependencyScope>,
     pub protection: Protection,
     pub retention: Retention,
+    pub endpoint_kind: Option<EndpointKind>,
+    pub endpoint_zones: Option<EndpointZoneEvidence>,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -333,6 +352,8 @@ pub enum UnpricedReason {
     WrongPriceCurrency,
     MissingProvenance,
     InvalidAmount,
+    MissingZoneEvidence,
+    MissingSubnetRow,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -414,6 +435,16 @@ fn expected_component(id: CheckId) -> PriceComponentId {
         CheckId::EndpointSustainedZeroTraffic => PriceComponentId::VpcEndpointHours,
     }
 }
+
+fn expected_component_for(observation: &Observation, id: CheckId) -> PriceComponentId {
+    if id == CheckId::EndpointSustainedZeroTraffic
+        && observation.endpoint_kind == Some(EndpointKind::GatewayLoadBalancer)
+    {
+        PriceComponentId::GatewayLoadBalancerHours
+    } else {
+        expected_component(id)
+    }
+}
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == price_decision_spec(id, *evidence, *observation, *price)))]
@@ -434,10 +465,19 @@ fn price_decision(
     let Some(present_price) = *price else {
         return PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence);
     };
-    if present_price.component != expected_component(id) {
+    if present_price.component != expected_component_for(observation, id) {
         return PriceDecision::Unpriced(UnpricedReason::ComponentMismatch);
     }
-    if present_price.quantity <= 0
+    if id == CheckId::EndpointSustainedZeroTraffic {
+        let Some(zones) = observation.endpoint_zones else {
+            return PriceDecision::Unpriced(UnpricedReason::MissingZoneEvidence);
+        };
+        let zone_quantity = interval_quantity(evidence.interval)
+            .and_then(|hours| i128::from(zones.distinct_azs).checked_mul(hours));
+        if present_price.quantity <= 0 || Some(present_price.quantity) != zone_quantity {
+            return PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity);
+        }
+    } else if present_price.quantity <= 0
         || Some(present_price.quantity) != interval_quantity(evidence.interval)
     {
         return PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity);
@@ -641,6 +681,11 @@ pub fn evaluate(
         return Evaluation::Unknown(UnknownReason::MissingKind);
     };
     if kind != policy.kind {
+        return Evaluation::NoMatch(NoMatchReason::IneligibleKind);
+    }
+    if id == CheckId::EndpointSustainedZeroTraffic
+        && observation.endpoint_kind == Some(EndpointKind::Gateway)
+    {
         return Evaluation::NoMatch(NoMatchReason::IneligibleKind);
     }
     let Some(deployed) = observation.deployed else {
@@ -919,8 +964,11 @@ pub fn assess_fixed<'a>(
         return Err(FixedAssessmentError::ServiceMismatch);
     }
     #[allow(clippy::arithmetic_side_effects)]
-    let hours =
-        DecimalScaled::from_scaled(i128::from(policy(input.id).lookback_hours) * MONEY_SCALE);
+    let hours = DecimalScaled::from_scaled(
+        i128::from(policy(input.id).lookback_hours)
+            * i128::from(input.observation.endpoint_zones.map_or(1, |zones| zones.distinct_azs))
+            * MONEY_SCALE,
+    );
     let resource = NetworkingResource {
         component,
         hours,
@@ -947,4 +995,91 @@ pub fn assess_fixed<'a>(
         observation: input.observation,
         price: Some(price),
     }))
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn interval() -> Interval {
+        Interval { start_hour: 0, end_hour: 168 }
+    }
+
+    fn sample() -> MetricSample {
+        MetricSample {
+            namespace: Some(MetricNamespace::PrivateLinkEndpoints),
+            name: Some(MetricName::BytesProcessed),
+            source: Some(AwsSource::CloudWatch),
+            unit: Some(Unit::Bytes),
+            statistic: Some(Statistic::Sum),
+            interval: Some(interval()),
+            observed_bytes: Some(0),
+        }
+    }
+
+    fn observation(kind: EndpointKind, zones: Option<EndpointZoneEvidence>) -> Observation {
+        Observation {
+            kind: Some(NetworkKind::VpcEndpoint),
+            deployed: Some(true),
+            interval: Some(interval()),
+            metrics: Some(MetricEvidence::Endpoint { bytes_processed: Some(sample()) }),
+            dependency_scope: Some(DependencyScope::Complete),
+            protection: Protection::None,
+            retention: Retention::None,
+            endpoint_kind: Some(kind),
+            endpoint_zones: zones,
+        }
+    }
+
+    fn price(zones: u32) -> PriceComponent {
+        PriceComponent {
+            component: PriceComponentId::VpcEndpointHours,
+            quantity: i128::from(zones) * 168 * MONEY_SCALE,
+            rate_minor_per_hour: MONEY_SCALE,
+            currency: Currency::Usd,
+            unit: Unit::Hours,
+            interval: interval(),
+            source: PriceSource::AwsPriceList,
+            provenance: Some(PriceProvenance::IndexedAwsRate),
+        }
+    }
+
+    #[test]
+    fn endpoint_one_zone_quantity_is_hours_times_zones() {
+        let result = evaluate(CheckId::EndpointSustainedZeroTraffic, observation(EndpointKind::Interface, Some(EndpointZoneEvidence { distinct_azs: 1 })), Some(price(1)));
+        assert!(matches!(result, Evaluation::Match(_)));
+    }
+
+    #[test]
+    fn endpoint_three_zone_quantity_is_hours_times_zones() {
+        let result = evaluate(CheckId::EndpointSustainedZeroTraffic, observation(EndpointKind::Interface, Some(EndpointZoneEvidence { distinct_azs: 3 })), Some(price(3)));
+        assert!(matches!(result, Evaluation::Match(_)));
+    }
+
+    #[test]
+    fn endpoint_without_zones_is_unpriced_not_defaulted() {
+        let result = evaluate(CheckId::EndpointSustainedZeroTraffic, observation(EndpointKind::Interface, None), Some(price(1)));
+        assert!(matches!(result, Evaluation::Match(Match { decision: PriceDecision::Unpriced(UnpricedReason::MissingZoneEvidence), .. })));
+    }
+
+    #[test]
+    fn gateway_endpoint_is_no_match() {
+        let result = evaluate(CheckId::EndpointSustainedZeroTraffic, observation(EndpointKind::Gateway, Some(EndpointZoneEvidence { distinct_azs: 1 })), Some(price(1)));
+        assert!(matches!(result, Evaluation::NoMatch(NoMatchReason::IneligibleKind)));
+    }
+
+    #[test]
+    fn gwlb_endpoint_uses_gateway_load_balancer_component() {
+        let mut p = price(1);
+        p.component = PriceComponentId::GatewayLoadBalancerHours;
+        let result = evaluate(CheckId::EndpointSustainedZeroTraffic, observation(EndpointKind::GatewayLoadBalancer, Some(EndpointZoneEvidence { distinct_azs: 1 })), Some(p));
+        assert!(matches!(result, Evaluation::Match(_)));
+    }
+
+    #[test]
+    fn endpoint_without_price_is_unpriced() {
+        let result = evaluate(CheckId::EndpointSustainedZeroTraffic, observation(EndpointKind::Interface, Some(EndpointZoneEvidence { distinct_azs: 1 })), None);
+        assert!(matches!(result, Evaluation::Match(Match { decision: PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence), .. })));
+    }
 }
