@@ -182,12 +182,7 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
     let decoy = format!("arn:aws:workspaces-web:{region}:{account}:userSettings/decoy");
     persist_scoped(
         &store,
-        &catalog,
-        "ListUserSettings",
-        json!({"userSettings":[{"userSettingsArn":decoy,"browserSettingsArn":BROWSER}]}),
-        account,
-        region,
-        3,
+        &PersistScopedFixture { catalog: &catalog, operation: "ListUserSettings", body: json!({"userSettings":[{"userSettingsArn":decoy,"browserSettingsArn":BROWSER}]}), account, region, at: 3 },
     )
     .await?;
     assert_eq!(status(&pool).await?, (1, Some("resolved".to_owned())));
@@ -200,34 +195,19 @@ async fn reject_decoy(account: &str, region: &str) -> TestResult {
     );
     persist_scoped(
         &store,
-        &catalog,
-        "ListUserSettings",
-        json!({"userSettings":[{"userSettingsArn":decoy}]}),
-        account,
-        region,
-        4,
+        &PersistScopedFixture { catalog: &catalog, operation: "ListUserSettings", body: json!({"userSettings":[{"userSettingsArn":decoy}]}), account, region, at: 4 },
     )
     .await?;
     assert_eq!(status(&pool).await?, (1, Some("resolved".to_owned())));
     assert_eq!(edge_image(&store).await?, expected);
     persist_scoped(
         &store,
-        &catalog,
-        "ListUserSettings",
-        json!({"userSettings":[]}),
-        account,
-        region,
-        5,
+        &PersistScopedFixture { catalog: &catalog, operation: "ListUserSettings", body: json!({"userSettings":[]}), account, region, at: 5 },
     )
     .await?;
     persist_scoped(
         &store,
-        &catalog,
-        "ListUserSettings",
-        json!({"userSettings":[]}),
-        account,
-        region,
-        6,
+        &PersistScopedFixture { catalog: &catalog, operation: "ListUserSettings", body: json!({"userSettings":[]}), account, region, at: 6 },
     )
     .await?;
     assert_eq!(status(&pool).await?, (1, Some("resolved".to_owned())));

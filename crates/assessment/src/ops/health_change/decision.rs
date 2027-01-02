@@ -118,21 +118,17 @@ verus! {
     }
 
     spec fn retained<A, S, R, T, E>(
-        arn: A,
-        source: A,
-        status: S,
-        region: R,
-        targets: T,
+        metadata: ChangeMetadata<A, S, R, T>,
         inputs: TimestampInputs<E>,
     ) -> Result<ParsedChange<A, S, R, T, i64>, TimestampRejection<E>> {
         match inputs {
             TimestampInputs::InvalidStart(error) => Err(TimestampRejection::InvalidStart(error)),
             TimestampInputs::InvalidEnd(error) => Err(TimestampRejection::InvalidEnd(error)),
             TimestampInputs::Open(start) => Ok(ParsedChange {
-                arn, source, status, region, targets, start, end: None,
+                arn: metadata.arn, source: metadata.source, status: metadata.status, region: metadata.region, targets: metadata.targets, start, end: None,
             }),
             TimestampInputs::Closed(start, end) => if start <= end {
-                Ok(ParsedChange { arn, source, status, region, targets, start, end: Some(end) })
+                Ok(ParsedChange { arn: metadata.arn, source: metadata.source, status: metadata.status, region: metadata.region, targets: metadata.targets, start, end: Some(end) })
             } else {
                 Err(TimestampRejection::ReversedInterval)
             },
@@ -140,15 +136,11 @@ verus! {
     }
 
     pub closed spec fn retained_timestamps<A, S, R, T, E>(
-        arn: A,
-        source: A,
-        status: S,
-        region: R,
-        targets: T,
+        metadata: ChangeMetadata<A, S, R, T>,
         parsed_start: Result<i64, E>,
         parsed_end: Option<Result<i64, E>>,
     ) -> Result<ParsedChange<A, S, R, T, i64>, TimestampRejection<E>> {
-        retained(arn, source, status, region, targets, classified(parsed_start, parsed_end))
+        retained(metadata, classified(parsed_start, parsed_end))
     }
 }
 
@@ -160,7 +152,7 @@ verus! {
             (Ok(_), Some(bytes)) => Some(wire::decoded(bytes@)),
             _ => None,
         };
-        result == retained_timestamps(metadata.arn, metadata.source, metadata.status, metadata.region, metadata.targets, start, end)
+        result == retained_timestamps(metadata, start, end)
     },
     match result {
         Ok(change) => change.arn == metadata.arn && change.source == metadata.source && change.status == metadata.status
@@ -189,7 +181,7 @@ pub fn retain_wire_results<A, S, R, T>(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == retained_timestamps(metadata.arn, metadata.source, metadata.status, metadata.region, metadata.targets, parsed_start, parsed_end),
+    result == retained_timestamps(metadata, parsed_start, parsed_end),
 ))]
 pub fn retain_timestamp_results<A, S, R, T, E>(
     metadata: ChangeMetadata<A, S, R, T>,
@@ -220,7 +212,7 @@ pub fn retain_timestamp_results<A, S, R, T, E>(
 ))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == retained(metadata.arn, metadata.source, metadata.status, metadata.region, metadata.targets, inputs),
+    result == retained(metadata, inputs),
 ))]
 fn retain_classified<A, S, R, T, E>(
     metadata: ChangeMetadata<A, S, R, T>,

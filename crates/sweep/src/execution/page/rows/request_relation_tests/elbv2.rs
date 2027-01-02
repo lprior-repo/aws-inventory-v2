@@ -65,16 +65,24 @@ fn production_observation(
     )?)
 }
 
-async fn commit(
-    store: &PgStore,
-    registry: &SchemaRegistry,
-    service: &str,
-    operation: &str,
+struct CommitFixture<'a> {
+    registry: &'a SchemaRegistry,
+    service: &'a str,
+    operation: &'a str,
     observation: Observation,
     request: Record,
     references: Vec<UnresolvedReference>,
     time: i64,
-) -> TestResult {
+}
+
+async fn commit(store: &PgStore, fixture: &CommitFixture<'_>) -> TestResult {
+    let registry = fixture.registry;
+    let service = fixture.service;
+    let operation = fixture.operation;
+    let observation = fixture.observation;
+    let request = fixture.request;
+    let references = fixture.references;
+    let time = fixture.time;
     let key = observation.key();
     let sweep = SweepId::new(format!("delayed-vpc-{time}"))?;
     let scope = ScopeKey::new(
@@ -164,13 +172,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     assert_eq!(reference.target.value().as_str(), VPC);
     commit(
         &store,
-        &registry,
-        "elastic-load-balancing-v2",
-        "DescribeTargetGroups",
-        target_group,
-        production_record(&compiled, &[("PageSize", Value::Int(400))])?,
-        references,
-        1000,
+        &CommitFixture { registry: &registry, service: "elastic-load-balancing-v2", operation: "DescribeTargetGroups", observation: target_group, request: production_record(&compiled, &[("PageSize", Value::Int(400))])?, references, time: 1000 },
     )
     .await?;
     assert!(
@@ -184,13 +186,7 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
     let target_key = vpc.key().clone();
     commit(
         &store,
-        &registry,
-        "ec2",
-        "DescribeVpcs",
-        vpc,
-        typed_record([])?,
-        Vec::new(),
-        1002,
+        &CommitFixture { registry: &registry, service: "ec2", operation: "DescribeVpcs", observation: vpc, request: typed_record([])?, references: Vec::new(), time: 1002 },
     )
     .await?;
     let projection = crate::test_store::projection_edges_for(&store, &source_key, None, 10).await?;

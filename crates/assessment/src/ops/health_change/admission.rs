@@ -35,7 +35,7 @@ impl EventBudget {
         start: Option<&str>,
         end: Option<&str>,
     ) -> Result<Self, HealthEvidenceError> {
-        let bytes = metadata_byte_len(event_arn, source_id, region, start, end)
+        let bytes = metadata_byte_len(&EventMetadata { event_arn, source_id, region, start, end })
             .filter(|bytes| *bytes <= MAX_HEALTH_EVENT_EVIDENCE_BYTES)
             .ok_or(HealthEvidenceError::TooManyEventEvidenceBytes)?;
         Ok(Self { targets: 0, bytes })
@@ -48,7 +48,7 @@ impl EventBudget {
         start: i64,
         end: Option<i64>,
     ) -> Result<Self, HealthEvidenceError> {
-        let metadata = metadata_byte_len(event_arn, source_id, region, None, None)
+        let metadata = metadata_byte_len(&EventMetadata { event_arn, source_id, region, start: None, end: None })
             .and_then(|bytes| bytes.checked_add(epoch_millis_len(start)))
             .and_then(|bytes| match end {
                 Some(present_end) => bytes.checked_add(epoch_millis_len(present_end)),
@@ -189,19 +189,21 @@ fn epoch_millis_len(value: i64) -> usize {
         .saturating_add(usize::from(value.is_negative()))
 }
 
-fn metadata_byte_len(
-    event_arn: &str,
-    source_id: &str,
-    region: &Region,
-    start: Option<&str>,
-    end: Option<&str>,
-) -> Option<usize> {
+struct EventMetadata<'a> {
+    event_arn: &'a str,
+    source_id: &'a str,
+    region: &'a Region,
+    start: Option<&'a str>,
+    end: Option<&'a str>,
+}
+
+fn metadata_byte_len(metadata: &EventMetadata<'_>) -> Option<usize> {
     [
-        Some(event_arn),
-        Some(source_id),
-        Some(region.as_str()),
-        start,
-        end,
+        Some(metadata.event_arn),
+        Some(metadata.source_id),
+        Some(metadata.region.as_str()),
+        metadata.start,
+        metadata.end,
     ]
     .into_iter()
     .flatten()

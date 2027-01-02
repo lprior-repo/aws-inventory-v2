@@ -1,14 +1,20 @@
 use super::*;
 use inventory_core::record::{Exclusions, Key, MapKeyExclusion};
 
-async fn commit_masked(
-    store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    operation: &str,
+struct CommitMaskedFixture<'a> {
+    catalog: &'a RuntimeCatalog<'a>,
+    operation: &'a str,
     record: Record,
-    exclusions: &Exclusions,
+    exclusions: &'a Exclusions,
     at: i64,
-) -> TestResult<Vec<u8>> {
+}
+
+async fn commit_masked(store: &PgStore, fixture: &CommitMaskedFixture<'_>) -> TestResult<Vec<u8>> {
+    let catalog = fixture.catalog;
+    let operation = fixture.operation;
+    let record = fixture.record;
+    let exclusions = fixture.exclusions;
+    let at = fixture.at;
     let plan = catalog
         .lookup("workspaces-web", operation)
         .ok_or("mask plan absent")?;
