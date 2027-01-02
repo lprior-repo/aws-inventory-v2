@@ -1,6 +1,6 @@
 #[derive(Debug, thiserror::Error)]
 pub enum BoundsError {
-    #[error("SQL bounds must be positive and no larger than the server defaults")]
+    #[error("SQL bounds must be positive and no greater than the defaults")]
     InvalidBounds,
     #[error("SQL result exceeds {bound} bound")]
     ResultTooLarge { bound: &'static str },

@@ -263,7 +263,9 @@ fn values<'a>(value: &ValueRef<'a>) -> Result<Vec<ValueRef<'a>>, StoreError> {
 }
 fn key(values: &[ValueRef<'_>]) -> Result<ResourceKey, StoreError> {
     match values.first() {
-        Some(ValueRef::Bytes(bytes)) => super::super::work::decode_resource(bytes).map_err(StoreError::from),
+        Some(ValueRef::Bytes(bytes)) => {
+            super::super::work::decode_resource(bytes).map_err(StoreError::from)
+        }
         Some(ValueRef::Null)
         | Some(ValueRef::Bool(_))
         | Some(ValueRef::Int(_))

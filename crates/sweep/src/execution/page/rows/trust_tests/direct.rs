@@ -1,4 +1,6 @@
 use super::*;
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_direct_trust_edge_and_current_target_when_source_is_allow_or_deny_then_only_actual_allow_commits()
@@ -54,9 +56,11 @@ async fn given_reviewed_direct_trust_edge_and_current_target_when_source_is_allo
         } else {
             assert!(matches!(
                 result,
-                Err(StoreError::Invalid(
-                    "relationship evidence is not permitted by the checked catalog"
-                ))
+                Err(StoreError::PageAdmission(PageAdmissionError::Permissions(
+                    PermissionError::Invalid(
+                        "relationship evidence is not permitted by the checked catalog"
+                    )
+                )))
             ));
             assert!(
                 crate::test_store::projection_resources(&store, None, 100)

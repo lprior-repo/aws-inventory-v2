@@ -1,5 +1,7 @@
 use super::{StoreError, SweepId, Tag, TagCoverage, TagObservation, TestResult, state, support};
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_engine::inventory::ChangeStats;
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::ProjectionStore;
 
 fn numbered_snapshot(index: usize, pairs: usize) -> TestResult<TagObservation> {
@@ -68,7 +70,9 @@ async fn tags_page_snapshot_count_accepts_50000_and_rejects_50001_valid_empty_ta
         .collect::<TestResult<Vec<_>>>()?;
     assert!(matches!(
         store.commit_page(page_copy).await,
-        Err(StoreError::Invalid("page exceeds storage bounds"))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Bounds
+        )))
     ));
     assert_eq!(state::resource_image(&pool).await?, before_image);
     assert_eq!(store.drain_projection(1000).await?, before_outbox);
@@ -144,7 +148,9 @@ async fn tags_page_pair_count_accepts_50000_and_rejects_50001_without_snapshot_c
         .collect::<TestResult<Vec<_>>>()?;
     assert!(matches!(
         store.commit_page(excessive).await,
-        Err(StoreError::Invalid("page exceeds storage bounds"))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Bounds
+        )))
     ));
     assert_eq!(state::database_state(&pool).await?, before);
     let mut corrected = support::page(lease, vec![], true, None, 300);
@@ -183,7 +189,9 @@ async fn resource_observation_count_still_rejects_100001_independently_of_tags()
         store
             .commit_page(support::page(lease.clone(), observations, true, None, 100))
             .await,
-        Err(StoreError::Invalid("page exceeds storage bounds"))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Bounds
+        )))
     ));
     assert_eq!(state::database_state(&pool).await?, before);
     assert_eq!(

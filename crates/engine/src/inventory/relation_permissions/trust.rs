@@ -189,11 +189,16 @@ fn statement_matches(
             continue;
         }
         let ValueRef::List(list_values) = resolved_values else {
-            return Err(PermissionError::Invalid("invalid reviewed trust principal list"));
+            return Err(PermissionError::Invalid(
+                "invalid reviewed trust principal list",
+            ));
         };
-        *principals = principals
-            .checked_add(list_values.count()?)
-            .ok_or(PermissionError::Invalid("reviewed trust principal overflow"))?;
+        *principals =
+            principals
+                .checked_add(list_values.count()?)
+                .ok_or(PermissionError::Invalid(
+                    "reviewed trust principal overflow",
+                ))?;
         if *principals > 256 {
             return Err(PermissionError::Invalid(
                 "reviewed trust principal bound exceeded",

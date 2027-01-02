@@ -90,10 +90,14 @@ pub(super) async fn persist(
         .fetch_optional(&mut **tx)
         .await?;
     let Some(last_changed) = resource_alive else {
-        return Err(StoreError::Invalid("carried resource deleted since previous observation"));
+        return Err(StoreError::Invalid(
+            "carried resource deleted since previous observation",
+        ));
     };
     if last_changed > previous.3 {
-        return Err(StoreError::Invalid("carried resource changed since previous observation"));
+        return Err(StoreError::Invalid(
+            "carried resource changed since previous observation",
+        ));
     }
     sqlx::query(
         "UPDATE inventory.resource_scopes SET observed_sweep=$1,work_scope_key=$2,planned_root_scope_key=$3,authority_fingerprint=$4,missing_complete=0,completed_sweep='' WHERE scope_key=$5 AND work_scope_key=$6 AND observed_sweep=$7 AND missing_complete=0 AND completed_sweep=''",
@@ -136,7 +140,7 @@ mod tests {
     use super::*;
     use crate::inventory::{
         CompleteCatalog, DatabaseUrl, PgStore, PgWriteConfig, SchemaRegistry, SweepId,
-        SweepPlan, SweepSelection, SweepSelectionMode, SweepPartition, WorkSpec,
+        SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkSpec,
     };
     use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
     use inventory_harness::postgres::{TestDatabase, admin_url};
@@ -188,14 +192,20 @@ mod tests {
             Vec::new(),
             &[],
         )?;
-        Ok(SweepPlan::new(selection, *store.registry().digest(), [scope])?)
+        Ok(SweepPlan::new(
+            selection,
+            *store.registry().digest(),
+            [scope],
+        )?)
     }
 
     async fn seed_previous(store: &PgStore, sweep: &SweepId, observed_at: i64) -> TestResult {
         let scope = child_scope();
         let encoded = encode_scope(&scope)?;
         let source = ownership_scope_bytes(&scope, &vec![1u8; 32])?;
-        store.create_sweep_manifest_with_plan(sweep, &account(), &plan_for(store, sweep, &scope)?).await?;
+        store
+            .create_sweep_manifest_with_plan(sweep, &account(), &plan_for(store, sweep, &scope)?)
+            .await?;
         sqlx::query("INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at,ended_at,completed) VALUES($1,$2,'aws',$3,$4,1) ON CONFLICT(sweep_id) DO UPDATE SET completed=1")
             .bind(sweep.as_str()).bind(account().as_str()).bind(observed_at).bind(observed_at + 10)
             .execute(&store.pool).await?;
@@ -217,11 +227,16 @@ mod tests {
         Ok(())
     }
 
-    async fn claim_current(store: &PgStore, sweep: &SweepId) -> TestResult<crate::inventory::WorkLease> {
+    async fn claim_current(
+        store: &PgStore,
+        sweep: &SweepId,
+    ) -> TestResult<crate::inventory::WorkLease> {
         let scope = child_scope();
         let work = WorkSpec::new(sweep.clone(), scope, None, vec![1u8; 32])?;
         store.seed_works(&[work]).await?;
-        let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as i64;
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis() as i64;
         let lease = store.claim(sweep, now_ms, 60_000).await?.expect("lease");
         Ok(lease)
     }
@@ -233,14 +248,24 @@ mod tests {
         let previous = SweepId::new("carry-prev".to_owned())?;
         let current = SweepId::new("carry-cur".to_owned())?;
         seed_previous(&store, &previous, 42_000).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
-        let lease = claim_current(&store, &current).await?;
-        store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
-        let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2")
-            .bind(current.as_str())
-            .bind(encode_scope(&child_scope())?)
-            .fetch_one(&store.pool)
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
             .await?;
+        let lease = claim_current(&store, &current).await?;
+        store
+            .carry_forward_scope(lease, &previous, 99_000, Some("carry"))
+            .await?;
+        let row: i64 = sqlx::query_scalar(
+            "SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2",
+        )
+        .bind(current.as_str())
+        .bind(encode_scope(&child_scope())?)
+        .fetch_one(&store.pool)
+        .await?;
         assert_eq!(row, 42_000);
         Ok(())
     }
@@ -253,11 +278,25 @@ mod tests {
         let current = SweepId::new("carry-partial-cur".to_owned())?;
         seed_previous(&store, &previous, 42_000).await?;
         sqlx::query("UPDATE inventory.sweeps SET completed=FALSE WHERE sweep_id=$1")
-            .bind(previous.as_str()).execute(&store.pool).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+            .bind(previous.as_str())
+            .execute(&store.pool)
+            .await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
+            .await?;
         let lease = claim_current(&store, &current).await?;
-        let error = store.carry_forward_scope(lease, &previous, 99_000, None).await.expect_err("partial previous sweep must be refused");
-        assert!(matches!(error, StoreError::Invalid("previous scope is not a compatible complete authority")));
+        let error = store
+            .carry_forward_scope(lease, &previous, 99_000, None)
+            .await
+            .expect_err("partial previous sweep must be refused");
+        assert!(matches!(
+            error,
+            StoreError::Invalid("previous scope is not a compatible complete authority")
+        ));
         Ok(())
     }
 
@@ -268,13 +307,28 @@ mod tests {
         let previous = SweepId::new("carry-bind".to_owned())?;
         let current = SweepId::new("carry-bind-cur".to_owned())?;
         seed_previous(&store, &previous, 42_000).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
+            .await?;
         let scope = child_scope();
         let work = WorkSpec::new(current.clone(), scope, None, vec![2u8; 32])?;
         store.seed_works(&[work]).await?;
-        let lease = store.claim(&current, 100_000, 60_000).await?.expect("lease");
-        let error = store.carry_forward_scope(lease, &previous, 99_000, None).await.expect_err("partial previous sweep must be refused");
-        assert!(matches!(error, StoreError::Invalid("previous scope is not a compatible complete authority")));
+        let lease = store
+            .claim(&current, 100_000, 60_000)
+            .await?
+            .expect("lease");
+        let error = store
+            .carry_forward_scope(lease, &previous, 99_000, None)
+            .await
+            .expect_err("partial previous sweep must be refused");
+        assert!(matches!(
+            error,
+            StoreError::Invalid("previous scope is not a compatible complete authority")
+        ));
         Ok(())
     }
 
@@ -286,18 +340,38 @@ mod tests {
         let second = SweepId::new("carry-second".to_owned())?;
         let third = SweepId::new("carry-third".to_owned())?;
         seed_previous(&store, &first, 42_000).await?;
-        store.create_sweep_manifest_with_plan(&second, &account(), &plan_for(&store, &second, &child_scope())?).await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &second,
+                &account(),
+                &plan_for(&store, &second, &child_scope())?,
+            )
+            .await?;
         let lease = claim_current(&store, &second).await?;
-        store.carry_forward_scope(lease, &first, 99_000, Some("carry")).await?;
-        store.create_sweep_manifest_with_plan(&third, &account(), &plan_for(&store, &third, &child_scope())?).await?;
+        store
+            .carry_forward_scope(lease, &first, 99_000, Some("carry"))
+            .await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &third,
+                &account(),
+                &plan_for(&store, &third, &child_scope())?,
+            )
+            .await?;
         let lease = claim_current(&store, &third).await?;
-        store.carry_forward_scope(lease, &second, 150_000, Some("carry")).await?;
-        let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2")
-            .bind(third.as_str()).bind(encode_scope(&child_scope())?).fetch_one(&store.pool).await?;
+        store
+            .carry_forward_scope(lease, &second, 150_000, Some("carry"))
+            .await?;
+        let row: i64 = sqlx::query_scalar(
+            "SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2",
+        )
+        .bind(third.as_str())
+        .bind(encode_scope(&child_scope())?)
+        .fetch_one(&store.pool)
+        .await?;
         assert_eq!(row, 42_000);
         Ok(())
     }
-
 
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -306,12 +380,24 @@ mod tests {
         let previous = SweepId::new("carry-exp-prev".to_owned())?;
         let current = SweepId::new("carry-exp-cur".to_owned())?;
         seed_previous(&store, &previous, 42_000).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
+            .await?;
         let scope = child_scope();
         let work = WorkSpec::new(current.clone(), scope, None, vec![1u8; 32])?;
         store.seed_works(&[work]).await?;
-        let lease = store.claim(&current, 100_000, 60_000).await?.expect("lease");
-        let error = store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await.expect_err("expired lease must be refused");
+        let lease = store
+            .claim(&current, 100_000, 60_000)
+            .await?
+            .expect("lease");
+        let error = store
+            .carry_forward_scope(lease, &previous, 99_000, Some("carry"))
+            .await
+            .expect_err("expired lease must be refused");
         assert!(matches!(error, StoreError::CarryStaleLease));
         Ok(())
     }
@@ -322,14 +408,27 @@ mod tests {
         let previous = SweepId::new("carry-del-prev".to_owned())?;
         let current = SweepId::new("carry-del-cur".to_owned())?;
         seed_previous(&store, &previous, 42_000).await?;
-        sqlx::query("DELETE FROM inventory.resources WHERE id='fn-1'").execute(&store.pool).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        sqlx::query("DELETE FROM inventory.resources WHERE id='fn-1'")
+            .execute(&store.pool)
+            .await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
+            .await?;
         let lease = claim_current(&store, &current).await?;
-        let error = store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await.expect_err("deleted resource must be refused");
-        assert!(matches!(error, StoreError::Invalid("carried resource deleted since previous observation")));
+        let error = store
+            .carry_forward_scope(lease, &previous, 99_000, Some("carry"))
+            .await
+            .expect_err("deleted resource must be refused");
+        assert!(matches!(
+            error,
+            StoreError::Invalid("carried resource deleted since previous observation")
+        ));
         Ok(())
     }
-
 
     #[tokio::test]
     #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -338,10 +437,24 @@ mod tests {
         let previous = SweepId::new("carry-unchanged-prev".to_owned())?;
         let current = SweepId::new("carry-unchanged-cur".to_owned())?;
         seed_previous(&store, &previous, 42_000).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
+            .await?;
         let lease = claim_current(&store, &current).await?;
-        store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
-        let row: i64 = sqlx::query_scalar("SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2").bind(current.as_str()).bind(encode_scope(&child_scope())?).fetch_one(&store.pool).await?;
+        store
+            .carry_forward_scope(lease, &previous, 99_000, Some("carry"))
+            .await?;
+        let row: i64 = sqlx::query_scalar(
+            "SELECT observed_at FROM inventory.scope_outcomes WHERE sweep_id=$1 AND scope_key=$2",
+        )
+        .bind(current.as_str())
+        .bind(encode_scope(&child_scope())?)
+        .fetch_one(&store.pool)
+        .await?;
         assert_eq!(row, 42_000);
         Ok(())
     }
@@ -358,9 +471,17 @@ mod tests {
         sqlx::query("INSERT INTO inventory.tag_observations(account,region,kind,id,coverage,observed_at,last_complete_at,dedicated_sweep,dedicated_coverage,observation_scope,observation_sweep,selected_sweep,selected_observed_at) VALUES($1,$2,$3,$4,'complete',$5,$5,$6,'complete',$7,$8,$8,$5)")
             .bind(account().as_str()).bind("us-east-1").bind("AWS::Lambda::Function").bind("fn-1").bind(42_000).bind(previous.as_str()).bind(&source).bind(previous.as_str())
             .execute(&store.pool).await?;
-        store.create_sweep_manifest_with_plan(&current, &account(), &plan_for(&store, &current, &child_scope())?).await?;
+        store
+            .create_sweep_manifest_with_plan(
+                &current,
+                &account(),
+                &plan_for(&store, &current, &child_scope())?,
+            )
+            .await?;
         let lease = claim_current(&store, &current).await?;
-        store.carry_forward_scope(lease, &previous, 99_000, Some("carry")).await?;
+        store
+            .carry_forward_scope(lease, &previous, 99_000, Some("carry"))
+            .await?;
         let row: (i64, String) = sqlx::query_as("SELECT observed_at,selected_sweep FROM inventory.tag_observations WHERE observation_scope=$1 AND observation_sweep=$2").bind(&source).bind(previous.as_str()).fetch_one(&store.pool).await?;
         assert_eq!(row.0, 42_000);
         assert_eq!(row.1, current.as_str());

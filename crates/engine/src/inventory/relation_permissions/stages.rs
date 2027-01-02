@@ -97,7 +97,10 @@ fn authorize(
     Ok(())
 }
 
-fn stage(plan: &CallablePlan<'_>, branch: Option<&ExecutionBranch>) -> Result<Stage, PermissionError> {
+fn stage(
+    plan: &CallablePlan<'_>,
+    branch: Option<&ExecutionBranch>,
+) -> Result<Stage, PermissionError> {
     let output = if plan.effective_emission(branch) == Emission::DiscoveryOnly {
         Output::None
     } else {

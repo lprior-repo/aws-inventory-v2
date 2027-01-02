@@ -1,4 +1,6 @@
 use super::*;
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 #[path = "trust_tests/direct.rs"]
 mod direct;
 use crate::record::policy_dfgk_tests::fixture;
@@ -234,9 +236,11 @@ async fn assert_forged_trust_rejected(
     assert!(
         matches!(
             store.commit_page(page).await,
-            Err(StoreError::Invalid(
-                "relationship evidence is not permitted by the checked catalog"
-            ))
+            Err(StoreError::PageAdmission(PageAdmissionError::Permissions(
+                PermissionError::Invalid(
+                    "relationship evidence is not permitted by the checked catalog"
+                )
+            )))
         ),
         "{attack}"
     );

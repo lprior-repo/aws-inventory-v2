@@ -2,11 +2,11 @@ use super::Backend;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ReaderPolicyError {
-    #[error("invalid SQL reader URL")]
+    #[error("invalid PostgreSQL reader URL")]
     InvalidUrl,
-    #[error("SQL reader must be the active backend")]
+    #[error("SQL requires a reader role with no inventory write or administrative privileges")]
     ReaderRequired,
-    #[error("SQL reader setting {name} must be {required}")]
+    #[error("SQL requires PostgreSQL setting {name} = {required}")]
     SettingRequired { name: &'static str, required: &'static str },
 }
 use std::time::Duration;

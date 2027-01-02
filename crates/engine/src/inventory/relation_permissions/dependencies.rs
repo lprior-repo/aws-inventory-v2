@@ -1,6 +1,6 @@
 use super::{
-    RelationSource, PermissionError, matches_reference, reference_matches_observation, rule_reference,
-    source_matches, unreviewed,
+    PermissionError, RelationSource, matches_reference, reference_matches_observation,
+    rule_reference, source_matches, unreviewed,
 };
 use crate::inventory::{SchemaRegistry, WorkLease};
 use inventory_core::{

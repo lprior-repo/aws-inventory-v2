@@ -63,7 +63,8 @@ impl Encoder<'_> {
             .ok_or(StoreError::Invalid(
                 "checked facet source authority is absent",
             ))?
-            .reference_authority(reference).map_err(StoreError::from)
+            .reference_authority(reference)
+            .map_err(StoreError::from)
     }
 }
 

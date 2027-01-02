@@ -122,21 +122,24 @@ impl WorkSpec {
 
     pub(super) fn validate_context(&self) -> Result<(), WorkContextError> {
         if self.context.len() > 1_048_576 {
-            return Err(WorkContextError::Invalid("work discovery context exceeds bounds"));
+            return Err(WorkContextError::Invalid(
+                "work discovery context exceeds bounds",
+            ));
         }
-        let digest = if self.context.is_empty() {
-            None
-        } else {
-            let context = inventory_core::inventory::DiscoveryContext::decode(&self.context)
-                .map_err(|_| WorkContextError::Invalid("invalid work discovery context"))?;
-            Some(
-                context
-                    .discriminator()
-                    .map_err(|_| WorkContextError::Invalid("invalid work discovery context digest"))?,
-            )
-        };
+        let digest =
+            if self.context.is_empty() {
+                None
+            } else {
+                let context = inventory_core::inventory::DiscoveryContext::decode(&self.context)
+                    .map_err(|_| WorkContextError::Invalid("invalid work discovery context"))?;
+                Some(context.discriminator().map_err(|_| {
+                    WorkContextError::Invalid("invalid work discovery context digest")
+                })?)
+            };
         if self.scope.context() != digest {
-            return Err(WorkContextError::Invalid("work discovery context digest mismatch"));
+            return Err(WorkContextError::Invalid(
+                "work discovery context digest mismatch",
+            ));
         }
         Ok(())
     }

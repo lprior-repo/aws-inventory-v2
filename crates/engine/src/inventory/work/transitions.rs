@@ -139,8 +139,8 @@ fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, ScopeKey
     })
 }
 pub(in crate::inventory) fn put_text(out: &mut Vec<u8>, text: &str) -> Result<(), ScopeKeyError> {
-    let size =
-        u32::try_from(text.len()).map_err(|_| ScopeKeyError::Invalid("binary key field too large"))?;
+    let size = u32::try_from(text.len())
+        .map_err(|_| ScopeKeyError::Invalid("binary key field too large"))?;
     out.extend_from_slice(&size.to_be_bytes());
     out.extend_from_slice(text.as_bytes());
     Ok(())
@@ -168,8 +168,8 @@ impl<'a> Cursor<'a> {
     }
     pub(in crate::inventory) fn text(&mut self) -> Result<&'a str, ScopeKeyError> {
         let length = u32::from_be_bytes([self.byte()?, self.byte()?, self.byte()?, self.byte()?]);
-        let size =
-            usize::try_from(length).map_err(|_| ScopeKeyError::Invalid("binary length overflow"))?;
+        let size = usize::try_from(length)
+            .map_err(|_| ScopeKeyError::Invalid("binary length overflow"))?;
         let end = self
             .offset
             .checked_add(size)

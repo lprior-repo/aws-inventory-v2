@@ -1,5 +1,7 @@
 use super::*;
 use inventory_core::inventory::ReferenceTargetInput;
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 use inventory_engine::inventory::PgStore;
 use inventory_harness::postgres::TestDatabase;
 
@@ -150,8 +152,10 @@ async fn assert_forged_oam_rejected(
     assert!(
         matches!(
             store.commit_page(page).await,
-            Err(inventory_engine::inventory::StoreError::Invalid(
-                "relationship evidence is not permitted by the checked catalog"
+            Err(inventory_engine::inventory::StoreError::PageAdmission(
+                PageAdmissionError::Permissions(PermissionError::Invalid(
+                    "relationship evidence is not permitted by the checked catalog"
+                ))
             ))
         ),
         "{attack}"
@@ -197,7 +201,15 @@ async fn reject_forged_oam(catalog: &RuntimeCatalog<'_>, attack: &str) -> TestRe
     let sink = SINK.replace("us-east-1", home);
     let mut page = oam_page_in_scope(
         &store,
-        &OamPageFixture { catalog, operation: "ListLinks", account: "123456789012", at: 1, home, link: &inner_link, sink: &sink },
+        &OamPageFixture {
+            catalog,
+            operation: "ListLinks",
+            account: "123456789012",
+            at: 1,
+            home,
+            link: &inner_link,
+            sink: &sink,
+        },
     )
     .await?;
     let forged_attack = OamAttack {
