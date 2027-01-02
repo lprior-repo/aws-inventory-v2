@@ -476,3 +476,48 @@ fn operation_input(
     }
     Ok(Value::Map(values))
 }
+
+#[cfg(test)]
+mod version_suffix_tests {
+    use super::*;
+    use super::tests::{cloudtrail_services, event_record, fields_for};
+
+    #[test]
+    fn version_suffixed_lambda_event_is_recognised_as_change() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "UpdateFunctionCode20150331v2", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["UpdateFunctionCode", "CreateFunction"]), &mut events).expect("append");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].name.0, "UpdateFunctionCode20150331v2");
+        assert_eq!(events[0].parent.id, "fn-1");
+    }
+
+    #[test]
+    fn version_suffixed_create_function_is_recognised_as_change() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "CreateFunction20150331", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events).expect("append");
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].name.0, "CreateFunction20150331");
+    }
+
+    #[test]
+    fn unknown_mutating_event_forces_full_read() {
+        let services = cloudtrail_services();
+        let service = services.get("cloudtrail").expect("cloudtrail");
+        let record = event_record(&service, "MysteryEvent", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
+        let (fields, _) = fields_for(&service);
+        let mut events = Vec::new();
+        assert!(matches!(
+            append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events),
+            Err(HistoryError::UnknownEvent(_))
+        ));
+        assert!(events.is_empty());
+    }
+}
