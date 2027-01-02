@@ -498,7 +498,7 @@ impl EstateMap {
                     (loop_end, start),
                     (line_width, color(hex, alpha)),
                 );
-                continue;
+                return;
             }
             self.draw_line.along = 0.0;
             self.draw_line.span = 1.0;

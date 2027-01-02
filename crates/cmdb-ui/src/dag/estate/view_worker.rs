@@ -61,7 +61,7 @@ fn start() -> Option<Running> {
     Some(Running { jobs, built: out })
 }
 
-fn run(jobs: &Receiver<Job>, built: &Sender<EstateModel>, _signal: SignalToUI) {
+fn run(jobs: Receiver<Job>, built: Sender<EstateModel>, _signal: SignalToUI) {
     while let Ok(job) = jobs.recv() {
         let model = build_view_model(&job.estate, job.view, job.fingerprint);
         let _ = built.send(model);

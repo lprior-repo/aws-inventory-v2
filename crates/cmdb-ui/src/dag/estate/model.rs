@@ -136,9 +136,9 @@ impl EstateModel {
         let missing_connections = estate.edges.len().saturating_sub(layout.edges().len());
         let captions = captions(&layout, &ranked);
         let labels: Vec<String> = rows.iter().map(label_of).collect();
-        let hub_labels = hub_labels(rows, &labels, &layout);
-        let kinds = kinds(rows);
-        let tips = tips(rows, &labels, &kinds);
+        let hub_labels = hub_labels(&rows, &labels, &layout);
+        let kinds = kinds(&rows);
+        let tips = tips(&rows, &labels, &kinds);
         let services = services(&ranked);
         Self {
             colors: service_rank.iter().map(|&rank| color_of(rank)).collect(),
