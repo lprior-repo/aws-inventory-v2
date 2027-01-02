@@ -95,9 +95,10 @@ fn suspected<'a>(
 }
 
 fn field<'a>(model: &Model<'a>, op: &'a Value, key: &str) -> Option<&'a str> {
+    let alternate = (key == "pageSize").then_some("maxResults");
     op.get(key)
-        .or_else(|| (key == "pageSize").then(|| op.get("maxResults")).flatten())
-        .or_else(|| model.paginator.and_then(|s| s.get(key)))
+        .or_else(|| alternate.and_then(|key| op.get(key)))
+        .or_else(|| model.paginator.and_then(|service| service.get(key)))
         .and_then(Value::as_str)
 }
 
