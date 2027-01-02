@@ -66,6 +66,7 @@ pub(super) enum Mode {
     PauseFirstContinuation(Arc<ContinuationPause>),
     Vanishing(Arc<std::sync::atomic::AtomicBool>),
     Fanout(Arc<Fanout>),
+    CountDescribeRegions(Arc<std::sync::atomic::AtomicUsize>),
 }
 
 impl Peer {
@@ -255,6 +256,11 @@ async fn response(bytes: &[u8], mode: &Mode) -> TestResult<Option<(&'static str,
         && let Some(body) = state.response(request, operation).await?
     {
         return Ok(Some(("200 OK", body.to_owned())));
+    }
+    if let Mode::CountDescribeRegions(count) = mode
+        && operation == "DescribeRegions"
+    {
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     if let Mode::Reject(failures) = mode {
         match operation {

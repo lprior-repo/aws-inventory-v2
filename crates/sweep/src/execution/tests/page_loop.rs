@@ -587,3 +587,11 @@ async fn given_failed_versions_listing_then_alias_signal_is_false() -> TestResul
     assert_eq!(alias_signal("page-loop-versions-failed", 1, Some(1), false).await?, Some(false));
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn eh7_24_no_versions_zero_alias_calls_with_versions_aliases_still_run() -> TestResult {
+    assert_eq!(alias_signal("eh7-24-empty", 1, None, false).await?, Some(true));
+    assert_eq!(alias_signal("eh7-24-with-version", 1, None, true).await?, Some(false));
+    Ok(())
+}

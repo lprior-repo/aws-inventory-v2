@@ -30,6 +30,14 @@ const OTHER_ACCOUNT: &str = "210987654321";
 const REGION: &str = "us-east-1";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn standalone_scan_makes_exactly_one_describe_regions_request() -> TestResult {
+    let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (_, _, _) = collect_with_page_limit(peer::Mode::CountDescribeRegions(Arc::clone(&count)), false, 1, 10).await?;
+    assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn memory_collection_consumes_and_stages_the_exact_continuation() -> TestResult {
     let (summary, trace, _) = collect(peer::Mode::Normal, false, 1).await?;
     assert_success(&summary, &trace, 2, 3, 4);
