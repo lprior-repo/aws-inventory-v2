@@ -1,4 +1,4 @@
-use cmdb_ui::naming::grouped;
+use cmdb_ui::naming::{grouped, items};
 use inventory_core::inventory::ResourceKey;
 use makepad_widgets::{
     Actions, Apply, Area, ButtonAction, ButtonWidgetExt, Cx, Cx2d, DVec2, DrawStep, DrawStepApi,
@@ -233,6 +233,9 @@ fn report_empty_message(report: &CostReport, state: State) -> String {
     let ran = report.counts.ran;
     let reason = report.not_assessed_reason();
     match state {
+        State::Finding if missed == 1 && ran == 0 => {
+            format!("No findings yet. The only check could not run. {reason}")
+        }
         State::Finding if missed > 0 && ran == 0 => {
             format!(
                 "No findings yet. None of the {} checks could run. {reason}",
@@ -240,10 +243,11 @@ fn report_empty_message(report: &CostReport, state: State) -> String {
             )
         }
         State::Finding if missed > 0 => format!(
-            "No findings from the {} checks that ran. {reason}",
-            number(ran)
+            "No findings from the {} that ran. {reason}",
+            items(ran, "check", "checks")
         ),
         State::Finding if ran == 0 => "No checks ran.".to_owned(),
+        State::Finding if ran == 1 => "No findings from the 1 check that ran.".to_owned(),
         State::Finding => format!(
             "No findings from any of the {} checks that ran.",
             number(ran)
@@ -251,6 +255,7 @@ fn report_empty_message(report: &CostReport, state: State) -> String {
         State::NoFinding if missed > 0 => format!("No checks have passed yet. {reason}"),
         State::NoFinding => "No checks have passed".to_owned(),
         State::NotAssessed if missed == 0 => "Every check ran".to_owned(),
+        State::NotAssessed if missed == 1 => format!("1 check needs more data. {reason}"),
         State::NotAssessed => format!("{} checks need more data. {reason}", number(missed)),
     }
 }
@@ -298,19 +303,23 @@ mod tests {
         assert_eq!(partial.counts.not_assessed, 1);
         assert_eq!(
             report_empty_message(&partial, State::Finding),
-            "No findings from the 1 checks that ran. Not checked: tags (1)."
+            "No findings from the 1 check that ran. Not checked: tags (1)."
         );
 
         let missing = build_report(&[row(Disposition::NotAssessed("tags"))]);
         assert_eq!(
             report_empty_message(&missing, State::Finding),
-            "No findings yet. None of the 1 checks could run. Not checked: tags (1)."
+            "No findings yet. The only check could not run. Not checked: tags (1)."
         );
 
         let clear = build_report(&[row(Disposition::NoFinding)]);
         assert_eq!(
             report_empty_message(&clear, State::Finding),
-            "No findings from any of the 1 checks that ran."
+            "No findings from the 1 check that ran."
+        );
+        assert_eq!(
+            report_empty_message(&missing, State::NotAssessed),
+            "1 check needs more data. Not checked: tags (1)."
         );
         Ok(())
     }
