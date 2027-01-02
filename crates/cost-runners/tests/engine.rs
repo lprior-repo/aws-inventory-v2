@@ -1,7 +1,8 @@
 use inventory_cost_runners::{CostRunner, RunOptions, fixture, model};
 
 #[tokio::test]
-async fn runner_executes_all_questions_against_fixture_dataset() -> Result<(), Box<dyn std::error::Error>> {
+async fn runner_executes_all_questions_against_fixture_dataset()
+-> Result<(), Box<dyn std::error::Error>> {
     let runner = CostRunner::new()?;
     let dataset = fixture::full_fixture()?;
     let report = runner.run_all(&dataset, RunOptions::default()).await?;

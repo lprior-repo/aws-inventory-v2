@@ -1,14 +1,8 @@
 use super::fixture_source;
 use super::{snapshot, state, support};
-use inventory_core::{
-    inventory::{
-        OperationId, ResourceKey, ScopeKey, ServiceId, Tag, TagCoverage, TagObservation, TagSource,
-    },
-    record::{Record, Value},
-};
+use inventory_core::inventory::{ResourceKey, Tag, TagCoverage, TagObservation, TagSource};
 use inventory_engine::inventory::{
     PgStore, SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkLease,
-    WorkSpec,
 };
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -261,22 +255,6 @@ async fn planned_root_and_child(
         return Err("claimed tag child has a different owner".into());
     }
     Ok((root, next_child))
-}
-
-fn scoped_work(sweep: &SweepId, owner: &ResourceKey, operation: &str) -> TestResult<WorkSpec> {
-    let bindings = Record::encode(&Value::Map(Default::default()))?.into_bytes();
-    Ok(WorkSpec::new(
-        sweep.clone(),
-        ScopeKey::new(
-            owner.account.clone(),
-            owner.region.clone(),
-            ServiceId::parse("example")?,
-            OperationId::parse(operation)?,
-            Some(owner.clone()),
-        )?,
-        None,
-        bindings,
-    )?)
 }
 
 async fn commit_child_tags(
@@ -2036,24 +2014,22 @@ async fn nested_plan(store: &PgStore) -> TestResult<(SweepId, ResourceKey)> {
     Ok((sweep_id, support::resource("queue")?))
 }
 
-async fn nested_attributes_page(
-    store: &PgStore,
-    sweep: &SweepId,
-    owner: &ResourceKey,
-) -> TestResult {
+async fn nested_attributes_page(store: &PgStore, sweep: &SweepId) -> TestResult {
     let root_lease = store
         .claim(sweep, 99, 60_000)
         .await?
         .ok_or("planned root lease missing")?;
     let mut page = support::page(
         root_lease,
-        vec![support::observation("queue", "v1")?],
+        vec![support::observation("group", "v1")?],
         true,
         None,
         100,
     );
-    page.children
-        .push(scoped_work(sweep, owner, "GetQueueAttributes")?);
+    page.children.push(support::child_work(
+        sweep.as_str(),
+        &support::resource("group")?,
+    )?);
     store.commit_page(page).await?;
     Ok(())
 }
@@ -2064,7 +2040,7 @@ async fn nested_tags_page(store: &PgStore, sweep: &SweepId, owner: &ResourceKey)
         .await?
         .pop()
         .ok_or("attributes lease missing")?;
-    let mut child = scoped_work(sweep, owner, "ListQueueTags")?;
+    let mut child = support::child_work(sweep.as_str(), owner)?;
     child.mark_scope_member(owner.id.clone());
     let mut page = support::page(
         attributes_lease,
@@ -2095,7 +2071,7 @@ async fn nested_tags_page(store: &PgStore, sweep: &SweepId, owner: &ResourceKey)
 
 async fn nested_dedicated_tags(store: &PgStore) -> TestResult {
     let (sweep, owner) = nested_plan(store).await?;
-    nested_attributes_page(store, &sweep, &owner).await?;
+    nested_attributes_page(store, &sweep).await?;
     nested_tags_page(store, &sweep, &owner).await
 }
 
@@ -2118,6 +2094,7 @@ async fn nested_scopes(pool: &PgPool) -> TestResult<(Vec<u8>, Vec<u8>, Option<Ve
 }
 
 #[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_dedicated_tags_on_a_nested_child_when_membership_is_keyed_by_its_parent_then_the_parent_scope_is_retained()
 -> TestResult {
     let (database, store) = support::fixture().await?;

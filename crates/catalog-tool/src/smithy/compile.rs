@@ -16,6 +16,7 @@ use inventory_core::{
     catalog::{CATALOG_VERSION, Catalog, CatalogKey, MAX_CATALOG_BYTES},
     record::Value,
 };
+pub(crate) use operation::paginator_value;
 use std::path::Path;
 pub(super) fn as_text<'a>(
     value: &'a serde_json::Value,

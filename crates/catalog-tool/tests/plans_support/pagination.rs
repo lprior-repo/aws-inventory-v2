@@ -34,14 +34,14 @@ fn operation_max_results_supplies_page_size() -> TestResult {
     replace(
         &mut value,
         "/shapes/n#ListRoots/traits/smithy.api#paginated",
-        json!({"inputToken":"**redacted**","maxResults":"Limit"}),
+        json!({"inputToken":"Next","maxResults":"Limit"}),
     )?;
     let model = Model::parse(&value, "svc")?;
     assert_eq!(
         pagination(&model, "n#ListRoots", &Vocabulary::default())?,
         Pagination::Modeled {
-            input_token: "**redacted**",
-            output_token: "**redacted**",
+            input_token: "Next",
+            output_token: "Envelope.Token",
             items: Some("Envelope.Items"),
             page_size: Some("Limit")
         }

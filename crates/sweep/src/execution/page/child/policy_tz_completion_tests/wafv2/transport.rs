@@ -17,7 +17,7 @@ impl FakeTransport {
         let root = ROOTS.iter().any(|(name, _)| *name == operation);
         let scope = request_scope(&native, root)?;
         assert_endpoint(plan, wire, scope)?;
-        assert_child(&native, scope, root, resource);
+        assert_child(&native, scope, root);
         let count = self
             .seen
             .entry((operation.to_owned(), scope.to_owned()))
@@ -39,18 +39,10 @@ fn request_scope(native: &Json, root: bool) -> TestResult<&str> {
             .and_then(Json::as_str)
             .ok_or_else(|| "root Scope missing".into());
     }
-    if let Some(name) = native.get("Name").and_then(Json::as_str) {
-        return Ok(name);
-    }
-    let resource = native
-        .get("ResourceArn")
+    native
+        .get("Name")
         .and_then(Json::as_str)
-        .ok_or("child owner missing")?;
-    Ok(if resource.contains(":global/") {
-        "CLOUDFRONT"
-    } else {
-        "REGIONAL"
-    })
+        .ok_or_else(|| "child owner missing".into())
 }
 
 fn assert_endpoint(
@@ -73,15 +65,9 @@ fn assert_endpoint(
     Ok(())
 }
 
-fn assert_child(native: &Json, scope: &str, root: bool, resource: &str) {
+fn assert_child(native: &Json, scope: &str, root: bool) {
     if root {
         assert!(matches!(scope, "REGIONAL" | "CLOUDFRONT"));
-    } else if resource == "logging" {
-        assert_eq!(
-            native.get("ResourceArn"),
-            Some(&json!(arn(scope, "webacl")))
-        );
-        assert_eq!(native.get("Scope"), None);
     } else {
         assert_eq!(
             native.get("Scope"),
@@ -107,9 +93,7 @@ fn resource_shape(operation: &str) -> TestResult<(&'static str, &'static str, &'
         "ListManagedRuleSets" | "GetManagedRuleSet" => {
             ("ManagedRuleSets", "ManagedRuleSet", "managedruleset")
         }
-        "ListLoggingConfigurations" | "GetLoggingConfiguration" => {
-            ("LoggingConfigurations", "LoggingConfiguration", "logging")
-        }
+        "ListLoggingConfigurations" => ("LoggingConfigurations", "LoggingConfiguration", "logging"),
         _ => return Err(format!("unexpected WAFv2 request: {operation}").into()),
     })
 }

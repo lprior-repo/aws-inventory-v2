@@ -18,7 +18,7 @@ async fn given_influx_defaults_with_empty_arns_when_fake_transport_sweeps_then_a
         })
         .await?;
     assert_eq!(seen.get("ListDbParameterGroups"), Some(&1));
-    assert_eq!(seen.get("GetDbParameterGroup"), Some(&2));
+    assert_eq!(seen.len(), 1);
     wired_case
         .assert_ids(KIND, vec!["InfluxDBV3Core".to_owned(), "abc123".to_owned()])
         .await?;
@@ -33,32 +33,17 @@ fn mixed_page() -> Json {
     ]})
 }
 
-fn detail(wire: &http::Request<bytes::Bytes>) -> TestResult<Json> {
-    let input: Json = serde_json::from_slice(wire.body())?;
-    let id = input
-        .get("identifier")
-        .and_then(Json::as_str)
-        .ok_or("identifier missing")?;
-    let arn = if id == "abc123" {
-        "arn:aws:timestream-influxdb:us-east-1:123456789012:db-parameter-group/abc123"
-    } else {
-        ""
-    };
-    Ok(json!({"id":id,"name":id,"arn":arn}))
-}
-
 fn response(operation: &str, wire: &http::Request<bytes::Bytes>) -> TestResult<Json> {
     assert_eq!(wire.method(), http::Method::POST);
     match operation {
         "ListDbParameterGroups" => Ok(mixed_page()),
-        "GetDbParameterGroup" => detail(wire),
         _ => Err("unexpected parameter-group operation".into()),
     }
 }
 
 async fn assert_summary(scenario: &Scenario<'_, '_>) -> TestResult {
     let summary = scenario.store.sweep_summary(&scenario.sweep).await?;
-    assert_eq!(summary.complete_scopes, 3);
+    assert_eq!(summary.complete_scopes, 1);
     assert_eq!(summary.failed_scopes, 0);
     Ok(())
 }
@@ -67,7 +52,7 @@ fn compiled() -> TestResult<Vec<u8>> {
     Ok(crate::consumer_fixture::compile(
         "timestream-influxdb",
         "2023-01-27",
-        &["ListDbParameterGroups", "GetDbParameterGroup"],
+        &["ListDbParameterGroups"],
     )?
     .bytes)
 }

@@ -486,16 +486,17 @@ mod native_frame {
 
         fn tick(&mut self) {
             self.time += 1000.0;
+            let timer_id = self
+                .root
+                .borrow_mut::<OperationsPanel>()
+                .expect("panel")
+                .scan_timer
+                .0;
             self.root.handle_event(
                 &mut self.cx,
                 &Event::Timer(TimerEvent {
                     time: None,
-                    timer_id: self
-                        .root
-                        .borrow_mut::<OperationsPanel>()
-                        .expect("panel")
-                        .scan_timer
-                        .0,
+                    timer_id,
                 }),
                 &mut Scope::empty(),
             );
