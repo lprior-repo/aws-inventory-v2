@@ -504,7 +504,7 @@ mod tests {
         assert_eq!(entry.state, State::Answered);
         assert_eq!(entry.answer.as_ref().map(|answer| answer.row_count()), Some(0));
         assert!(entry.missing.starts_with("None found:"));
-        assert!(entry.missing.contains("Instances"));
+        assert!(entry.missing.contains("complete capture"));
         assert!(is_answerable(&entry));
         let counts = counts(vec![entry]);
         assert_eq!(counts.answered, 1);
