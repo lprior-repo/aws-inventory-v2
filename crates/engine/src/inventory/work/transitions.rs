@@ -232,5 +232,57 @@ mod scope_key_error_tests {
             ScopeKeyError::TrailingScopeBytes.to_string(),
             "schema or stored data is invalid: trailing scope bytes"
         );
+        assert_eq!(
+            ScopeKeyError::ParentMarker.to_string(),
+            "schema or stored data is invalid: scope parent marker"
+        );
+        assert_eq!(
+            ScopeKeyError::ExtensionVersion.to_string(),
+            "schema or stored data is invalid: scope extension version"
+        );
+        assert_eq!(
+            ScopeKeyError::ContextOffsetOverflow.to_string(),
+            "schema or stored data is invalid: scope context offset overflow"
+        );
+        assert_eq!(
+            ScopeKeyError::TruncatedScopeContext.to_string(),
+            "schema or stored data is invalid: truncated scope context"
+        );
+        assert_eq!(
+            ScopeKeyError::InvalidScopeContextDigest.to_string(),
+            "schema or stored data is invalid: invalid scope context digest"
+        );
+        assert_eq!(
+            ScopeKeyError::ContextMarker.to_string(),
+            "schema or stored data is invalid: scope context marker"
+        );
+        assert_eq!(
+            ScopeKeyError::EmptyScopeExtension.to_string(),
+            "schema or stored data is invalid: empty scope extension"
+        );
+        assert_eq!(
+            ScopeKeyError::TrailingResourceBytes.to_string(),
+            "schema or stored data is invalid: trailing resource bytes"
+        );
+        assert_eq!(
+            ScopeKeyError::BinaryKeyFieldTooLarge.to_string(),
+            "schema or stored data is invalid: binary key field too large"
+        );
+        assert_eq!(
+            ScopeKeyError::TruncatedBinaryKey.to_string(),
+            "schema or stored data is invalid: truncated binary key"
+        );
+        assert_eq!(
+            ScopeKeyError::BinaryOffsetOverflow.to_string(),
+            "schema or stored data is invalid: binary offset overflow"
+        );
+        assert_eq!(
+            ScopeKeyError::BinaryLengthOverflow.to_string(),
+            "schema or stored data is invalid: binary length overflow"
+        );
+        assert_eq!(
+            ScopeKeyError::InvalidUtf8BinaryKey.to_string(),
+            "schema or stored data is invalid: invalid UTF-8 in binary key"
+        );
     }
 }

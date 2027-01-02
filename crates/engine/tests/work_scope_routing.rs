@@ -289,9 +289,7 @@ async fn given_context_without_matching_scope_digest_when_seeded_then_no_work_is
         let result = store.seed_works(&[invalid]).await;
         assert!(matches!(
             result,
-            Err(StoreError::WorkContext(WorkContextError::Invalid(
-                "work discovery context digest mismatch"
-            )))
+            Err(StoreError::WorkContext(WorkContextError::ContextDigestMismatch))
         ));
         assert!(store.claim(&sweep, 100, 100).await?.is_none());
         store.close().await;

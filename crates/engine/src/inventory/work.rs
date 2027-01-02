@@ -342,5 +342,13 @@ mod work_context_error_tests {
             WorkContextError::InvalidContext.to_string(),
             "schema or stored data is invalid: invalid work discovery context"
         );
+        assert_eq!(
+            WorkContextError::InvalidContextDigest.to_string(),
+            "schema or stored data is invalid: invalid work discovery context digest"
+        );
+        assert_eq!(
+            WorkContextError::ContextDigestMismatch.to_string(),
+            "schema or stored data is invalid: work discovery context digest mismatch"
+        );
     }
 }
