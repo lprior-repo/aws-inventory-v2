@@ -1776,7 +1776,10 @@ where
 }
 
 #[cfg(not(inventory_verus))]
-fn validate_priced_metadata(currency: &str, period: BillingPeriod) -> Result<(), CloudWatchSavingsError> {
+fn validate_priced_metadata(
+    currency: &str,
+    period: BillingPeriod,
+) -> Result<(), CloudWatchSavingsError> {
     if currency != "USD" {
         return Err(CloudWatchSavingsError::CurrencyMismatch);
     }

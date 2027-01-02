@@ -771,7 +771,10 @@ fn report_request_with_currency(
 fn savings_csv_priced_usd_row_is_monthly() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let mut consumer = ReportConsumer::new();
-    apply_one(&mut consumer, report_request(policy, resource_for(policy, "tgw-usd")));
+    apply_one(
+        &mut consumer,
+        report_request(policy, resource_for(policy, "tgw-usd")),
+    );
     let csv = consumer.savings_csv(&priced_policy())?;
     assert_eq!(amounts(&csv), ["50"]);
     assert_eq!(currencies(&csv), ["USD"]);

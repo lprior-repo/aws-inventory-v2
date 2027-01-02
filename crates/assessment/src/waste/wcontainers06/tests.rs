@@ -2190,15 +2190,33 @@ mod bridge_tests {
         let subject = ClassifiedSubject::from_publication(&assessment, binding)
             .expect("memory assessment publishes the finding identity");
         assert!(matches!(
-            recommendation_input(binding, &subject, Some("0.20"), "EUR", BillingPeriod::Annual),
+            recommendation_input(
+                binding,
+                &subject,
+                Some("0.20"),
+                "EUR",
+                BillingPeriod::Annual
+            ),
             Err(ProjectionError::AmountMismatch)
         ));
         assert!(matches!(
-            recommendation_input(binding, &subject, Some("0.10"), "EUR", BillingPeriod::Annual),
+            recommendation_input(
+                binding,
+                &subject,
+                Some("0.10"),
+                "EUR",
+                BillingPeriod::Annual
+            ),
             Err(ProjectionError::CurrencyMismatch)
         ));
         assert!(matches!(
-            recommendation_input(binding, &subject, Some("0.10"), "USD", BillingPeriod::Annual),
+            recommendation_input(
+                binding,
+                &subject,
+                Some("0.10"),
+                "USD",
+                BillingPeriod::Annual
+            ),
             Err(ProjectionError::BillingPeriodMismatch)
         ));
         assert!(matches!(
