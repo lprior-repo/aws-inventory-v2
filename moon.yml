@@ -122,6 +122,17 @@ tasks:
     inputs: ['@group(workspace)', 'scripts/lint-max/tiger/**/*']
     options:
       runInCI: true
+  tokio-test-tests:
+    command: [python3, '-B', scripts/lint-max/tokio-test/test_check.py]
+    inputs: ['scripts/lint-max/tokio-test/**/*']
+    options:
+      runInCI: true
+  tokio-test:
+    deps: [tokio-test-tests]
+    command: [python3, scripts/lint-max/tokio-test/check.py]
+    inputs: ['@group(workspace)', 'scripts/lint-max/tokio-test/**/*']
+    options:
+      runInCI: true
   test:
     deps: [test-sweep-memory]
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
