@@ -6,7 +6,7 @@ use sqlx::PgPool;
 use std::error::Error;
 use std::time::Duration;
 
-type TestResult = Result<(), Box<dyn Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 async fn seed() -> TestResult<TestDatabase> {
     let database = TestDatabase::create(&admin_url()?).await?;

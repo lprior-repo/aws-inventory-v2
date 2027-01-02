@@ -106,5 +106,9 @@ path = "tests/cloud.rs"
 name = "misc"
 path = "tests/misc.rs"
 
+[[test]]
+name = "library_pg"
+path = "tests/library_pg.rs"
+
 [lints]
 workspace = true
