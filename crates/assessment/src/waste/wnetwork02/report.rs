@@ -68,7 +68,6 @@ fn decimal_text(scaled: i128) -> String {
 
 fn monthly_amount(
     price: &super::PriceComponent,
-    lookback_hours: i64,
 ) -> Result<(String, u64), ReportError> {
     let total = price
         .amount_minor()
@@ -76,7 +75,7 @@ fn monthly_amount(
     let numerator = total
         .checked_mul(MONTH_HOURS)
         .ok_or(ReportError::AmountNotRepresentable)?;
-    let hours = i128::from(lookback_hours);
+    let hours = i128::from(price.interval.end_hour) - i128::from(price.interval.start_hour);
     let Some(remainder) = numerator.checked_rem(hours) else {
         return Err(ReportError::AmountNotRepresentable);
     };
@@ -148,9 +147,7 @@ fn fixed_finding(
         },
         Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
     };
-    let monthly = priced
-        .map(|price| monthly_amount(&price, policy(input.id).lookback_hours))
-        .transpose()?;
+    let monthly = priced.map(|price| monthly_amount(&price)).transpose()?;
     let source = evidence_source(input, priced.is_some())?;
     let period = match assessment {
         Assessment::Match { matched, .. } => u64::try_from(matched.evidence.interval.end_hour)
@@ -201,15 +198,20 @@ fn recommendation<'a>(
 ) -> Result<SavingsRecommendationInput<'a>, ReportError> {
     let finding = view.findings().next().ok_or(ReportError::MissingFinding)?;
     let amount = monthly.map(|(amount, _)| amount.as_str());
-    if amount.is_some() {
-        require_usd_currency(currency_code(policy(input.id).currency))?;
-    }
+    check_priced_currency(amount, currency_code(policy(input.id).currency))?;
     Ok(SavingsRecommendationInput::new(
         finding,
         amount,
         currency_code(policy(input.id).currency),
         BillingPeriod::Monthly,
     )?)
+}
+
+fn check_priced_currency(amount: Option<&str>, currency: &str) -> Result<(), ReportError> {
+    if amount.is_some() {
+        require_usd_currency(currency)?;
+    }
+    Ok(())
 }
 
 fn require_usd_currency(currency: &str) -> Result<(), ReportError> {
@@ -298,4 +300,45 @@ pub fn project_fixed_savings<'a>(
         observed_at_ms,
         cost_consent,
     )?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::{Currency, Interval, PriceComponent, PriceComponentId, PriceProvenance, PriceSource, Unit};
+
+    fn daily_price() -> PriceComponent {
+        PriceComponent {
+            component: PriceComponentId::NatGatewayHours,
+            quantity: 24 * super::super::MONEY_SCALE,
+            rate_minor_per_hour: 10 * super::super::MONEY_SCALE,
+            currency: Currency::Usd,
+            unit: Unit::Hours,
+            interval: Interval { start_hour: 0, end_hour: 24 },
+            source: PriceSource::AwsPriceList,
+            provenance: Some(PriceProvenance::IndexedAwsRate),
+        }
+    }
+
+    #[test]
+    fn daily_amount_is_converted_to_monthly() {
+        let (amount, micros) = monthly_amount(&daily_price()).expect("daily price converts");
+        assert_eq!(amount, "7300");
+        assert_eq!(micros, 7_300_000_000);
+    }
+
+    #[test]
+    fn priced_non_usd_is_rejected() {
+        assert!(matches!(
+            check_priced_currency(Some("7300"), "EUR"),
+            Err(ReportError::CurrencyMismatch)
+        ));
+        assert!(check_priced_currency(Some("7300"), "USD").is_ok());
+    }
+
+    #[test]
+    fn unpriced_row_with_non_usd_currency_is_unchanged() {
+        assert!(check_priced_currency(None, "EUR").is_ok());
+        assert!(check_priced_currency(None, "OTHER").is_ok());
+    }
 }
