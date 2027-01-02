@@ -259,6 +259,12 @@ fn encode_savings_recommendations(
                 .ok_or(ReportError::MissingResource)?,
         )
         .map_err(|_| ReportError::InvalidCurrency)?;
+        if currency != "USD" {
+            return Err(ReportError::InvalidCurrency);
+        }
+        if amount.as_deref().is_some_and(|value| value.parse::<i128>().is_ok_and(|v| v == 0)) {
+            continue;
+        }
         recommendations.push(SavingsRecommendationInput::new(
             finding,
             amount.as_deref(),
