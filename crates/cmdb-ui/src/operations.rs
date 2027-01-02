@@ -396,6 +396,8 @@ pub struct OperationsPanel {
     #[rust]
     next_frame: NextFrame,
     #[rust]
+    scan_status: crate::scan_status::ScanStatusPanel,
+    #[rust]
     scan_timer: Timer,
 }
 
@@ -862,23 +864,24 @@ impl OperationsPanel {
         }
     }
 
-    fn sync_scan(&self, cx: &mut Cx) {
+    fn sync_scan(&mut self, cx: &mut Cx) {
         let scan = self.report.as_ref().and_then(|report| report.scan.as_ref());
         let card = self.view.widget(cx, ids!(ops_scan_card));
         card.set_visible(cx, scan.is_some());
         let Some(scan) = scan else {
+            self.scan_status.clear();
             return;
         };
+        self.scan_status.apply(scan, now_ms());
         self.view
             .label(cx, ids!(ops_scan_headline))
-            .set_text(cx, &scan.headline(now_ms()));
+            .set_text(cx, &self.scan_status.headline);
         self.view
             .label(cx, ids!(ops_scan_counts))
-            .set_text(cx, &scan.counts_line());
-        let waiting = scan.waiting_summary().unwrap_or_default();
+            .set_text(cx, &self.scan_status.counts);
         let label = self.view.widget(cx, ids!(ops_scan_waiting));
-        label.set_text(cx, &waiting);
-        label.set_visible(cx, !waiting.is_empty());
+        label.set_text(cx, &self.scan_status.wait);
+        label.set_visible(cx, !self.scan_status.wait.is_empty());
     }
 
     fn sync_summary(&self, cx: &mut Cx) {

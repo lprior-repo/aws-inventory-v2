@@ -162,6 +162,7 @@ impl Snapshot {
                 finished: unsigned(row, "finished")?,
             });
         }
+        let wait_service = wait_service_from_services(&services);
         Ok(Some(ScanProgress {
             sweep_id,
             account,
@@ -172,8 +173,14 @@ impl Snapshot {
             finished,
             waiting_services,
             services,
+            wait_service,
+            wait_delay_ms: 0,
         }))
     }
+}
+
+fn wait_service_from_services(services: &[ServiceWait]) -> Option<String> {
+    services.iter().find(|s| s.leased > 0).map(|s| s.service.clone())
 }
 
 fn unsigned(row: &sqlx::postgres::PgRow, column: &str) -> Result<u64, StoreError> {
