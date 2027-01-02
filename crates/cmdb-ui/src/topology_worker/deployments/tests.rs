@@ -101,7 +101,7 @@ async fn deployment_trace_uses_only_visible_rows_and_keeps_original_keys_and_pro
     );
     let incoming = snapshot.trace(&role, None, LIMITS).await?;
     let evidence = incoming.witnesses()?;
-    assert_eq!(evidence.len(), 4);
+    assert_eq!(evidence.len(), 5);
     assert!(evidence.iter().any(|(hop, edge)| *hop == 1
         && edge.to == role
         && edge.relation == "ATTACHED_TO"
@@ -109,7 +109,24 @@ async fn deployment_trace_uses_only_visible_rows_and_keeps_original_keys_and_pro
     assert!(evidence.iter().any(|(hop, edge)| *hop == 2
         && edge.from == start
         && edge.relation == "USES_INSTANCE_PROFILE"));
+    assert!(
+        evidence
+            .iter()
+            .any(|(hop, edge)| *hop == 1 && edge.from == role && edge.relation == "UNAVAILABLE")
+    );
     assert!(!incoming.limited());
+    Ok(())
+}
+
+#[tokio::test]
+async fn bidirectional_trace_includes_outgoing_neighbors_in_the_graph() -> TestResult {
+    let estate = fixture();
+    let snapshot = Deployments::capture(&estate).ok_or(INVALID)?;
+    let role = node("AWS::IAM::Role", "role");
+    let trace = snapshot.trace(&role, None, LIMITS).await?;
+    let graph = trace.graph()?;
+    assert!(graph.nodes.iter().any(|row| row.id == "lambda"));
+    assert!(graph.edges.iter().any(|edge| edge.label == "UNAVAILABLE"));
     Ok(())
 }
 

@@ -16,7 +16,7 @@ pub(crate) struct Deployments {
 pub(crate) struct DeploymentTrace<'a> {
     snapshot: &'a Deployments,
     root: usize,
-    incoming: bool,
+    bidirectional: bool,
     trace: Trace,
 }
 
@@ -67,7 +67,7 @@ impl Deployments {
         let goal = if to.is_some() {
             Goal::Directed(target.ok_or(missing)?)
         } else {
-            Goal::Incoming
+            Goal::Both
         };
         let mut search = Search::new(goal);
         for (index, edge) in self.edges.iter().enumerate() {
@@ -87,7 +87,7 @@ impl Deployments {
         Ok(DeploymentTrace {
             snapshot: self,
             root: resolved_root,
-            incoming: to.is_none(),
+            bidirectional: to.is_none(),
             trace,
         })
     }
@@ -104,8 +104,16 @@ impl DeploymentTrace<'_> {
             truncated: self.limited(),
             ..Graph::default()
         };
+        let mut visited = HashSet::from([self.root]);
         for step in &self.trace.steps {
-            let next = if self.incoming { step.from } else { step.to };
+            let next = if !visited.contains(&step.from) {
+                step.from
+            } else if !visited.contains(&step.to) {
+                step.to
+            } else {
+                step.from
+            };
+            visited.insert(next);
             graph
                 .nodes
                 .push(self.snapshot.rows.get(next).ok_or(INVALID)?.clone());

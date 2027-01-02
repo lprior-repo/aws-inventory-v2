@@ -163,3 +163,21 @@ fn incoming_cycle_does_not_charge_the_root_against_the_reach_limit() {
     assert_eq!(full.steps, [step(2, 1, 20, 1), step(3, 2, 30, 2)]);
     assert!(!full.limited);
 }
+
+#[test]
+fn both_goal_traverses_both_directions_and_visits_each_node_once() {
+    let mut search = Search::new(Goal::Both);
+    search.insert(1, 2, 10, "LINK");
+    search.insert(2, 3, 20, "LINK");
+    search.insert(3, 4, 30, "LINK");
+    let trace = search.trace(2, OPEN);
+    assert_eq!(
+        trace.steps,
+        [step(1, 2, 10, 1), step(2, 3, 20, 1), step(3, 4, 30, 2)]
+    );
+    assert!(!trace.limited);
+    let mut seen = std::collections::BTreeSet::new();
+    for step in &trace.steps {
+        assert!(seen.insert(step.from) || seen.insert(step.to));
+    }
+}
