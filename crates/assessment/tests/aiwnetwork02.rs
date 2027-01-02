@@ -874,4 +874,50 @@ mod real_price_consumer {
             Err(FixedAssessmentError::RegionMismatch)
         ));
     }
+#[path = "aiwnetwork02/real_price_consumer.rs"]
+mod real_price_consumer;
+
+fn endpoint_zones(n: u32) -> Observation {
+    let mut obs = observation(ENDPOINT);
+    obs.endpoint_zones = Some(wnetwork02::EndpointZoneEvidence {
+        distinct_azs: n,
+        resource_id: "vpce-0123456789abcdef0".to_owned(),
+    });
+    obs
+}
+
+#[test]
+fn endpoint_one_zone_quantity_is_hours_times_zones() {
+    let mut p = price(ENDPOINT);
+    p.quantity = i128::from(policy(ENDPOINT).lookback_hours) * 10_000_000_000;
+    let result = evaluate(ENDPOINT, endpoint_zones(1), Some(p));
+    assert_eq!(result.savings_minor(), Some(i128::from(policy(ENDPOINT).lookback_hours) * 100));
+}
+
+#[test]
+fn endpoint_three_zone_quantity_is_hours_times_zones() {
+    let mut p = price(ENDPOINT);
+    p.quantity = 3 * i128::from(policy(ENDPOINT).lookback_hours) * 10_000_000_000;
+    let result = evaluate(ENDPOINT, endpoint_zones(3), Some(p));
+    assert_eq!(result.savings_minor(), Some(3 * i128::from(policy(ENDPOINT).lookback_hours) * 100));
+}
+
+#[test]
+fn endpoint_quantity_without_zones_is_unpriced() {
+    let mut p = price(ENDPOINT);
+    p.quantity = i128::from(policy(ENDPOINT).lookback_hours) * 10_000_000_000;
+    let result = evaluate(ENDPOINT, observation(ENDPOINT), Some(p));
+    assert!(matches!(result, Evaluation::Match(Match { decision: PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity), .. })));
+}
+
+#[test]
+fn batch_length_mismatch_is_conflict_not_silent_drop() {
+    let nat = input(NAT);
+    let mut changed = input(NAT);
+    changed.price = Some({
+        let mut p = price(NAT);
+        p.quantity += 1;
+        p
+    });
+    assert!(assess_batch(&[nat, changed]).is_err());
 }
