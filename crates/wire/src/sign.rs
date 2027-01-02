@@ -42,14 +42,6 @@ fn settings(
     settings
 }
 
-pub fn sign(
-    config: SigningConfig<'_>,
-    credentials: Credentials,
-    request: &mut Request<Bytes>,
-) -> Result<(), BoxError> {
-    sign_at(config, credentials, SystemTime::now(), request)
-}
-
 pub(crate) struct SigningConfig<'a> {
     pub(crate) signing_mode: SigningMode,
     pub(crate) payload_header_policy: PayloadHeaderPolicy,

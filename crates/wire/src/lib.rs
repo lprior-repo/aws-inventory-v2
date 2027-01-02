@@ -26,7 +26,7 @@ pub mod ir;
 pub mod mirror;
 pub mod request;
 pub mod services;
-pub mod sign;
+pub(crate) mod sign;
 
 use inventory_core::catalog::CatalogError;
 use inventory_sdk_runtime::SdkServiceError;
