@@ -488,3 +488,95 @@ fn ec2_instance_volume_attachment_uses_the_exact_nested_output_path() -> TestRes
     assert!(links.next().is_none());
     Ok(())
 }
+
+#[test]
+fn serverless_relations_preserve_exact_join_paths_and_scope() -> TestResult {
+    let map = embedded(include_bytes!(
+        "../../../../../../catalog/cloudcontrol-universal.json"
+    ))?;
+    for (source, path, target, target_path, label, scope) in [
+        (
+            "AWS::StepFunctions::StateMachine",
+            "roleArn",
+            "AWS::IAM::Role",
+            "Arn",
+            "ASSUMES_ROLE",
+            "account",
+        ),
+        (
+            "AWS::Lambda::EventSourceMapping",
+            "FunctionName",
+            "AWS::Lambda::Function",
+            "FunctionName",
+            "USES_FUNCTION",
+            "account_region",
+        ),
+        (
+            "AWS::Lambda::EventSourceMapping",
+            "EventSourceArn",
+            "AWS::SQS::Queue",
+            "QueueArn",
+            "USES_QUEUE",
+            "arn_region",
+        ),
+        (
+            "AWS::Lambda::EventSourceMapping",
+            "EventSourceArn",
+            "AWS::DynamoDB::Table",
+            "TableArn",
+            "USES_TABLE",
+            "arn_region",
+        ),
+        (
+            "AWS::Lambda::Function",
+            "DeadLetterConfig.TargetArn",
+            "AWS::SQS::Queue",
+            "QueueArn",
+            "USES_DLQ",
+            "arn_region",
+        ),
+        (
+            "AWS::SNS::Subscription",
+            "TopicArn",
+            "AWS::SNS::Topic",
+            "TopicArn",
+            "USES_TOPIC",
+            "account_region",
+        ),
+        (
+            "AWS::SNS::Subscription",
+            "Endpoint",
+            "AWS::SQS::Queue",
+            "QueueArn",
+            "USES_QUEUE",
+            "arn_region",
+        ),
+        (
+            "AWS::SQS::Queue",
+            "Attributes.RedrivePolicy",
+            "AWS::SQS::Queue",
+            "QueueArn",
+            "USES_DLQ",
+            "arn_region",
+        ),
+        (
+            "AWS::DynamoDB::Table",
+            "StreamSpecification.StreamArn",
+            "AWS::Kinesis::Stream",
+            "StreamARN",
+            "HAS_STREAM",
+            "arn_region",
+        ),
+    ] {
+        assert!(
+            map.relations().iter().any(|row| row.source_kind == source
+                && source_fields(row) == Some(path)
+                && row.target_kinds.primary() == target
+                && target_fields(row) == Some(target_path)
+                && row.relation == label
+                && row.scope == scope),
+            "{source}.{path}"
+        );
+    }
+    Ok(())
+}
