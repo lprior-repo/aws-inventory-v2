@@ -186,3 +186,35 @@ mod tests {
         assert!(!needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
 }
+
+#[cfg(test)]
+mod needs_full_read_tests {
+    use super::*;
+    use crate::change_history::decision::{ChangeWindow, evaluate_history};
+    use crate::change_history::events::{ChangeEvent, EventName, HistoryError, ParentRef};
+
+    fn scope_no_parent(service: &str, operation: &str) -> ScopeKey {
+        ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), None).unwrap()
+    }
+    fn previous() -> PreviousComplete {
+        PreviousComplete::from_snapshot(CompletedSweep { sweep_id: SweepId::new("prev".to_owned()).unwrap(), started_at_ms: 1_000, authority_fingerprint: [7; 32], observations: vec![(scope("lambda", "ListAliases", parent_key("fn-1")), 1_000)] })
+    }
+    #[test]
+    fn parentless_scope_needs_full_read() {
+        let prev = previous();
+        let empty = evaluate_history(ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 }, vec![], &ChildFamily::Lambda.known_event_names());
+        assert!(needs_full_read(&prev, &empty, &scope_no_parent("lambda", "ListAliases"), ChildFamily::Lambda));
+    }
+    #[test]
+    fn force_full_read_needs_full_read() {
+        let prev = previous();
+        let outcome = HistoryOutcome::ForceFullRead(HistoryError::Gap);
+        assert!(needs_full_read(&prev, &outcome, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+    }
+    #[test]
+    fn scope_unknown_to_previous_needs_full_read() {
+        let prev = previous();
+        let empty = evaluate_history(ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 }, vec![], &ChildFamily::Lambda.known_event_names());
+        assert!(needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-2")), ChildFamily::Lambda));
+    }
+}
