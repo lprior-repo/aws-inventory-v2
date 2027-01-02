@@ -1334,7 +1334,7 @@ impl App {
         if !self.comparison_path_queued || !self.topology_path.can_search() {
             return;
         }
-        self.comparison_path_queued = false;
+        let queued = std::mem::replace(&mut self.comparison_path_queued, false);
         if let Some(database) = self
             .worker_config
             .as_ref()
@@ -1342,6 +1342,9 @@ impl App {
         {
             self.topology_path
                 .launch(&mut self.topology_worker, database, self.signal.clone());
+        } else if queued && self.topology_path.can_search() {
+            self.topology_path.portable_note =
+                Some(crate::topology_path::PORTABLE_PATH_MESSAGE.to_owned());
         }
     }
 

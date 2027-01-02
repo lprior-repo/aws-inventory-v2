@@ -56,15 +56,15 @@ expect_text path=explore_status "82 of 169 resources · 108 of 365 relationships
 snapshot tour-26-explorer-panel-closed
 click path=estate_tab
 sleep_frames 90
-expect_text path=estate_scope "All services"
+expect_text path=estate_service_page "1–12 of 23"
 snapshot tour-27-estate-services
 click path=estate_service_0
 sleep_frames 60
-expect_text path=estate_scope "All services › EC2"
+expect_text path=estate_service_0 "EC2"
 snapshot tour-28-estate-scoped
 click path=estate_service_0
 sleep_frames 30
-expect_text path=estate_scope "All services"
+expect_text path=estate_service_page "1–12 of 23"
 click path=table_tab
 click path=all_button
 click path=search_input @ 8 12
