@@ -847,7 +847,7 @@ async fn resolved_signing_scope_and_base_path_reach_the_transport() -> TestResul
         MemberExclusions::default(),
     )
     .await?;
-    inventory_wire::invoke_at(
+    inventory_wire::invoke(
         services()?,
         &context,
         OperationTarget {

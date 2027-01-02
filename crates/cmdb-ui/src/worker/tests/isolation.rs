@@ -85,7 +85,7 @@ pub(crate) fn postgres_supervised_async<F: Future<Output = TestResult>>(
 
 fn with_postgres(job: impl FnOnce() -> TestResult) -> TestResult {
     #[cfg(unix)]
-    if std::env::var_os("INVENTORY_POSTGRES_URL").is_none() {
+    if inventory_harness::postgres::admin_url().is_err() {
         return postgres_child();
     }
     job()

@@ -67,14 +67,14 @@ pub(super) async fn drain_work(
         )
         .await?
     } else {
-        parallel::run(
+        parallel::run(parallel::ParallelRun {
             context,
             sweep,
             budget,
-            &slice_exhausted,
+            exhausted: &slice_exhausted,
             max_in_flight,
             workers,
-        )
+        })
         .await?
     };
     if executor.is_cancelled() {
@@ -122,15 +122,15 @@ async fn run_worker(
         || activity.map_or(0, parallel::Activity::work_generation),
         tokio::time::Instant::now,
         |limit| {
-            claim(
+            claim(Claim {
                 context,
                 sweep,
                 owned,
-                worker.all,
+                all_owned: worker.all,
                 limit,
                 budget,
                 slice_exhausted,
-            )
+            })
         },
         |admitted: Admitted| async move {
             let availability = &std::sync::atomic::AtomicBool::new(false);
@@ -217,14 +217,26 @@ fn thread_name(thread: &std::thread::Thread) -> &str {
     }
 }
 
-async fn claim(
-    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
-    sweep: &SweepId,
-    owned: &admission::Owned,
-    all_owned: &[admission::Owned],
+struct Claim<'a, C: CredentialSource, S: InventoryStore> {
+    context: &'a RuntimeContext<'a, 'a, C, S>,
+    sweep: &'a SweepId,
+    owned: &'a admission::Owned,
+    all_owned: &'a [admission::Owned],
     limit: u16,
     budget: SliceBudget,
-    slice_exhausted: &std::sync::atomic::AtomicBool,
+    slice_exhausted: &'a std::sync::atomic::AtomicBool,
+}
+
+async fn claim(
+    Claim {
+        context,
+        sweep,
+        owned,
+        all_owned,
+        limit,
+        budget,
+        slice_exhausted,
+    }: Claim<'_, impl CredentialSource, impl InventoryStore>,
 ) -> Result<Vec<Admitted>, SweepError> {
     let waiting = std::time::Instant::now();
     let mut reservation =

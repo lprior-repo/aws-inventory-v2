@@ -17,6 +17,20 @@ enum SqlLexState<'a> {
     BlockComment(usize),
 }
 
+struct IdentifierPosition<'a> {
+    sql: &'a [u8],
+    start: usize,
+    end: usize,
+    next: Option<u8>,
+}
+
+struct LexPosition<'a> {
+    sql: &'a [u8],
+    index: usize,
+    byte: u8,
+    next: Option<u8>,
+}
+
 struct Lexer<'a> {
     state: SqlLexState<'a>,
     skip: usize,
@@ -59,7 +73,7 @@ impl<'a> Lexer<'a> {
         }
         let next = sql.get(index.saturating_add(1)).copied();
         match self.state {
-            SqlLexState::Normal => self.lex_normal(sql, index, byte, next)?,
+            SqlLexState::Normal => self.lex_normal(LexPosition { sql, index, byte, next })?,
             SqlLexState::LineComment if matches!(byte, b'\n' | b'\r') => {
                 self.state = SqlLexState::Normal;
             }
@@ -69,7 +83,7 @@ impl<'a> Lexer<'a> {
             }
             SqlLexState::Escape if byte == b'\\' => self.skip = 1,
             SqlLexState::Double(start) if byte == b'"' => {
-                self.close_identifier(sql, start, index, next)?;
+                self.close_identifier(IdentifierPosition { sql, start, end: index, next })?;
             }
             SqlLexState::Dollar(delimiter)
                 if byte == b'$'
@@ -113,10 +127,7 @@ impl<'a> Lexer<'a> {
 
     fn close_identifier(
         &mut self,
-        sql: &[u8],
-        start: usize,
-        end: usize,
-        next: Option<u8>,
+        IdentifierPosition { sql, start, end, next }: IdentifierPosition<'_>,
     ) -> Result<(), PolicyError> {
         if next == Some(b'"') {
             self.skip = 1;
@@ -132,10 +143,7 @@ impl<'a> Lexer<'a> {
 
     fn lex_normal(
         &mut self,
-        sql: &'a [u8],
-        index: usize,
-        byte: u8,
-        next: Option<u8>,
+        LexPosition { sql, index, byte, next }: LexPosition<'a>,
     ) -> Result<(), PolicyError> {
         if byte.is_ascii_whitespace() {
             return Ok(());

@@ -199,7 +199,7 @@ async fn invoke_with_signing_name(
         .map_err(inventory_sdk_runtime::SdkServiceError::from)?;
     match endpoint_signing_name {
         Some(signing_name) => {
-            inventory_wire::invoke_at(
+            inventory_wire::invoke(
                 &services,
                 context,
                 inventory_wire::OperationTarget {

@@ -32,6 +32,7 @@ rustix = { version = "1.1.6", features = ["process","fs"] }
 proptest.workspace = true
 tempfile = "3.27.0"
 turmoil = "0.7.2"
+inventory-harness = { path = "../harness", default-features = false, features = ["postgres"] }
 
 [lints]
 workspace = true

@@ -68,12 +68,22 @@ pub(in crate::inventory) fn stored_path(target: &ReferenceTarget) -> Result<Vec<
         .collect())
 }
 
+pub(in crate::inventory) struct TypedTarget<'a> {
+    pub account: AccountId,
+    pub region: Region,
+    pub kind: Kind,
+    pub bytes: &'a [u8],
+    pub value: ResourceId,
+}
+
 pub(in crate::inventory) fn decode_target(
-    account: AccountId,
-    region: Region,
-    kind: Kind,
-    bytes: &[u8],
-    value: ResourceId,
+    TypedTarget {
+        account,
+        region,
+        kind,
+        bytes,
+        value,
+    }: TypedTarget<'_>,
 ) -> Result<ReferenceTarget, StoreError> {
     let Some(encoded) = bytes.strip_prefix(PREFIX) else {
         let path = legacy_path(bytes)?;
@@ -224,13 +234,14 @@ mod tests {
                 } else {
                     vec![]
                 })?;
-                let decoded = decode_target(
-                    target.account().clone(),
-                    target.region().clone(),
-                    target.kind().clone(),
-                    &stored_path(&target)?,
-                    ResourceId::parse("value")?,
-                )?;
+                let stored = stored_path(&target)?;
+                let decoded = decode_target(TypedTarget {
+                    account: target.account().clone(),
+                    region: target.region().clone(),
+                    kind: target.kind().clone(),
+                    bytes: &stored,
+                    value: ResourceId::parse("value")?,
+                })?;
                 assert_eq!(decoded, target);
             }
         }
@@ -246,13 +257,13 @@ mod tests {
         )?;
         let encoded = stored_path(&target)?;
         assert_eq!(encoded.as_slice(), b"\0RT4");
-        let decoded = decode_target(
-            target.account().clone(),
-            target.region().clone(),
-            target.kind().clone(),
-            &encoded,
-            ResourceId::parse("value")?,
-        )?;
+        let decoded = decode_target(TypedTarget {
+            account: target.account().clone(),
+            region: target.region().clone(),
+            kind: target.kind().clone(),
+            bytes: &encoded,
+            value: ResourceId::parse("value")?,
+        })?;
         assert_eq!(decoded, target);
         Ok(())
     }
@@ -261,13 +272,14 @@ mod tests {
     fn given_typed_reference_when_redundant_primary_value_is_forged_then_decoding_rejects_it()
     -> TestResult {
         let target = target(RelationTargetMode::CanonicalId, vec![])?;
-        let result = decode_target(
-            target.account().clone(),
-            target.region().clone(),
-            target.kind().clone(),
-            &stored_path(&target)?,
-            ResourceId::parse("forged")?,
-        );
+        let stored = stored_path(&target)?;
+        let result = decode_target(TypedTarget {
+            account: target.account().clone(),
+            region: target.region().clone(),
+            kind: target.kind().clone(),
+            bytes: &stored,
+            value: ResourceId::parse("forged")?,
+        });
         assert!(matches!(
             result,
             Err(StoreError::Invalid(
