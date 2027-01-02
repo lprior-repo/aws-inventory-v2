@@ -188,7 +188,7 @@ impl PreviousComplete {
 
     #[must_use]
     pub fn window_since_ms(&self) -> i64 {
-        self.min_observed_at()
+        self.watermark_ms
     }
 
     #[must_use]
