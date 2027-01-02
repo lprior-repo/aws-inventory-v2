@@ -1,9 +1,11 @@
+use inventory_assessment::query::library::Subject;
 use inventory_assessment::query::library::projection::{
     CapturedCoverage, CapturedDetail, CapturedInventory, CapturedResource, CapturedScope,
     DetailMissingReason, SubjectFieldPath,
 };
-use inventory_assessment::query::library::Subject;
-use inventory_core::inventory::{AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, SqlName};
+use inventory_core::inventory::{
+    AccountId, Kind, KindSchema, Region, ResourceId, ResourceKey, SqlName,
+};
 use inventory_core::record::{FieldId, KeyRef, RecordBuilder, ValueRef};
 use inventory_read::native::NativeReadContract;
 use std::sync::Arc;
@@ -63,8 +65,12 @@ fn resource(
     let mut builder = RecordBuilder::new(1024, 16, 4)?;
     builder.begin_map(None)?;
     let path = state_path()?;
-    let first = path.first().ok_or_else(|| Box::<dyn std::error::Error>::from("empty state path"))?;
-    let second = path.get(1).ok_or_else(|| Box::<dyn std::error::Error>::from("short state path"))?;
+    let first = path
+        .first()
+        .ok_or_else(|| Box::<dyn std::error::Error>::from("empty state path"))?;
+    let second = path
+        .get(1)
+        .ok_or_else(|| Box::<dyn std::error::Error>::from("short state path"))?;
     builder.begin_map(Some(KeyRef::Field(*first)))?;
     builder.scalar(Some(KeyRef::Field(*second)), ValueRef::Text(state))?;
     builder.end()?;
@@ -85,10 +91,7 @@ pub fn full_fixture() -> FixtureResult<CapturedInventory> {
     for subject in Subject::ALL {
         schemas.push(kind_schema(subject)?);
         fields.push(subject_field(subject)?);
-        for (account, region) in [
-            ("111111111111", "us-east-1"),
-            ("222222222222", "us-west-2"),
-        ] {
+        for (account, region) in [("111111111111", "us-east-1"), ("222222222222", "us-west-2")] {
             scopes.push(CapturedScope::new(
                 AccountId::parse(account)?,
                 Region::parse(region)?,
@@ -120,7 +123,13 @@ pub fn full_fixture() -> FixtureResult<CapturedInventory> {
             )?);
         }
     }
-    Ok(CapturedInventory::new(fixture_contract(), schemas, fields, scopes, resources)?)
+    Ok(CapturedInventory::new(
+        fixture_contract(),
+        schemas,
+        fields,
+        scopes,
+        resources,
+    )?)
 }
 
 pub fn instances_fixture() -> FixtureResult<CapturedInventory> {

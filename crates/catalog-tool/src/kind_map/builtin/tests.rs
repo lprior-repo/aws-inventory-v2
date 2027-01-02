@@ -164,11 +164,6 @@ const NEW_SAFE_METADATA_OPERATIONS: &[(&str, &str, &str)] = &[
     ),
     (
         "wafv2",
-        "GetLoggingConfiguration",
-        "AWS::WAFv2::LoggingConfiguration",
-    ),
-    (
-        "wafv2",
         "ListManagedRuleSets",
         "AWS::ApiOnly::Wafv2ManagedRuleSet",
     ),

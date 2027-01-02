@@ -122,7 +122,6 @@ const SERVICES: &[(&str, &str, &[&str])] = &[
             "ListManagedRuleSets",
             "GetManagedRuleSet",
             "ListLoggingConfigurations",
-            "GetLoggingConfiguration",
         ],
     ),
     (

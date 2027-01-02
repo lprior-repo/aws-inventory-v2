@@ -10,6 +10,9 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 const GENERATED: &[u8] =
     b"relation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n";
 
+const UNREVIEWED: &[u8] =
+    b"relation\tAWS::EC2::Subnet\tOutpostArn\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n";
+
 fn given_map(relations: &[RelationMapping<'_>]) -> Result<KindMap, KindMapError> {
     MappingSource {
         cfn: &[
@@ -295,7 +298,7 @@ fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_
 -> TestResult {
     let root = tempfile::tempdir()?;
     std::fs::create_dir(root.path().join("catalog"))?;
-    std::fs::write(root.path().join(crate::relations::HAND_PATH), GENERATED)?;
+    std::fs::write(root.path().join(crate::relations::HAND_PATH), UNREVIEWED)?;
     let error = crate::kind_map::load(
         root.path(),
         include_bytes!("../../../../../catalog/cloudcontrol-universal.json"),
@@ -313,12 +316,21 @@ fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_
 fn given_hand_and_generated_files_when_repository_loaded_then_both_are_merged() -> TestResult {
     let root = tempfile::tempdir()?;
     std::fs::create_dir(root.path().join("catalog"))?;
-    std::fs::write(root.path().join(crate::relations::HAND_PATH), GENERATED)?;
-    std::fs::write(root.path().join(crate::relations::ROWS_PATH), GENERATED)?;
+    std::fs::write(root.path().join(crate::relations::HAND_PATH), UNREVIEWED)?;
+    std::fs::write(root.path().join(crate::relations::ROWS_PATH), UNREVIEWED)?;
     let loaded = crate::kind_map::load(
         root.path(),
         include_bytes!("../../../../../catalog/cloudcontrol-universal.json"),
     )?;
-    assert_eq!(loaded.relations().len(), 1);
+    let source =
+        ReviewedRelationSource::SelectedOutput(ReviewedValuePath::Fields("OutpostArn".to_owned()));
+    assert_eq!(
+        loaded
+            .relations()
+            .iter()
+            .filter(|row| row.source_kind == "AWS::EC2::Subnet" && row.source == source)
+            .count(),
+        1
+    );
     Ok(())
 }

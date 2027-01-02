@@ -54,13 +54,15 @@ fn paginator_names(
     Ok(())
 }
 
-fn paginator_value<'a>(
+pub(crate) fn paginator_value<'a>(
     operation: &'a Json,
     defaults: Option<&'a Json>,
     name: &str,
 ) -> Option<&'a Json> {
+    let alternate = (name == "pageSize").then_some("maxResults");
     operation
         .get(name)
+        .or_else(|| alternate.and_then(|key| operation.get(key)))
         .or_else(|| defaults.and_then(|value| value.get(name)))
 }
 

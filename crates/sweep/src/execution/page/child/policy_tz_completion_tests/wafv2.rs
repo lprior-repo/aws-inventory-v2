@@ -1,13 +1,13 @@
 use super::*;
 mod transport;
 
-const ROOTS: &[(&str, &str)] = &[
-    ("ListWebACLs", "GetWebACL"),
-    ("ListIPSets", "GetIPSet"),
-    ("ListRegexPatternSets", "GetRegexPatternSet"),
-    ("ListRuleGroups", "GetRuleGroup"),
-    ("ListManagedRuleSets", "GetManagedRuleSet"),
-    ("ListLoggingConfigurations", "GetLoggingConfiguration"),
+const ROOTS: &[(&str, Option<&str>)] = &[
+    ("ListWebACLs", Some("GetWebACL")),
+    ("ListIPSets", Some("GetIPSet")),
+    ("ListRegexPatternSets", Some("GetRegexPatternSet")),
+    ("ListRuleGroups", Some("GetRuleGroup")),
+    ("ListManagedRuleSets", Some("GetManagedRuleSet")),
+    ("ListLoggingConfigurations", None),
 ];
 
 #[tokio::test]
@@ -75,10 +75,10 @@ fn branch_region(scenario: &Scenario<'_, '_>, scope: PlanScope) -> Region {
 }
 
 fn assert_requests(transport: &transport::FakeTransport, seen: &BTreeMap<String, usize>) {
-    assert_eq!(seen.len(), 12);
-    assert_eq!(transport.seen.len(), 24);
+    assert_eq!(seen.len(), 11);
+    assert_eq!(transport.seen.len(), 22);
     for (root, child) in ROOTS {
-        for operation in [root, child] {
+        for operation in std::iter::once(root).chain(child) {
             assert_operation_requests(transport, seen, operation);
         }
     }

@@ -10,8 +10,11 @@ pub struct Filter {
 impl Filter {
     #[must_use]
     pub fn matches(&self, result: &QuestionResult) -> bool {
-        self.subject.is_none_or(|pack| pack == result.subject.pack_number())
-            && self.question.is_none_or(|ordinal| ordinal == result.question.ordinal())
+        self.subject
+            .is_none_or(|pack| pack == result.subject.pack_number())
+            && self
+                .question
+                .is_none_or(|ordinal| ordinal == result.question.ordinal())
             && self.status.is_none_or(|status| status == result.status)
     }
 }
