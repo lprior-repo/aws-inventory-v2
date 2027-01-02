@@ -16,6 +16,7 @@ makepad-widgets = { git = "https://github.com/makepad/makepad", rev = "15cf31c3a
 cmdb-view = { path = "../cmdb-view" }
 inventory-read.workspace = true
 inventory-assessment = { path = "../assessment" }
+inventory-cost-runners = { path = "../cost-runners" }
 inventory-deployment.workspace = true
 inventory-relationships.workspace = true
 inventory-core = { workspace = true, default-features = false }

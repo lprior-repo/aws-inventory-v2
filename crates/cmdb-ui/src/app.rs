@@ -11,6 +11,7 @@ mod actions;
 #[path = "app/command_palette.rs"]
 mod command_palette;
 mod cost;
+mod cost_runners;
 mod drill;
 #[path = "app/exploration.rs"]
 mod exploration;

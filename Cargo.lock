@@ -1290,6 +1290,7 @@ dependencies = [
  "criterion",
  "inventory-assessment",
  "inventory-core",
+ "inventory-cost-runners",
  "inventory-deployment",
  "inventory-engine",
  "inventory-graph",
@@ -2474,6 +2475,20 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "thiserror",
+]
+
+[[package]]
+name = "inventory-cost-runners"
+version = "0.6.0"
+dependencies = [
+ "inventory-assessment",
+ "inventory-core",
+ "inventory-read",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

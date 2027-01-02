@@ -28,6 +28,7 @@ mod app;
 mod chrome;
 mod cli;
 mod cost;
+mod cost_runners;
 mod frame_time;
 mod graph_view;
 mod map_filter;

@@ -1,5 +1,9 @@
 [workspace]
-members = ["crates/core", "crates/assessment", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment", "crates/relationships", "crates/windows", "crates/cost-runners", "crates/change-history", "crates/change-history"]
+<<<<<<< HEAD
+members = ["crates/core", "crates/assessment", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment", "crates/relationships", "crates/windows", "crates/cost-runners", "crates/change-history"]
+=======
+members = ["crates/core", "crates/assessment", "crates/engine", "crates/aws", "crates/sdk-runtime", "crates/wire", "crates/harness", "crates/catalog-tool", "crates/cmdb-bench", "crates/cmdb-ui", "crates/cmdb-view", "crates/sweep", "crates/graph-store", "crates/fleet-core", "crates/fleet", "crates/inventory-read", "crates/control", "crates/inventory-writer", "crates/deployment", "crates/relationships", "crates/windows", "crates/cost-runners"]
+>>>>>>> 19aa0364e (cost-runners: run the cost question library against the inventory and present results)
 exclude = ["aws-inventory-uring"]
 resolver = "3"
 
