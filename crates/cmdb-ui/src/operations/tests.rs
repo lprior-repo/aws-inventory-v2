@@ -585,8 +585,7 @@ mod native_frame {
                 self.root.handle_event(cx, &event, &mut Scope::empty());
             });
             self.root
-                .borrow_mut::<OperationsPanel>()
-                .expect("panel")
+                .borrow_mut::<OperationsPanel>()?
                 .handle_actions(&mut self.cx, &actions)
         }
 
@@ -661,8 +660,7 @@ mod native_frame {
             }
             self.cx.fingers.first_mouse_button = None;
             self.root
-                .borrow_mut::<OperationsPanel>()
-                .expect("panel")
+                .borrow_mut::<OperationsPanel>()?
                 .handle_actions(&mut self.cx, &actions)
         }
     }
