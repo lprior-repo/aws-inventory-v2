@@ -64,7 +64,8 @@ impl SweepPartition {
     }
 
     pub fn from_home_region(region: &str) -> Result<Self, SweepPlanError> {
-        Region::parse(region).map_err(|_| SweepPlanError::Invalid("invalid partition home region"))?;
+        Region::parse(region)
+            .map_err(|_| SweepPlanError::Invalid("invalid partition home region"))?;
         Self::home_partition(region).ok_or(SweepPlanError::Invalid("unsupported AWS partition"))
     }
 
@@ -124,7 +125,9 @@ impl SweepSelection {
             .iter()
             .any(|region| !partition.accepts_region(region.as_str()))
         {
-            return Err(SweepPlanError::Invalid("selected region partition mismatch"));
+            return Err(SweepPlanError::Invalid(
+                "selected region partition mismatch",
+            ));
         }
         let mut selected_services = Vec::new();
         let mut selected_operations = Vec::new();
@@ -376,7 +379,9 @@ pub fn sweep_plan_fingerprint(
                 .is_err()
             || matches!(decoded.region(), Region::Regional(region) if !selection.partition.accepts_region(region.as_str()))
         {
-            return Err(SweepPlanError::Invalid("planned scope key is not canonical"));
+            return Err(SweepPlanError::Invalid(
+                "planned scope key is not canonical",
+            ));
         }
     }
     let mut hash = Sha256::new();
@@ -524,7 +529,8 @@ mod tests {
     }
 
     #[test]
-    fn repeated_selectors_and_regions_are_deduplicated_before_bounds() -> Result<(), SweepPlanError> {
+    fn repeated_selectors_and_regions_are_deduplicated_before_bounds() -> Result<(), SweepPlanError>
+    {
         let account = AccountId::parse("123456789012")?;
         let selectors = (0..300)
             .map(|index| format!("ec2:DescribeThing{index}"))
@@ -607,8 +613,14 @@ mod error_tests {
     #[test]
     fn sweep_plan_error_invalid_is_static() {
         let error = SweepPlanError::Invalid("sweep plan exceeds bounds");
-        assert!(matches!(error, SweepPlanError::Invalid("sweep plan exceeds bounds")));
-        assert_eq!(error.to_string(), "schema or stored data is invalid: sweep plan exceeds bounds");
+        assert!(matches!(
+            error,
+            SweepPlanError::Invalid("sweep plan exceeds bounds")
+        ));
+        assert_eq!(
+            error.to_string(),
+            "schema or stored data is invalid: sweep plan exceeds bounds"
+        );
     }
 
     #[test]

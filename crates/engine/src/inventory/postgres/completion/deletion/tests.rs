@@ -23,10 +23,9 @@ async fn create_completion_fixture_tables(connection: &mut PgConnection) -> Test
 }
 
 async fn retire_key_ids(tx: &mut Transaction<'_, Postgres>) -> TestResult<Vec<String>> {
-    let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM inventory_retire_keys ORDER BY id")
-            .fetch_all(&mut **tx)
-            .await?;
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM inventory_retire_keys ORDER BY id")
+        .fetch_all(&mut **tx)
+        .await?;
     Ok(ids)
 }
 

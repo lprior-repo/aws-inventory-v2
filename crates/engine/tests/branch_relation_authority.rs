@@ -37,6 +37,8 @@ use inventory_core::{
     inventory::{Edge, EdgeSource, Relation, ScopeOutcome},
     record::{FieldId, Key, Record, Value},
 };
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 use inventory_engine::inventory::{
     DatabaseUrl, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader, ProjectionEdgePage,
     SchemaRegistry, StoreError, SweepId, WorkLease, WorkSpec,
@@ -157,9 +159,11 @@ async fn assert_rejected(fixture: &BranchFixture, commit: PageCommit) -> TestRes
     assert!(
         matches!(
             &result,
-            Err(StoreError::Invalid(
-                "relationship evidence is not permitted by the checked catalog"
-            ))
+            Err(StoreError::PageAdmission(PageAdmissionError::Permissions(
+                PermissionError::Invalid(
+                    "relationship evidence is not permitted by the checked catalog"
+                )
+            )))
         ),
         "unexpected stage result: {result:?}"
     );
@@ -189,9 +193,9 @@ async fn assert_rejected_completion(fixture: &BranchFixture, lease: WorkLease) -
     assert!(
         matches!(
             &result,
-            Err(StoreError::Invalid(
+            Err(StoreError::Permission(PermissionError::Invalid(
                 "relationship evidence is not permitted by the checked catalog"
-            ))
+            )))
         ),
         "unexpected completion result: {result:?}"
     );

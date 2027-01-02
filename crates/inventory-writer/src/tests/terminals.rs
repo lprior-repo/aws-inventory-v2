@@ -15,6 +15,8 @@
 
 use super::*;
 use inventory_core::inventory::ScopeOutcome;
+use inventory_core::inventory::page_charge::PageChargeError;
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{BatchCounts, ScopeFinish, StoreError, WorkCommit};
 
 fn finish(item: BatchCommit) -> ScopeFinish {
@@ -323,9 +325,9 @@ async fn terminal_utf8_detail_and_item_count_bounds_are_atomic_before_admission(
     extra.try_add_work(&item)?;
     check!(matches!(
         counts.try_merge(&extra),
-        Err(StoreError::Invalid(
-            "commit batch payload or row counts exceed bounds"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::PayloadLimit
+        )))
     ));
     check_eq!(counts, before);
     let WorkCommit::Finish(finish_valid) = item else {

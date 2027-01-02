@@ -194,10 +194,15 @@ pub(super) fn validate_page(
             || child.scope().account() != page.lease.scope().account()
             || !registry.allows(child.scope())
         {
-            return Err(PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog"));
+            return Err(PageAdmissionError::Invalid(
+                "child work is not in this sweep, account, or bound catalog",
+            ));
         }
     }
-    registry.permissions.validate_page(page).map_err(PageAdmissionError::from)
+    registry
+        .permissions
+        .validate_page(page)
+        .map_err(PageAdmissionError::from)
 }
 
 #[cfg(test)]
@@ -206,13 +211,21 @@ mod error_tests {
 
     #[test]
     fn page_admission_error_invalid_is_static() {
-        let error = PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog");
-        assert!(matches!(error, PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog")));
+        let error = PageAdmissionError::Invalid(
+            "child work is not in this sweep, account, or bound catalog",
+        );
+        assert!(matches!(
+            error,
+            PageAdmissionError::Invalid(
+                "child work is not in this sweep, account, or bound catalog"
+            )
+        ));
     }
 
     #[test]
     fn page_admission_error_charge_wraps_page_charge_error() {
-        let error: PageAdmissionError = inventory_core::inventory::page_charge::PageChargeError::Bounds.into();
+        let error: PageAdmissionError =
+            inventory_core::inventory::page_charge::PageChargeError::Bounds.into();
         assert!(matches!(error, PageAdmissionError::Charge(_)));
     }
 
@@ -224,7 +237,11 @@ mod error_tests {
 
     #[test]
     fn page_admission_error_permissions_wraps_permission_error() {
-        let error: PageAdmissionError = crate::inventory::relation_permissions::PermissionError::Invalid("relationship evidence is not permitted by the checked catalog").into();
+        let error: PageAdmissionError =
+            crate::inventory::relation_permissions::PermissionError::Invalid(
+                "relationship evidence is not permitted by the checked catalog",
+            )
+            .into();
         assert!(matches!(error, PageAdmissionError::Permissions(_)));
     }
 }

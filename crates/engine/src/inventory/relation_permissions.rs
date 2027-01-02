@@ -117,7 +117,10 @@ impl Permissions {
         matches!(self.checked_stage(lease), Ok((_, stages::Output::Tags)))
     }
 
-    pub(super) fn validate_completion(&self, lease: &super::WorkLease) -> Result<(), PermissionError> {
+    pub(super) fn validate_completion(
+        &self,
+        lease: &super::WorkLease,
+    ) -> Result<(), PermissionError> {
         self.checked_stage(lease).map(|_| ())
     }
 

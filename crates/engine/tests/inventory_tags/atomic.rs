@@ -1,6 +1,8 @@
 use super::{StoreError, SweepId, TagCoverage, TestResult, acknowledge, snapshot, state, support};
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::inventory::{AccountId, Region};
 use inventory_engine::inventory::ChangeStats;
+use inventory_engine::inventory::PageAdmissionError;
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
@@ -69,9 +71,9 @@ async fn tags_invalid_member_rolls_back_entire_page_and_allows_same_lease_retry(
         )?];
         assert!(matches!(
             store.commit_page(page).await,
-            Err(StoreError::Invalid(
-                "page contains data outside its leased account and region"
-            ))
+            Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+                PageChargeError::Identity
+            )))
         ));
         assert_eq!(state::database_state(&pool).await?, before);
     }
@@ -82,9 +84,9 @@ async fn tags_invalid_member_rolls_back_entire_page_and_allows_same_lease_retry(
     ];
     assert!(matches!(
         store.commit_page(duplicate).await,
-        Err(StoreError::Invalid(
-            "page contains duplicate resource tag observations"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::DuplicateTags
+        )))
     ));
     assert_eq!(state::database_state(&pool).await?, before);
 

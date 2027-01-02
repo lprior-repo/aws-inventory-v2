@@ -166,6 +166,8 @@ use inventory_core::{
     },
     record::{Exclusions, FieldId, Key, Record, Value},
 };
+use inventory_engine::inventory::PageAdmissionError;
+use inventory_engine::inventory::PermissionError;
 use inventory_engine::inventory::{
     DatabaseUrl, PageCommit, PgStore, PgWriteConfig, ProjectionEdgeHeader, SchemaRegistry,
     StoreError, SweepId, WorkSpec,
@@ -403,9 +405,12 @@ async fn given_reviewed_list_when_member_is_absent_or_a_later_element_is_malform
                     }
                     let before = snapshot::read_durable_state(pool).await?;
                     let result = store.commit_page(page).await;
-                    assert!(
-                        matches!(result, Err(StoreError::Invalid(message)) if message == expected)
-                    );
+                    assert!(matches!(
+                        result,
+                        Err(StoreError::PageAdmission(PageAdmissionError::Permissions(
+                            PermissionError::Invalid(message)
+                        ))) if message == expected
+                    ));
                     assert_eq!(snapshot::read_durable_state(pool).await?, before);
                     Ok(())
                 })
@@ -473,9 +478,11 @@ async fn given_scalar_guard_or_component_when_only_a_list_contains_its_value_the
                 let result = store.commit_page(page).await;
                 assert!(matches!(
                     result,
-                    Err(StoreError::Invalid(
-                        "relationship evidence is not permitted by the checked catalog"
-                    ))
+                    Err(StoreError::PageAdmission(PageAdmissionError::Permissions(
+                        PermissionError::Invalid(
+                            "relationship evidence is not permitted by the checked catalog"
+                        )
+                    )))
                 ));
                 assert_eq!(snapshot::read_durable_state(pool).await?, before);
                 Ok(())

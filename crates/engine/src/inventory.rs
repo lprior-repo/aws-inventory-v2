@@ -53,7 +53,7 @@ use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::{Edge, KindSchema, Observation, UnresolvedReference};
 pub use inventory_core::inventory::{Tag, TagCoverage, TagObservation, TagSource};
 pub use projection::{ProjectionError, ProjectionReport, run_projection};
-pub use relation_permissions::admits_reference;
+pub use relation_permissions::{PermissionError, admits_reference};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use thiserror::Error;
@@ -70,8 +70,8 @@ pub use store_api::{
 pub use sweep_history::{LastSweep, RunStart, decide_start, last_completed_sweep, plan_run};
 pub use unobserved::UnobservedScope;
 pub use work::{
-    ChangeStats, CommitResult, PendingProjection, ProjectionAck, SweepId, SweepSummary, WorkLease,
-    WorkSpec,
+    ChangeStats, CommitResult, PendingProjection, ProjectionAck, SweepId, SweepSummary,
+    WorkContextError, WorkLease, WorkSpec,
 };
 
 const MAX_CATALOG_BYTES: usize = inventory_core::catalog::MAX_CATALOG_BYTES;

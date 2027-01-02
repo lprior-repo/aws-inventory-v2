@@ -1,7 +1,9 @@
 use inventory_assessment::snapshot::s13::{
     Committed, LeaseIdentity, Outcome, Page, QueueState, ScopeIdentity, SweepError, claim, commit,
 };
+use inventory_core::inventory::page_charge::PageChargeError;
 use inventory_core::inventory::{AccountId, ScopeOutcome};
+use inventory_engine::inventory::PageAdmissionError;
 use inventory_engine::inventory::{
     ChangeStats, CommitResult, InventoryStore, MemorySweep, MemorySweepLimits, StageLimits,
     StoreError, SweepId, SweepSummary, WorkCommit, WorkSpec,
@@ -111,9 +113,9 @@ async fn memory_sweep_keeps_shape_and_partial_fence_error_precedence() -> Result
     malformed.continuation_digest = None;
     assert!(matches!(
         store.commit_page(malformed).await,
-        Err(StoreError::Invalid(
-            "page continuation token and digest are inconsistent or out of bounds"
-        ))
+        Err(StoreError::PageAdmission(PageAdmissionError::Charge(
+            PageChargeError::Continuation
+        )))
     ));
     assert_eq!(store.sweep_summary(&sweep).await?, accepted_summary);
 

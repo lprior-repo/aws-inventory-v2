@@ -2,11 +2,11 @@ use super::SqlValue;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BinaryError {
-    #[error("unsupported SQL type {type_name} for column {column}")]
+    #[error("column {column:?} has unsupported PostgreSQL type {type_name:?}; cast to text")]
     UnsupportedType { column: String, type_name: String },
-    #[error("invalid SQL value: {0}")]
+    #[error("invalid PostgreSQL value: {0}")]
     InvalidValue(&'static str),
-    #[error("SQL value allocation failed")]
+    #[error("SQL result allocation failed")]
     Allocation,
 }
 use std::io::{Cursor, Write};
