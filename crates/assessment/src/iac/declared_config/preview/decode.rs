@@ -196,7 +196,12 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b'}') {
             return Ok(Value::Object(values));
         }
+        let mut entries = 0;
         while self.object_entry(&mut values, depth)? {
+            entries += 1;
+            if entries > self.max_items {
+                return Err(DecodeError::InputLimitExceeded);
+            }
             if self.consume(b'}') {
                 return Ok(Value::Object(values));
             }
@@ -235,7 +240,12 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b']') {
             return Ok(Value::Array(values));
         }
+        let mut entries = 0;
         while self.array_entry(&mut values, depth)? {
+            entries += 1;
+            if entries > self.max_items {
+                return Err(DecodeError::InputLimitExceeded);
+            }
             if self.consume(b']') {
                 return Ok(Value::Array(values));
             }
