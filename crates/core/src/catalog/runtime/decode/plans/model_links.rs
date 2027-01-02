@@ -388,7 +388,7 @@ fn optional_step(
 ) -> Result<Option<Target>, RuntimeCatalogError> {
     match tags::target_kind(service, target)? {
         "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
-        | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
+        | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" | "map" => {
             return Ok(None);
         }
         "structure" | "union" => {}
