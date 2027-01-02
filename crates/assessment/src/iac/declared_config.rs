@@ -479,7 +479,10 @@ fn terraform_expression_step<'a>(
         QuotedTemplate => Ok(TerraformStep::Continue(terraform_quoted_template_step(
             frames, depth, byte, rest,
         )?)),
-        Expression { nested_braces, nonempty } => {
+        Expression {
+            nested_braces,
+            nonempty,
+        } => {
             if byte == b'#' {
                 return Ok(TerraformStep::Continue(expression_line_comment(rest)?));
             }
@@ -518,7 +521,7 @@ fn terraform_expression_step<'a>(
     }
 }
 
-fn expression_line_comment<'a>(tail: &'a [u8]) -> Result<&'a [u8], UnknownReason> {
+fn expression_line_comment(tail: &[u8]) -> Result<&[u8], UnknownReason> {
     use UnknownReason::InvalidDeclaration;
     let end = tail
         .iter()
@@ -527,7 +530,7 @@ fn expression_line_comment<'a>(tail: &'a [u8]) -> Result<&'a [u8], UnknownReason
     tail.get(end..).ok_or(InvalidDeclaration)
 }
 
-fn expression_block_comment<'a>(tail: &'a [u8]) -> Result<&'a [u8], UnknownReason> {
+fn expression_block_comment(tail: &[u8]) -> Result<&[u8], UnknownReason> {
     use UnknownReason::InvalidDeclaration;
     let end = tail
         .windows(2)
@@ -1203,7 +1206,7 @@ fn inspect_raw_step<'a>(
             Ok(())
         }
         RawValueKind::UnsupportedExpression => Err(UnknownReason::UnsupportedExpression),
-        RawValueKind::UnresolvedExpression(reason) | RawValueKind::Invalid(reason) => Err(*reason)
+        RawValueKind::UnresolvedExpression(reason) | RawValueKind::Invalid(reason) => Err(*reason),
     }
 }
 

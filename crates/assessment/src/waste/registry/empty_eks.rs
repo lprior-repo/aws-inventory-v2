@@ -25,10 +25,7 @@ impl<'a> Inventory<'a> {
         let cluster_item = item_shape(cluster, cluster.resource_emissions().primary())?;
         let cluster_name = member(&cluster.service(), cluster_item, "name")?.id;
         let nodegroup = catalog.lookup("eks", "DescribeNodegroup")?;
-        let nodegroup_item = item_shape(
-            nodegroup,
-            nodegroup.resource_emissions().primary(),
-        )?;
+        let nodegroup_item = item_shape(nodegroup, nodegroup.resource_emissions().primary())?;
         let nodegroup_cluster = member(&nodegroup.service(), nodegroup_item, "clusterName")?.id;
         let fargate = catalog.lookup("eks", "DescribeFargateProfile")?;
         let fargate_item = item_shape(fargate, fargate.resource_emissions().primary())?;
@@ -103,22 +100,27 @@ pub(super) fn empty_cluster(
     record: &Record,
 ) -> Disposition {
     let Some(inventory) = &context.empty_eks else {
-        return Disposition::NotAssessed("reviewed EKS cluster, nodegroup and Fargate profile field mappings");
+        return Disposition::NotAssessed(
+            "reviewed EKS cluster, nodegroup and Fargate profile field mappings",
+        );
     };
     let root = record.root();
     let Some(name) = inventory.cluster_name(root) else {
         return Disposition::NotAssessed("cluster name matching the inventory resource ID");
     };
-    let complete = ["ListClusters", "DescribeCluster", "ListNodegroups", "ListFargateProfiles"]
-        .iter()
-        .all(|operation| context.scope_complete(resource, "eks", operation));
+    let complete = [
+        "ListClusters",
+        "DescribeCluster",
+        "ListNodegroups",
+        "ListFargateProfiles",
+    ]
+    .iter()
+    .all(|operation| context.scope_complete(resource, "eks", operation));
     decide(
         complete,
-        inventory.compute.contains(&(
-            resource.account.as_str(),
-            resource.region.as_str(),
-            name,
-        )),
+        inventory
+            .compute
+            .contains(&(resource.account.as_str(), resource.region.as_str(), name)),
     )
 }
 
@@ -161,7 +163,12 @@ mod tests {
         let records = [
             stored(kinds::EKS_CLUSTER, "us-east-1", fields.cluster_name, "prod")?,
             stored(kinds::EKS_CLUSTER, "us-west-2", fields.cluster_name, "prod")?,
-            stored(NODEGROUP_KIND, "us-west-2", fields.nodegroup_cluster, "prod")?,
+            stored(
+                NODEGROUP_KIND,
+                "us-west-2",
+                fields.nodegroup_cluster,
+                "prod",
+            )?,
         ];
         let context = Context::new(&catalog, &records, 0, |_, _, _| true);
         let [empty, used, _] = &records;
@@ -185,7 +192,10 @@ mod tests {
 
     #[test]
     fn finding_when_complete_and_no_compute() {
-        assert!(matches!(decide(true, false), Disposition::Finding { savings: None, .. }));
+        assert!(matches!(
+            decide(true, false),
+            Disposition::Finding { savings: None, .. }
+        ));
     }
 
     #[test]

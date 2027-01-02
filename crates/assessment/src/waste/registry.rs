@@ -3,9 +3,9 @@ use std::num::NonZeroU64;
 
 mod assess;
 mod containers;
+mod databases;
 mod ebs;
 mod empty_eks;
-mod databases;
 mod network;
 mod policies;
 mod snapshots;
@@ -95,9 +95,11 @@ impl<'a> Context<'a> {
                 scope_complete(resource, service, operation)
             }),
             containers: containers::Inventory::build(catalog),
-            databases: databases::Inventory::build(catalog, records, |resource, service, operation| {
-                scope_complete(resource, service, operation)
-            }),
+            databases: databases::Inventory::build(
+                catalog,
+                records,
+                |resource, service, operation| scope_complete(resource, service, operation),
+            ),
             storage: storage::Inventory::build(catalog, records),
             observed_at_ms,
             scope_complete: Box::new(scope_complete),
@@ -994,7 +996,10 @@ mod tests {
             match actual.runner {
                 Runner::Snapshot(_) => {
                     snapshot_count += 1;
-                    assert!(!actual.required_evidence.contains("; ") || actual.required_evidence.contains("; not checked: "));
+                    assert!(
+                        !actual.required_evidence.contains("; ")
+                            || actual.required_evidence.contains("; not checked: ")
+                    );
                 }
                 Runner::Unavailable(missing) => {
                     unavailable_count += 1;
