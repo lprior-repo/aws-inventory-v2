@@ -186,16 +186,18 @@ async fn assert_regional_observation(
         max_pages: 10,
     };
     let parts = super::super::assembly::prepare(
-        &inner_context,
-        lease,
-        plan,
+        super::super::assembly::PageSource {
+            context: &inner_context,
+            lease,
+            plan,
+            request: &super::super::PageRequest {
+                record: prepared.base,
+                region: prepared.region,
+            },
+            ancestry: &DiscoveryContext::empty(),
+        },
         cursor::Cursor::default(),
         response,
-        &super::super::PageRequest {
-            record: prepared.base,
-            region: prepared.region,
-        },
-        &DiscoveryContext::empty(),
     )
     .await?;
     assert_eq!(parts.observations.len(), 1);

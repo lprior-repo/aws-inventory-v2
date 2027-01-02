@@ -38,15 +38,24 @@ fn drop_redundant_index_tag_read(
     });
 }
 
+pub(super) struct PartsState<'a> {
+    pub(super) budget: &'a mut child::PageContextBudget,
+    pub(super) projection: &'a mut Option<inventory_core::inventory::DiscoveryProjection>,
+    pub(super) cache_projection: bool,
+}
+
 impl page::Page<'_, '_> {
     pub(super) fn parts(
         &self,
         child_context: &child::Context<'_, '_>,
         chunk: selection::Chunk<'_>,
-        budget: &mut child::PageContextBudget,
-        projection: &mut Option<inventory_core::inventory::DiscoveryProjection>,
-        cache_projection: bool,
+        state: PartsState<'_>,
     ) -> Result<PageParts, SweepError> {
+        let PartsState {
+            budget,
+            projection,
+            cache_projection,
+        } = state;
         let contexts = self.contexts(&chunk, budget, projection, cache_projection)?;
         if self.emission == Emission::WorkOnly {
             return self.work_only_parts(&chunk, &contexts, child_context, budget);

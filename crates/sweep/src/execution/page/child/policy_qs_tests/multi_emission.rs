@@ -90,16 +90,18 @@ async fn prepare(
     let ancestry =
         super::super::super::preparation::ancestry(lease.context(), lease.scope().context())?;
     assembly::prepare(
-        &context,
-        lease,
-        plan,
+        assembly::PageSource {
+            context: &context,
+            lease,
+            plan,
+            request: &PageRequest {
+                record: request,
+                region: scenario.home.clone(),
+            },
+            ancestry: &ancestry,
+        },
         cursor::Cursor::default(),
         response,
-        &PageRequest {
-            record: request,
-            region: scenario.home.clone(),
-        },
-        &ancestry,
     )
     .await
     .map_err(Into::into)

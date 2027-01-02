@@ -175,13 +175,15 @@ async fn given_large_real_workspace_page_when_projected_then_heartbeat_runs_betw
     let beats = AtomicUsize::new(0);
     let assembly = async {
         let result = prepare(
-            &context,
-            &lease,
-            plan,
+            PageSource {
+                context: &context,
+                lease: &lease,
+                plan,
+                request: &request,
+                ancestry: &ancestry,
+            },
             cursor::Cursor::decode(None)?,
             response,
-            &request,
-            &ancestry,
         )
         .await;
         done.store(true, Ordering::SeqCst);
@@ -256,13 +258,15 @@ async fn given_large_page_when_heartbeat_requests_cancellation_then_projection_s
     };
     let (result, ()) = tokio::join!(
         prepare(
-            &context,
-            &lease,
-            plan,
+            PageSource {
+                context: &context,
+                lease: &lease,
+                plan,
+                request: &request,
+                ancestry: &ancestry,
+            },
             cursor::Cursor::decode(None)?,
             response,
-            &request,
-            &ancestry
         ),
         cancel
     );

@@ -75,13 +75,15 @@ async fn given_large_valid_ancestry_and_many_small_rows_when_prepared_then_aggre
     };
     let request = scenario.request()?;
     let result = prepare(
-        &context,
-        &lease,
-        plan,
+        PageSource {
+            context: &context,
+            lease: &lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
         cursor::Cursor::decode(None)?,
         scenario.response(128)?,
-        &request,
-        &ancestry,
     )
     .await;
     assert!(matches!(

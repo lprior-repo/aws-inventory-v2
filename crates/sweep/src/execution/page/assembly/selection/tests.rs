@@ -73,7 +73,16 @@ fn select_row(catalog: &RuntimeCatalog<'_>, lease: &WorkLease) -> TestResult<(Re
         region: home.clone(),
     };
     let ancestry = DiscoveryContext::empty();
-    let page = page::Page::new(&context, lease, plan, response, &request, &ancestry)?;
+    let page = page::Page::new(
+        PageSource {
+            context: &context,
+            lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
+        response,
+    )?;
     let chunk = select(&page, &mut std::iter::once(Ok(raw.into())), 0)?;
     assert_eq!(chunk.raw_count, 1);
     assert_eq!(chunk.items.len(), 1);

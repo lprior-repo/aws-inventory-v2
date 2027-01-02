@@ -49,19 +49,21 @@ pub(super) async fn yield_after_rows(budget: &mut YieldBudget, rows: usize) {
     }
 }
 
+pub(crate) struct PageSource<'a, 'catalog> {
+    pub(crate) context: &'a Context<'a, 'catalog>,
+    pub(crate) lease: &'a WorkLease,
+    pub(crate) plan: &'a CallablePlan<'catalog>,
+    pub(crate) request: &'a PageRequest,
+    pub(crate) ancestry: &'a DiscoveryContext,
+}
+
 pub(super) async fn prepare(
-    context: &Context<'_, '_>,
-    lease: &WorkLease,
-    plan: &CallablePlan<'_>,
+    source: PageSource<'_, '_>,
     cursor: cursor::Cursor,
     response: call::DecodedResponse,
-    request: &PageRequest,
-    ancestry: &DiscoveryContext,
 ) -> Result<PageParts, SweepError> {
-    checkpoint(context.executor)?;
-    page::Page::new(context, lease, plan, response, request, ancestry)?
-        .prepare(cursor)
-        .await
+    checkpoint(source.context.executor)?;
+    page::Page::new(source, response)?.prepare(cursor).await
 }
 
 pub(super) fn append(

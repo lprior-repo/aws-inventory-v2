@@ -159,13 +159,15 @@ impl Scenario {
             headers: http::HeaderMap::new(),
         };
         let parts = assembly::prepare(
-            &context,
-            &lease,
-            plan,
+            assembly::PageSource {
+                context: &context,
+                lease: &lease,
+                plan,
+                request: &request,
+                ancestry: &ancestry,
+            },
             cursor,
             inner_response,
-            &request,
-            &ancestry,
         )
         .await?;
         let done = parts.next.is_none();

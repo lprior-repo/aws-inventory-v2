@@ -306,8 +306,18 @@ pub(super) async fn apply(
     };
     let ancestry = preparation::ancestry(lease.context(), lease.scope().context())?;
     let cursor = cursor::Cursor::decode(lease.token())?;
-    let parts =
-        assembly::prepare(&context, &lease, plan, cursor, response, request, &ancestry).await?;
+    let parts = assembly::prepare(
+        assembly::PageSource {
+            context: &context,
+            lease: &lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
+        cursor,
+        response,
+    )
+    .await?;
     let done = parts.next.is_none();
     let continuation_digest = parts
         .next

@@ -196,17 +196,19 @@ async fn assemble_bulk_page(
     };
     let ancestry = DiscoveryContext::empty();
     Ok(crate::execution::page::assembly::prepare(
-        &context,
-        lease,
-        plan,
+        crate::execution::page::assembly::PageSource {
+            context: &context,
+            lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
         crate::execution::page::cursor::Cursor::decode(lease.token())?,
         crate::call::DecodedResponse {
             record: response,
             headers: http::HeaderMap::new(),
             http_version: None,
         },
-        &request,
-        &ancestry,
     )
     .await?)
 }

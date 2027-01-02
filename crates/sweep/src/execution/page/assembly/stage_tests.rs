@@ -250,14 +250,24 @@ fn selected_version<'a>(
     Ok(selected)
 }
 
-async fn apply_page<S: InventoryStore>(
-    store: &S,
-    context: &Context<'_, '_>,
-    plan: &CallablePlan<'_>,
+struct ApplyPage<'a, 'catalog, S: InventoryStore> {
+    store: &'a S,
+    context: &'a Context<'a, 'catalog>,
+    plan: &'a CallablePlan<'catalog>,
     lease: WorkLease,
     request: PageRequest,
     response: Record,
-) -> TestResult {
+}
+
+async fn apply_page<S: InventoryStore>(page: ApplyPage<'_, '_, S>) -> TestResult {
+    let ApplyPage {
+        store,
+        context,
+        plan,
+        lease,
+        request,
+        response,
+    } = page;
     let inner_response = call::DecodedResponse {
         http_version: None,
         record: response,
@@ -266,13 +276,15 @@ async fn apply_page<S: InventoryStore>(
     let ancestry = super::super::preparation::ancestry(lease.context(), lease.scope().context())?;
     let cursor = cursor::Cursor::decode(lease.token())?;
     let parts = prepare(
-        context,
-        &lease,
-        plan,
+        PageSource {
+            context,
+            lease: &lease,
+            plan,
+            request: &request,
+            ancestry: &ancestry,
+        },
         cursor,
         inner_response,
-        &request,
-        &ancestry,
     )
     .await?;
     if lease.scope().branch() == Some("majors") {
