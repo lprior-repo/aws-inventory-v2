@@ -120,6 +120,16 @@ impl ParentIdentity {
     }
 
     #[must_use]
+    pub fn as_parent_ref(&self) -> ParentRef {
+        ParentRef { kind: self.kind.clone(), id: self.id.clone() }
+    }
+
+    #[must_use]
+    pub fn matches(&self, family: ChildFamily, event: &ParentRef) -> bool {
+        self.match_event(family, event) == ParentMatch::Changed
+    }
+
+    #[must_use]
     pub fn match_event(&self, family: ChildFamily, event: &ParentRef) -> ParentMatch {
         let expected_kind = family.parent_kind();
         if self.kind != expected_kind || event.kind != expected_kind {
@@ -241,7 +251,7 @@ pub fn canonical_parent(
         region = parts.next().map(str::to_owned);
         account = parts.next().map(str::to_owned);
         let resource = parts.next()?;
-        let name = resource.rsplit(':').next()?;
+        let name = resource.split(':').nth(1)?.to_owned();
         if name.is_empty() {
             return None;
         }

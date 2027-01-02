@@ -1,10 +1,14 @@
 use super::decision::{ChangeWindow, is_known_event};
 use super::events::{ChangeEvent, EventName, HistoryError, ParentRef};
-use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint, RuntimeCatalog};
+use inventory_core::inventory::{Region, RegionId};
 use inventory_core::record::{FieldId, Key, Record, Time, Value, ValueRef};
+use inventory_engine::limiter::ApiExecutor;
 use inventory_sdk_runtime::{Context, SdkErrorKind, SdkServiceError};
 use inventory_wire::{MemberIr, ServiceIr, Services, ShapeId, ShapeIr, ShapeKind, invoke_at};
 use std::collections::{BTreeMap, BTreeSet};
+
+use super::super::{SweepError, call::Call, execution::routing, input::{InputField, empty_record}};
 
 const MAX_PAGES: usize = 64;
 const MAX_EVENTS: usize = 100_000;
@@ -124,16 +128,19 @@ impl HistoryReader for LookupEventsReader<'_> {
                 fields.push(("NextToken", Value::Text(value)));
             }
             let base = empty_record().map_err(|_| HistoryError::Unreadable)?;
+            let input_shape = service.shape(operation.input).map_err(|_| HistoryError::Unreadable)?;
             let fields: Vec<InputField> = fields
                 .into_iter()
-                .map(|(name, value)| InputField {
-                    path: vec![shape_member(operation.input, name)?.field],
-                    value,
+                .map(|(name, value)| -> Result<InputField, HistoryError> {
+                    Ok(InputField {
+                        path: vec![shape_member(input_shape, name)?.field].into_boxed_slice(),
+                        value,
+                    })
                 })
-                .collect();
+                .collect::<Result<Vec<InputField>, HistoryError>>()?;
             let region = Region::Regional(RegionId::parse(&self.region).map_err(|_| HistoryError::Unreadable)?);
             let page = Call {
-                services: &self.services,
+                services: &*self.services,
                 context: self.context,
                 executor: self.executor,
                 plan,

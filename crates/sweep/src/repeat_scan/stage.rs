@@ -100,7 +100,10 @@ async fn ensure_history<S: InventoryStore>(
     let history = match LookupEventsReader::new(
         context.bootstrap.catalog,
         context.bootstrap.client,
-        "cloudtrail",
+        context.bootstrap.executor,
+        context.bootstrap.metrics,
+        context.account.as_str(),
+        region,
     ) {
         Ok(reader) => match reader
             .read_for(
@@ -116,7 +119,7 @@ async fn ensure_history<S: InventoryStore>(
         },
         Err(error) => HistoryOutcome::ForceFullRead(error),
     };
-    cell.set(history.clone());
+    let _ = cell.set(history.clone());
     history
 }
 
@@ -196,16 +199,16 @@ mod tests {
     use inventory_core::inventory::{AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId};
     use inventory_engine::inventory::{CompletedSweep, SweepId};
 
-    fn scope(service: &str, operation: &str, parent: ResourceKey) -> ScopeKey {
+    pub(super) fn scope(service: &str, operation: &str, parent: ResourceKey) -> ScopeKey {
         ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), Some(parent)).unwrap()
     }
-    fn parent_key(id: &str) -> ResourceKey {
+    pub(super) fn parent_key(id: &str) -> ResourceKey {
         ResourceKey { account: AccountId::parse("123456789012").unwrap(), region: Region::parse("us-east-1").unwrap(), kind: Kind::parse("AWS::Lambda::Function").unwrap(), id: ResourceId::parse(id).unwrap() }
     }
     fn scope_no_parent(service: &str, operation: &str) -> ScopeKey {
         ScopeKey::new(AccountId::parse("123456789012").unwrap(), Region::parse("us-east-1").unwrap(), ServiceId::parse(service).unwrap(), OperationId::parse(operation).unwrap(), None).unwrap()
     }
-    fn previous() -> PreviousComplete {
+    pub(super) fn previous() -> PreviousComplete {
         PreviousComplete::from_snapshot(CompletedSweep { sweep_id: SweepId::new("prev".to_owned()).unwrap(), started_at_ms: 1_000, authority_fingerprint: [7; 32], observations: vec![(scope("lambda", "ListAliases", parent_key("fn-1")), 1_000)] })
     }
     #[test]
@@ -286,6 +289,7 @@ mod tests {
 #[cfg(test)]
 mod region_tests {
     use super::*;
+    use super::tests::{parent_key, previous, scope};
     use crate::change_history::{ChangeEvent, ChangeWindow, EventName, HistoryError, ParentRef, evaluate_history};
 
     fn window() -> ChangeWindow {

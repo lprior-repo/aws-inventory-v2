@@ -62,7 +62,7 @@ pub fn changed_parents(
             return Err(HistoryError::UnknownEvent(event.name.0));
         }
         if event.occurred_at_ms > window.until_ms {
-            return Err(HistoryError::Gap);
+            continue;
         }
         if !window.contains(event.occurred_at_ms) {
             continue;
