@@ -37,39 +37,43 @@ use tests_mqr_support::ec2_resource as resource;
 
 fn finding(subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"1",
-        subject,
-        b"contact-private@example.test",
-        EvidenceReference::from_bytes([7; 32]),
-        1,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            900,
-            AmountBasis::Gross { usd_micros: 125 },
-        )?,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"1",
+            subject_key: subject,
+            evidence_source: b"contact-private@example.test",
+            evidence_reference: EvidenceReference::from_bytes([7; 32]),
+            period: 1,
+            envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms: 1_735_689_600_000,
+                confidence_permille: 900,
+                amount_basis: AmountBasis::Gross { usd_micros: 125 },
+            })?,
+        },
     )?)
 }
 
 fn stale_finding(subject: &[u8]) -> Result<Finding, Box<dyn Error>> {
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"1",
-        subject,
-        b"contact-private@example.test",
-        EvidenceReference::from_bytes([7; 32]),
-        1,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Stale,
-            ReasonCode::StaleWindow,
-            1_735_689_600_000,
-            900,
-            AmountBasis::Gross { usd_micros: 125 },
-        )?,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"1",
+            subject_key: subject,
+            evidence_source: b"contact-private@example.test",
+            evidence_reference: EvidenceReference::from_bytes([7; 32]),
+            period: 1,
+            envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                coverage_class: CoverageClass::Stale,
+                reason_code: ReasonCode::StaleWindow,
+                observed_at_ms: 1_735_689_600_000,
+                confidence_permille: 900,
+                amount_basis: AmountBasis::Gross { usd_micros: 125 },
+            })?,
+        },
     )?)
 }
 

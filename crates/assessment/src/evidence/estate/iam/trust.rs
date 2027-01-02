@@ -1,7 +1,7 @@
 use super::{Fields, ValueRef, arn};
 use std::collections::BTreeSet;
 
-fn allows_assume(statement: Fields<'_, '_>) -> Option<bool> {
+fn allows_assume(statement: &Fields<'_, '_>) -> Option<bool> {
     if statement.text("effect")? != "Allow"
         || !matches!(
             statement.field("has_not_action"),
@@ -33,7 +33,7 @@ fn allows_assume(statement: Fields<'_, '_>) -> Option<bool> {
     Some(matched)
 }
 
-pub(super) fn accounts<'a>(role: Fields<'a, '_>, partition: &str) -> Option<BTreeSet<&'a str>> {
+pub(super) fn accounts<'a>(role: &Fields<'a, '_>, partition: &str) -> Option<BTreeSet<&'a str>> {
     let summary = role.child("AssumeRolePolicyDocument")?;
     if !matches!(
         summary.field("trust_policy_values_omitted"),
@@ -56,8 +56,8 @@ pub(super) fn accounts<'a>(role: Fields<'a, '_>, partition: &str) -> Option<BTre
         let ValueRef::Map(root) = statement.ok()? else {
             return None;
         };
-        let next_statement = Fields { root, ..role };
-        if !allows_assume(next_statement)? {
+        let next_statement = Fields { root, ..*role };
+        if !allows_assume(&next_statement)? {
             continue;
         }
         let Some(values) = next_statement.child("principals")?.lookup("AWS")? else {

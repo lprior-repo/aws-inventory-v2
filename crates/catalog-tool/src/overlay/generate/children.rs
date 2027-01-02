@@ -74,7 +74,14 @@ fn pass(
             {
                 return Ok(changed);
             }
-            let result = child_entry((model, operation), scope, vocabulary, deny, parents);
+            let result = child_entry(ChildEntry {
+                model,
+                operation,
+                scope,
+                vocabulary,
+                deny,
+                parents,
+            });
             let callable = result.is_ok();
             *entry = match result {
                 Ok(resolved_entry) => resolved_entry,
@@ -84,16 +91,28 @@ fn pass(
         })
 }
 
-fn child_entry(
-    (model, operation): (&Model<'_>, &str),
+struct ChildEntry<'a, 'm, 'd> {
+    model: &'a Model<'m>,
+    operation: &'a str,
     scope: Option<Scope>,
-    vocabulary: &Vocabulary,
-    deny: &DenyList<'_>,
-    parents: &BTreeMap<String, OperationOverlay>,
-) -> super::Derived {
-    scope.map_or_else(
+    vocabulary: &'a Vocabulary,
+    deny: &'a DenyList<'d>,
+    parents: &'a BTreeMap<String, OperationOverlay>,
+}
+
+fn child_entry(context: ChildEntry<'_, '_, '_>) -> super::Derived {
+    context.scope.map_or_else(
         || Err("endpoint: not resolved".to_owned()),
-        |item_scope| expand::derive(model, operation, item_scope, vocabulary, deny, parents),
+        |item_scope| {
+            expand::derive(
+                context.model,
+                context.operation,
+                item_scope,
+                context.vocabulary,
+                context.deny,
+                context.parents,
+            )
+        },
     )
 }
 

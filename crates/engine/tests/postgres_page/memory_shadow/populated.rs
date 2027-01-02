@@ -187,15 +187,17 @@ fn work(sweep: &SweepId, account: &AccountId, name: &str) -> TestResult<WorkSpec
         ..ContextProjectionPlan::default()
     };
     let frame = DiscoveryFrame::project(
-        service.clone(),
-        operation.clone(),
-        0,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: service.clone(),
+            operation: operation.clone(),
+            ordinal: 0,
+            branch: Some("ACCOUNT"),
+        },
         &plan,
         &selected,
         &blank,
         &blank,
-    )?
-    .with_branch(Some("ACCOUNT"))?;
+    )?;
     let context = DiscoveryContext::empty().push(frame)?;
     let scope = ScopeKey::new(account.clone(), region, service, operation, None)?
         .with_branch("ACCOUNT".to_owned())?

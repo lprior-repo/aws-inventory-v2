@@ -106,22 +106,40 @@ async fn resolve_group(
 fn requests(references: &[Reference]) -> Result<Vec<Request<'_>>, StoreError> {
     let mut requests = Vec::new();
     for (owner, reference) in references.iter().enumerate() {
-        for expected in &reference.grants {
-            if requests.len() >= 65_536 {
-                return Err(StoreError::Invalid(
-                    "reference matching input exceeds bounds",
-                ));
-            }
-            requests.push(Request {
-                reference,
-                expected: expected.as_ref(),
-                owner,
-                matched: None,
-                ambiguous: false,
-            });
-        }
+        push_grants(&mut requests, reference, owner)?;
     }
     Ok(requests)
+}
+
+fn push_grants<'a>(
+    requests: &mut Vec<Request<'a>>,
+    reference: &'a Reference,
+    owner: usize,
+) -> Result<(), StoreError> {
+    for expected in &reference.grants {
+        if requests.len() >= 65_536 {
+            return Err(StoreError::Invalid(
+                "reference matching input exceeds bounds",
+            ));
+        }
+        push_request(requests, reference, expected.as_ref(), owner);
+    }
+    Ok(())
+}
+
+fn push_request<'a>(
+    requests: &mut Vec<Request<'a>>,
+    reference: &'a Reference,
+    expected: Option<&'a ResourceId>,
+    owner: usize,
+) {
+    requests.push(Request {
+        reference,
+        expected,
+        owner,
+        matched: None,
+        ambiguous: false,
+    });
 }
 
 fn groups<'a>(
@@ -220,23 +238,28 @@ fn record(request: &mut Request<'_>, kind: &Kind, id: &str) -> Result<(), StoreE
 }
 
 fn resolutions(count: usize, requests: Vec<Request<'_>>) -> Result<Vec<Resolution>, StoreError> {
-    let mut resolutions: Vec<_> = std::iter::repeat_with(|| Resolution {
-        targets: BTreeSet::new(),
-        ambiguous: false,
-    })
-    .take(count)
-    .collect();
+    let mut resolutions: Vec<_> = (0..count)
+        .map(|_| Resolution {
+            targets: BTreeSet::new(),
+            ambiguous: false,
+        })
+        .collect();
     for request in requests {
-        let resolution = resolutions
-            .get_mut(request.owner)
-            .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
-        if request.ambiguous {
-            resolution.ambiguous = true;
-        } else if let Some(target) = request.matched {
-            resolution.targets.insert(target);
-        }
+        apply_request(&mut resolutions, request)?;
     }
     Ok(resolutions)
+}
+
+fn apply_request(resolutions: &mut [Resolution], request: Request<'_>) -> Result<(), StoreError> {
+    let resolution = resolutions
+        .get_mut(request.owner)
+        .ok_or(StoreError::Invalid("reference index exceeds bounds"))?;
+    if request.ambiguous {
+        resolution.ambiguous = true;
+    } else if let Some(target) = request.matched {
+        resolution.targets.insert(target);
+    }
+    Ok(())
 }
 
 fn terms(

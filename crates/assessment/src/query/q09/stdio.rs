@@ -1,8 +1,8 @@
 #[cfg(test)]
 use super::MAX_RESPONSE_BYTES;
 use super::{
-    AuthorizedToolCall, MAX_REQUEST_FRAME_BYTES, ToolBudget, ToolMethod, ToolReject, ToolRequest,
-    authorize_tool_call, check_request_frame_length,
+    MAX_REQUEST_FRAME_BYTES, ToolBudget, ToolMethod, ToolReject, ToolRequest, authorize_tool_call,
+    check_request_frame_length,
 };
 use serde_json::{Value, json};
 use std::{future::Future, io::Write, pin::Pin};
@@ -73,7 +73,15 @@ where
 {
     let (sender, mut receiver) = mpsc::channel(1);
     let mut reader_task = tokio::spawn(read_input(input, sender));
-    let result = serve_frames(&mut receiver, &mut output, shutdown, &mut dispatch).await;
+    let result = serve_frames(
+        &mut CallContext {
+            receiver: &mut receiver,
+            output: &mut output,
+            shutdown,
+        },
+        &mut dispatch,
+    )
+    .await;
     if !receiver.is_closed() {
         reader_task.abort();
     }
@@ -83,9 +91,7 @@ where
 }
 
 async fn serve_frames<F, Fut>(
-    receiver: &mut mpsc::Receiver<InputFrame>,
-    output: &mut (impl AsyncWrite + Unpin),
-    shutdown: &CancellationToken,
+    context: &mut CallContext<'_, impl AsyncWrite + Unpin>,
     dispatch: &mut F,
 ) -> Result<(), McpError>
 where
@@ -95,159 +101,254 @@ where
     loop {
         let frame = tokio::select! {
             biased;
-            () = shutdown.cancelled() => return Ok(()),
-            frame = receiver.recv() => match frame {
-                Some(present_frame) => present_frame,
-                None => return Ok(()),
-            },
+            () = context.shutdown.cancelled() => return Ok(()),
+            frame = context.receiver.recv() => frame,
+        };
+        let Some(frame) = frame else {
+            return Ok(());
         };
         match frame {
             InputFrame::Eof => return Ok(()),
-            InputFrame::Error(message) => write_error(output, Value::Null, -32700, message).await?,
+            InputFrame::Error(message) => {
+                write_error(&mut *context.output, Value::Null, -32700, message).await?;
+            }
             InputFrame::Json(request) if invalid_envelope(&request) => {
-                write_invalid_request(output, &request).await?;
+                write_invalid_request(&mut *context.output, &request).await?;
             }
-            InputFrame::Json(request) if is_tool_call(&request) => {
-                run_call(request, receiver, output, shutdown, dispatch).await?;
+            InputFrame::Json(mut request) if is_tool_call(&request) => {
+                run_call(&mut request, context, dispatch).await?;
             }
-            InputFrame::Json(request) => process_non_call(&request, output).await?,
+            InputFrame::Json(request) => {
+                process_non_call(&request, &mut *context.output).await?;
+            }
         }
     }
 }
 
 async fn run_call<F, Fut>(
-    mut request: Value,
-    receiver: &mut mpsc::Receiver<InputFrame>,
-    output: &mut (impl AsyncWrite + Unpin),
-    shutdown: &CancellationToken,
+    request: &mut Value,
+    context: &mut CallContext<'_, impl AsyncWrite + Unpin>,
     dispatch: &mut F,
 ) -> Result<(), McpError>
 where
     F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
 {
-    let Some(id) = request
-        .as_object_mut()
-        .and_then(|object| object.remove("id"))
-    else {
-        return write_error(output, Value::Null, -32600, "Invalid Request").await;
+    let Some(id) = take_request_id(request) else {
+        return write_error(context.output, Value::Null, -32600, "Invalid Request").await;
     };
-    let params = request.get("params").and_then(Value::as_object);
-    let Some(name) = params
-        .and_then(|item_params| item_params.get("name"))
+    let Some(name) = request
+        .get("params")
+        .and_then(Value::as_object)
+        .and_then(|params| params.get("name"))
         .and_then(Value::as_str)
     else {
-        return write_error(output, id, -32600, "Invalid Request").await;
+        return write_error(context.output, id, -32600, "Invalid Request").await;
     };
     let Some(method) = ToolMethod::parse(name) else {
-        return write_error(output, id, -32602, "Method not allowed").await;
+        return write_error(context.output, id, -32602, "Method not allowed").await;
     };
-    let arguments = match request
-        .as_object_mut()
-        .and_then(|object| object.get_mut("params"))
-        .and_then(Value::as_object_mut)
-        .and_then(|item_params| item_params.remove("arguments"))
-    {
-        Some(arguments) => arguments,
-        None => json!({}),
-    };
+    let mut arguments = take_arguments(request);
     let Some(argument_map) = arguments.as_object() else {
-        return write_error(output, id, -32602, "Tool arguments must be an object").await;
+        return write_error(
+            context.output,
+            id,
+            -32602,
+            "Tool arguments must be an object",
+        )
+        .await;
     };
     if !valid_arguments(method, argument_map) {
-        return write_error(output, id.clone(), -32602, "Tool arguments are invalid").await;
+        return write_error(
+            context.output,
+            id.clone(),
+            -32602,
+            "Tool arguments are invalid",
+        )
+        .await;
     }
-    let budget = match requested_budget(method, argument_map) {
-        Ok(budget) => budget,
-        Err(_) => {
+    let authorized = match authorize_request(method, argument_map) {
+        Ok(authorized) => authorized,
+        Err(AuthorizationError::InvalidBudget) => {
             return write_error(
-                output,
-                id.clone(),
+                context.output,
+                id,
                 -32602,
                 "Tool budget is outside its limits",
             )
             .await;
         }
+        Err(AuthorizationError::Rejected(reject)) => {
+            return write_tool_reject(context.output, id, reject).await;
+        }
     };
-    let tool_request = ToolRequest {
+    dispatch_call(&authorized, id, &mut arguments, context, dispatch).await
+}
+
+enum AuthorizationError {
+    InvalidBudget,
+    Rejected(ToolReject),
+}
+
+struct AuthorizedRequest {
+    method: ToolMethod,
+    budget: ToolBudget,
+}
+
+fn authorize_request(
+    method: ToolMethod,
+    arguments: &serde_json::Map<String, Value>,
+) -> Result<AuthorizedRequest, AuthorizationError> {
+    let budget =
+        requested_budget(method, arguments).map_err(|_| AuthorizationError::InvalidBudget)?;
+    let request = ToolRequest {
         method: method.as_str(),
     };
-    let authorized = match authorize_tool_call(&tool_request, &ToolMethod::ALL, budget) {
-        Ok(call) => call,
-        Err(reject) => return write_tool_reject(output, id, reject).await,
-    };
-    dispatch_call(
-        authorized, id, arguments, receiver, output, shutdown, dispatch,
-    )
-    .await
+    authorize_tool_call(&request, &ToolMethod::ALL, budget)
+        .map_err(AuthorizationError::Rejected)?;
+    Ok(AuthorizedRequest { method, budget })
+}
+
+fn take_request_id(request: &mut Value) -> Option<Value> {
+    request
+        .as_object_mut()
+        .and_then(|object| object.remove("id"))
+}
+
+fn take_arguments(request: &mut Value) -> Value {
+    request
+        .as_object_mut()
+        .and_then(|object| object.get_mut("params"))
+        .and_then(Value::as_object_mut)
+        .and_then(|params| params.remove("arguments"))
+        .unwrap_or_else(|| json!({}))
+}
+
+struct CallContext<'a, W: ?Sized> {
+    receiver: &'a mut mpsc::Receiver<InputFrame>,
+    output: &'a mut W,
+    shutdown: &'a CancellationToken,
 }
 
 async fn dispatch_call<F, Fut>(
-    authorized: AuthorizedToolCall<'_>,
+    authorized: &AuthorizedRequest,
     id: Value,
-    arguments: Value,
-    receiver: &mut mpsc::Receiver<InputFrame>,
-    output: &mut (impl AsyncWrite + Unpin),
-    shutdown: &CancellationToken,
+    arguments: &mut Value,
+    context: &mut CallContext<'_, impl AsyncWrite + Unpin>,
     dispatch: &mut F,
 ) -> Result<(), McpError>
 where
     F: FnMut(ToolMethod, Value, ToolBudget, CancellationToken) -> Fut,
     Fut: Future<Output = Result<Value, String>>,
 {
-    let call_cancel = shutdown.child_token();
+    let call_cancel = context.shutdown.child_token();
     let future = dispatch(
-        authorized.method(),
-        arguments,
-        authorized.budget(),
+        authorized.method,
+        std::mem::take(arguments),
+        authorized.budget,
         call_cancel.clone(),
     );
     tokio::pin!(future);
-    let deadline = tokio::time::sleep(Duration::from_millis(authorized.budget().deadline_ms));
+    let deadline = tokio::time::sleep(Duration::from_millis(authorized.budget.deadline_ms));
     tokio::pin!(deadline);
     loop {
-        tokio::select! {
+        match tokio::select! {
             biased;
-            () = shutdown.cancelled() => {
+            () = context.shutdown.cancelled() => DispatchEvent::Shutdown,
+            result = &mut future => DispatchEvent::Finished(result),
+            () = &mut deadline => DispatchEvent::Deadline,
+            frame = context.receiver.recv() => DispatchEvent::Frame(frame),
+        } {
+            DispatchEvent::Shutdown => {
                 call_cancel.cancel();
                 settle_cancelled(future.as_mut()).await;
                 return Ok(());
             }
-            result = &mut future => {
-                if call_cancel.is_cancelled() {
-                    return write_error(output, id, -32800, "Request cancelled").await;
-                }
-                return match result {
-                    Ok(content) => write_result(output, id, json!({"content":[{"type":"text","text":content.to_string()}]})).await,
-                    Err(message) => write_error(output, id, -32000, &message).await,
-                };
+            DispatchEvent::Finished(result) => {
+                return finish_call(result, id, &mut *context.output, &call_cancel).await;
             }
-            () = &mut deadline => {
+            DispatchEvent::Deadline => {
                 call_cancel.cancel();
-                let reply = write_error(output, id, -32000, "Tool deadline exceeded").await;
+                let reply =
+                    write_error(&mut *context.output, id, -32000, "Tool deadline exceeded").await;
                 settle_cancelled(future.as_mut()).await;
                 return reply;
             }
-            frame = receiver.recv() => match frame {
-                Some(InputFrame::Json(incoming)) => {
-                    if cancellation_matches(&incoming, &id) {
-                        call_cancel.cancel();
-                        let reply = write_error(output, id, -32800, "Request cancelled").await;
-                        settle_cancelled(future.as_mut()).await;
-                        return reply;
-                    }
-                    process_busy_frame(&incoming, output).await?;
-                }
-                Some(InputFrame::Error(message)) => write_error(output, Value::Null, -32700, message).await?,
-                Some(InputFrame::Eof) | None => {
-                    call_cancel.cancel();
-                    let reply = write_error(output, id, -32800, "Input closed during request").await;
-                    settle_cancelled(future.as_mut()).await;
-                    return reply;
+            DispatchEvent::Frame(frame) => {
+                if let Some(result) = handle_busy_frame(
+                    frame,
+                    &id,
+                    &mut *context.output,
+                    &call_cancel,
+                    future.as_mut(),
+                )
+                .await?
+                {
+                    return result;
                 }
             }
         }
     }
+}
+
+enum DispatchEvent {
+    Shutdown,
+    Finished(Result<Value, String>),
+    Deadline,
+    Frame(Option<InputFrame>),
+}
+
+async fn finish_call(
+    result: Result<Value, String>,
+    id: Value,
+    output: &mut (impl AsyncWrite + Unpin),
+    call_cancel: &CancellationToken,
+) -> Result<(), McpError> {
+    if call_cancel.is_cancelled() {
+        return write_error(output, id, -32800, "Request cancelled").await;
+    }
+    match result {
+        Ok(content) => {
+            write_result(
+                output,
+                id,
+                json!({"content":[{"type":"text","text":content.to_string()}]}),
+            )
+            .await
+        }
+        Err(message) => write_error(output, id, -32000, &message).await,
+    }
+}
+
+async fn handle_busy_frame(
+    frame: Option<InputFrame>,
+    id: &Value,
+    output: &mut (impl AsyncWrite + Unpin),
+    call_cancel: &CancellationToken,
+    future: Pin<&mut impl Future<Output = Result<Value, String>>>,
+) -> Result<Option<Result<(), McpError>>, McpError> {
+    match frame {
+        Some(InputFrame::Json(incoming)) => {
+            if cancellation_matches(&incoming, id) {
+                call_cancel.cancel();
+                let reply = write_error(output, id.clone(), -32800, "Request cancelled").await;
+                settle_cancelled(future).await;
+                return Ok(Some(reply));
+            }
+            process_busy_frame(&incoming, output).await?;
+        }
+        Some(InputFrame::Error(message)) => {
+            write_error(output, Value::Null, -32700, message).await?;
+        }
+        Some(InputFrame::Eof) | None => {
+            call_cancel.cancel();
+            let reply =
+                write_error(output, id.clone(), -32800, "Input closed during request").await;
+            settle_cancelled(future).await;
+            return Ok(Some(reply));
+        }
+    }
+    Ok(None)
 }
 
 async fn settle_cancelled(future: Pin<&mut impl Future>) {

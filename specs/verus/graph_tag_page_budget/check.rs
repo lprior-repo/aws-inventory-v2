@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::BTreeSet,
     env,
@@ -30,9 +31,36 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not remove {}: {error}", self.0.display());
+            if let Err(output_error) = writeln!(
+                io::stderr().lock(),
+                "could not remove {}: {error}",
+                self.0.display()
+            ) {
+                panic!("failed printing to stderr: {output_error}");
+            }
         }
     }
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn projection_rows(log: &str) -> Result<Rows> {
+    let mut text = String::new();
+    for line in log
+        .lines()
+        .filter_map(|l| l.strip_prefix("<<\"TAG_RECEIPT\", "))
+    {
+        let row = line.strip_suffix(">>").ok_or("malformed TLC row")?;
+        text.push_str(&row.replace(", ", ",").replace('"', ""));
+        text.push('\n');
+    }
+    let rows = receipts(&text)?;
+    need(rows.len() == 16, "incomplete TLC projection")?;
+    Ok(rows)
 }
 
 fn digest(bytes: &[u8]) -> Result<String> {
@@ -220,24 +248,16 @@ fn tlc(here: &Path, work: &Path, jar: &Path) -> Result<Rows> {
                 ),
                 log.as_str(),
             )?;
-            let mut text = String::new();
-            for line in log
-                .lines()
-                .filter_map(|l| l.strip_prefix("<<\"TAG_RECEIPT\", "))
-            {
-                let row = line.strip_suffix(">>").ok_or("malformed TLC row")?;
-                text.push_str(&row.replace(", ", ",").replace('"', ""));
-                text.push('\n');
-            }
-            projection = receipts(&text)?;
-            need(projection.len() == 16, "incomplete TLC projection")?;
-            println!("TLC: 52 distinct states, 16 terminal receipts");
+            projection = projection_rows(&log)?;
+            emit(format_args!(
+                "TLC: 52 distinct states, 16 terminal receipts"
+            ));
         } else {
             need(
                 log.contains(&format!("Error: Invariant {invariant} is violated.")),
                 log,
             )?;
-            println!("TLC rejects {variant}: {invariant}");
+            emit(format_args!("TLC rejects {variant}: {invariant}"));
         }
     }
     Ok(projection)
@@ -296,7 +316,9 @@ fn verus(here: &Path, work: &Path, tool: &Path) -> Result<Rows> {
             log.contains("postcondition not satisfied"),
             format!("{fault}: {log}"),
         )?;
-        println!("Verus rejects {fault}: contract postcondition");
+        emit(format_args!(
+            "Verus rejects {fault}: contract postcondition"
+        ));
     }
     Ok(verified)
 }
@@ -342,7 +364,10 @@ fn native(
         selected.is_subset(&lock(&root.join("Cargo.lock"))?),
         "dependency drift",
     )?;
-    println!("Native: {} exact lock identities", selected.len());
+    emit(format_args!(
+        "Native: {} exact lock identities",
+        selected.len()
+    ));
     let observe = |budget: u32, accept: &[i32]| -> Result<String> {
         fs::write(
             src.join("budget.rs"),
@@ -380,13 +405,15 @@ fn native(
         fs::write(src.join("tag_pages.rs"), change(source, old, new)?)?;
         let log = observe(1, &[code])?;
         need(log.contains(witness), format!("{fault}: {log}"))?;
-        println!("Native rejects {fault}: expected receipt discrepancy");
+        emit(format_args!(
+            "Native rejects {fault}: expected receipt discrepancy"
+        ));
     }
-    println!(
+    emit(format_args!(
         "16 TLC/Verus/native receipts match; 3 production-budget Verus/native receipts match."
-    );
+    ));
     for line in exact {
-        println!("{line}");
+        emit(format_args!("{line}"));
     }
     Ok(())
 }

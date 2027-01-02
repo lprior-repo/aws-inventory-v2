@@ -13,36 +13,90 @@ fn main() {
     assert!(!decision::aws_type_facts_match(
         "s3", "Bucket", "pulumi", "s3", "Bucket",
     ));
-    assert!(decision::exact_scoped_identity(
-        "bucket-1", "bucket-1", "123456789012", "123456789012", "us-east-1", "us-east-1",
-    ));
+    assert!(decision::exact_scoped_identity(&decision::ScopedIdentity {
+        expected_id: "bucket-1",
+        candidate_id: "bucket-1",
+        expected_account: "123456789012",
+        candidate_account: "123456789012",
+        expected_region: "us-east-1",
+        candidate_region: "us-east-1",
+    }));
     assert!(!decision::exact_scoped_identity(
-        "bucket-1", "bucket-1", "123456789012", "123456789012", "us-east-1", "us-west-2",
+        &decision::ScopedIdentity {
+            expected_id: "bucket-1",
+            candidate_id: "bucket-1",
+            expected_account: "123456789012",
+            candidate_account: "123456789012",
+            expected_region: "us-east-1",
+            candidate_region: "us-west-2",
+        }
     ));
     assert!(decision::exact_id_matches("bucket-1", "bucket-1"));
     assert!(!decision::exact_id_matches("bucket-1", "bucket-10"));
     assert_eq!(
-        decision::resolve_candidate(true, true, true, false, true, false),
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: true,
+            exact_identity_matches: true,
+            kind_matches: true,
+            identity_ambiguous: false,
+            has_verified_edge: true,
+            inventory_partial: false,
+        }),
         decision::CandidateDecision::Linked,
     );
     assert_eq!(
-        decision::resolve_candidate(false, false, false, false, false, false),
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: false,
+            exact_identity_matches: false,
+            kind_matches: false,
+            identity_ambiguous: false,
+            has_verified_edge: false,
+            inventory_partial: false,
+        }),
         decision::CandidateDecision::UnknownId,
     );
     assert_eq!(
-        decision::resolve_candidate(true, true, true, false, false, false),
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: true,
+            exact_identity_matches: true,
+            kind_matches: true,
+            identity_ambiguous: false,
+            has_verified_edge: false,
+            inventory_partial: false,
+        }),
         decision::CandidateDecision::UnverifiedEvidence,
     );
     assert_eq!(
-        decision::resolve_candidate(false, false, false, false, false, true),
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: false,
+            exact_identity_matches: false,
+            kind_matches: false,
+            identity_ambiguous: false,
+            has_verified_edge: false,
+            inventory_partial: true,
+        }),
         decision::CandidateDecision::IncompleteInventory,
     );
     assert_eq!(
-        decision::resolve_candidate(false, true, true, true, true, false),
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: false,
+            exact_identity_matches: true,
+            kind_matches: true,
+            identity_ambiguous: true,
+            has_verified_edge: true,
+            inventory_partial: false,
+        }),
         decision::CandidateDecision::AmbiguousInventoryIdentity,
     );
     assert_eq!(
-        decision::resolve_candidate(false, true, true, false, true, false),
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: false,
+            exact_identity_matches: true,
+            kind_matches: true,
+            identity_ambiguous: false,
+            has_verified_edge: true,
+            inventory_partial: false,
+        }),
         decision::CandidateDecision::Linked,
     );
     assert_eq!(
@@ -79,16 +133,28 @@ verus! {
             && result == decision::resolve_candidate_spec(true, true, true, false, true, false)
             && result == decision::CandidateDecision::Linked,
     {
-        let exact_scope = decision::exact_scoped_identity(
-            id, id, account, account, region, region,
-        );
+        let exact_scope = decision::exact_scoped_identity(&decision::ScopedIdentity {
+            expected_id: id,
+            candidate_id: id,
+            expected_account: account,
+            candidate_account: account,
+            expected_region: region,
+            candidate_region: region,
+        });
         proof {
             assert(decision::exact_scoped_identity_spec(
                 id, id, account, account, region, region,
             ));
             assert(exact_scope);
         }
-        let result = decision::resolve_candidate(true, exact_scope, true, false, true, false);
+        let result = decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: true,
+            exact_identity_matches: exact_scope,
+            kind_matches: true,
+            identity_ambiguous: false,
+            has_verified_edge: true,
+            inventory_partial: false,
+        });
         result
     }
 
@@ -104,9 +170,14 @@ verus! {
         )
             && !exact,
     {
-        decision::exact_scoped_identity(
-            id, id, account, account, expected_region, other_region,
-        )
+        decision::exact_scoped_identity(&decision::ScopedIdentity {
+            expected_id: id,
+            candidate_id: id,
+            expected_account: account,
+            candidate_account: account,
+            expected_region,
+            candidate_region: other_region,
+        })
     }
 
     fn unverified_candidate_is_not_linked()
@@ -116,7 +187,14 @@ verus! {
             )
             && result == decision::CandidateDecision::UnverifiedEvidence,
     {
-        decision::resolve_candidate(true, true, true, false, false, false)
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: true,
+            exact_identity_matches: true,
+            kind_matches: true,
+            identity_ambiguous: false,
+            has_verified_edge: false,
+            inventory_partial: false,
+        })
     }
 
     fn candidate_requires_exact_identity_and_verified_edge(
@@ -133,21 +211,28 @@ verus! {
         proof {
             reveal(decision::resolve_candidate_spec);
         }
-        decision::resolve_candidate(
+        decision::resolve_candidate(decision::CandidateFacts {
             id_in_scope,
             exact_identity_matches,
             kind_matches,
             identity_ambiguous,
             has_verified_edge,
             inventory_partial,
-        )
+        })
     }
 
     fn unknown_id_remains_unresolved()
         -> (result: decision::CandidateDecision)
         ensures result == decision::CandidateDecision::UnknownId,
     {
-        decision::resolve_candidate(false, false, false, false, false, false)
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: false,
+            exact_identity_matches: false,
+            kind_matches: false,
+            identity_ambiguous: false,
+            has_verified_edge: false,
+            inventory_partial: false,
+        })
     }
 
     fn ambiguous_inventory_identity_never_links()
@@ -157,7 +242,14 @@ verus! {
             )
             && result == decision::CandidateDecision::AmbiguousInventoryIdentity,
     {
-        decision::resolve_candidate(false, true, true, true, true, false)
+        decision::resolve_candidate(decision::CandidateFacts {
+            id_in_scope: false,
+            exact_identity_matches: true,
+            kind_matches: true,
+            identity_ambiguous: true,
+            has_verified_edge: true,
+            inventory_partial: false,
+        })
     }
 
     fn ambiguous_identity_stays_ambiguous()

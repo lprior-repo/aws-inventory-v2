@@ -250,7 +250,7 @@ impl PageAdmission {
         })
     }
 
-    pub async fn stage<E, F>(
+    pub async fn stage_async<E, F>(
         &self,
         expected: PageBytes,
         stage: F,
@@ -314,8 +314,8 @@ impl ChargedPage {
             && Arc::ptr_eq(&self._permit.inner, &admission.inner)
     }
 
-    pub fn consume<T>(self, consume: impl FnOnce(&[u8]) -> T) -> T {
-        consume(&self.bytes)
+    pub fn consume<T>(self, reader: impl FnOnce(&[u8]) -> T) -> T {
+        reader(&self.bytes)
     }
 }
 

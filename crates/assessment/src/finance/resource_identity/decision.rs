@@ -345,16 +345,18 @@ pub(crate) fn validate_scope(
     region_valid: bool,
 ) -> Result<(), UnmatchedReason> {
     if account_bytes == 0 {
-        Err(UnmatchedReason::MissingAccount)
-    } else if !account_valid {
-        Err(UnmatchedReason::InvalidAccount)
-    } else if region_bytes == 0 {
-        Err(UnmatchedReason::MissingRegion)
-    } else if !region_valid {
-        Err(UnmatchedReason::InvalidRegion)
-    } else {
-        Ok(())
+        return Err(UnmatchedReason::MissingAccount);
     }
+    if !account_valid {
+        return Err(UnmatchedReason::InvalidAccount);
+    }
+    if region_bytes == 0 {
+        return Err(UnmatchedReason::MissingRegion);
+    }
+    if !region_valid {
+        return Err(UnmatchedReason::InvalidRegion);
+    }
+    Ok(())
 }
 
 #[cfg_attr(inventory_verus, verus_spec(fault => ensures
@@ -601,7 +603,7 @@ fn is_whitespace_only(bytes: &[u8]) -> bool {
             blank_suffix(bytes@, 0) == blank_suffix(bytes@, index as int),
         decreases bytes.len() - index,
     ))]
-    while index < bytes.len() {
+    while bytes.get(index).is_some() {
         let width = whitespace_width(bytes, index);
         #[cfg(inventory_verus)]
         proof! {

@@ -15,7 +15,7 @@ fn assert_inheritance() -> Result<(), String> {
         "n#Intermediate":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":["smithy.api#xmlNamespace"]},"smithy.api#xmlName":"intermediate","smithy.api#xmlNamespace":{"uri":"urn:intermediate"}},"mixins":[{"target":"n#Base"}],"members":{}},
         "n#Input":{"type":"structure","mixins":[{"target":"n#Intermediate"}],"traits":{"smithy.api#xmlName":"input"},"members":{}}
     }}"#;
-    let model = expand(parse(source)?)?;
+    let model = expand(parse(source)?).map_err(|error| error.to_string())?;
     let input = model.shapes.get("n#Input").ok_or("input")?;
     assert_inherited_shape_traits(&model, input)?;
     let ShapeKind::Structure { members } = &input.kind else {
@@ -65,7 +65,7 @@ fn assert_member_override() -> Result<(), String> {
         "n#Base":{"type":"structure","traits":{"smithy.api#mixin":{}},"members":{"value":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#default":"base"}}}},
         "n#Input":{"type":"structure","mixins":[{"target":"n#Base"}],"members":{"value":{"target":"smithy.api#String","traits":{"smithy.api#jsonName":"localValue","smithy.api#default":"local"}}}}
     }}"#;
-    let model = expand(parse(source)?)?;
+    let model = expand(parse(source)?).map_err(|error| error.to_string())?;
     let ShapeKind::Structure { members } = &model.shapes.get("n#Input").ok_or("input")?.kind else {
         return Err("structure".into());
     };
@@ -95,7 +95,10 @@ fn missing_target() -> Result<(), String> {
     let model =
         parse(r#"{"shapes":{"n#Input":{"type":"structure","mixins":[{"target":"n#Missing"}]}}}"#)?;
     assert_eq!(
-        expand(model).err().as_deref(),
+        expand(model)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin target is missing: n#Missing")
     );
     Ok(())
@@ -106,7 +109,10 @@ fn non_mixin_target() -> Result<(), String> {
         r#"{"shapes":{"n#Base":{"type":"structure"},"n#Input":{"type":"structure","mixins":[{"target":"n#Base"}]}}}"#,
     )?;
     assert_eq!(
-        expand(model).err().as_deref(),
+        expand(model)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin target is not a mixin: n#Base")
     );
     Ok(())
@@ -117,7 +123,10 @@ fn mismatched_kind() -> Result<(), String> {
         r#"{"shapes":{"n#Base":{"type":"union","traits":{"smithy.api#mixin":{}}},"n#Input":{"type":"structure","mixins":[{"target":"n#Base"}]}}}"#,
     )?;
     assert_eq!(
-        expand(model).err().as_deref(),
+        expand(model)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin shape kind differs: n#Input")
     );
     Ok(())
@@ -127,21 +136,30 @@ fn malformed_marker() -> Result<(), String> {
     let model =
         parse(r#"{"shapes":{"n#Bad":{"type":"structure","traits":{"smithy.api#mixin":true}}}}"#)?;
     assert_eq!(
-        expand(model).err().as_deref(),
+        expand(model)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin trait must be an object")
     );
     let parsed_model = parse(
         r#"{"shapes":{"n#Bad":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":"example#private"}}}}}"#,
     )?;
     assert_eq!(
-        expand(parsed_model).err().as_deref(),
+        expand(parsed_model)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin localTraits must be an array")
     );
     let parsed_shapes = parse(
         r#"{"shapes":{"n#Bad":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":[1]}}}}}"#,
     )?;
     assert_eq!(
-        expand(parsed_shapes).err().as_deref(),
+        expand(parsed_shapes)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin localTraits entries must be strings")
     );
     Ok(())
@@ -150,7 +168,10 @@ fn malformed_marker() -> Result<(), String> {
 fn cyclic_graph() -> Result<(), String> {
     let source = r#"{"shapes":{"n#A":{"type":"structure","traits":{"smithy.api#mixin":{}},"mixins":[{"target":"n#B"}]},"n#B":{"type":"structure","traits":{"smithy.api#mixin":{}},"mixins":[{"target":"n#A"}]}}}"#;
     assert_eq!(
-        expand(parse(source)?).err().as_deref(),
+        expand(parse(source)?)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin cycle includes n#A")
     );
     Ok(())
@@ -160,7 +181,10 @@ fn cyclic_graph() -> Result<(), String> {
 fn mixin_depth_is_bounded() -> Result<(), String> {
     let model = deep_graph()?;
     assert_eq!(
-        expand(model).err().as_deref(),
+        expand(model)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin depth exceeds 128: n#129")
     );
     Ok(())
@@ -169,19 +193,27 @@ fn mixin_depth_is_bounded() -> Result<(), String> {
 fn deep_graph() -> Result<ModelFile, String> {
     let mut shapes = serde_json::Map::new();
     for index in 0..=MAX_MIXIN_DEPTH + 1 {
-        let mut shape = serde_json::json!({"type":"structure","traits":{"smithy.api#mixin":{}}});
-        if index < MAX_MIXIN_DEPTH + 1 {
-            let target = index.checked_add(1).unwrap_or(0);
-            if let Some(obj) = shape.as_object_mut() {
-                obj.insert(
-                    "mixins".to_owned(),
-                    serde_json::json!([{"target": format!("n#{}", target)}]),
-                );
-            }
-        }
+        let shape = deep_shape(index);
         shapes.insert(format!("n#{index}"), shape);
     }
     parse(&serde_json::json!({"shapes": shapes}).to_string())
+}
+
+fn deep_shape(index: usize) -> serde_json::Value {
+    let mut shape = serde_json::json!({"type":"structure","traits":{"smithy.api#mixin":{}}});
+    if index < MAX_MIXIN_DEPTH + 1 {
+        let target = match index.checked_add(1) {
+            Some(next) => next,
+            None => 0,
+        };
+        if let Some(obj) = shape.as_object_mut() {
+            obj.insert(
+                "mixins".to_owned(),
+                serde_json::json!([{"target": format!("n#{}", target)}]),
+            );
+        }
+    }
+    shape
 }
 #[path = "tests/advanced.rs"]
 mod advanced;

@@ -129,11 +129,11 @@ impl FrameHarness {
         };
         cx.perf_monitor.add(self.channel, micros);
         if matches!(event, Event::Draw(_)) {
-            self.draw_complete(cx, scene);
+            self.draw_complete(cx, &scene);
         }
     }
 
-    fn draw_complete(&mut self, cx: &mut Cx, scene: report::Scene) {
+    fn draw_complete(&mut self, cx: &mut Cx, scene: &report::Scene) {
         if self.started.is_none() {
             self.start(cx);
             return;
@@ -147,7 +147,7 @@ impl FrameHarness {
                 ms,
             });
         }
-        self.record_scene(&scene);
+        self.record_scene(scene);
         self.collect(cx, elapsed);
         if self.elapsed() >= self.config.duration || self.error.is_some() {
             self.finish(cx);
@@ -238,13 +238,16 @@ impl FrameHarness {
         } else {
             0
         };
-        report::metadata(cx, self.window);
-        report::limitations();
-        self.print_totals();
-        self.print_cadence();
-        self.print_series();
+        let output_result = report::metadata(cx, self.window)
+            .and_then(|()| report::limitations())
+            .and_then(|()| self.print_totals())
+            .and_then(|()| self.print_cadence())
+            .and_then(|()| self.print_series());
         gpu_frame_timer::set_enabled(false);
         cx.perf_monitor.set_enabled(false);
+        if let Err(error) = output_result {
+            crate::output::stderr(format_args!("frame harness output failed: {error}\n"));
+        }
         cx.quit();
     }
 }

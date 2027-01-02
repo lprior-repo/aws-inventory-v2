@@ -158,7 +158,7 @@ impl Drop for BlockedGraph {
         if let Some(thread) = self.thread.take()
             && thread.join().is_err()
         {
-            eprintln!("owned RESP peer panicked during cleanup");
+            crate::output::stderr(format_args!("owned RESP peer panicked during cleanup\n"));
         }
     }
 }

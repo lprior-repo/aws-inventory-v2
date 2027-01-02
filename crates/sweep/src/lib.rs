@@ -72,7 +72,8 @@ pub use credentials::CredentialSource;
 pub use execution::run_fresh_collection;
 pub use execution::{
     AccountQuotaState, AccountSweepSummary, BootstrapCatalog, PreparedSweep, ResumeMode,
-    SharedSweep, SharedSweepConfig, StandaloneTransport, SweepTarget, resolve_account, run,
+    SharedSweep, SharedSweepConfig, SharedSweepInput, SharedSweepQuota, StandaloneTransport,
+    SweepTarget, resolve_account, run,
 };
 pub use inventory_core::inventory::ScopeKey;
 pub use inventory_engine::limiter::BucketLimit;
@@ -141,7 +142,8 @@ impl ChildScopeCensus {
             }
             None => hash.update([0]),
         }
-        census_text(&mut hash, scope.branch().unwrap_or_default())?;
+        let branch = scope.branch().unwrap_or_default();
+        census_text(&mut hash, branch)?;
         if let Some(context) = scope.context() {
             hash.update([1]);
             hash.update(context.as_bytes());

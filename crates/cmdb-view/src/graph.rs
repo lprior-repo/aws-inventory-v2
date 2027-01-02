@@ -49,7 +49,7 @@ impl GraphConnection<FalkorDb> {
             .backend
             .neighbors_with_tags(
                 &node.resource_key()?,
-                backend_limits(limits)?,
+                backend_limits(&limits)?,
                 tag_page_limit(tag_limit)?,
             )
             .await
@@ -78,7 +78,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         node: &GraphNode,
         limits: GraphLimits,
     ) -> Result<GraphNeighborhood, ViewError> {
-        let resolved_limits = backend_limits(limits)?;
+        let resolved_limits = backend_limits(&limits)?;
         let result = self
             .backend
             .neighbors(&node.resource_key()?, resolved_limits)
@@ -92,7 +92,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         node: &GraphNode,
         limits: GraphLimits,
     ) -> Result<GraphNeighborhood, ViewError> {
-        let resolved_limits = backend_limits(limits)?;
+        let resolved_limits = backend_limits(&limits)?;
         let result = self
             .backend
             .blast_radius(&node.resource_key()?, resolved_limits)
@@ -107,7 +107,7 @@ impl<G: GraphBackend> GraphConnection<G> {
         to: &GraphNode,
         limits: GraphLimits,
     ) -> Result<PathResult, ViewError> {
-        let resolved_limits = backend_limits(limits)?;
+        let resolved_limits = backend_limits(&limits)?;
         let result = self
             .backend
             .path(&from.resource_key()?, &to.resource_key()?, resolved_limits)
@@ -123,7 +123,7 @@ fn tag_page_limit(limit: usize) -> Result<u16, ViewError> {
     u16::try_from(limit).map_err(|_| ViewError::Store(StoreError::PageLimit))
 }
 
-fn backend_limits(limits: GraphLimits) -> Result<inventory_graph::GraphLimits, ViewError> {
+fn backend_limits(limits: &GraphLimits) -> Result<inventory_graph::GraphLimits, ViewError> {
     inventory_graph::GraphLimits::new(limits.depth, limits.nodes, limits.edges).map_err(graph_error)
 }
 

@@ -115,6 +115,7 @@ impl Reader {
         options: ExportOptions,
         cancel: &CancellationToken,
     ) -> Result<ExportSummary, ReadError> {
-        run::export(self, query, output, options.validate()?, cancel).await
+        let options = options.validate()?;
+        run::export(self, query, output, &options, cancel).await
     }
 }

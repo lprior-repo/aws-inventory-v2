@@ -265,11 +265,7 @@ fn matches_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -
     rule.source_kind == reference.from.kind
         && rule.relation == reference.relation
         && rule.edge_source == reference.source
-        && (if rule.source == RelationSource::Parent {
-            rule.target_kinds.contains(target.kind())
-        } else {
-            rule.target_kind == *target.kind()
-        })
+        && target_kind_matches(rule, target.kind())
         && rule.target_path.as_ref() == target.path()
         && rule.target_mode == target.mode()
         && rule.components.len() == target.components().len()
@@ -294,6 +290,14 @@ fn matches_reference(rule: &RelationshipPlan, reference: &UnresolvedReference) -
         )
 }
 
+fn target_kind_matches(rule: &RelationshipPlan, kind: &Kind) -> bool {
+    if rule.source == RelationSource::Parent {
+        rule.target_kinds.contains(kind)
+    } else {
+        rule.target_kind == *kind
+    }
+}
+
 fn owner_matches(
     rule: &RelationshipPlan,
     from: &ResourceKey,
@@ -305,19 +309,7 @@ fn owner_matches(
         ReferenceOwnerRule::ExecutionAccount => {
             account == &from.account
                 && execution_arn_matches(from, region, value)
-                && match rule.scope {
-                    RelationScope::AccountRegion => region == &from.region,
-                    RelationScope::Account => *region == Region::Global,
-                    RelationScope::HomeRegion => match &from.region {
-                        Region::Regional(home) => {
-                            matches!(region, Region::Regional(target) if target == home)
-                        }
-                        Region::Global => false,
-                    },
-                    RelationScope::ArnRegion => {
-                        value.starts_with("arn:") && matches!(region, Region::Regional(_))
-                    }
-                }
+                && execution_scope_matches(rule.scope, from, region, value)
         }
         ReferenceOwnerRule::Arn(owner) => {
             source_partition_matches(from, owner.partition.as_str())
@@ -326,6 +318,27 @@ fn owner_matches(
                         expected_account == *account && expected_region == *region
                     },
                 )
+        }
+    }
+}
+
+fn execution_scope_matches(
+    scope: RelationScope,
+    from: &ResourceKey,
+    region: &Region,
+    value: &str,
+) -> bool {
+    match scope {
+        RelationScope::AccountRegion => region == &from.region,
+        RelationScope::Account => *region == Region::Global,
+        RelationScope::HomeRegion => match &from.region {
+            Region::Regional(home) => {
+                matches!(region, Region::Regional(target) if target == home)
+            }
+            Region::Global => false,
+        },
+        RelationScope::ArnRegion => {
+            value.starts_with("arn:") && matches!(region, Region::Regional(_))
         }
     }
 }

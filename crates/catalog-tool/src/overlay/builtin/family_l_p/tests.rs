@@ -71,11 +71,7 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
             .file_name()
             .into_string()
             .map_err(|_| "non-UTF8 model directory")?;
-        if name.as_str() >= "l"
-            && name.as_str() < "q"
-            && name != "lambda"
-            && name != "organizations"
-        {
+        if in_l_p_partition(&name) {
             expected.insert(name);
         }
     }
@@ -99,15 +95,7 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
             policy.service()
         );
         for operation in policy.operations().values() {
-            assert_ne!(operation.class, None);
-            if operation.class == Some(OverlayClass::Defer) {
-                assert!(
-                    operation
-                        .defer_reason
-                        .as_ref()
-                        .is_some_and(|reason| !reason.is_empty())
-                );
-            }
+            assert_disposition(operation)?;
         }
     }
     assert_eq!(
@@ -117,6 +105,67 @@ fn given_pinned_models_when_policies_load_then_every_partition_operation_has_a_d
             .sum::<usize>(),
         3587
     );
+    Ok(())
+}
+
+fn in_l_p_partition(name: &str) -> bool {
+    name >= "l" && name < "q" && name != "lambda" && name != "organizations"
+}
+
+fn assert_disposition(operation: &crate::overlay::OperationOverlay) -> TestResult {
+    assert_ne!(operation.class, None);
+    if operation.class == Some(OverlayClass::Defer) {
+        assert!(
+            operation
+                .defer_reason
+                .as_ref()
+                .is_some_and(|reason| !reason.is_empty())
+        );
+    }
+    Ok(())
+}
+
+fn assert_callable_plans(
+    service: &crate::overlay::ServiceOverlay,
+    diagnostics: &mut Vec<String>,
+) -> TestResult {
+    for (name, policy) in service.operations().iter() {
+        assert_callable_plan(service.service(), name, policy, diagnostics)?;
+    }
+    Ok(())
+}
+
+fn assert_callable_plan(
+    service: &str,
+    name: &crate::overlay::OperationName,
+    policy: &OperationOverlay,
+    diagnostics: &mut Vec<String>,
+) -> TestResult {
+    if !matches!(
+        policy.class,
+        Some(OverlayClass::Enumerate | OverlayClass::Expand)
+    ) {
+        return Ok(());
+    }
+    if policy.items.is_none() {
+        diagnostics.push(format!("L-P missing items: {service}/{name}"));
+    }
+    assert!(policy.items.is_some());
+    if policy.scope.is_none() {
+        diagnostics.push(format!("L-P missing scope: {service}/{name}"));
+    }
+    assert!(policy.scope.is_some());
+    if policy.paginator.is_none() {
+        diagnostics.push(format!("L-P missing paginator: {service}/{name}"));
+    }
+    assert!(policy.paginator.is_some());
+    if let Some(endpoint) = &policy.tag_endpoint {
+        assert!(!endpoint.parents.is_empty());
+        assert!(policy.identity.is_none());
+    } else {
+        assert!(policy.identity.is_some());
+        assert!(!policy.queryable.is_empty());
+    }
     Ok(())
 }
 
@@ -199,35 +248,11 @@ fn given_summary_only_certificate_read_when_enumerated_then_expanded_details_are
 fn given_safe_metadata_resources_when_loaded_then_all_callable_plans_have_complete_execution_fields()
 -> TestResult {
     let policies = overlays()?;
+    let mut diagnostics = Vec::new();
     for service in &policies {
-        for (name, policy) in service.operations().iter() {
-            if !matches!(
-                policy.class,
-                Some(OverlayClass::Enumerate | OverlayClass::Expand)
-            ) {
-                continue;
-            }
-            if policy.items.is_none() {
-                eprintln!("L-P missing items: {}/{}", service.service(), name);
-            }
-            assert!(policy.items.is_some());
-            if policy.scope.is_none() {
-                eprintln!("L-P missing scope: {}/{}", service.service(), name);
-            }
-            assert!(policy.scope.is_some());
-            if policy.paginator.is_none() {
-                eprintln!("L-P missing paginator: {}/{}", service.service(), name);
-            }
-            assert!(policy.paginator.is_some());
-            if let Some(endpoint) = &policy.tag_endpoint {
-                assert!(!endpoint.parents.is_empty());
-                assert!(policy.identity.is_none());
-            } else {
-                assert!(policy.identity.is_some());
-                assert!(!policy.queryable.is_empty());
-            }
-        }
+        assert_callable_plans(service, &mut diagnostics)?;
     }
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(
         operation("networkmanager", "DescribeGlobalNetworks")?.scope,
         Some(Scope::Account)

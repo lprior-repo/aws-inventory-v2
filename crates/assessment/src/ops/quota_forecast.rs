@@ -94,7 +94,6 @@ impl<'quota> QuotaForecastInput<'quota> {
 record! {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct QuotaUsageObservation {
-        @new(pub);
         account: AccountId,
         region: Region,
         code: QuotaCode,
@@ -102,6 +101,32 @@ record! {
         service: ServiceId,
         period: QuotaPeriod,
         point: QuotaUsagePoint,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuotaUsageObservationInput {
+    pub account: AccountId,
+    pub region: Region,
+    pub code: QuotaCode,
+    pub unit: QuotaUnit,
+    pub service: ServiceId,
+    pub period: QuotaPeriod,
+    pub point: QuotaUsagePoint,
+}
+
+impl QuotaUsageObservation {
+    #[must_use]
+    pub fn new(input: QuotaUsageObservationInput) -> Self {
+        Self {
+            account: input.account,
+            region: input.region,
+            code: input.code,
+            unit: input.unit,
+            service: input.service,
+            period: input.period,
+            point: input.point,
+        }
     }
 }
 

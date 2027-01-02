@@ -245,66 +245,77 @@ impl Workspace {
         }
     }
     fn load_bookmark(&mut self, f: &[&str]) {
-        let parsed_tags = if field(f, 10).is_empty() {
-            Some(Vec::new())
-        } else {
-            field(f, 10)
-                .split(';')
-                .map(|t| {
-                    let (k, v) = t.split_once('=')?;
-                    Some((dec(k)?, dec(v)?))
-                })
-                .collect::<Option<Vec<_>>>()
+        let Some(bookmark) = parse_bookmark(f) else {
+            return;
         };
-        if let (
-            Some(account),
-            Some(region),
-            Some(kind),
-            Some(id),
-            Some(name),
-            Some(record_bytes),
-            Some(hash),
-            Some(first_seen_ms),
-            Some(last_changed_ms),
-            Some(tags),
-            Some(tags_complete),
-        ) = (
-            dec(field(f, 1)),
-            dec(field(f, 2)),
-            dec(field(f, 3)),
-            dec(field(f, 4)),
-            dec(field(f, 5)),
-            dec(field(f, 6)).and_then(|s| optional_number::<usize>(&s)),
-            dec(field(f, 7)),
-            dec(field(f, 8)).and_then(|s| optional_number::<i64>(&s)),
-            dec(field(f, 9)).and_then(|s| optional_number::<i64>(&s)),
-            parsed_tags,
-            if f.len() == 12 {
-                dec(field(f, 11)).and_then(|s| match s.as_str() {
-                    "true" => Some(true),
-                    "false" => Some(false),
-                    _ => None,
-                })
-            } else {
-                Some(false)
-            },
-        ) {
-            self.generation = self.generation.saturating_add(1);
-            self.bookmarks.push(Bookmark {
-                account,
-                region,
-                kind,
-                id,
-                name,
-                record_bytes,
-                content_hash: opt(hash),
-                first_seen_ms,
-                last_changed_ms,
-                tags,
-                tags_complete,
-            })
-        }
+        self.generation = self.generation.saturating_add(1);
+        self.bookmarks.push(bookmark);
     }
+}
+
+fn parse_bookmark(f: &[&str]) -> Option<Bookmark> {
+    Some(Bookmark {
+        account: dec(field(f, 1))?,
+        region: dec(field(f, 2))?,
+        kind: dec(field(f, 3))?,
+        id: dec(field(f, 4))?,
+        name: dec(field(f, 5))?,
+        record_bytes: dec(field(f, 6)).and_then(|s| optional_number::<usize>(&s))?,
+        content_hash: opt(dec(field(f, 7))?),
+        first_seen_ms: dec(field(f, 8)).and_then(|s| optional_number::<i64>(&s))?,
+        last_changed_ms: dec(field(f, 9)).and_then(|s| optional_number::<i64>(&s))?,
+        tags: parse_bookmark_tags(f)?,
+        tags_complete: parse_tags_complete(f)?,
+    })
+}
+
+fn parse_bookmark_tags(f: &[&str]) -> Option<Vec<(String, String)>> {
+    if field(f, 10).is_empty() {
+        return Some(Vec::new());
+    }
+    field(f, 10)
+        .split(';')
+        .map(|t| {
+            let (k, v) = t.split_once('=')?;
+            Some((dec(k)?, dec(v)?))
+        })
+        .collect()
+}
+
+fn parse_tags_complete(f: &[&str]) -> Option<bool> {
+    if f.len() != 12 {
+        return Some(false);
+    }
+    dec(field(f, 11)).and_then(|s| match s.as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    })
+}
+
+fn bookmark_without_metadata(
+    account: String,
+    region: String,
+    kind: String,
+    id: String,
+    name: String,
+) -> Bookmark {
+    Bookmark {
+        account,
+        region,
+        kind,
+        id,
+        name,
+        record_bytes: None,
+        content_hash: None,
+        first_seen_ms: None,
+        last_changed_ms: None,
+        tags: Vec::new(),
+        tags_complete: false,
+    }
+}
+
+impl Workspace {
     fn load_legacy_bookmark(&mut self, f: &[&str]) {
         if let (Some(account), Some(region), Some(kind), Some(id), Some(name)) = (
             dec(field(f, 1)),
@@ -314,19 +325,8 @@ impl Workspace {
             dec(field(f, 5)),
         ) {
             self.generation = self.generation.saturating_add(1);
-            self.bookmarks.push(Bookmark {
-                account,
-                region,
-                kind,
-                id,
-                name,
-                record_bytes: None,
-                content_hash: None,
-                first_seen_ms: None,
-                last_changed_ms: None,
-                tags: Vec::new(),
-                tags_complete: false,
-            })
+            self.bookmarks
+                .push(bookmark_without_metadata(account, region, kind, id, name))
         }
     }
     pub fn is_blocked(&self) -> bool {
@@ -630,29 +630,60 @@ pub struct ResourceComparison {
 }
 pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
     let mut lifecycle = Vec::new();
+    compare_lifecycle(bookmark, current, &mut lifecycle);
     let mut properties = Vec::new();
-    if let (Some(before), Some(after)) = (bookmark.record_bytes, current.record_bytes)
-        && before != after
-    {
-        lifecycle.push(format!("Record size: {before} → {after}"));
+    compare_tag_properties(bookmark, current, &mut properties);
+    ResourceComparison {
+        identity: format!(
+            "{} · {} · {} · {}",
+            bookmark.account, bookmark.region, bookmark.kind, bookmark.id
+        ),
+        lifecycle,
+        properties,
     }
-    if let (Some(before), Some(after)) = (
+}
+
+fn compare_lifecycle(bookmark: &Bookmark, current: &Row, lifecycle: &mut Vec<String>) {
+    push_changed(
+        lifecycle,
+        "Record size",
+        bookmark.record_bytes,
+        current.record_bytes,
+    );
+    push_changed(
+        lifecycle,
+        "Content hash",
         bookmark.content_hash.as_ref(),
         current.content_hash.as_ref(),
-    ) && before != after
-    {
-        lifecycle.push(format!("Content hash: {before} → {after}"));
-    }
-    if let (Some(before), Some(after)) = (bookmark.first_seen_ms, current.first_seen_ms)
+    );
+    push_changed(
+        lifecycle,
+        "First seen",
+        bookmark.first_seen_ms,
+        current.first_seen_ms,
+    );
+    push_changed(
+        lifecycle,
+        "Last changed",
+        bookmark.last_changed_ms,
+        current.last_changed_ms,
+    );
+}
+
+fn push_changed<T: PartialEq + std::fmt::Display>(
+    lifecycle: &mut Vec<String>,
+    label: &str,
+    before: Option<T>,
+    after: Option<T>,
+) {
+    if let (Some(before), Some(after)) = (before, after)
         && before != after
     {
-        lifecycle.push(format!("First seen: {before} → {after}"));
+        lifecycle.push(format!("{label}: {before} → {after}"));
     }
-    if let (Some(before), Some(after)) = (bookmark.last_changed_ms, current.last_changed_ms)
-        && before != after
-    {
-        lifecycle.push(format!("Last changed: {before} → {after}"));
-    }
+}
+
+fn compare_tag_properties(bookmark: &Bookmark, current: &Row, properties: &mut Vec<String>) {
     let current_complete = current
         .tag_observation
         .as_ref()
@@ -662,37 +693,29 @@ pub fn compare(bookmark: &Bookmark, current: &Row) -> ResourceComparison {
         properties.push(
             "Tag comparison unavailable: one observation is incomplete or unobserved.".into(),
         );
-    } else {
-        use std::collections::HashSet;
+        return;
+    }
+    use std::collections::HashSet;
 
-        let now: HashSet<(&str, &str)> = current
-            .tags
-            .iter()
-            .map(|tag| (tag.key.as_str(), tag.value.as_str()))
-            .collect();
-        let before: HashSet<(&str, &str)> = bookmark
-            .tags
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str()))
-            .collect();
-        for (k, v) in &bookmark.tags {
-            if !now.contains(&(k.as_str(), v.as_str())) {
-                properties.push(format!("Tag removed/changed: {k}={v}"));
-            }
-        }
-        for tag in &current.tags {
-            if !before.contains(&(tag.key.as_str(), tag.value.as_str())) {
-                properties.push(format!("Tag added/changed: {}={}", tag.key, tag.value));
-            }
+    let now: HashSet<(&str, &str)> = current
+        .tags
+        .iter()
+        .map(|tag| (tag.key.as_str(), tag.value.as_str()))
+        .collect();
+    let before: HashSet<(&str, &str)> = bookmark
+        .tags
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    for (k, v) in &bookmark.tags {
+        if !now.contains(&(k.as_str(), v.as_str())) {
+            properties.push(format!("Tag removed/changed: {k}={v}"));
         }
     }
-    ResourceComparison {
-        identity: format!(
-            "{} · {} · {} · {}",
-            bookmark.account, bookmark.region, bookmark.kind, bookmark.id
-        ),
-        lifecycle,
-        properties,
+    for tag in &current.tags {
+        if !before.contains(&(tag.key.as_str(), tag.value.as_str())) {
+            properties.push(format!("Tag added/changed: {}={}", tag.key, tag.value));
+        }
     }
 }
 fn state_path() -> PathBuf {

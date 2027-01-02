@@ -30,15 +30,15 @@ fn health_without_end(source_id: String, start_millis: i64) -> ScheduledChange {
 }
 
 fn health_change(source_id: String, start_millis: i64, end_millis: Option<i64>) -> ScheduledChange {
-    ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
+    ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
         source_id,
-        HealthEventStatus::Unknown,
-        None,
-        Region::parse("us-east-1").expect("valid test region"),
-        EpochMillis::new(start_millis).expect("valid test start"),
-        end_millis.map(|millis| EpochMillis::new(millis).expect("valid test end")),
-    )
+        status: HealthEventStatus::Unknown,
+        affected_resources: None,
+        region: Region::parse("us-east-1").expect("valid test region"),
+        start: EpochMillis::new(start_millis).expect("valid test start"),
+        end: end_millis.map(|millis| EpochMillis::new(millis).expect("valid test end")),
+    })
     .expect("valid health change")
 }
 
@@ -69,15 +69,15 @@ fn health_change_with_event_region(
     event_region: &str,
     resources: Option<Vec<ResourceKey>>,
 ) -> ScheduledChange {
-    ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
+    ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
         source_id,
-        HealthEventStatus::Unknown,
-        resources,
-        Region::parse(event_region).expect("valid test event region"),
-        EpochMillis::new(start_millis).expect("valid test start"),
-        None,
-    )
+        status: HealthEventStatus::Unknown,
+        affected_resources: resources,
+        region: Region::parse(event_region).expect("valid test event region"),
+        start: EpochMillis::new(start_millis).expect("valid test start"),
+        end: None,
+    })
     .expect("valid health change")
 }
 

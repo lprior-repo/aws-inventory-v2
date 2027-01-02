@@ -13,7 +13,7 @@ use crate::snapshot::s05::Endpoint;
 use crate::snapshot::s18::{CompleteInventory, InventoryMembership};
 use crate::snapshot::snap::Snapshot;
 use inventory_core::catalog::runtime::{
-    Emission, PlanPurpose, ResourceEmissionPlan, RuntimeCatalog,
+    Emission, KindClassificationPlan, PlanPurpose, ResourceEmissionPlan, RuntimeCatalog,
 };
 
 use inventory_core::inventory::{EpochMillis, Kind, ResourceKey};
@@ -466,11 +466,20 @@ fn add_plan_emissions<'catalog>(
 ) -> Result<(), AttributionError> {
     for emission in emissions {
         add_candidate_kind(mapping, emission.kind())?;
-        if let Some(classification) = emission.classification() {
-            for (_, kind) in classification.variants.iter() {
-                add_candidate_kind(mapping, kind)?;
-            }
-        }
+        add_classification_kinds(mapping, emission.classification())?;
+    }
+    Ok(())
+}
+
+fn add_classification_kinds<'catalog>(
+    mapping: &mut ServiceKindMapping<'catalog>,
+    classification: Option<&'catalog KindClassificationPlan>,
+) -> Result<(), AttributionError> {
+    let Some(classification) = classification else {
+        return Ok(());
+    };
+    for (_, kind) in classification.variants.iter() {
+        add_candidate_kind(mapping, kind)?;
     }
     Ok(())
 }

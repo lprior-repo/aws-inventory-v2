@@ -95,7 +95,7 @@ async fn pending_worker_fences_successor_until_cancellation_releases_its_permit(
     );
     let worker = queue.page_admission().clone();
     let successor = queue.page_admission().clone();
-    let mut pending = Box::pin(worker.stage(worker.checked_page_bytes(1)?, |_| {
+    let mut pending = Box::pin(worker.stage_async(worker.checked_page_bytes(1)?, |_| {
         Box::pin(std::future::pending::<Result<(), std::convert::Infallible>>())
     }));
     std::future::poll_fn(|cx| {

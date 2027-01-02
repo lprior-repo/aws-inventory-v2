@@ -8,7 +8,7 @@ pub(super) fn read_owner(fields: MapRef<'_>) -> Result<ReferenceOwnerRule, Runti
     let Some(value) = fields.get_field(FieldId::new(8)?)? else {
         return Ok(ReferenceOwnerRule::ExecutionAccount);
     };
-    let resolved_fields = map(value)?;
+    let resolved_fields = map(&value)?;
     metadata::only_fields(resolved_fields, &[1, 2, 3, 4, 5])?;
     if metadata::integer(resolved_fields, 1)? != 1 {
         return Err(RuntimeCatalogError::Capability);

@@ -325,24 +325,24 @@ fn scoped(subject: &str, evidence: SubjectEvidence) -> (ResourceKey, SubjectEvid
 fn finding(subject: &str, rule: &str, kind: &str, amount: AmountBasis) -> (Finding, ResourceKey) {
     let context = EvidenceContext::known(Eligibility::Eligible, REPORT_ACCOUNT.as_bytes())
         .expect("known eligible scope");
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        MAX_CONFIDENCE_PERMILLE,
-        amount,
-    )
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: MAX_CONFIDENCE_PERMILLE,
+        amount_basis: amount,
+    })
     .expect("consistent finding envelope");
-    let fact = Finding::new(
-        rule.as_bytes(),
-        b"v1",
-        subject.as_bytes(),
-        EVIDENCE_SOURCE,
-        EvidenceReference::from_bytes(REFERENCE),
-        PERIOD,
+    let fact = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: rule.as_bytes(),
+        rule_version: b"v1",
+        subject_key: subject.as_bytes(),
+        evidence_source: EVIDENCE_SOURCE,
+        evidence_reference: EvidenceReference::from_bytes(REFERENCE),
+        period: PERIOD,
         envelope,
-    )
+    })
     .expect("finding");
     (fact, resource_key(subject, kind))
 }

@@ -206,36 +206,36 @@ pub(crate) fn new_entries() -> Vec<Finding> {
 
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     index < old(entries)@.len(),
-    finding_key(old(entries)@[index as int]) == finding_key(finding),
+    finding_key(old(entries)@[index as int]) == finding_key(*finding),
     ensures
-        final(entries)@ == old(entries)@.update(index as int, finding),
+        final(entries)@ == old(entries)@.update(index as int, *finding),
         unique_finding_keys(old(entries)@) ==> unique_finding_keys(final(entries)@),
 ))]
-pub(crate) fn replace_entry(entries: &mut [Finding], index: usize, finding: Finding) {
+pub(crate) fn replace_entry(entries: &mut [Finding], index: usize, finding: &Finding) {
     #[cfg(inventory_verus)]
     proof! {
-        preserve_finding_keys(entries@, finding_key(finding), Some(index));
+        preserve_finding_keys(entries@, finding_key(*finding), Some(index));
     }
     let Some(entry) = entries.get_mut(index) else {
         return;
     };
-    *entry = finding;
+    *entry = *finding;
 }
 
 #[cfg_attr(inventory_verus, verus_spec(
     requires
         forall|i: int| 0 <= i < old(entries)@.len() ==>
-            #[trigger] finding_key(old(entries)@[i]) != finding_key(finding),
+            #[trigger] finding_key(old(entries)@[i]) != finding_key(*finding),
     ensures
-        final(entries)@ == old(entries)@.push(finding),
+        final(entries)@ == old(entries)@.push(*finding),
         unique_finding_keys(old(entries)@) ==> unique_finding_keys(final(entries)@),
 ))]
-pub(crate) fn append_distinct(entries: &mut Vec<Finding>, finding: Finding) {
+pub(crate) fn append_distinct(entries: &mut Vec<Finding>, finding: &Finding) {
     #[cfg(inventory_verus)]
     proof! {
-        preserve_finding_keys(entries@, finding_key(finding), None);
+        preserve_finding_keys(entries@, finding_key(*finding), None);
     }
-    entries.push(finding);
+    entries.push(*finding);
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => requires

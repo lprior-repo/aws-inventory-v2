@@ -4,7 +4,8 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s01::MAX_FILE_BYTES;
 use inventory_assessment::snapshot::s05::{
-    CodecError, MAX_SECTION_ENTRIES, Reference, ReferenceOutcome, ReferenceSection, ReferenceTerm,
+    CodecError, MAX_SECTION_ENTRIES, Reference, ReferenceOutcome, ReferenceRelation,
+    ReferenceScope, ReferenceSection, ReferenceTerm,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation};
@@ -78,9 +79,7 @@ fn repeated_field_term_traversals_are_charged_to_the_section_budget()
         endpoint_evidence(&target_observation, &[]),
     ];
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         "i-field-value",
@@ -99,8 +98,7 @@ fn repeated_field_term_traversals_are_charged_to_the_section_budget()
     )?;
     let claim = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target,
         target_endpoint,
         &["evidence-a", "evidence-b"],

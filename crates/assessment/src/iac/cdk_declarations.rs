@@ -23,14 +23,27 @@ pub type StackDeclarations<'a> = decision::Outcome<'a, CfnDeclaration, Declarati
 pub type TaggedDeclaration<'a> = decision::Tagged<'a, CfnDeclaration>;
 pub type AssemblyDeclarations<'a> = decision::Report<'a, CfnDeclaration, DeclarationError>;
 
+struct DeclarationCursor<'r, 'a, R, E> {
+    report: &'r decision::Report<'a, R, E>,
+    cursor: (usize, usize),
+}
+
+impl<'r, 'a, R, E> Iterator for DeclarationCursor<'r, 'a, R, E> {
+    type Item = decision::Tagged<'r, R>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (row, next) = self.report.next_declaration(self.cursor)?;
+        self.cursor = next;
+        Some(row)
+    }
+}
+
 impl AssemblyDeclarations<'_> {
     pub fn declarations(&self) -> impl Iterator<Item = TaggedDeclaration<'_>> {
-        let mut cursor = (0, 0);
-        std::iter::from_fn(move || {
-            let (row, next) = self.next_declaration(cursor)?;
-            cursor = next;
-            Some(row)
-        })
+        DeclarationCursor {
+            report: self,
+            cursor: (0, 0),
+        }
     }
 }
 

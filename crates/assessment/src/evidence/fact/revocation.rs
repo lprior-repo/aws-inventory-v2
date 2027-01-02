@@ -48,8 +48,8 @@ fn observation_fingerprint(
 }
 
 pub(super) fn merge_context(
-    existing: EvidenceContext,
-    incoming: EvidenceContext,
+    existing: &EvidenceContext,
+    incoming: &EvidenceContext,
 ) -> EvidenceContext {
     let eligibility = if existing.eligibility == Eligibility::DefaultResource
         || incoming.eligibility == Eligibility::DefaultResource
@@ -60,7 +60,7 @@ pub(super) fn merge_context(
     } else {
         Eligibility::Unknown
     };
-    let scope = match (existing.scope, incoming.scope) {
+    let scope = match (existing.scope(), incoming.scope()) {
         (ResourceScope::Known(left), ResourceScope::Known(right)) if left == right => {
             ResourceScope::Known(left)
         }
@@ -90,6 +90,21 @@ impl Finding {
         }
         Ok(())
     }
+}
+
+fn revocable_active(
+    entries: &[Finding],
+    active: Option<usize>,
+    timestamp: Option<u64>,
+) -> Option<usize> {
+    let index = active?;
+    let entry = entries.get(index)?;
+    (entry.has_assessment_basis()
+        && !entry
+            .revoked_through
+            .zip(timestamp)
+            .is_some_and(|(cutoff, at)| at <= cutoff))
+    .then_some(index)
 }
 
 impl FindingLog {
@@ -139,26 +154,25 @@ impl FindingLog {
         if tracking == Ok(false) {
             return Ok(());
         }
-        if let Some(index) = active
-            && let Some(entry) = self.entries.get(index)
-            && entry.has_assessment_basis()
-            && !entry
-                .revoked_through
-                .zip(timestamp)
-                .is_some_and(|(cutoff, at)| at <= cutoff)
-        {
+        if let Some(index) = revocable_active(&self.entries, active, timestamp) {
             self.revoke(index, timestamp);
         } else if let Some(at) = timestamp {
-            if let Some(entry) = revoked.and_then(|index| self.revoked.get_mut(index)) {
-                entry.through = entry.through.max(at);
-            } else if let Some(cutoff) = active
-                .and_then(|index| self.entries.get_mut(index))
-                .and_then(|entry| entry.revoked_through.as_mut())
-            {
-                *cutoff = (*cutoff).max(at);
-            }
+            self.extend_revocation(active, revoked, at);
         }
         tracking.map(|_| ())
+    }
+
+    fn extend_revocation(&mut self, active: Option<usize>, revoked: Option<usize>, at: u64) {
+        if let Some(entry) = revoked.and_then(|index| self.revoked.get_mut(index)) {
+            entry.through = entry.through.max(at);
+            return;
+        }
+        if let Some(cutoff) = active
+            .and_then(|index| self.entries.get_mut(index))
+            .and_then(|entry| entry.revoked_through.as_mut())
+        {
+            *cutoff = (*cutoff).max(at);
+        }
     }
 
     fn stored_count(&self) -> usize {
@@ -172,10 +186,11 @@ impl FindingLog {
     ) -> Result<bool, FactError> {
         let fingerprint = observation_fingerprint(input)?;
         let mut count = 0_usize;
-        for (prior_key, prior) in &self.invalid_replays {
-            if prior_key != key {
-                continue;
-            }
+        for (_, prior) in self
+            .invalid_replays
+            .iter()
+            .filter(|(prior_key, _)| prior_key == key)
+        {
             if *prior == fingerprint {
                 return Ok(false);
             }
@@ -279,7 +294,7 @@ impl FindingLog {
                 }
                 assert(super::decision::unique_finding_keys(self.entries@));
             }
-            super::decision::append_distinct(&mut self.entries, recovered);
+            super::decision::append_distinct(&mut self.entries, &recovered);
         } else {
             if self.stored_count() >= MAX_LOG_ENTRIES {
                 return Err(FactError::LogFull {
@@ -300,7 +315,7 @@ impl FindingLog {
                 }
                 assert(super::decision::unique_finding_keys(self.entries@));
             }
-            super::decision::append_distinct(&mut self.entries, *finding);
+            super::decision::append_distinct(&mut self.entries, finding);
         }
         Ok(DedupOutcome::Added)
     }

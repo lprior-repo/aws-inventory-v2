@@ -601,10 +601,12 @@ fn parse_terms(
             let resolved_offer_terms = object(offer_terms)?;
             keys.clear();
             parse_sku_terms(
-                term_type,
-                sku,
-                resolved_offer_terms,
-                &current_admitted,
+                SkuTermInput {
+                    term_type,
+                    sku,
+                    offer_terms: resolved_offer_terms,
+                    admitted_keys: &current_admitted,
+                },
                 product,
                 &mut keys,
                 budget,
@@ -615,18 +617,24 @@ fn parse_terms(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+struct SkuTermInput<'a, 'b> {
+    term_type: &'a str,
+    sku: &'b str,
+    offer_terms: &'a Map<String, Value>,
+    admitted_keys: &'b [&'a str],
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_verify)]
 fn parse_sku_terms<'a>(
-    term_type: &'a str,
-    sku: &str,
-    offer_terms: &'a Map<String, Value>,
-    admitted_keys: &[&str],
+    input: SkuTermInput<'a, '_>,
     mut product: Option<&mut SkuOffer>,
     keys: &mut RateKeys<'a>,
     budget: &mut IndexBudget,
 ) -> Result<(), OfferListError> {
-    for (term_key, term_value) in offer_terms {
-        let offer_code = aws_term_code(term_key, sku).ok_or(OfferListError::InconsistentSku)?;
+    for (term_key, term_value) in input.offer_terms {
+        let offer_code =
+            aws_term_code(term_key, input.sku).ok_or(OfferListError::InconsistentSku)?;
         let term = object(term_value)?;
         let starts_on = PriceInstant::parse(text_field(term, "effectiveDate")?)?;
         let attributes = keys.read_attributes(object_field(term, "termAttributes")?, budget)?;
@@ -635,9 +643,9 @@ fn parse_sku_terms<'a>(
             return Err(OfferListError::Malformed);
         }
         validate_collection_size(dimensions.len(), MAX_DIMENSIONS_PER_PRODUCT)?;
-        let text_bytes = checked_sum([term_type.len(), offer_code.len()])?;
+        let text_bytes = checked_sum([input.term_type.len(), offer_code.len()])?;
         let mut next_term = RateTerm {
-            term_type,
+            term_type: input.term_type,
             offer_code,
             starts_on,
             attributes,
@@ -645,14 +653,7 @@ fn parse_sku_terms<'a>(
             indexed_attributes: None,
         };
         for (code, value) in dimensions {
-            let dimension = RateDimension::parse(
-                term_type,
-                sku,
-                term_key,
-                code,
-                object(value)?,
-                admitted_keys,
-            )?;
+            let dimension = RateDimension::parse(&input, term_key, code, object(value)?)?;
             dimension.append_rates(&mut next_term, product.as_deref_mut(), keys, budget)?;
         }
     }
@@ -685,21 +686,19 @@ struct RateDimension<'a> {
 impl<'a> RateDimension<'a> {
     #[cfg_attr(inventory_verus, verus_verify)]
     fn parse(
-        term_type: &str,
-        sku: &str,
+        input: &SkuTermInput<'_, '_>,
         term_key: &str,
         code: &'a str,
         value: &'a Map<String, Value>,
-        admitted_keys: &[&str],
     ) -> Result<Self, OfferListError> {
         validate_text(code, MAX_TEXT_BYTES)?;
         if code != text_field(value, "rateCode")? {
             return Err(OfferListError::InconsistentSku);
         }
-        let identity = aws_rate_dimension_identity(code, sku, term_key, admitted_keys)
+        let identity = aws_rate_dimension_identity(code, input.sku, term_key, input.admitted_keys)
             .ok_or(OfferListError::InconsistentSku)?;
         let unit = text_field(value, "unit")?;
-        let (begin, end, tier) = if term_type == "Reserved"
+        let (begin, end, tier) = if input.term_type == "Reserved"
             && unit == "Quantity"
             && !value.contains_key("beginRange")
             && !value.contains_key("endRange")
@@ -774,9 +773,11 @@ impl<'a> RateDimension<'a> {
                 Some(present_product) => Some(self.append_indexed_rate(
                     present_product,
                     term,
-                    keys,
-                    &applies_to,
-                    &mut indexed_applies_to,
+                    IndexedRateGroups {
+                        keys,
+                        applies_range: &applies_to,
+                        indexed_applies_to: &mut indexed_applies_to,
+                    },
                     inner_amount,
                 )?),
                 None => None,
@@ -810,11 +811,14 @@ impl<'a> RateDimension<'a> {
         &self,
         product: &mut SkuOffer,
         term: &mut RateTerm<'a>,
-        keys: &RateKeys<'a>,
-        applies_range: &Range<usize>,
-        indexed_applies_to: &mut Option<Range<usize>>,
+        groups: IndexedRateGroups<'_, 'a>,
         amount: Money,
     ) -> Result<usize, OfferListError> {
+        let IndexedRateGroups {
+            keys,
+            applies_range,
+            indexed_applies_to,
+        } = groups;
         reserve(&mut product.rates, 1)?;
         let term_attributes = store_group(
             &mut product.rate_groups.term_attributes,
@@ -851,6 +855,13 @@ impl<'a> RateDimension<'a> {
         decision::append_exact(&mut product.rates, rate);
         Ok(index)
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+struct IndexedRateGroups<'a, 'b> {
+    keys: &'a RateKeys<'b>,
+    applies_range: &'a Range<usize>,
+    indexed_applies_to: &'a mut Option<Range<usize>>,
 }
 
 impl TierRange {

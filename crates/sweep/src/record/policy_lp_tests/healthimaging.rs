@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::Value as Json;
 #[test]
 fn given_healthimaging_summary_when_arn_is_omitted_then_canonical_fallback_matches_detail_not_raw_id()
 -> TestResult {
@@ -152,18 +153,30 @@ fn given_healthimaging_canonical_owner_when_tag_endpoint_decodes_then_snapshot_t
         ),
         (json!({"tags":{}}), vec![]),
     ] {
-        let response_rows = rows_with_request(
-            &runtime,
-            tags,
-            json!({"resourceArn":owner.id.as_str()}),
-            response,
-        )?;
-        let row = response_rows.first().ok_or("tag response absent")?;
-        let snapshot = tag_observation(row, &owner, &endpoint.tags)?;
-        assert_eq!(snapshot.resource(), &owner);
-        assert_eq!(snapshot.coverage(), TagCoverage::Complete);
-        assert_eq!(snapshot.tags(), expected);
+        assert_tag_snapshot(&runtime, tags, &owner, &endpoint.tags, response, expected)?;
     }
+    Ok(())
+}
+
+fn assert_tag_snapshot(
+    runtime: &RuntimeCatalog<'_>,
+    tags: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    owner: &inventory_core::inventory::ResourceKey,
+    facets: &inventory_core::catalog::runtime::TagPlan,
+    response: Json,
+    expected: Vec<Tag>,
+) -> TestResult {
+    let response_rows = rows_with_request(
+        runtime,
+        tags,
+        json!({"resourceArn":owner.id.as_str()}),
+        response,
+    )?;
+    let row = response_rows.first().ok_or("tag response absent")?;
+    let snapshot = tag_observation(row, owner, facets)?;
+    assert_eq!(snapshot.resource(), owner);
+    assert_eq!(snapshot.coverage(), TagCoverage::Complete);
+    assert_eq!(snapshot.tags(), expected);
     Ok(())
 }
 
@@ -179,26 +192,36 @@ fn given_healthimaging_present_bad_arn_when_decoded_then_canonical_fallback_is_n
     )?;
     let runtime = RuntimeCatalog::from_bytes(&bytes)?;
     for arn in ["", "not-an-arn"] {
-        for (operation, response) in [
-            (
-                "ListDatastores",
-                json!({"datastoreSummaries":[{"datastoreId":id,"datastoreArn":arn}]}),
-            ),
-            (
-                "GetDatastore",
-                json!({"datastoreProperties":{"datastoreId":id,"datastoreArn":arn}}),
-            ),
-        ] {
-            let plan = runtime
-                .lookup("medical-imaging", operation)
-                .ok_or("operation absent")?;
-            let selected = if operation == "GetDatastore" {
-                rows_with_request(&runtime, plan, json!({"datastoreId":id}), response)?
-            } else {
-                rows(&runtime, plan, response)?
-            };
-            assert!(key(plan, selected.first().ok_or("row absent")?, "us-east-1").is_err());
-        }
+        assert_bad_arn(
+            &runtime,
+            "ListDatastores",
+            json!({"datastoreSummaries":[{"datastoreId":id,"datastoreArn":arn}]}),
+            id,
+        )?;
+        assert_bad_arn(
+            &runtime,
+            "GetDatastore",
+            json!({"datastoreProperties":{"datastoreId":id,"datastoreArn":arn}}),
+            id,
+        )?;
     }
+    Ok(())
+}
+
+fn assert_bad_arn(
+    runtime: &RuntimeCatalog<'_>,
+    operation: &str,
+    response: Json,
+    id: &str,
+) -> TestResult {
+    let plan = runtime
+        .lookup("medical-imaging", operation)
+        .ok_or("operation absent")?;
+    let selected = if operation == "GetDatastore" {
+        rows_with_request(runtime, plan, json!({"datastoreId":id}), response)?
+    } else {
+        rows(runtime, plan, response)?
+    };
+    assert!(key(plan, selected.first().ok_or("row absent")?, "us-east-1").is_err());
     Ok(())
 }

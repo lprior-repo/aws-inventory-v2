@@ -2,6 +2,7 @@ use super::{
     BillFile, BillSourceIdentity, Cur2CostColumn, Cur2CostEvidence, Cur2CostRowEvidence,
     Cur2CostShardEvidence, LoadedShard, OwnedCur2Row, ReadPlanError, copy_text, record_text,
 };
+use crate::finance::cur2_adapter::Cur2Line;
 use parquet::basic::{ConvertedType, Type as PhysicalType};
 use parquet::file::metadata::ParquetMetaData;
 use parquet::record::Row;
@@ -143,30 +144,47 @@ pub(super) fn build_evidence(
             .zip(source_row_numbers)
             .zip(normalized_rows)
         {
-            let selected_amount = row.amount.as_deref().ok_or(ReadPlanError::InvalidRecord)?;
-            let selected_currency = row
-                .currency
-                .as_deref()
-                .ok_or(ReadPlanError::InvalidRecord)?;
-            let expected_amount = crate::prices::p01::parse_decimal(selected_amount)
-                .map_err(|_| ReadPlanError::InvalidRecord)?;
-            let expected_currency = crate::prices::p01::Currency::parse(selected_currency)
-                .map_err(|_| ReadPlanError::InvalidRecord)?;
-            if row.row_number != normalized.row_number()
-                || row.row_number != *source_row_number
-                || normalized.amount().scaled_units() != expected_amount.scaled_units()
-                || normalized.amount().currency() != expected_currency
-            {
-                return Err(ReadPlanError::InvalidRecord);
-            }
-            row_evidence.push(Cur2CostRowEvidence::from_verified_row(
+            append_row_evidence(
+                &mut row_evidence,
                 shard_index,
-                row.row_number,
-                row.selected_cost_column,
-                normalized.amount(),
-            ));
+                row,
+                *source_row_number,
+                normalized,
+            )?;
         }
     }
     Cur2CostEvidence::from_verified_ingestion(shards, row_evidence)
         .ok_or(ReadPlanError::InvalidRecord)
+}
+
+fn append_row_evidence(
+    row_evidence: &mut Vec<Cur2CostRowEvidence>,
+    shard_index: usize,
+    row: &OwnedCur2Row,
+    source_row_number: usize,
+    normalized: &Cur2Line<'_>,
+) -> Result<(), ReadPlanError> {
+    let selected_amount = row.amount.as_deref().ok_or(ReadPlanError::InvalidRecord)?;
+    let selected_currency = row
+        .currency
+        .as_deref()
+        .ok_or(ReadPlanError::InvalidRecord)?;
+    let expected_amount = crate::prices::p01::parse_decimal(selected_amount)
+        .map_err(|_| ReadPlanError::InvalidRecord)?;
+    let expected_currency = crate::prices::p01::Currency::parse(selected_currency)
+        .map_err(|_| ReadPlanError::InvalidRecord)?;
+    if row.row_number != normalized.row_number()
+        || row.row_number != source_row_number
+        || normalized.amount().scaled_units() != expected_amount.scaled_units()
+        || normalized.amount().currency() != expected_currency
+    {
+        return Err(ReadPlanError::InvalidRecord);
+    }
+    row_evidence.push(Cur2CostRowEvidence::from_verified_row(
+        shard_index,
+        row.row_number,
+        row.selected_cost_column,
+        normalized.amount(),
+    ));
+    Ok(())
 }

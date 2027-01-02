@@ -176,16 +176,29 @@ pub enum SourceFailure {
     Failed,
 }
 
+#[derive(Debug)]
+pub struct PageRequest<'a, Q> {
+    pub needs: &'a [ReadNeed<Q>],
+    pub next_token: Option<&'a str>,
+    pub max_bytes: usize,
+    pub deadline: Instant,
+    pub cancel: &'a CancellationToken,
+}
+
+impl<Q> Copy for PageRequest<'_, Q> {}
+
+impl<Q> Clone for PageRequest<'_, Q> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
 pub trait PageReader<Q> {
     type Value;
 
     fn read_page<'a>(
         &'a mut self,
-        needs: &'a [ReadNeed<Q>],
-        next_token: Option<&'a str>,
-        max_bytes: usize,
-        deadline: Instant,
-        cancel: &'a CancellationToken,
+        request: PageRequest<'a, Q>,
     ) -> impl Future<Output = Result<SourcePage<Self::Value>, SourceFailure>> + 'a;
 }
 
@@ -280,7 +293,7 @@ impl RunState {
         }
     }
 
-    fn can_charge(&self, budget: ReadBudget, cost: u64) -> bool {
+    fn can_charge(&self, budget: &ReadBudget, cost: u64) -> bool {
         self.calls < budget.max_calls
             && self.response_bytes < budget.max_response_bytes
             && cost_admitted(self.cost_spent_micros, cost, budget.cost_limit_micros)
@@ -385,235 +398,418 @@ fn stop_reason(reason: UnavailableReason) -> Option<StopReason> {
     }
 }
 
-async fn execute_batch<Q: Clone, R: PageReader<Q>>(
-    reader: &mut R,
-    batch: ReadBatch<Q>,
+struct BatchContext<'a> {
     budget: ReadBudget,
     deadline: Instant,
-    cancel: &CancellationToken,
+    cancel: &'a CancellationToken,
+}
+
+fn batch_query_reports<Q: Clone>(
+    needs: &[ReadNeed<Q>],
     state: &mut RunState,
-) -> BatchReport<Q, R::Value> {
-    let mut queries = match query_reports(&batch.needs) {
-        Ok(queries) => queries,
+) -> Result<Vec<QueryReport<Q>>, UnavailableReason> {
+    match query_reports(needs) {
+        Ok(queries) => Ok(queries),
         Err(stop) => {
             state.stop = Some(stop);
-            return unavailable_batch(
-                batch,
-                if stop == StopReason::Allocation {
-                    UnavailableReason::Allocation
-                } else {
-                    UnavailableReason::InvalidResponse
-                },
-            );
-        }
-    };
-    let mut pages: Vec<PageReport<R::Value>> = Vec::new();
-    let mut seen_tokens: Vec<String> = Vec::new();
-    let mut next_token: Option<String> = None;
-    let mut batch_failure = None;
-    for page_index in 0..MAX_PAGES_PER_BATCH {
-        if cancel.is_cancelled() {
-            batch_failure = Some(UnavailableReason::Cancelled);
-            state.stop = Some(StopReason::Cancelled);
-            break;
-        }
-        if Instant::now() >= deadline {
-            batch_failure = Some(UnavailableReason::DeadlineExceeded);
-            state.stop = Some(StopReason::DeadlineExceeded);
-            break;
-        }
-        if !state.can_charge(budget, batch.cost_per_page_micros) {
-            batch_failure = Some(UnavailableReason::BudgetExceeded);
-            state.stop = Some(StopReason::BudgetExceeded);
-            break;
-        }
-        if !state.charge(batch.cost_per_page_micros) {
-            batch_failure = Some(UnavailableReason::BudgetExceeded);
-            state.stop = Some(StopReason::BudgetExceeded);
-            break;
-        }
-        let remaining_bytes = budget
-            .max_response_bytes
-            .saturating_sub(state.response_bytes);
-        let source_result = tokio::select! {
-            biased;
-            () = cancel.cancelled() => Err(StopReason::Cancelled),
-            () = tokio::time::sleep_until(deadline) => Err(StopReason::DeadlineExceeded),
-            result = reader.read_page(&batch.needs, next_token.as_deref(), remaining_bytes, deadline, cancel) => {
-                result.map_err(failure_stop)
-            }
-        };
-        let source_page = match source_result {
-            Ok(page) => page,
-            Err(stop) => {
-                state.stop = Some(stop);
-                batch_failure = Some(match stop {
-                    StopReason::Cancelled => UnavailableReason::Cancelled,
-                    StopReason::DeadlineExceeded => UnavailableReason::DeadlineExceeded,
-                    StopReason::BudgetExceeded => UnavailableReason::BudgetExceeded,
-                    StopReason::SourceDenied => UnavailableReason::Denied,
-                    StopReason::SourceThrottled => UnavailableReason::Throttled,
-                    StopReason::SourceUnsupported => UnavailableReason::Unsupported,
-                    StopReason::SourceFailed => UnavailableReason::Failed,
-                    StopReason::InvalidRequest | StopReason::InvalidResponse => {
-                        UnavailableReason::InvalidResponse
-                    }
-                    StopReason::Allocation => UnavailableReason::Allocation,
-                });
-                break;
-            }
-        };
-        let bytes_after = state.response_bytes.checked_add(source_page.response_bytes);
-        if source_page.response_bytes > remaining_bytes
-            || bytes_after.is_none_or(|total| total > budget.max_response_bytes)
-            || !source_page.provenance.is_valid()
-            || source_page
-                .next_token
-                .as_ref()
-                .is_some_and(|token| token.is_empty() || token.len() > MAX_TOKEN_BYTES)
-        {
-            state.stop = Some(StopReason::InvalidResponse);
-            batch_failure = Some(UnavailableReason::InvalidResponse);
-            break;
-        }
-        let mut page_queries = Vec::new();
-        if page_queries
-            .try_reserve_exact(source_page.queries.len())
-            .is_err()
-        {
-            state.stop = Some(StopReason::Allocation);
-            batch_failure = Some(UnavailableReason::Allocation);
-            break;
-        }
-        if source_page.queries.len() != batch.needs.len() {
-            state.stop = Some(StopReason::InvalidResponse);
-            batch_failure = Some(UnavailableReason::InvalidResponse);
-            break;
-        }
-        for entry in source_page.queries {
-            if entry.query_index >= batch.needs.len()
-                || page_queries
-                    .iter()
-                    .any(|seen: &PageQuery<R::Value>| seen.query_index == entry.query_index)
-            {
-                state.stop = Some(StopReason::InvalidResponse);
-                batch_failure = Some(UnavailableReason::InvalidResponse);
-                break;
-            }
-            page_queries.push(entry);
-        }
-        if batch_failure.is_some() {
-            break;
-        }
-        page_queries.sort_unstable_by_key(|entry| entry.query_index);
-        let page_failure = page_queries
-            .iter()
-            .filter_map(|entry| page_status_reason(entry.status))
-            .find(|reason| stop_reason(*reason).is_some())
-            .or_else(|| {
-                page_queries
-                    .iter()
-                    .find_map(|entry| page_status_reason(entry.status))
-            });
-        state.response_bytes = bytes_after.unwrap_or(state.response_bytes);
-        let page_report = PageReport {
-            page_index,
-            queries: page_queries,
-            next_token: source_page.next_token.clone(),
-            response_bytes: source_page.response_bytes,
-            provenance: source_page.provenance,
-        };
-        if pages.try_reserve(1).is_err() {
-            state.stop = Some(StopReason::Allocation);
-            batch_failure = Some(UnavailableReason::Allocation);
-            break;
-        }
-        pages.push(page_report);
-        for (index, query) in queries.iter_mut().enumerate() {
-            let entry = pages
-                .last()
-                .and_then(|page| page.queries.get(index))
-                .filter(|entry| entry.query_index == index);
-            let complete =
-                entry.is_some_and(|inner_entry| inner_entry.status == PageQueryStatus::Complete);
-            if !complete {
-                query.status = QueryCompletion::Unavailable(
-                    entry
-                        .and_then(|item_entry| page_status_reason(item_entry.status))
-                        .unwrap_or(UnavailableReason::Unobserved),
-                );
-            }
-        }
-        if let Some(reason) = page_failure {
-            batch_failure = Some(reason);
-            if let Some(stop) = stop_reason(reason) {
-                state.stop = Some(stop);
-            }
-            break;
-        }
-        match source_page.next_token {
-            Some(token) => {
-                if page_index == MAX_PAGES_PER_BATCH.saturating_sub(1)
-                    || seen_tokens.iter().any(|seen| seen == &token)
-                {
-                    state.stop = Some(StopReason::InvalidResponse);
-                    batch_failure = Some(UnavailableReason::InvalidResponse);
-                    break;
-                }
-                if seen_tokens.try_reserve(1).is_err() {
-                    state.stop = Some(StopReason::Allocation);
-                    batch_failure = Some(UnavailableReason::Allocation);
-                    break;
-                }
-                seen_tokens.push(token.clone());
-                next_token = Some(token);
-            }
-            None => {
-                for query in &mut queries {
-                    if matches!(
-                        query.status,
-                        QueryCompletion::Unavailable(UnavailableReason::Unobserved)
-                    ) {
-                        query.status = QueryCompletion::Complete;
-                    }
-                }
-                let completion = if queries
-                    .iter()
-                    .all(|query| query.status == QueryCompletion::Complete)
-                {
-                    BatchCompletion::Complete
-                } else {
-                    BatchCompletion::Unavailable(UnavailableReason::Partial)
-                };
-                return BatchReport {
-                    queries,
-                    pages,
-                    completion,
-                };
-            }
+            Err(if stop == StopReason::Allocation {
+                UnavailableReason::Allocation
+            } else {
+                UnavailableReason::InvalidResponse
+            })
         }
     }
-    let reason = batch_failure.unwrap_or(UnavailableReason::BudgetExceeded);
+}
+
+fn batch_stop_reason(stop: StopReason) -> UnavailableReason {
+    match stop {
+        StopReason::Cancelled => UnavailableReason::Cancelled,
+        StopReason::DeadlineExceeded => UnavailableReason::DeadlineExceeded,
+        StopReason::BudgetExceeded => UnavailableReason::BudgetExceeded,
+        StopReason::SourceDenied => UnavailableReason::Denied,
+        StopReason::SourceThrottled => UnavailableReason::Throttled,
+        StopReason::SourceUnsupported => UnavailableReason::Unsupported,
+        StopReason::SourceFailed => UnavailableReason::Failed,
+        StopReason::InvalidRequest | StopReason::InvalidResponse => {
+            UnavailableReason::InvalidResponse
+        }
+        StopReason::Allocation => UnavailableReason::Allocation,
+    }
+}
+
+struct BatchProgress<Q, V> {
+    queries: Vec<QueryReport<Q>>,
+    pages: Vec<PageReport<V>>,
+    seen_tokens: Vec<String>,
+    next_token: Option<String>,
+    batch_failure: Option<UnavailableReason>,
+    page_index: usize,
+}
+
+enum PageStep<Q, V> {
+    Continue(String),
+    Stopped,
+    Complete(BatchReport<Q, V>),
+}
+
+fn pre_page_failure(
+    context: &BatchContext<'_>,
+    cost_per_page_micros: u64,
+    state: &mut RunState,
+) -> Option<UnavailableReason> {
+    if context.cancel.is_cancelled() {
+        state.stop = Some(StopReason::Cancelled);
+        return Some(UnavailableReason::Cancelled);
+    }
+    if Instant::now() >= context.deadline {
+        state.stop = Some(StopReason::DeadlineExceeded);
+        return Some(UnavailableReason::DeadlineExceeded);
+    }
+    if !state.can_charge(&context.budget, cost_per_page_micros)
+        || !state.charge(cost_per_page_micros)
+    {
+        state.stop = Some(StopReason::BudgetExceeded);
+        return Some(UnavailableReason::BudgetExceeded);
+    }
+    None
+}
+
+async fn read_source_page<'a, Q, R: PageReader<Q>>(
+    reader: &'a mut R,
+    request: &PageRequest<'a, Q>,
+) -> Result<SourcePage<R::Value>, StopReason> {
+    let deadline = request.deadline;
+    let cancel = request.cancel;
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(StopReason::Cancelled),
+        () = tokio::time::sleep_until(deadline) => Err(StopReason::DeadlineExceeded),
+        result = reader.read_page(*request) => {
+            result.map_err(failure_stop)
+        }
+    }
+}
+
+fn source_page_valid<V>(
+    page: &SourcePage<V>,
+    response_bytes: usize,
+    remaining_bytes: usize,
+    max_response_bytes: usize,
+) -> bool {
+    let bytes_after = response_bytes.checked_add(page.response_bytes);
+    page.response_bytes <= remaining_bytes
+        && bytes_after.is_some_and(|total| total <= max_response_bytes)
+        && page.provenance.is_valid()
+        && page
+            .next_token
+            .as_ref()
+            .is_none_or(|token| !token.is_empty() && token.len() <= MAX_TOKEN_BYTES)
+}
+
+fn validated_page_queries<V>(
+    queries: Vec<PageQuery<V>>,
+    needs_len: usize,
+) -> Result<Vec<PageQuery<V>>, StopReason> {
+    let mut page_queries: Vec<PageQuery<V>> = Vec::new();
+    if page_queries.try_reserve_exact(queries.len()).is_err() {
+        return Err(StopReason::Allocation);
+    }
+    if queries.len() != needs_len {
+        return Err(StopReason::InvalidResponse);
+    }
+    for entry in queries {
+        if entry.query_index >= needs_len
+            || page_queries
+                .iter()
+                .any(|seen| seen.query_index == entry.query_index)
+        {
+            return Err(StopReason::InvalidResponse);
+        }
+        page_queries.push(entry);
+    }
+    page_queries.sort_unstable_by_key(|entry| entry.query_index);
+    Ok(page_queries)
+}
+
+fn page_failure_reason<V>(page_queries: &[PageQuery<V>]) -> Option<UnavailableReason> {
+    page_queries
+        .iter()
+        .filter_map(|entry| page_status_reason(entry.status))
+        .find(|reason| stop_reason(*reason).is_some())
+        .or_else(|| {
+            page_queries
+                .iter()
+                .find_map(|entry| page_status_reason(entry.status))
+        })
+}
+
+fn apply_page_results<Q, V>(queries: &mut [QueryReport<Q>], page_queries: &[PageQuery<V>]) {
+    for (index, query) in queries.iter_mut().enumerate() {
+        let entry = page_queries
+            .get(index)
+            .filter(|entry| entry.query_index == index);
+        let complete =
+            entry.is_some_and(|inner_entry| inner_entry.status == PageQueryStatus::Complete);
+        if !complete {
+            let reason = page_status_reason_for(entry);
+            query.status = QueryCompletion::Unavailable(reason);
+        }
+    }
+}
+
+fn page_status_reason_for<V>(entry: Option<&PageQuery<V>>) -> UnavailableReason {
+    match entry.and_then(|item_entry| page_status_reason(item_entry.status)) {
+        Some(reason) => reason,
+        None => UnavailableReason::Unobserved,
+    }
+}
+
+fn advance_token(
+    token: String,
+    page_index: usize,
+    seen_tokens: &mut Vec<String>,
+) -> Result<String, StopReason> {
+    if page_index == MAX_PAGES_PER_BATCH.saturating_sub(1)
+        || seen_tokens.iter().any(|seen| seen == &token)
+    {
+        return Err(StopReason::InvalidResponse);
+    }
+    if seen_tokens.try_reserve(1).is_err() {
+        return Err(StopReason::Allocation);
+    }
+    seen_tokens.push(token.clone());
+    Ok(token)
+}
+
+fn complete_batch_report<Q, V>(
+    mut queries: Vec<QueryReport<Q>>,
+    pages: Vec<PageReport<V>>,
+) -> BatchReport<Q, V> {
+    for query in &mut queries {
+        if matches!(
+            query.status,
+            QueryCompletion::Unavailable(UnavailableReason::Unobserved)
+        ) {
+            query.status = QueryCompletion::Complete;
+        }
+    }
+    let completion = if queries
+        .iter()
+        .all(|query| query.status == QueryCompletion::Complete)
+    {
+        BatchCompletion::Complete
+    } else {
+        BatchCompletion::Unavailable(UnavailableReason::Partial)
+    };
+    BatchReport {
+        queries,
+        pages,
+        completion,
+    }
+}
+
+fn stopped_batch_report<Q, V>(
+    mut queries: Vec<QueryReport<Q>>,
+    pages: Vec<PageReport<V>>,
+    batch_failure: Option<UnavailableReason>,
+) -> BatchReport<Q, V> {
+    let reason = match batch_failure {
+        Some(reason) => reason,
+        None => UnavailableReason::BudgetExceeded,
+    };
     let completion = finish_unavailable(&mut queries, reason);
     let inner_completion = if batch_failure.is_some() {
         completion
     } else {
-        queries
-            .iter()
-            .map(|query| query.status)
-            .find_map(|status| match status {
-                QueryCompletion::Unavailable(unavailable_reason) => {
-                    Some(BatchCompletion::Unavailable(unavailable_reason))
-                }
-                QueryCompletion::Complete => None,
-            })
-            .unwrap_or(BatchCompletion::Complete)
+        let first_unavailable =
+            queries
+                .iter()
+                .map(|query| query.status)
+                .find_map(|status| match status {
+                    QueryCompletion::Unavailable(unavailable_reason) => {
+                        Some(BatchCompletion::Unavailable(unavailable_reason))
+                    }
+                    QueryCompletion::Complete => None,
+                });
+        match first_unavailable {
+            Some(unavailable) => unavailable,
+            None => BatchCompletion::Complete,
+        }
     };
     BatchReport {
         queries,
         pages,
         completion: inner_completion,
     }
+}
+
+struct PageIngest<V> {
+    page_queries: Vec<PageQuery<V>>,
+    next_token: Option<String>,
+    response_bytes: usize,
+    provenance: SourceProvenance,
+    page_failure: Option<UnavailableReason>,
+}
+
+fn ingest_page<V>(
+    source_page: SourcePage<V>,
+    needs_len: usize,
+    state: &mut RunState,
+    remaining_bytes: usize,
+    max_response_bytes: usize,
+) -> Result<PageIngest<V>, StopReason> {
+    if !source_page_valid(
+        &source_page,
+        state.response_bytes,
+        remaining_bytes,
+        max_response_bytes,
+    ) {
+        return Err(StopReason::InvalidResponse);
+    }
+    let page_queries = validated_page_queries(source_page.queries, needs_len)?;
+    let page_failure = page_failure_reason(&page_queries);
+    let bytes_after = state.response_bytes.checked_add(source_page.response_bytes);
+    state.response_bytes = match bytes_after {
+        Some(total) => total,
+        None => state.response_bytes,
+    };
+    Ok(PageIngest {
+        page_queries,
+        next_token: source_page.next_token,
+        response_bytes: source_page.response_bytes,
+        provenance: source_page.provenance,
+        page_failure,
+    })
+}
+
+fn finish_page<Q, V>(
+    ingest: PageIngest<V>,
+    progress: &mut BatchProgress<Q, V>,
+) -> Result<(Option<UnavailableReason>, Option<String>), StopReason> {
+    let PageIngest {
+        page_queries,
+        next_token,
+        response_bytes,
+        provenance,
+        page_failure,
+    } = ingest;
+    if progress.pages.try_reserve(1).is_err() {
+        return Err(StopReason::Allocation);
+    }
+    progress.pages.push(PageReport {
+        page_index: progress.page_index,
+        queries: page_queries,
+        next_token: next_token.clone(),
+        response_bytes,
+        provenance,
+    });
+    if let Some(page) = progress.pages.last() {
+        apply_page_results(&mut progress.queries, &page.queries);
+    }
+    Ok((page_failure, next_token))
+}
+
+fn complete_page<Q, V>(progress: &mut BatchProgress<Q, V>) -> PageStep<Q, V> {
+    PageStep::Complete(complete_batch_report(
+        std::mem::take(&mut progress.queries),
+        std::mem::take(&mut progress.pages),
+    ))
+}
+
+fn stop_page<Q, V>(
+    state: &mut RunState,
+    progress: &mut BatchProgress<Q, V>,
+    stop: StopReason,
+) -> PageStep<Q, V> {
+    state.stop = Some(stop);
+    progress.batch_failure = Some(batch_stop_reason(stop));
+    PageStep::Stopped
+}
+
+async fn execute_page<Q, R: PageReader<Q>>(
+    reader: &mut R,
+    batch: &ReadBatch<Q>,
+    context: &BatchContext<'_>,
+    state: &mut RunState,
+    progress: &mut BatchProgress<Q, R::Value>,
+) -> PageStep<Q, R::Value> {
+    if let Some(failure) = pre_page_failure(context, batch.cost_per_page_micros, state) {
+        progress.batch_failure = Some(failure);
+        return PageStep::Stopped;
+    }
+    let remaining_bytes = context
+        .budget
+        .max_response_bytes
+        .saturating_sub(state.response_bytes);
+    let request = PageRequest {
+        needs: &batch.needs,
+        next_token: progress.next_token.as_deref(),
+        max_bytes: remaining_bytes,
+        deadline: context.deadline,
+        cancel: context.cancel,
+    };
+    let source_page = match read_source_page(reader, &request).await {
+        Ok(page) => page,
+        Err(stop) => return stop_page(state, progress, stop),
+    };
+    let ingest = match ingest_page(
+        source_page,
+        batch.needs.len(),
+        state,
+        remaining_bytes,
+        context.budget.max_response_bytes,
+    ) {
+        Ok(ingest) => ingest,
+        Err(stop) => return stop_page(state, progress, stop),
+    };
+    let (page_failure, next_token) = match finish_page(ingest, progress) {
+        Ok(result) => result,
+        Err(stop) => return stop_page(state, progress, stop),
+    };
+    if let Some(reason) = page_failure {
+        progress.batch_failure = Some(reason);
+        if let Some(stop) = stop_reason(reason) {
+            state.stop = Some(stop);
+        }
+        return PageStep::Stopped;
+    }
+    match next_token {
+        Some(token) => match advance_token(token, progress.page_index, &mut progress.seen_tokens) {
+            Ok(next) => PageStep::Continue(next),
+            Err(stop) => stop_page(state, progress, stop),
+        },
+        None => complete_page(progress),
+    }
+}
+
+async fn execute_batch<Q: Clone, R: PageReader<Q>>(
+    reader: &mut R,
+    batch: &ReadBatch<Q>,
+    context: &BatchContext<'_>,
+    state: &mut RunState,
+) -> Result<BatchReport<Q, R::Value>, UnavailableReason> {
+    let queries = batch_query_reports(&batch.needs, state)?;
+    let mut progress = BatchProgress {
+        queries,
+        pages: Vec::new(),
+        seen_tokens: Vec::new(),
+        next_token: None,
+        batch_failure: None,
+        page_index: 0,
+    };
+    for page_index in 0..MAX_PAGES_PER_BATCH {
+        progress.page_index = page_index;
+        match execute_page(reader, batch, context, state, &mut progress).await {
+            PageStep::Continue(token) => progress.next_token = Some(token),
+            PageStep::Stopped => break,
+            PageStep::Complete(report) => return Ok(report),
+        }
+    }
+    Ok(stopped_batch_report(
+        progress.queries,
+        progress.pages,
+        progress.batch_failure,
+    ))
 }
 
 fn unavailable_batch<Q, V>(batch: ReadBatch<Q>, reason: UnavailableReason) -> BatchReport<Q, V> {
@@ -632,77 +828,91 @@ fn unavailable_batch<Q, V>(batch: ReadBatch<Q>, reason: UnavailableReason) -> Ba
     }
 }
 
+fn stopped_batch<Q, V>(batch: ReadBatch<Q>, stop: StopReason) -> BatchReport<Q, V> {
+    let reason = if stop == StopReason::InvalidRequest {
+        UnavailableReason::Unobserved
+    } else {
+        batch_stop_reason(stop)
+    };
+    unavailable_batch(batch, reason)
+}
+
+fn report_without_calls<Q, V>(
+    batches: Vec<BatchReport<Q, V>>,
+    stop: Option<StopReason>,
+) -> EnrichmentReport<Q, V> {
+    EnrichmentReport {
+        batches,
+        stop,
+        calls_made: 0,
+        response_bytes: 0,
+        cost_spent_micros: 0,
+    }
+}
+
+fn denied_reports<Q, V>(batches: Vec<ReadBatch<Q>>) -> Result<Vec<BatchReport<Q, V>>, StopReason> {
+    let mut reports = Vec::new();
+    reports
+        .try_reserve_exact(batches.len())
+        .map_err(|_| StopReason::Allocation)?;
+    reports.extend(
+        batches
+            .into_iter()
+            .map(|batch| unavailable_batch(batch, UnavailableReason::NotConsented)),
+    );
+    Ok(reports)
+}
+
+async fn execute_batches<Q: Clone, R: PageReader<Q>>(
+    reader: &mut R,
+    batches: Vec<ReadBatch<Q>>,
+    context: &BatchContext<'_>,
+    state: &mut RunState,
+) -> Result<Vec<BatchReport<Q, R::Value>>, StopReason> {
+    let mut reports = Vec::new();
+    reports
+        .try_reserve_exact(batches.len())
+        .map_err(|_| StopReason::Allocation)?;
+    for batch in batches {
+        if let Some(stop) = state.stop {
+            reports.push(stopped_batch(batch, stop));
+            continue;
+        }
+        reports.push(match execute_batch(reader, &batch, context, state).await {
+            Ok(report) => report,
+            Err(reason) => unavailable_batch(batch, reason),
+        });
+    }
+    Ok(reports)
+}
+
 pub async fn execute<Q: Clone, R: PageReader<Q>>(
     reader: &mut R,
     request: EnrichmentRequest<Q>,
     cancel: &CancellationToken,
 ) -> EnrichmentReport<Q, R::Value> {
     let mut state = RunState::new();
-    let mut reports = Vec::new();
     if !request_is_valid(&request) {
-        return EnrichmentReport {
-            batches: Vec::new(),
-            stop: Some(StopReason::InvalidRequest),
-            calls_made: 0,
-            response_bytes: 0,
-            cost_spent_micros: 0,
-        };
-    }
-    if reports.try_reserve_exact(request.batches.len()).is_err() {
-        return EnrichmentReport {
-            batches: Vec::new(),
-            stop: Some(StopReason::Allocation),
-            calls_made: 0,
-            response_bytes: 0,
-            cost_spent_micros: 0,
-        };
+        return report_without_calls(Vec::new(), Some(StopReason::InvalidRequest));
     }
     if request.consent == ReadConsent::Denied {
-        reports.extend(
-            request
-                .batches
-                .into_iter()
-                .map(|batch| unavailable_batch(batch, UnavailableReason::NotConsented)),
-        );
-        return EnrichmentReport {
-            batches: reports,
-            stop: None,
-            calls_made: 0,
-            response_bytes: 0,
-            cost_spent_micros: 0,
+        return match denied_reports(request.batches) {
+            Ok(reports) => report_without_calls(reports, None),
+            Err(stop) => report_without_calls(Vec::new(), Some(stop)),
         };
     }
     let Some(deadline) = Instant::now().checked_add(request.budget.time_limit) else {
-        return EnrichmentReport {
-            batches: Vec::new(),
-            stop: Some(StopReason::InvalidRequest),
-            calls_made: 0,
-            response_bytes: 0,
-            cost_spent_micros: 0,
-        };
+        return report_without_calls(Vec::new(), Some(StopReason::InvalidRequest));
     };
-    for batch in request.batches {
-        if state.stop.is_some() {
-            reports.push(unavailable_batch(
-                batch,
-                match state.stop {
-                    Some(StopReason::BudgetExceeded) => UnavailableReason::BudgetExceeded,
-                    Some(StopReason::DeadlineExceeded) => UnavailableReason::DeadlineExceeded,
-                    Some(StopReason::Cancelled) => UnavailableReason::Cancelled,
-                    Some(StopReason::SourceDenied) => UnavailableReason::Denied,
-                    Some(StopReason::SourceThrottled) => UnavailableReason::Throttled,
-                    Some(StopReason::SourceUnsupported) => UnavailableReason::Unsupported,
-                    Some(StopReason::InvalidResponse) => UnavailableReason::InvalidResponse,
-                    Some(StopReason::Allocation) => UnavailableReason::Allocation,
-                    Some(StopReason::SourceFailed) => UnavailableReason::Failed,
-                    Some(StopReason::InvalidRequest) | None => UnavailableReason::Unobserved,
-                },
-            ));
-            continue;
-        }
-        reports
-            .push(execute_batch(reader, batch, request.budget, deadline, cancel, &mut state).await);
-    }
+    let context = BatchContext {
+        budget: request.budget,
+        deadline,
+        cancel,
+    };
+    let reports = match execute_batches(reader, request.batches, &context, &mut state).await {
+        Ok(reports) => reports,
+        Err(stop) => return report_without_calls(Vec::new(), Some(stop)),
+    };
     EnrichmentReport {
         batches: reports,
         stop: state.stop,

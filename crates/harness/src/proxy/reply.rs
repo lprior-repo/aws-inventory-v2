@@ -11,7 +11,7 @@ pub(crate) async fn canned<S: AsyncRead + AsyncWrite + Unpin>(
     context: &Context,
     response: &response::Response,
     request: &http::Request,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<(), ProxyError> {
     context.state.response_ready()?;
     tokio::time::sleep(decision.latency).await;
@@ -26,7 +26,7 @@ pub(crate) async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
     client: &mut BufReader<S>,
     context: &Context,
     response: &response::Response,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<Connection, ProxyError> {
     context.state.response_ready()?;
     tokio::time::sleep(decision.latency).await;
@@ -62,7 +62,7 @@ pub(crate) async fn reject<S: AsyncRead + AsyncWrite + Unpin>(
 pub(crate) async fn bad_gateway<S: AsyncRead + AsyncWrite + Unpin>(
     client: &mut BufReader<S>,
     context: &Context,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<Connection, ProxyError> {
     context.state.response_ready()?;
     tokio::time::sleep(decision.latency).await;

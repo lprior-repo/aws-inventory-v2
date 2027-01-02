@@ -17,6 +17,15 @@ type StoredSweepManifest = (
 
 type RawPlanDimensions = (Vec<String>, Vec<String>, Vec<String>, Vec<String>);
 
+struct StoredManifest {
+    partition: String,
+    fingerprint: Option<Vec<u8>>,
+    complete: Option<bool>,
+    planned_count: Option<i64>,
+    mode: Option<String>,
+    inserted: u64,
+}
+
 impl PgStore {
     /// Publish an immutable account identity for a sweep. Repeating the same
     /// identity is harmless; reusing a sweep id for another account is rejected.
@@ -46,94 +55,32 @@ impl PgStore {
         plan: &SweepPlan,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<(), StoreError> {
+        self.validate_plan_identity(account, plan)?;
+        let mut tx = self.pool.begin().await?;
+        lease::lock(&mut tx).await?;
+        fleet::validate(&mut tx, guard, account).await?;
+        let awaiting = accounts::awaiting_manifest(&mut tx, sweep, account).await?;
+        let inserted = insert_sweep(&mut tx, sweep, account, plan).await?;
+        let stored = load_stored_manifest(&mut tx, sweep, account, inserted).await?;
+        reconcile_stored_plan(&mut tx, sweep, account, plan, &stored).await?;
+        if awaiting && inserted == 1 {
+            notify_manifest(&mut tx, sweep).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    fn validate_plan_identity(
+        &self,
+        account: &AccountId,
+        plan: &SweepPlan,
+    ) -> Result<(), StoreError> {
         if plan.selection().selected_accounts().first() != Some(account) {
             return Err(StoreError::Invalid("sweep plan account mismatch"));
         }
         if plan.catalog_digest() != self.registry.digest() {
             return Err(StoreError::Invalid("sweep plan catalog mismatch"));
         }
-        let mut tx = self.pool.begin().await?;
-        lease::lock(&mut tx).await?;
-        fleet::validate(&mut tx, guard, account).await?;
-        let awaiting = accounts::awaiting_manifest(&mut tx, sweep, account).await?;
-        let inserted = sqlx::query(
-            "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at) \
-             VALUES($1,$2,$3,$4) ON CONFLICT(sweep_id) DO NOTHING",
-        )
-        .bind(sweep.as_str())
-        .bind(account.as_str())
-        .bind(plan.selection().partition().as_str())
-        .bind(now()?)
-        .execute(&mut *tx)
-        .await?;
-        let stored: Option<StoredSweepManifest> =
-            sqlx::query_as(
-                "SELECT s.partition,p.authority_fingerprint,p.plan_complete,p.planned_count,p.selection_mode \
-                 FROM inventory.sweeps s LEFT JOIN inventory.sweep_plans p USING(sweep_id) \
-             WHERE s.sweep_id=$1 AND s.account=$2",
-        )
-        .bind(sweep.as_str())
-        .bind(account.as_str())
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some((partition, fingerprint, complete, planned_count, mode)) = stored else {
-            return Err(StoreError::AccountMismatch(account.clone(), None));
-        };
-        if partition != plan.selection().partition().as_str() {
-            return Err(StoreError::Invalid("sweep partition mismatch"));
-        }
-        let expected_fingerprint = plan.authority_fingerprint();
-        if let Some(present_fingerprint) = fingerprint {
-            completion::validate_plan_start(&mut tx, sweep, account, plan).await?;
-            if plan.planned_count() == 0 {
-                sqlx::query(
-                    "UPDATE inventory.sweeps SET completed=1,ended_at=GREATEST(ended_at,$2) WHERE sweep_id=$1 AND completed=0 \
-                     AND NOT EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$1) \
-                     AND NOT EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$1)",
-                )
-                .bind(sweep.as_str())
-                .bind(now()?)
-                .execute(&mut *tx)
-                .await?;
-            }
-            let expected_count = i64::try_from(plan.planned_count())
-                .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
-            if present_fingerprint.as_slice() != expected_fingerprint
-                || complete != Some(true)
-                || planned_count != Some(expected_count)
-                || mode.as_deref() != Some(plan.selection().mode().as_str())
-                || !persisted_plan_matches(&mut tx, sweep, plan).await?
-            {
-                return Err(StoreError::Invalid("sweep plan does not match"));
-            }
-            if plan.planned_count() == 0 {
-                record_empty_plan_terminal(&mut tx, sweep).await?;
-            }
-        } else if inserted.rows_affected() == 1 {
-            insert_plan(&mut tx, sweep, plan).await?;
-            completion::record_plan_start(&mut tx, sweep, account, plan).await?;
-            if plan.planned_count() == 0 {
-                sqlx::query(
-                    "UPDATE inventory.sweeps SET completed=1,ended_at=$2 WHERE sweep_id=$1 AND completed=0 \
-                     AND NOT EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$1) \
-                     AND NOT EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$1)",
-                )
-                .bind(sweep.as_str())
-                .bind(now()?)
-                .execute(&mut *tx)
-                .await?;
-                record_empty_plan_terminal(&mut tx, sweep).await?;
-            }
-        } else {
-            return Err(StoreError::Invalid("legacy sweep has no persisted plan"));
-        }
-        if awaiting && inserted.rows_affected() == 1 {
-            sqlx::query("SELECT pg_notify($1, '')")
-                .bind(channel(sweep)?)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
         Ok(())
     }
 
@@ -199,6 +146,162 @@ impl PgStore {
         tx.commit().await?;
         Ok(active)
     }
+}
+
+async fn insert_sweep(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    plan: &SweepPlan,
+) -> Result<u64, StoreError> {
+    Ok(sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,partition,started_at) \
+         VALUES($1,$2,$3,$4) ON CONFLICT(sweep_id) DO NOTHING",
+    )
+    .bind(sweep.as_str())
+    .bind(account.as_str())
+    .bind(plan.selection().partition().as_str())
+    .bind(now()?)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected())
+}
+
+async fn load_stored_manifest(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    inserted: u64,
+) -> Result<StoredManifest, StoreError> {
+    let stored: Option<StoredSweepManifest> = sqlx::query_as(
+        "SELECT s.partition,p.authority_fingerprint,p.plan_complete,p.planned_count,p.selection_mode \
+         FROM inventory.sweeps s LEFT JOIN inventory.sweep_plans p USING(sweep_id) \
+     WHERE s.sweep_id=$1 AND s.account=$2",
+    )
+    .bind(sweep.as_str())
+    .bind(account.as_str())
+    .fetch_optional(&mut **tx)
+    .await?;
+    stored
+        .map(
+            |(partition, fingerprint, complete, planned_count, mode)| StoredManifest {
+                partition,
+                fingerprint,
+                complete,
+                planned_count,
+                mode,
+                inserted,
+            },
+        )
+        .ok_or_else(|| StoreError::AccountMismatch(account.clone(), None))
+}
+
+async fn reconcile_stored_plan(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    plan: &SweepPlan,
+    stored: &StoredManifest,
+) -> Result<(), StoreError> {
+    if stored.partition != plan.selection().partition().as_str() {
+        return Err(StoreError::Invalid("sweep partition mismatch"));
+    }
+    if stored.fingerprint.is_some() {
+        validate_existing_plan(tx, sweep, account, plan, stored).await
+    } else if stored.inserted == 1 {
+        publish_new_plan(tx, sweep, account, plan).await
+    } else {
+        Err(StoreError::Invalid("legacy sweep has no persisted plan"))
+    }
+}
+
+async fn validate_existing_plan(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    plan: &SweepPlan,
+    stored: &StoredManifest,
+) -> Result<(), StoreError> {
+    let present_fingerprint = stored
+        .fingerprint
+        .as_deref()
+        .ok_or_else(|| StoreError::Invalid("legacy sweep has no persisted plan"))?;
+    completion::validate_plan_start(tx, sweep, account, plan).await?;
+    if plan.planned_count() == 0 {
+        complete_empty_existing_sweep(tx, sweep).await?;
+    }
+    let expected_count = i64::try_from(plan.planned_count())
+        .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
+    if present_fingerprint != plan.authority_fingerprint()
+        || stored.complete != Some(true)
+        || stored.planned_count != Some(expected_count)
+        || stored.mode.as_deref() != Some(plan.selection().mode().as_str())
+        || !persisted_plan_matches(tx, sweep, plan).await?
+    {
+        return Err(StoreError::Invalid("sweep plan does not match"));
+    }
+    if plan.planned_count() == 0 {
+        record_empty_plan_terminal(tx, sweep).await?;
+    }
+    Ok(())
+}
+
+async fn complete_empty_existing_sweep(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE inventory.sweeps SET completed=1,ended_at=GREATEST(ended_at,$2) WHERE sweep_id=$1 AND completed=0 \
+         AND NOT EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$1) \
+         AND NOT EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$1)",
+    )
+    .bind(sweep.as_str())
+    .bind(now()?)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn publish_new_plan(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    account: &AccountId,
+    plan: &SweepPlan,
+) -> Result<(), StoreError> {
+    insert_plan(tx, sweep, plan).await?;
+    completion::record_plan_start(tx, sweep, account, plan).await?;
+    if plan.planned_count() == 0 {
+        complete_empty_new_sweep(tx, sweep).await?;
+        record_empty_plan_terminal(tx, sweep).await?;
+    }
+    Ok(())
+}
+
+async fn complete_empty_new_sweep(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE inventory.sweeps SET completed=1,ended_at=$2 WHERE sweep_id=$1 AND completed=0 \
+         AND NOT EXISTS(SELECT 1 FROM inventory.work_queue WHERE sweep_id=$1) \
+         AND NOT EXISTS(SELECT 1 FROM inventory.scope_outcomes WHERE sweep_id=$1)",
+    )
+    .bind(sweep.as_str())
+    .bind(now()?)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn notify_manifest(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+) -> Result<(), StoreError> {
+    sqlx::query("SELECT pg_notify($1, '')")
+        .bind(channel(sweep)?)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 async fn record_empty_plan_terminal(
@@ -355,7 +458,7 @@ pub(in crate::inventory::postgres) async fn load_full_sweep_plan_authority(
             .fetch_optional(&mut **tx)
             .await?;
     Ok(lineage::catalog_authority(
-        fingerprint,
+        &fingerprint,
         &expected_catalog,
         current_catalog.as_deref(),
     ))
@@ -392,7 +495,7 @@ pub async fn load_work_scope_lineage(
     .bind(work_scope)
     .fetch_one(&mut **tx)
     .await?;
-    Ok(lineage::root(fingerprint, root_scope))
+    Ok(lineage::root(&fingerprint, root_scope.as_deref()))
 }
 
 pub async fn load_work_scope_lineages(

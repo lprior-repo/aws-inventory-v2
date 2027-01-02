@@ -60,7 +60,6 @@ async fn given_actual_oam_link_in_account_a_when_foreign_sink_arrives_in_either_
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships_then_every_transaction_is_rejected()
 -> TestResult {
-    use inventory_core::inventory::{Edge, EdgeSource, Kind, Relation};
     let bytes = oam_fixture::compiled(
         "oam",
         "2022-06-10",
@@ -82,94 +81,7 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
     ] {
         let (database, store) = store(&catalog).await?;
         let mut page = oam_page(&store, &catalog, "ListLinks", "123456789012", 1).await?;
-        let reference = page
-            .unresolved
-            .first_mut()
-            .ok_or("reviewed OAM reference absent")?;
-        match attack {
-            "unreviewed-same-account" | "unreviewed-cross-account" => {
-                reference.relation = Relation::parse("UNREVIEWED")?;
-                if attack == "unreviewed-same-account" {
-                    reference.target = ReferenceTarget::new(
-                        AccountId::parse("123456789012")?,
-                        reference.target.region().clone(),
-                        reference.target.kind().clone(),
-                        reference.target.path().to_vec(),
-                        reference.target.value().clone(),
-                    )?;
-                }
-            }
-            "candidate-kind" => {
-                reference.target = ReferenceTarget::new(
-                    reference.target.account().clone(),
-                    reference.target.region().clone(),
-                    reference.target.kind().clone(),
-                    reference.target.path().to_vec(),
-                    reference.target.value().clone(),
-                )?
-                .with_candidate_kinds(vec![
-                    reference.target.kind().clone(),
-                    Kind::parse("AWS::Oam::Link")?,
-                ])?;
-            }
-            "target-path" => {
-                reference.target = ReferenceTarget::new(
-                    reference.target.account().clone(),
-                    reference.target.region().clone(),
-                    reference.target.kind().clone(),
-                    vec![FieldId::new(1)?, FieldId::new(1)?],
-                    reference.target.value().clone(),
-                )?;
-            }
-            "target-value" => {
-                reference.target = ReferenceTarget::new(
-                    reference.target.account().clone(),
-                    reference.target.region().clone(),
-                    reference.target.kind().clone(),
-                    reference.target.path().to_vec(),
-                    ResourceId::parse(&SINK.replace("000000000001", "000000000003"))?,
-                )?;
-            }
-            "owner" => {
-                reference.target = ReferenceTarget::new(
-                    AccountId::parse("123456789012")?,
-                    reference.target.region().clone(),
-                    reference.target.kind().clone(),
-                    reference.target.path().to_vec(),
-                    reference.target.value().clone(),
-                )?;
-            }
-            "region" => {
-                reference.target = ReferenceTarget::new(
-                    reference.target.account().clone(),
-                    Region::parse("us-west-2")?,
-                    reference.target.kind().clone(),
-                    reference.target.path().to_vec(),
-                    reference.target.value().clone(),
-                )?;
-            }
-            "absent-source" => page.observations.clear(),
-            "direct-same-account" | "direct-cross-account" => {
-                let to = ResourceKey {
-                    account: if attack == "direct-same-account" {
-                        reference.from.account.clone()
-                    } else {
-                        reference.target.account().clone()
-                    },
-                    region: reference.target.region().clone(),
-                    kind: reference.target.kind().clone(),
-                    id: reference.target.value().clone(),
-                };
-                page.edges.push(Edge {
-                    from: reference.from.clone(),
-                    to,
-                    relation: Relation::parse("UNREVIEWED")?,
-                    source: EdgeSource::ReviewedRule,
-                });
-                page.unresolved.clear();
-            }
-            _ => return Err("unknown permission attack".into()),
-        }
+        forge_relationship(attack, &mut page)?;
         let pool = crate::test_store::reader(&database).await?;
         type LeaseState = (i64, i64, i64, Option<Vec<u8>>, Vec<u8>, Vec<u8>);
         let before: LeaseState = sqlx::query_as(
@@ -217,6 +129,99 @@ async fn given_reviewed_oam_page_when_public_store_receives_forged_relationships
         pool.close().await;
         store.close().await;
         database.finish().await?;
+    }
+    Ok(())
+}
+
+fn forge_relationship(attack: &str, page: &mut PageCommit) -> TestResult<()> {
+    use inventory_core::inventory::{Edge, EdgeSource, Kind, Relation};
+    let reference = page
+        .unresolved
+        .first_mut()
+        .ok_or("reviewed OAM reference absent")?;
+    match attack {
+        "unreviewed-same-account" | "unreviewed-cross-account" => {
+            reference.relation = Relation::parse("UNREVIEWED")?;
+            if attack == "unreviewed-same-account" {
+                reference.target = ReferenceTarget::new(
+                    AccountId::parse("123456789012")?,
+                    reference.target.region().clone(),
+                    reference.target.kind().clone(),
+                    reference.target.path().to_vec(),
+                    reference.target.value().clone(),
+                )?;
+            }
+        }
+        "candidate-kind" => {
+            reference.target = ReferenceTarget::new(
+                reference.target.account().clone(),
+                reference.target.region().clone(),
+                reference.target.kind().clone(),
+                reference.target.path().to_vec(),
+                reference.target.value().clone(),
+            )?
+            .with_candidate_kinds(vec![
+                reference.target.kind().clone(),
+                Kind::parse("AWS::Oam::Link")?,
+            ])?;
+        }
+        "target-path" => {
+            reference.target = ReferenceTarget::new(
+                reference.target.account().clone(),
+                reference.target.region().clone(),
+                reference.target.kind().clone(),
+                vec![FieldId::new(1)?, FieldId::new(1)?],
+                reference.target.value().clone(),
+            )?;
+        }
+        "target-value" => {
+            reference.target = ReferenceTarget::new(
+                reference.target.account().clone(),
+                reference.target.region().clone(),
+                reference.target.kind().clone(),
+                reference.target.path().to_vec(),
+                ResourceId::parse(&SINK.replace("000000000001", "000000000003"))?,
+            )?;
+        }
+        "owner" => {
+            reference.target = ReferenceTarget::new(
+                AccountId::parse("123456789012")?,
+                reference.target.region().clone(),
+                reference.target.kind().clone(),
+                reference.target.path().to_vec(),
+                reference.target.value().clone(),
+            )?;
+        }
+        "region" => {
+            reference.target = ReferenceTarget::new(
+                reference.target.account().clone(),
+                Region::parse("us-west-2")?,
+                reference.target.kind().clone(),
+                reference.target.path().to_vec(),
+                reference.target.value().clone(),
+            )?;
+        }
+        "absent-source" => page.observations.clear(),
+        "direct-same-account" | "direct-cross-account" => {
+            let to = ResourceKey {
+                account: if attack == "direct-same-account" {
+                    reference.from.account.clone()
+                } else {
+                    reference.target.account().clone()
+                },
+                region: reference.target.region().clone(),
+                kind: reference.target.kind().clone(),
+                id: reference.target.value().clone(),
+            };
+            page.edges.push(Edge {
+                from: reference.from.clone(),
+                to,
+                relation: Relation::parse("UNREVIEWED")?,
+                source: EdgeSource::ReviewedRule,
+            });
+            page.unresolved.clear();
+        }
+        _ => return Err("unknown permission attack".into()),
     }
     Ok(())
 }

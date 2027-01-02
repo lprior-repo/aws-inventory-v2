@@ -114,8 +114,8 @@ fn valid_event_component(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        HealthEventCategory, HealthEventRecord, HealthEventStatus, HealthEvidenceError,
-        ScheduledChange, parse_health_change,
+        HealthEventCategory, HealthEventRecord, HealthEventRecordInput, HealthEventStatus,
+        HealthEvidenceError, ScheduledChange, parse_health_change,
     };
     use inventory_core::inventory::Region;
 
@@ -123,15 +123,15 @@ mod tests {
         arn: &str,
         region: Region,
     ) -> Result<HealthEventRecord, HealthEvidenceError> {
-        HealthEventRecord::new(
-            String::from(arn),
-            String::from("health:record:1"),
-            HealthEventCategory::ScheduledChange,
-            HealthEventStatus::Scheduled,
+        HealthEventRecord::new(HealthEventRecordInput {
+            event_arn: String::from(arn),
+            source_id: String::from("health:record:1"),
+            category: HealthEventCategory::ScheduledChange,
+            status: HealthEventStatus::Scheduled,
             region,
-            String::from("2026-08-27T13:19:03Z"),
-            None,
-        )
+            start: String::from("2026-08-27T13:19:03Z"),
+            end: None,
+        })
     }
 
     #[test]

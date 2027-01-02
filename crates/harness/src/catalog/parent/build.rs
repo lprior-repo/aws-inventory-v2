@@ -106,10 +106,16 @@ fn collect_group(
         source,
         target,
     };
+    let mut output = GroupOutput { resources, plans };
     for child in children.split_whitespace() {
-        collect_child(&context, child, resources, plans)?;
+        collect_child(&context, child, &mut output)?;
     }
     Ok(())
+}
+
+struct GroupOutput<'a> {
+    resources: &'a mut Resources,
+    plans: &'a mut Plans,
 }
 
 fn validate_parent(
@@ -132,22 +138,14 @@ fn validate_parent(
 fn collect_child(
     context: &Group<'_>,
     child: &str,
-    resources: &mut Resources,
-    plans: &mut Plans,
+    output: &mut GroupOutput<'_>,
 ) -> Result<(), HarnessError> {
     let entry = schema_member(context.archive, context.family, child)?;
     validate_child(&entry.schema, context.target)?;
     let descriptor = make_descriptor(context.family, child, entry, &entry.schema, context.global)?;
     validate_redacted(&descriptor, context.target)?;
     let name = type_name(&entry.schema).to_string();
-    resource_push(
-        resources,
-        plans,
-        name,
-        descriptor,
-        type_name(&entry.schema),
-        context,
-    );
+    resource_push(output, name, descriptor, type_name(&entry.schema), context);
     Ok(())
 }
 
@@ -160,15 +158,14 @@ fn validate_child(schema: &Value, target: &str) -> Result<(), HarnessError> {
 }
 
 fn resource_push(
-    resources: &mut Resources,
-    plans: &mut Plans,
+    output: &mut GroupOutput<'_>,
     name: String,
     descriptor: Json,
     schema_name: &str,
     context: &Group<'_>,
 ) {
-    resources.push((name.clone(), descriptor));
-    plans.push((
+    output.resources.push((name.clone(), descriptor));
+    output.plans.push((
         name,
         super::plan::plan_row(
             schema_name,

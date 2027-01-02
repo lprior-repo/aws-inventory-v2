@@ -11,27 +11,37 @@ use super::{
 };
 use crate::provenance::sha256_hex;
 
+pub(super) struct Identity<'a> {
+    pub service: &'a str,
+    pub resource: &'a str,
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub list_requires_model: bool,
+    pub list_validation: &'a str,
+}
+
 pub(super) fn identity_fields(
-    service: &str,
-    resource: &str,
-    name: &str,
-    kind: &str,
-    list_requires_model: bool,
-    list_validation: &str,
+    identity: Identity<'_>,
 ) -> impl Iterator<Item = (String, Json)> + use<> {
-    let inner_service = snake(service);
-    let view = format!("aws_cc_{inner_service}_{}", snake(resource));
+    let inner_service = snake(identity.service);
+    let view = format!("aws_cc_{inner_service}_{}", snake(identity.resource));
     entries([
-        ("type_name", Json::string(name)),
-        ("kind", Json::string(kind)),
+        ("type_name", Json::string(identity.name)),
+        ("kind", Json::string(identity.kind)),
         ("view_name", Json::string(view)),
         ("service", Json::string(inner_service)),
         ("scope", Json::string("regional")),
         ("home_region", Json::Null),
         ("read_supported", Json::Bool(true)),
         ("list_supported", Json::Bool(true)),
-        ("list_requires_model", Json::Bool(list_requires_model)),
-        ("list_model_validation", Json::string(list_validation)),
+        (
+            "list_requires_model",
+            Json::Bool(identity.list_requires_model),
+        ),
+        (
+            "list_model_validation",
+            Json::string(identity.list_validation),
+        ),
     ])
 }
 

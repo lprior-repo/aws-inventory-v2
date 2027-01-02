@@ -169,13 +169,13 @@ impl page::Page<'_, '_> {
         cache_projection: bool,
     ) -> Result<Vec<DiscoveryContext>, SweepError> {
         child::contexts_at_projected(
-            self.plan,
             chunk
                 .items
                 .iter()
                 .zip(chunk.ordinals.iter())
                 .map(|(row, ordinal)| (*ordinal, row)),
-            (
+            &child::PageSources::new(
+                self.plan,
                 &self.request.record,
                 &self.response.record,
                 self.ancestry,
@@ -193,15 +193,17 @@ impl page::Page<'_, '_> {
         contexts: &[DiscoveryContext],
     ) -> Result<Vec<rows::RowIdentity>, SweepError> {
         rows::identities(
-            self.context.catalog,
-            record::IdentityContext {
-                account: self.context.account,
-                region: &self.request.region,
+            rows::IdentityScope {
+                catalog: self.context.catalog,
+                identity_context: record::IdentityContext {
+                    account: self.context.account,
+                    region: &self.request.region,
+                },
+                plan: self.plan,
+                region: self.lease.scope().region(),
+                request: &self.request.record,
             },
-            self.plan,
-            self.lease.scope().region(),
             items,
-            &self.request.record,
             contexts,
         )
     }
@@ -212,13 +214,15 @@ impl page::Page<'_, '_> {
         observations: &[impl AsRef<ResourceKey>],
     ) -> Result<Vec<UnresolvedReference>, SweepError> {
         rows::references(
-            self.context.catalog,
-            self.plan,
-            &self.request.region,
+            &rows::ReferenceScope {
+                catalog: self.context.catalog,
+                plan: self.plan,
+                home: &self.request.region,
+                request: &self.request.record,
+                parent: self.lease.scope().parent(),
+            },
             items,
             observations,
-            &self.request.record,
-            self.lease.scope().parent(),
         )
     }
 }

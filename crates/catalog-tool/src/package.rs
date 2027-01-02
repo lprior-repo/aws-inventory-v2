@@ -82,7 +82,7 @@ fn collect_payloads(
     root: &Path,
     limits: Limits,
 ) -> Result<Vec<Payload>, Box<dyn std::error::Error>> {
-    let paths = walk(root, limits)?;
+    let paths = walk(root, &limits)?;
     let mut keyed: Vec<(String, PathBuf)> = Vec::with_capacity(paths.len());
     for path in paths {
         keyed.push((slash_path(&path)?, path));
@@ -199,8 +199,9 @@ fn hash_archive(file: &mut File) -> io::Result<String> {
     let mut digest = Sha256::new();
     let mut buffer = [0; HASH_BUFFER_BYTES];
 
-    std::iter::from_fn(|| hash_next(file, &mut buffer, &mut digest))
-        .try_for_each(std::convert::identity)?;
+    while let Some(result) = hash_next(file, &mut buffer, &mut digest) {
+        result?;
+    }
     Ok(encode_sha256(&digest.finalize().into()))
 }
 

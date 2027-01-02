@@ -21,11 +21,13 @@ async fn seed(
     let mut work = Vec::new();
     for plan in catalog.plans() {
         draining::append_plan_work(
-            &account,
-            &region,
-            sweep,
+            &draining::RootScopeInput {
+                account: &account,
+                home: &region,
+                sweep,
+                regions: &[Region::Regional(region.clone())],
+            },
             plan,
-            &[Region::Regional(region.clone())],
             &mut work,
         )?;
     }
@@ -96,37 +98,135 @@ fn request_payload(request: &PageRequest) -> TestResult<Json> {
     binding_json(ValueRef::Map(request.record.root()), &fields)
 }
 
-fn binding_json(value: ValueRef<'_>, fields: &catalog_tool::smithy::Registry) -> TestResult<Json> {
-    match value {
-        ValueRef::Text(text_value) => Ok(json!(text_value)),
-        ValueRef::Int(int_value) => Ok(json!(int_value)),
-        ValueRef::Bool(bool_value) => Ok(json!(bool_value)),
-        ValueRef::Float(float_value) => Ok(json!(float_value.to_f64())),
-        ValueRef::List(values) => Ok(Json::Array(
-            values
-                .try_iter()?
-                .map(|item_value| binding_json(item_value?, fields))
-                .collect::<TestResult<_>>()?,
+enum BindingFrame<'a> {
+    Scalar(ValueRef<'a>),
+    List {
+        items: std::vec::IntoIter<ValueRef<'a>>,
+        encoded: Vec<Json>,
+        pending: bool,
+    },
+    Map {
+        entries: std::vec::IntoIter<(String, ValueRef<'a>)>,
+        current: Option<String>,
+        encoded: serde_json::Map<String, Json>,
+    },
+}
+
+fn binding_name(key: KeyRef<'_>, fields: &catalog_tool::smithy::Registry) -> TestResult<String> {
+    match key {
+        KeyRef::Field(id) => Ok(fields.name(id).ok_or("unknown request field")?.to_owned()),
+        KeyRef::Name(name) => Ok(name.to_owned()),
+    }
+}
+
+enum BindingScalar<'a> {
+    Done(Json),
+    List(std::vec::IntoIter<ValueRef<'a>>),
+    Map(std::vec::IntoIter<(String, ValueRef<'a>)>),
+}
+
+fn binding_scalar<'a>(
+    scalar: ValueRef<'a>,
+    fields: &catalog_tool::smithy::Registry,
+) -> TestResult<BindingScalar<'a>> {
+    match scalar {
+        ValueRef::Text(text_value) => Ok(BindingScalar::Done(json!(text_value))),
+        ValueRef::Int(int_value) => Ok(BindingScalar::Done(json!(int_value))),
+        ValueRef::Bool(bool_value) => Ok(BindingScalar::Done(json!(bool_value))),
+        ValueRef::Float(float_value) => Ok(BindingScalar::Done(json!(float_value.to_f64()))),
+        ValueRef::List(list) => Ok(BindingScalar::List(
+            list.try_iter()?.collect::<Result<Vec<_>, _>>()?.into_iter(),
         )),
-        ValueRef::Map(values) => Ok(Json::Object(
-            values
-                .try_iter()?
+        ValueRef::Map(map) => Ok(BindingScalar::Map(
+            map.try_iter()?
                 .map(|entry| {
                     let (key, resolved_value) = entry?;
-                    let name = match key {
-                        KeyRef::Field(id) => {
-                            fields.name(id).ok_or("unknown request field")?.to_owned()
-                        }
-                        KeyRef::Name(name) => name.to_owned(),
-                    };
-                    Ok((name, binding_json(resolved_value, fields)?))
+                    Ok((binding_name(key, fields)?, resolved_value))
                 })
-                .collect::<TestResult<_>>()?,
+                .collect::<TestResult<Vec<_>>>()?
+                .into_iter(),
         )),
         ValueRef::Null | ValueRef::Bytes(_) | ValueRef::Time(_) => {
             Err("unsupported value in synthetic binding request".into())
         }
     }
+}
+
+fn push_binding_frame<'a>(
+    frame: BindingFrame<'a>,
+    fields: &catalog_tool::smithy::Registry,
+    stack: &mut Vec<BindingFrame<'a>>,
+    completed: &mut Vec<Json>,
+) -> TestResult {
+    match frame {
+        BindingFrame::Scalar(scalar) => match binding_scalar(scalar, fields)? {
+            BindingScalar::Done(encoded) => completed.push(encoded),
+            BindingScalar::List(items) => stack.push(BindingFrame::List {
+                items,
+                encoded: Vec::new(),
+                pending: false,
+            }),
+            BindingScalar::Map(entries) => stack.push(BindingFrame::Map {
+                entries,
+                current: None,
+                encoded: serde_json::Map::new(),
+            }),
+        },
+        BindingFrame::List {
+            mut items,
+            mut encoded,
+            pending,
+        } => {
+            if pending {
+                let value = completed.pop().ok_or("binding list item missing")?;
+                encoded.push(value);
+            }
+            match items.next() {
+                Some(item) => {
+                    stack.push(BindingFrame::List {
+                        items,
+                        encoded,
+                        pending: true,
+                    });
+                    stack.push(BindingFrame::Scalar(item));
+                }
+                None => completed.push(Json::Array(encoded)),
+            }
+        }
+        BindingFrame::Map {
+            mut entries,
+            current,
+            mut encoded,
+        } => {
+            if let Some(name) = current {
+                let value = completed.pop().ok_or("binding map value missing")?;
+                encoded.insert(name, value);
+            }
+            match entries.next() {
+                Some((name, entry_value)) => {
+                    stack.push(BindingFrame::Map {
+                        entries,
+                        current: Some(name),
+                        encoded,
+                    });
+                    stack.push(BindingFrame::Scalar(entry_value));
+                }
+                None => completed.push(Json::Object(encoded)),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn binding_json(value: ValueRef<'_>, fields: &catalog_tool::smithy::Registry) -> TestResult<Json> {
+    let mut stack = vec![BindingFrame::Scalar(value)];
+    let mut completed: Vec<Json> = Vec::new();
+    while let Some(frame) = stack.pop() {
+        push_binding_frame(frame, fields, &mut stack, &mut completed)?;
+    }
+    completed
+        .pop()
+        .ok_or_else(|| "binding request produced no value".into())
 }
 
 fn response(

@@ -50,15 +50,17 @@ fn production_observation(
         .ok_or("production relation plan missing")?;
     let account = AccountId::parse("123456789012")?;
     Ok(super::super::observation(
-        catalog,
-        record::IdentityContext {
-            account: &account,
-            region: home,
+        IdentityScope {
+            catalog,
+            identity_context: record::IdentityContext {
+                account: &account,
+                region: home,
+            },
+            plan,
+            region: &Region::Regional(home.clone()),
+            request: &typed_record([])?,
         },
-        plan,
-        &Region::Regional(home.clone()),
         row,
-        &typed_record([])?,
         &DiscoveryContext::empty(),
     )?)
 }
@@ -143,13 +145,15 @@ async fn given_target_group_reference_precedes_vpc_identity_then_late_vpc_resolv
         .lookup("elastic-load-balancing-v2", "DescribeTargetGroups")
         .ok_or("target-group plan missing")?;
     let references = super::super::references(
-        &catalog,
-        plan,
-        &home,
+        &ReferenceScope {
+            catalog: &catalog,
+            plan,
+            home: &home,
+            request: &typed_record([])?,
+            parent: None,
+        },
         std::slice::from_ref(&target_group_row),
         std::slice::from_ref(&source_key),
-        &typed_record([])?,
-        None,
     )?;
     assert_eq!(references.len(), 1);
     let reference = references

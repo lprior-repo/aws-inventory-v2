@@ -485,6 +485,12 @@ struct SeriesVerdict {
     #[cfg(inventory_verus)]
     samples: Ghost<Seq<(i64, u64)>>,
 }
+#[cfg_attr(inventory_verus, verus_verify)]
+struct SeriesContext<'a> {
+    window: &'a Window,
+    unit: TimestampUnit,
+    clock: &'a Clock,
+}
 
 #[cfg(inventory_verus)]
 verus! {
@@ -763,9 +769,9 @@ verus! {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(complete => ensures complete == complete_idle_period(window, origin),))]
-fn has_complete_idle_period(window: &Window, origin: SampleOrigin) -> bool {
-    if !matches!(origin, SampleOrigin::CloudWatchMetric { .. }) {
+#[cfg_attr(inventory_verus, verus_spec(complete => ensures complete == complete_idle_period(window, *origin),))]
+fn has_complete_idle_period(window: &Window, origin: &SampleOrigin) -> bool {
+    if !matches!(*origin, SampleOrigin::CloudWatchMetric { .. }) {
         return true;
     }
     let Some(full_span) = window.bucket_ms.checked_mul(i64::from(window.count)) else {
@@ -821,7 +827,7 @@ impl Summary {
             CODE_MISSING => SeriesStatus::Missing,
             CODE_PARTIAL => SeriesStatus::Partial,
             CODE_IDLE_ZERO => {
-                if has_complete_idle_period(window, provenance.origin) {
+                if has_complete_idle_period(window, &provenance.origin) {
                     SeriesStatus::IdleZero
                 } else {
                     SeriesStatus::Partial
@@ -964,31 +970,32 @@ fn start_series_verdict(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     verdict.samples@.len() < MAX_POINTS,
-    verdict_state(verdict, old(buckets)@, (window.start_ms, window.end_ms, window.bucket_ms, window.count), unit, clock.as_of_ms),
+    verdict_state(verdict, old(buckets)@, (context.window.start_ms, context.window.end_ms, context.window.bucket_ms, context.window.count), context.unit, context.clock.as_of_ms),
     ensures
     {
-        let bounds = (window.start_ms, window.end_ms, window.bucket_ms, window.count);
+        let bounds = (context.window.start_ms, context.window.end_ms, context.window.bucket_ms, context.window.count);
         match result {
             Err(_) => admissible_value_bits(bits)
-                && !sample_admissible((timestamp_ms, bits), unit, bounds, clock.as_of_ms),
+                && !sample_admissible((timestamp_ms, bits), context.unit, bounds, context.clock.as_of_ms),
             Ok(None) => !admissible_value_bits(bits),
             Ok(Some(next)) => {
-                &&& sample_admissible((timestamp_ms, bits), unit, bounds, clock.as_of_ms)
+                &&& sample_admissible((timestamp_ms, bits), context.unit, bounds, context.clock.as_of_ms)
                 &&& next.samples@ == verdict.samples@.push((timestamp_ms, bits))
-                &&& verdict_state(next, final(buckets)@, bounds, unit, clock.as_of_ms)
+                &&& verdict_state(next, final(buckets)@, bounds, context.unit, context.clock.as_of_ms)
             },
         }
     },
 ))]
 fn record_sample_bits(
-    window: &Window,
-    unit: TimestampUnit,
-    clock: &Clock,
+    context: &SeriesContext<'_>,
     buckets: &mut [Bucket],
     verdict: SeriesVerdict,
     timestamp_ms: i64,
     bits: u64,
 ) -> Result<Option<SeriesVerdict>, MeterError> {
+    let window = context.window;
+    let unit = context.unit;
+    let clock = context.clock;
     if !value_bits_in_range(bits) {
         return Ok(None);
     }
@@ -1040,9 +1047,9 @@ fn record_sample_bits(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
-    valid_clock(clock),
-    window.count > 0,
-    verdict_state(verdict, _buckets@, (window.start_ms, window.end_ms, window.bucket_ms, window.count), _unit, clock.as_of_ms),
+    valid_clock(context.clock),
+    context.window.count > 0,
+    verdict_state(verdict, _buckets@, (context.window.start_ms, context.window.end_ms, context.window.bucket_ms, context.window.count), context.unit, context.clock.as_of_ms),
     ensures
     result.is_ok(),
     match result {
@@ -1050,6 +1057,8 @@ fn record_sample_bits(
         Ok(row) => {
             let buckets = _buckets;
             let samples = verdict.samples@;
+            let window = context.window;
+            let clock = context.clock;
             let bounds = (window.start_ms, window.end_ms, window.bucket_ms, window.count);
             &&& row.expected_buckets == window.count
             &&& row.present_buckets as int == decision::occupied(buckets@)
@@ -1072,13 +1081,13 @@ fn record_sample_bits(
     },
 ))]
 fn finish_series_verdict(
-    window: &Window,
+    context: &SeriesContext<'_>,
     provenance: &SeriesProvenance,
-    clock: &Clock,
-    _unit: TimestampUnit,
     _buckets: &[Bucket],
     verdict: SeriesVerdict,
 ) -> Result<SeriesEvidence, MeterError> {
+    let window = context.window;
+    let clock = context.clock;
     #[cfg(inventory_verus)]
     proof! {
         let buckets = _buckets;
@@ -1098,6 +1107,48 @@ fn finish_series_verdict(
         }
     }
     verdict.summary.finish(window, clock, provenance)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires
+    valid_clock(context.clock),
+    context.window.count > 0,
+    input_prefix(verdict.samples@, series.samples@, _project),
+    verdict.samples@.len() == series.samples@.len(),
+    verdict_state(verdict, _buckets@, (context.window.start_ms, context.window.end_ms, context.window.bucket_ms, context.window.count), context.unit, context.clock.as_of_ms),
+    ensures
+    match result {
+        Err(_) => false,
+        Ok(row) => {
+            &&& series_row_matches(row, verdict.samples@, context.window, series, context.clock)
+            &&& exists |samples: Seq<(i64, u64)>|
+                #[trigger] input_prefix(samples, series.samples@, _project)
+                    && samples.len() == series.samples@.len()
+                    && series_row_matches(row, samples, context.window, series, context.clock)
+        },
+    },
+))]
+fn finish_projected_series<F: Fn(f64) -> u64>(
+    context: &SeriesContext<'_>,
+    series: &SeriesWire,
+    _buckets: &[Bucket],
+    verdict: SeriesVerdict,
+    _project: F,
+) -> Result<SeriesEvidence, MeterError> {
+    #[cfg(inventory_verus)]
+    let completed: Ghost<Seq<(i64, u64)>> = verus_exec_expr!(Ghost(verdict.samples@));
+    let result = finish_series_verdict(context, &series.provenance, _buckets, verdict);
+    #[cfg(inventory_verus)]
+    proof! {
+        if let Ok(row) = result {
+            assert(series_row_matches(row, completed@, context.window, series, context.clock));
+            assert(exists |samples: Seq<(i64, u64)>|
+                #[trigger] input_prefix(samples, series.samples@, _project)
+                    && samples.len() == series.samples@.len()
+                    && series_row_matches(row, samples, context.window, series, context.clock));
+        }
+    }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1123,9 +1174,21 @@ fn classify_series_into<F: Fn(f64) -> u64>(
     buckets: &mut [Bucket],
     project: F,
 ) -> Result<SeriesEvidence, MeterError> {
+    let context = SeriesContext {
+        window,
+        unit: series.unit,
+        clock,
+    };
     let mut verdict = start_series_verdict(window, series.unit, clock, buckets)?;
     let input = series.samples.as_slice();
     let mut index = 0_usize;
+    #[cfg(inventory_verus)]
+    let bounds = (
+        window.start_ms,
+        window.end_ms,
+        window.bucket_ms,
+        window.count,
+    );
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
             0 < window.count <= MAX_BUCKETS,
@@ -1135,8 +1198,7 @@ fn classify_series_into<F: Fn(f64) -> u64>(
             projection_total(input@, project),
             verdict.samples@.len() == index as int,
             input_prefix(verdict.samples@, input@, project),
-            verdict_state(verdict, buckets@,
-                (window.start_ms, window.end_ms, window.bucket_ms, window.count), series.unit, clock.as_of_ms),
+            verdict_state(verdict, buckets@, bounds, series.unit, clock.as_of_ms),
         decreases input@.len() - index,
     ))]
     while index < input.len() {
@@ -1150,18 +1212,9 @@ fn classify_series_into<F: Fn(f64) -> u64>(
         let bits = project(sample.value);
         #[cfg(inventory_verus)]
         let prior = verdict.samples;
-        let step = record_sample_bits(
-            window,
-            series.unit,
-            clock,
-            buckets,
-            verdict,
-            sample.timestamp_ms,
-            bits,
-        );
+        let step = record_sample_bits(&context, buckets, verdict, sample.timestamp_ms, bits);
         #[cfg(inventory_verus)]
         proof! {
-            let bounds = (window.start_ms, window.end_ms, window.bucket_ms, window.count);
             assert(projected_sample((sample.timestamp_ms, bits), input@[index as int], project));
             if !sample_admissible((sample.timestamp_ms, bits), series.unit, bounds, clock.as_of_ms) {
                 assert(project.ensures((series.samples@[index as int].value,), bits));
@@ -1176,28 +1229,7 @@ fn classify_series_into<F: Fn(f64) -> u64>(
         verdict = next;
         index = index.saturating_add(1);
     }
-    #[cfg(inventory_verus)]
-    let completed: Ghost<Seq<(i64, u64)>> = verus_exec_expr!(Ghost(verdict.samples@));
-    let result = finish_series_verdict(
-        window,
-        &series.provenance,
-        clock,
-        series.unit,
-        buckets,
-        verdict,
-    );
-    #[cfg(inventory_verus)]
-    proof! {
-        if let Ok(row) = result {
-            assert(completed@.len() == series.samples@.len());
-            assert(series_row_matches(row, completed@, window, series, clock));
-            assert(exists |samples: Seq<(i64, u64)>|
-                #[trigger] input_prefix(samples, series.samples@, project)
-                    && samples.len() == series.samples@.len()
-                    && series_row_matches(row, samples, window, series, clock));
-        }
-    }
-    result
+    finish_projected_series(&context, series, buckets, verdict, project)
 }
 
 fn allocate_buckets(window: &Window) -> Result<Vec<Bucket>, MeterError> {
@@ -1230,15 +1262,20 @@ pub fn classify_frame(frame: &MeterFrame) -> Result<Vec<FrameSeriesEvidence<'_>>
         if series.samples.len() > MAX_POINTS {
             return Err(MeterError::PointCount(series.samples.len()));
         }
-        let row = if series.samples.is_empty() {
-            classify_empty_series(&frame.window, &series.provenance, &clock)?
-        } else {
-            let scratch = match buckets.as_mut() {
-                Some(scratch) => scratch,
-                None => buckets.insert(allocate_buckets(&frame.window)?),
-            };
-            classify_series_into(&frame.window, series, &clock, scratch, f64::to_bits)?
+        if series.samples.is_empty() {
+            let row = classify_empty_series(&frame.window, &series.provenance, &clock)?;
+            evidence.push(FrameSeriesEvidence {
+                timestamp_unit: series.unit,
+                provenance: &series.provenance,
+                evidence: row,
+            });
+            continue;
+        }
+        let scratch = match buckets.as_mut() {
+            Some(scratch) => scratch,
+            None => buckets.insert(allocate_buckets(&frame.window)?),
         };
+        let row = classify_series_into(&frame.window, series, &clock, scratch, f64::to_bits)?;
         evidence.push(FrameSeriesEvidence {
             timestamp_unit: series.unit,
             provenance: &series.provenance,

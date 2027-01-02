@@ -211,11 +211,13 @@ pub(super) async fn rooted(
     let mut work = Vec::new();
     for plan in catalog.plans() {
         draining::append_plan_work(
-            &account,
-            &home,
-            &sweep,
+            &draining::RootScopeInput {
+                account: &account,
+                home: &home,
+                sweep: &sweep,
+                regions: &[Region::Regional(home.clone())],
+            },
             plan,
-            &[Region::Regional(home.clone())],
             &mut work,
         )?;
     }

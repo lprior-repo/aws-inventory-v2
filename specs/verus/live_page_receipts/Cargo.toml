@@ -8,6 +8,8 @@ repository = "https://github.com/lprior-repo/aws-inventory-v2"
 keywords = ["aws", "inventory"]
 categories = ["development-tools::testing"]
 
+[workspace]
+
 [dependencies]
 tokio={version="=1.54.1",features=["macros","rt","time","test-util"]}
 tokio-util={version="=0.7.20",features=["rt"]}

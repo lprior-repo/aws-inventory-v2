@@ -122,19 +122,49 @@ fn publication(observed_at_ms: u64, reference: u8) -> PublicationMetadata {
     }
 }
 
-#[test]
-fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
-    let resource = resource();
-    let valid = evidence(&resource, 0);
-    let adverse = Evidence {
-        eligible_usage: None,
-        ..valid
-    };
-    let check = CheckId::UnscopedSavingsPlanCoverage;
-    let mut log = FindingLog::new();
+struct ReplayFixture<'a> {
+    check: CheckId,
+    valid: Evidence<'a>,
+    adverse: Evidence<'a>,
+    first: PublicationMetadata,
+    second: PublicationMetadata,
+    third: PublicationMetadata,
+}
 
-    let first = publication(1, 1);
-    publish(check, &valid, first, &mut log)
+impl<'a> ReplayFixture<'a> {
+    fn new(resource: &'a ResourceKey) -> Self {
+        let valid = evidence(resource, 0);
+        let adverse = Evidence {
+            eligible_usage: None,
+            ..valid
+        };
+        Self {
+            check: CheckId::UnscopedSavingsPlanCoverage,
+            valid,
+            adverse,
+            first: publication(1, 1),
+            second: publication(2, 2),
+            third: publication(3, 3),
+        }
+    }
+}
+
+fn assert_duplicate_observation(
+    check: CheckId,
+    evidence: &Evidence<'_>,
+    observation: PublicationMetadata,
+    log: &mut FindingLog,
+    retained: Finding,
+) {
+    assert!(matches!(
+        publish(check, evidence, observation, log),
+        Err(PublicationError::DuplicateObservation(_))
+    ));
+    assert_eq!(log.entries()[0], retained);
+}
+
+fn assert_initial_valid_publication(fixture: &ReplayFixture<'_>, log: &mut FindingLog) -> Finding {
+    publish(fixture.check, &fixture.valid, fixture.first, log)
         .expect("valid observation publishes")
         .expect("assessed finding is encoded");
     assert_eq!(log.len(), 1);
@@ -144,9 +174,11 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
         initial.envelope().amount_basis(),
         AmountBasis::Uncertain { usd_micros: 0 }
     );
+    initial
+}
 
-    let second = publication(2, 2);
-    publish(check, &adverse, second, &mut log)
+fn assert_adverse_publication_and_older_replays(fixture: &ReplayFixture<'_>, log: &mut FindingLog) {
+    publish(fixture.check, &fixture.adverse, fixture.second, log)
         .expect("adverse observation publishes")
         .expect("adverse finding is encoded");
     assert_eq!(log.len(), 1);
@@ -169,23 +201,31 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
         EvidenceReference::from_bytes([2; 32])
     );
 
-    assert!(matches!(
-        publish(check, &adverse, second, &mut log),
-        Err(PublicationError::DuplicateObservation(_))
-    ));
-    assert_eq!(log.entries()[0], adverse_retained);
+    assert_duplicate_observation(
+        fixture.check,
+        &fixture.adverse,
+        fixture.second,
+        log,
+        adverse_retained,
+    );
 
-    let older_replay = publish(check, &valid, first, &mut log);
+    let older_replay = publish(fixture.check, &fixture.valid, fixture.first, log);
     assert!(matches!(
         older_replay,
         Err(PublicationError::DuplicateObservation(_))
     ));
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0], adverse_retained);
+}
 
-    let third = publication(3, 3);
+fn assert_newer_valid_preserves_unrevoked_absence(
+    fixture: &ReplayFixture<'_>,
+    log: &mut FindingLog,
+    initial: Finding,
+) -> Finding {
     assert_eq!(
-        publish(check, &valid, third, &mut log).expect("newer valid observation is assessed"),
+        publish(fixture.check, &fixture.valid, fixture.third, log)
+            .expect("newer valid observation is assessed"),
         None
     );
     assert_eq!(log.len(), 1);
@@ -204,12 +244,24 @@ fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
         .collect();
     observed.sort_unstable();
     assert_eq!(observed, [1, 2, 3]);
+    recovered
+}
 
-    assert!(matches!(
-        publish(check, &valid, third, &mut log),
-        Err(PublicationError::DuplicateObservation(_))
-    ));
-    assert_eq!(log.entries()[0], recovered);
+#[test]
+fn valid_adverse_older_replay_and_newer_valid_keep_unrevoked_absence() {
+    let resource = resource();
+    let fixture = ReplayFixture::new(&resource);
+    let mut log = FindingLog::new();
+    let initial = assert_initial_valid_publication(&fixture, &mut log);
+    assert_adverse_publication_and_older_replays(&fixture, &mut log);
+    let recovered = assert_newer_valid_preserves_unrevoked_absence(&fixture, &mut log, initial);
+    assert_duplicate_observation(
+        fixture.check,
+        &fixture.valid,
+        fixture.third,
+        &mut log,
+        recovered,
+    );
 }
 
 #[test]

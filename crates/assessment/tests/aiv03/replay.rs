@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceRelation;
 
 fn assert_replay_edge_order(view: &GlobalView<'_, '_>) -> Result<(), Box<dyn std::error::Error>> {
     let edges = view.edges().collect::<Vec<_>>();
@@ -127,8 +128,7 @@ fn unknown_target_after_success_is_retained_and_invalid_replace_clears_publicati
 
     let invalid_edge = ReferenceOutcome::resolved(
         endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?,
-        "attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attaches", EdgeSource::ReviewedRule),
         reference("222222222222", "eu-west-1", "aws::ec2::volume", "absent")?,
         endpoint("222222222222", "eu-west-1", "aws::ec2::volume", "absent")?,
         &["invalid-resolved-target"],

@@ -237,7 +237,7 @@ pub fn query_analytical_rows<'a>(
     let (mut rows, positions) = build_resources(resources, &period, cancel)?;
     let (unmatched_ownership, selected_ownership_count, matched_ownership_count) =
         join_owners(&mut rows, &positions, inputs.ownership, &period, cancel)?;
-    let unmatched_spend = join_costs(&mut rows, &positions, inputs.costs, period, cancel)?;
+    let unmatched_spend = join_costs(&mut rows, &positions, inputs.costs, &period, cancel)?;
     let result = AnalyticalResult {
         period,
         resources: rows,
@@ -334,7 +334,7 @@ fn join_costs<'a>(
     rows: &mut [ResourcePeriodRow<'a>],
     positions: &BTreeMap<&'a ResourceKey, usize>,
     costs: &'a [CostRow<'a>],
-    period: PeriodId<'a>,
+    period: &PeriodId<'a>,
     cancel: &CancellationToken,
 ) -> Result<Vec<UnmatchedSpend<'a>>, JoinError> {
     let mut unmatched_count = 0usize;

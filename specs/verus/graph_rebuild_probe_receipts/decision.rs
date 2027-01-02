@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -15,11 +16,11 @@ fn observe(budget: usize, full: usize, kind: usize) -> (receipt: (usize,usize,us
 {
     let mut calls = 0usize;
     let mut rows = 0usize;
-    while calls < full
+    while let Some(next) = if calls < full { Some(calls + 1) } else { None }
         invariant calls <= full <= budget <= 10_000, rows == 2 * calls as int,
         decreases full - calls,
     {
-        calls += 1;
+        calls = next;
         rows += 2;
     }
     let attempts = calls;
@@ -37,13 +38,29 @@ fn observe(budget: usize, full: usize, kind: usize) -> (receipt: (usize,usize,us
 
 }
 
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn emit_full(budget: usize, full: usize) {
+    for kind in 0..(if full == budget { 3 } else { 4 }) {
+        let (calls, probes, attempts, rows, outcome) = observe(budget, full, kind);
+        emit(format_args!(
+            "{budget},{full},{kind},{calls},{probes},{attempts},{rows},{outcome}"
+        ));
+    }
+}
+
+fn emit_starts(budget: usize, starts: Vec<usize>) {
+    for full in starts {
+        emit_full(budget, full);
+    }
+}
+
 fn main() {
     for (budget, starts) in [(2usize, vec![0, 1, 2]), (10_000usize, vec![9_999, 10_000])] {
-        for full in starts {
-            for kind in 0..(if full == budget { 3 } else { 4 }) {
-                let (calls, probes, attempts, rows, outcome) = observe(budget, full, kind);
-                println!("{budget},{full},{kind},{calls},{probes},{attempts},{rows},{outcome}");
-            }
-        }
+        emit_starts(budget, starts);
     }
 }

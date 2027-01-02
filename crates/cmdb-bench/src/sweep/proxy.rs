@@ -8,6 +8,7 @@ use super::{
     args::ProxySpec,
     collector::{self, Finished},
 };
+use crate::error::{BenchError, BenchResult, text};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_harness::proxy::{Config, Proxy, ScopeFilter, SharedAdmission, SnapshotHandle};
 use std::{
@@ -27,13 +28,13 @@ pub(crate) struct RegionUpstream {
     pub credentials: PathBuf,
 }
 
-async fn cleanup_error(error: String, fronts: Vec<Front>) -> String {
+async fn cleanup_error(error: BenchError, fronts: Vec<Front>) -> BenchError {
     match shutdown_all(fronts).await {
         Ok(()) => error,
-        Err(cleanup) => format!("{error}; cleanup: {cleanup}"),
+        Err(cleanup) => format!("{error}; cleanup: {cleanup}").into(),
     }
 }
-async fn shutdown_all(fronts: Vec<Front>) -> Result<(), String> {
+async fn shutdown_all(fronts: Vec<Front>) -> BenchResult {
     let mut failures = Vec::new();
     for result in futures_util::stream::iter(fronts)
         .then(|front| async move { front.shutdown().await })
@@ -47,7 +48,12 @@ async fn shutdown_all(fronts: Vec<Front>) -> Result<(), String> {
     match failures.len() {
         0 => Ok(()),
         1 => Err(failures.remove(0)),
-        _ => Err(failures.join("; ")),
+        _ => Err(failures
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+            .into()),
     }
 }
 
@@ -56,8 +62,8 @@ pub(crate) async fn collect_regional<T>(
     home: &str,
     spec: ProxySpec,
     work: &Path,
-    operation: impl AsyncFnOnce(&[Front], &Path) -> Result<T, String>,
-) -> Result<T, String> {
+    operation: impl AsyncFnOnce(&[Front], &Path) -> BenchResult<T>,
+) -> BenchResult<T> {
     validate_regional_upstreams(upstreams, home)?;
     tokio::fs::create_dir_all(work).await.map_err(text)?;
     let resolved_work = tokio::fs::canonicalize(work).await.map_err(text)?;
@@ -74,7 +80,7 @@ pub(crate) async fn collect_regional<T>(
     super::combine(result, cleanup)
 }
 
-fn validate_regional_upstreams(upstreams: &[RegionUpstream], home: &str) -> Result<(), String> {
+fn validate_regional_upstreams(upstreams: &[RegionUpstream], home: &str) -> BenchResult {
     if upstreams.is_empty() {
         return Err("regional proxy requires emulator routes".into());
     }
@@ -87,8 +93,7 @@ fn validate_regional_upstreams(upstreams: &[RegionUpstream], home: &str) -> Resu
     }
     let mut regions = std::collections::BTreeSet::new();
     for upstream in upstreams {
-        inventory_core::inventory::RegionId::parse(&upstream.region)
-            .map_err(|error| error.to_string())?;
+        inventory_core::inventory::RegionId::parse(&upstream.region).map_err(text)?;
         if !regions.insert(upstream.region.as_str()) {
             return Err("regional proxy contains duplicate region routes".into());
         }
@@ -104,7 +109,7 @@ async fn start_regional_fronts(
     spec: ProxySpec,
     work: &Path,
     admission: SharedAdmission,
-) -> Result<(Vec<Front>, Vec<PathBuf>), String> {
+) -> BenchResult<(Vec<Front>, Vec<PathBuf>)> {
     let mut fronts = Vec::new();
     let mut credentials = Vec::new();
     for upstream in upstreams {
@@ -142,7 +147,7 @@ async fn write_regional_routes(
     fronts: &[Front],
     credentials: &[PathBuf],
     work: &Path,
-) -> Result<PathBuf, String> {
+) -> BenchResult<PathBuf> {
     let routes = std::iter::once(format!("home\t{home}\n"))
         .chain(
             upstreams
@@ -172,8 +177,8 @@ pub(super) async fn collect<T>(
     ca: &Path,
     spec: ProxySpec,
     work: &Path,
-    operation: impl AsyncFnOnce(&Front) -> Result<T, String>,
-) -> Result<T, String> {
+    operation: impl AsyncFnOnce(&Front) -> BenchResult<T>,
+) -> BenchResult<T> {
     collect_with_admission(upstream, ca, spec, work, SharedAdmission::new(), operation).await
 }
 
@@ -183,8 +188,8 @@ pub(super) async fn collect_with_admission<T>(
     spec: ProxySpec,
     work: &Path,
     admission: SharedAdmission,
-    operation: impl AsyncFnOnce(&Front) -> Result<T, String>,
-) -> Result<T, String> {
+    operation: impl AsyncFnOnce(&Front) -> BenchResult<T>,
+) -> BenchResult<T> {
     tokio::fs::create_dir_all(work).await.map_err(text)?;
     let front = Front::start_shared(upstream, ca, spec, work, admission).await?;
     let result = operation(&front).await;
@@ -196,7 +201,7 @@ pub(crate) struct Front {
     endpoint: String,
     ca: PathBuf,
     cancel: CancellationToken,
-    listener: Option<JoinHandle<Result<transport::Report, String>>>,
+    listener: Option<JoinHandle<BenchResult<transport::Report>>>,
     spec: ProxySpec,
     observer: SnapshotHandle,
 }
@@ -207,7 +212,7 @@ impl Front {
         ca: &Path,
         spec: ProxySpec,
         work: &Path,
-    ) -> Result<Self, String> {
+    ) -> BenchResult<Self> {
         Self::start_shared(upstream, ca, spec, work, SharedAdmission::new()).await
     }
 
@@ -217,7 +222,7 @@ impl Front {
         spec: ProxySpec,
         work: &Path,
         admission: SharedAdmission,
-    ) -> Result<Self, String> {
+    ) -> BenchResult<Self> {
         tokio::fs::create_dir_all(work).await.map_err(text)?;
         let acceptor = transport::certificate(work).await?;
         let listener = TcpListener::bind("127.0.0.1:0").await.map_err(text)?;
@@ -266,7 +271,7 @@ impl Front {
         log: &Path,
         shutdown: &CancellationToken,
         complete_window: bool,
-    ) -> Result<(Finished, Extra), String> {
+    ) -> BenchResult<(Finished, Extra)> {
         let observers = fronts
             .iter()
             .map(Front::snapshot_handle)
@@ -282,9 +287,7 @@ impl Front {
                 tokio::select! {
                     () = shutdown.cancelled() => (),
                     () = tokio::time::sleep_until(
-                        started
-                            .checked_add(Duration::from_millis(10_100))
-                            .unwrap_or_else(Instant::now),
+                        collection_deadline(started),
                     ) => (),
                 }
             }
@@ -311,7 +314,7 @@ impl Front {
         log: &Path,
         shutdown: &CancellationToken,
         complete_window: bool,
-    ) -> Result<(Finished, Extra), String> {
+    ) -> BenchResult<(Finished, Extra)> {
         let proxy = self.proxy.as_ref().ok_or("proxy missing")?;
         let cancel = CancellationToken::new();
         let collect = async {
@@ -321,9 +324,7 @@ impl Front {
                 tokio::select! {
                     () = shutdown.cancelled() => (),
                     () = tokio::time::sleep_until(
-                        started
-                            .checked_add(Duration::from_millis(10_100))
-                            .unwrap_or_else(Instant::now),
+                        collection_deadline(started),
                     ) => (),
                 }
             }
@@ -340,7 +341,7 @@ impl Front {
             series::measurements(&resolved_samples, self.spec.rps)?,
         ))
     }
-    pub(crate) async fn shutdown(mut self) -> Result<transport::Report, String> {
+    pub(crate) async fn shutdown(mut self) -> BenchResult<transport::Report> {
         self.cancel.cancel();
         let listener = match self.listener.take() {
             Some(owner) => owner.await.map_err(text).and_then(|result| result),
@@ -360,7 +361,7 @@ impl Front {
             .checked_add(report.failed)
             .ok_or("connection failure counter overflow")?;
         if report.aborted != 0 || report.panicked != 0 {
-            return Err(format!("proxy drain failed: {report:?}"));
+            return Err(format!("proxy drain failed: {report:?}").into());
         }
         Ok(resolved_listener)
     }
@@ -373,14 +374,14 @@ impl Drop for Front {
         }
     }
 }
-async fn record(proxy: &Proxy, cancel: CancellationToken) -> Result<Vec<series::Sample>, String> {
+async fn record(proxy: &Proxy, cancel: CancellationToken) -> BenchResult<Vec<series::Sample>> {
     record_all(vec![proxy.snapshot_handle()], cancel).await
 }
 
 async fn record_all(
     observers: Vec<SnapshotHandle>,
     cancel: CancellationToken,
-) -> Result<Vec<series::Sample>, String> {
+) -> BenchResult<Vec<series::Sample>> {
     let started = Instant::now();
     let (_, responses, throttles) = capture_all(&observers, started)?;
     let ticks = stream::unfold(
@@ -407,12 +408,12 @@ async fn record_all(
     append(&mut samples, capture_all(&observers, started)?)?;
     Ok(samples)
 }
-fn capture_all(observers: &[SnapshotHandle], started: Instant) -> Result<series::Sample, String> {
+fn capture_all(observers: &[SnapshotHandle], started: Instant) -> BenchResult<series::Sample> {
     let (requests, throttles) = observers
         .iter()
         .try_fold((0_u64, 0_u64), |totals, observer| {
             let snapshot = observer.snapshot().map_err(text)?;
-            Ok::<_, String>((
+            Ok::<_, BenchError>((
                 totals
                     .0
                     .checked_add(snapshot.counters.requests)
@@ -426,10 +427,7 @@ fn capture_all(observers: &[SnapshotHandle], started: Instant) -> Result<series:
     let elapsed = u64::try_from(started.elapsed().as_millis()).map_err(text)?;
     Ok((elapsed, requests, throttles))
 }
-pub(super) fn append(
-    samples: &mut Vec<series::Sample>,
-    sample: series::Sample,
-) -> Result<(), String> {
+pub(super) fn append(samples: &mut Vec<series::Sample>, sample: series::Sample) -> BenchResult {
     if let Some(last) = samples.last_mut() {
         if last.0 == sample.0 {
             *last = sample;
@@ -452,6 +450,9 @@ fn render(samples: &[series::Sample]) -> String {
         },
     )
 }
-fn text(error: impl std::fmt::Display) -> String {
-    error.to_string()
+fn collection_deadline(started: Instant) -> Instant {
+    match started.checked_add(Duration::from_millis(10_100)) {
+        Some(deadline) => deadline,
+        None => Instant::now(),
+    }
 }

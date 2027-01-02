@@ -20,8 +20,8 @@ mod checks;
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
-    ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EnvelopeInput, EvidenceContext,
+    EvidenceReference, Finding, FindingInput, FindingLog, ReasonCode,
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
@@ -59,27 +59,27 @@ static QUOTED_RESOURCE: std::sync::LazyLock<ResourceKey> = std::sync::LazyLock::
     resource("private-bucket\"name").expect("valid quoted fixture resource")
 });
 static QUOTED_FINDING: std::sync::LazyLock<Finding> = std::sync::LazyLock::new(|| {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
             .expect("valid fixture context"),
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 125_000_000,
         },
-    )
+    })
     .expect("valid fixture envelope");
-    Finding::new(
-        b"aws.\"ec2",
-        b"2",
-        b"private-bucket\"name",
-        EVIDENCE,
-        EvidenceReference::from_bytes([18; 32]),
-        17,
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: b"aws.\"ec2",
+        rule_version: b"2",
+        subject_key: b"private-bucket\"name",
+        evidence_source: EVIDENCE,
+        evidence_reference: EvidenceReference::from_bytes([18; 32]),
+        period: 17,
         envelope,
-    )
+    })
     .expect("valid quoted fixture finding")
 });
 
@@ -242,6 +242,230 @@ fn rendered_report_is_self_contained_with_sections_anchors_windows_and_controls(
     check!(document.contains("avery@example.invalid"));
     check!(document.contains("</html>"));
     check!(inventory_assessment::report::html::external_assets_absent_in(&document));
+    Ok(())
+}
+
+struct SectionFixture<'a> {
+    id: &'static str,
+    findings: &'a [Finding],
+    resources: &'a [ResourceKey],
+}
+
+fn add_provenance_section<'a>(
+    builder: &mut ViewBuilder<'a>,
+    section: &SectionFixture<'a>,
+) -> Result<(), Box<dyn Error>> {
+    let findings: Vec<&'a Finding> = section.findings.iter().collect();
+    let count = u32::try_from(section.resources.len())?;
+    let mut coverage = Vec::new();
+    let mut links = Vec::new();
+    for resource in section.resources {
+        coverage.push(ResourceCoverageEvidence::new(
+            resource,
+            Eligibility::Eligible,
+            true,
+            EVIDENCE,
+        ));
+        links.push((resource, EVIDENCE));
+    }
+    let bindings: Vec<_> = section
+        .findings
+        .iter()
+        .zip(section.resources)
+        .map(|(finding, resource)| FindingResourceBinding::new(finding, resource))
+        .collect();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: section.id,
+            status: SectionStatus::Partial,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: count,
+                observed: count,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Unknown,
+            scope_outcomes: &[],
+            source_links: &links,
+            scope_explanations: &[],
+            observed_at_ms: 15,
+        },
+        &bindings,
+    )?;
+    Ok(())
+}
+
+fn render_provenance_sections(sections: &[SectionFixture<'_>]) -> Result<String, Box<dyn Error>> {
+    let mut builder = ViewBuilder::new();
+    let mut ids = Vec::new();
+    let mut metadata = Vec::new();
+    for section in sections {
+        add_provenance_section(&mut builder, section)?;
+        ids.push(section.id);
+        metadata.extend(
+            section
+                .resources
+                .iter()
+                .map(|resource| ResourceMetadata::new(resource, None, None)),
+        );
+    }
+    let view = builder.finish();
+    let first = sections
+        .first()
+        .and_then(|section| section.resources.first())
+        .ok_or("a resource is required")?;
+    let presentation = compose_report(
+        &view,
+        &Template::parse(&ids)?,
+        ReportFilter::default(),
+        &metadata,
+        &policy(first),
+    )?;
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    let controls = project_with_controls(&view, ReportFilter::default(), &metadata)?
+        .into_parts()
+        .0;
+    Ok(render_standalone_html(
+        &view,
+        &presentation,
+        &actions,
+        &controls,
+        &Branding::default(),
+    )?)
+}
+
+fn provenance_finding(
+    subject: &str,
+    references: [EvidenceReference; 2],
+) -> Result<Finding, Box<dyn Error>> {
+    let mut log = FindingLog::new();
+    for (reference, observed_at_ms) in references
+        .into_iter()
+        .zip([1_735_689_600_000, 1_735_689_600_001])
+    {
+        log.record(&Finding::new(&FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: subject.as_bytes(),
+            evidence_source: EVIDENCE,
+            evidence_reference: reference,
+            period: 17,
+            envelope: Envelope::new(&EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms,
+                confidence_permille: 1000,
+                amount_basis: AmountBasis::Gross {
+                    usd_micros: 125_000_000,
+                },
+            })?,
+        })?)?;
+    }
+    let [finding] = log.entries() else {
+        return Err("observations must merge into one finding".into());
+    };
+    assert_eq!(finding.provenance().len(), 2);
+    Ok(*finding)
+}
+
+fn provenance_rows(
+    seeds: std::ops::Range<u8>,
+) -> Result<(Vec<Finding>, Vec<ResourceKey>), Box<dyn Error>> {
+    let mut findings = Vec::new();
+    let mut resources = Vec::new();
+    for seed in seeds {
+        let name = format!("private-bucket-{seed:03}");
+        let alternate = seed.saturating_add(100);
+        findings.push(provenance_finding(
+            &name,
+            [
+                EvidenceReference::from_bytes([seed; 32]),
+                EvidenceReference::from_bytes([alternate; 32]),
+            ],
+        )?);
+        resources.push(resource(&name)?);
+    }
+    Ok((findings, resources))
+}
+
+fn assert_ordered_targets(document: &str, count: usize) {
+    let targets: Vec<_> = document
+        .lines()
+        .filter(|line| line.contains("data-evidence-target=\"true\""))
+        .collect();
+    let expected: Vec<_> = (0..count)
+        .map(|id| {
+            format!(
+                "<div id=\"evidence-local-{id}\" data-evidence-target=\"true\">Evidence available</div>"
+            )
+        })
+        .collect();
+    assert_eq!(targets, expected);
+    for id in 0..count {
+        let anchor = format!("href=\"#evidence-local-{id}\"");
+        assert_eq!(document.matches(&anchor).count(), 1);
+    }
+}
+
+#[test]
+fn findings_sharing_a_provenance_reference_render_with_their_own_ids() -> Result<(), Box<dyn Error>>
+{
+    let references = [
+        EvidenceReference::from_bytes([7; 32]),
+        EvidenceReference::from_bytes([8; 32]),
+    ];
+    let findings = [
+        provenance_finding("private-bucket-shared-a", references)?,
+        provenance_finding("private-bucket-shared-b", references)?,
+    ];
+    let resources = [
+        resource("private-bucket-shared-a")?,
+        resource("private-bucket-shared-b")?,
+    ];
+    let document = render_provenance_sections(&[SectionFixture {
+        id: "inventory",
+        findings: &findings,
+        resources: &resources,
+    }])?;
+    assert_ordered_targets(&document, 2);
+    Ok(())
+}
+
+#[test]
+fn many_findings_with_two_provenance_rows_render_one_ordered_target_each()
+-> Result<(), Box<dyn Error>> {
+    let (findings, resources) = provenance_rows(1..65)?;
+    let document = render_provenance_sections(&[SectionFixture {
+        id: "inventory",
+        findings: &findings,
+        resources: &resources,
+    }])?;
+    assert_ordered_targets(&document, 64);
+    Ok(())
+}
+
+#[test]
+fn evidence_targets_stay_distinct_across_report_sections() -> Result<(), Box<dyn Error>> {
+    let (first_findings, first_resources) = provenance_rows(1..3)?;
+    let (second_findings, second_resources) = provenance_rows(3..5)?;
+    let document = render_provenance_sections(&[
+        SectionFixture {
+            id: "inventory",
+            findings: &first_findings,
+            resources: &first_resources,
+        },
+        SectionFixture {
+            id: "findings",
+            findings: &second_findings,
+            resources: &second_resources,
+        },
+    ])?;
+    assert_ordered_targets(&document, 4);
     Ok(())
 }
 

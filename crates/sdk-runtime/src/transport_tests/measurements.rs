@@ -97,15 +97,11 @@ async fn gzip_comparison() -> TestResult {
                 let inner_mode = mode.as_str();
                 let pool_copy = Arc::clone(&pool);
                 async move {
+                    let chunk_count = wire_copy.len().div_ceil(4096);
                     let mut inner_wire = wire_copy;
-                    let chunks = std::iter::from_fn(move || {
-                        if inner_wire.is_empty() {
-                            return None;
-                        }
+                    let chunks = (0..chunk_count).map(move |_| {
                         let data = inner_wire.split_to(inner_wire.len().min(4096));
-                        Some(Ok::<_, io::Error>(http_body::Frame::data(
-                            Bytes::copy_from_slice(&data),
-                        )))
+                        Ok::<_, io::Error>(http_body::Frame::data(Bytes::copy_from_slice(&data)))
                     });
                     let inner_chunks = futures_util::stream::iter(chunks).enumerate().then(
                         move |(index, frame)| async move {

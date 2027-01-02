@@ -17,6 +17,7 @@ use inventory_assessment::maps::graph::{SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::vpc::{VpcError, VpcPublication, VpcTopology};
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
@@ -66,9 +67,7 @@ fn unverified_claim<'a>(
     target_id: &'a str,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let reference = Reference::new(
-        from.account(),
-        from.region(),
-        target_kind,
+        &ReferenceScope::new(from.account(), from.region(), target_kind),
         RelationTargetMode::CanonicalId,
         &[],
         target_id,
@@ -77,8 +76,7 @@ fn unverified_claim<'a>(
     let target = endpoint(target_kind, target_id)?;
     Ok(ReferenceOutcome::resolved(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         reference,
         target,
         &["recorded-reference"],
@@ -92,9 +90,7 @@ fn verified_claim<'a>(
     target_id: &'a str,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let reference = Reference::new(
-        from.account(),
-        from.region(),
-        target_kind,
+        &ReferenceScope::new(from.account(), from.region(), target_kind),
         RelationTargetMode::CanonicalId,
         &[],
         target_id,
@@ -126,12 +122,10 @@ fn verified_claim<'a>(
     let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         reference,
         target,
-        &evidence,
-        &["recorded-reference"],
+        &(&evidence, &["recorded-reference"]),
     )?)
 }
 

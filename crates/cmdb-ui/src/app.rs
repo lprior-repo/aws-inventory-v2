@@ -228,36 +228,45 @@ impl App {
         if self.sql_action.is_open() {
             self.sql_action.toggle(cx, &self.ui);
         }
-        if self.view_mode != mode {
-            if self.view_mode == ViewMode::Graph {
-                self.map_focus = false;
-            }
-            cx.set_key_focus(Area::Empty);
-            self.focus_search_after_draw = false;
-            if self.view_mode == ViewMode::Table {
-                self.inventory_return_key = self
-                    .table(cx)
-                    .borrow::<ResourceTable>()
-                    .and_then(|table| table.selected_key());
-            }
-            self.drill_gesture = drill::Gesture::default();
-            self.view_mode = mode;
-            if mode == ViewMode::Table {
-                self.restore_inventory_selection(cx);
-            } else if matches!(
-                mode,
-                ViewMode::Tags | ViewMode::Overview | ViewMode::Ontology
-            ) {
-                self.ensure_summary_class(cx);
-            }
-            self.sync_view(cx);
-            self.activate_workspace(cx);
-            if !self.reduced_motion {
-                self.scene_started = None;
-                self.paint_scene_accent(cx, 1.0);
-                self.scene_frame = cx.new_next_frame();
-            }
+        if self.view_mode == mode {
+            return;
         }
+        self.transition_to_mode(cx, mode);
+    }
+
+    fn transition_to_mode(&mut self, cx: &mut Cx, mode: ViewMode) {
+        self.prepare_mode_change(cx);
+        self.view_mode = mode;
+        if mode == ViewMode::Table {
+            self.restore_inventory_selection(cx);
+        } else if matches!(
+            mode,
+            ViewMode::Tags | ViewMode::Overview | ViewMode::Ontology
+        ) {
+            self.ensure_summary_class(cx);
+        }
+        self.sync_view(cx);
+        self.activate_workspace(cx);
+        if !self.reduced_motion {
+            self.scene_started = None;
+            self.paint_scene_accent(cx, 1.0);
+            self.scene_frame = cx.new_next_frame();
+        }
+    }
+
+    fn prepare_mode_change(&mut self, cx: &mut Cx) {
+        if self.view_mode == ViewMode::Graph {
+            self.map_focus = false;
+        }
+        cx.set_key_focus(Area::Empty);
+        self.focus_search_after_draw = false;
+        if self.view_mode == ViewMode::Table {
+            self.inventory_return_key = self
+                .table(cx)
+                .borrow::<ResourceTable>()
+                .and_then(|table| table.selected_key());
+        }
+        self.drill_gesture = drill::Gesture::default();
     }
 
     // Never summarize the combined diagnostic list or a category the
@@ -342,73 +351,85 @@ impl App {
         let graph = self.view_mode == ViewMode::Graph;
         self.sync_panes(cx);
         if graph {
-            let drawn = self.explore_drawn();
-            let reframe = std::mem::take(&mut self.explore_reframe);
-            let keep_camera = !reframe;
-            let portable = self
-                .worker_config
-                .as_ref()
-                .is_some_and(|config| config.portable.is_some());
-            let source = match self.worker_config.as_ref() {
-                Some(config) if config.portable.is_some() => "Portable offline",
-                Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
-                    "FalkorDB"
-                }
-                Some(config) if config.graph_url.is_some() || config.graph_name.is_some() => {
-                    "Graph setup"
-                }
-                _ => "PostgreSQL",
-            };
-            let overlay = if portable {
-                None
-            } else {
-                self.topology_graph().map(|item_graph| {
-                    let label = match (
-                        crate::data::deployed_only(),
-                        self.topology_impact.graph().is_some(),
-                    ) {
-                        (true, true) => "Estate · incoming reachability evidence",
-                        (true, false) => "Estate · directed path evidence",
-                        (false, true) => "PostgreSQL · incoming reachability evidence",
-                        (false, false) => "PostgreSQL · directed path evidence",
-                    };
-                    (item_graph, label)
-                })
-            };
-            let explored = match (&drawn, overlay.is_none()) {
-                (Some((matched_graph, marks)), true) => Some(crate::graph_view::Explored {
-                    graph: matched_graph,
-                    error: self
-                        .expansion_error
-                        .as_ref()
-                        .map(|error| error.message.as_str()),
-                    marks,
-                    keep_camera,
-                    stack: self.explore_stack.clone(),
-                }),
-                _ => None,
-            };
-            let marks = drawn.as_ref().map(|(_, marks)| marks.clone());
-            crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction, explored);
-            if reframe && drawn.is_some() {
-                self.focus_explore_root(cx);
-            }
-            self.sync_explore_controls(cx, marks.as_ref());
-            let back = self.ui.button(cx, ids!(map_back));
-            back.set_enabled(cx, self.topology_graph().is_none());
-            back.set_text(
-                cx,
-                if self.map_history.is_empty() {
-                    "Inventory"
-                } else {
-                    "Back"
-                },
-            );
-            self.sync_topology_path(cx);
-            self.sync_topology_impact(cx);
+            self.sync_graph_view(cx);
         }
         let graph_flag = usize::from(graph);
         script_eval!(cx, { mod.state.graph_view = #(graph_flag) });
+    }
+
+    fn sync_graph_view(&mut self, cx: &mut Cx) {
+        let drawn = self.explore_drawn();
+        let reframe = std::mem::take(&mut self.explore_reframe);
+        let keep_camera = !reframe;
+        let source = self.graph_source();
+        let overlay = self.graph_overlay();
+        let explored = match (&drawn, overlay.is_none()) {
+            (Some((matched_graph, marks)), true) => Some(crate::graph_view::Explored {
+                graph: matched_graph,
+                error: self
+                    .expansion_error
+                    .as_ref()
+                    .map(|error| error.message.as_str()),
+                marks,
+                keep_camera,
+                stack: self.explore_stack.clone(),
+            }),
+            _ => None,
+        };
+        let marks = drawn.as_ref().map(|(_, marks)| marks.clone());
+        crate::graph_view::sync(&self.ui, cx, source, overlay, self.map_direction, explored);
+        if reframe && drawn.is_some() {
+            self.focus_explore_root(cx);
+        }
+        self.sync_explore_controls(cx, marks.as_ref());
+        self.sync_map_back(cx);
+        self.sync_topology_path(cx);
+        self.sync_topology_impact(cx);
+    }
+
+    fn graph_source(&self) -> &'static str {
+        match self.worker_config.as_ref() {
+            Some(config) if config.portable.is_some() => "Portable offline",
+            Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => "FalkorDB",
+            Some(config) if config.graph_url.is_some() || config.graph_name.is_some() => {
+                "Graph setup"
+            }
+            _ => "PostgreSQL",
+        }
+    }
+
+    fn graph_overlay(&self) -> Option<(&crate::data::Graph, &'static str)> {
+        let portable = self
+            .worker_config
+            .as_ref()
+            .is_some_and(|config| config.portable.is_some());
+        if portable {
+            return None;
+        }
+        let graph = self.topology_graph()?;
+        let label = match (
+            crate::data::deployed_only(),
+            self.topology_impact.graph().is_some(),
+        ) {
+            (true, true) => "Estate · incoming reachability evidence",
+            (true, false) => "Estate · directed path evidence",
+            (false, true) => "PostgreSQL · incoming reachability evidence",
+            (false, false) => "PostgreSQL · directed path evidence",
+        };
+        Some((graph, label))
+    }
+
+    fn sync_map_back(&self, cx: &mut Cx) {
+        let back = self.ui.button(cx, ids!(map_back));
+        back.set_enabled(cx, self.topology_graph().is_none());
+        back.set_text(
+            cx,
+            if self.map_history.is_empty() {
+                "Inventory"
+            } else {
+                "Back"
+            },
+        );
     }
 
     fn reset_filters(&mut self, cx: &mut Cx) {
@@ -445,7 +466,7 @@ impl App {
         let Some(worker) = &self.worker else {
             return;
         };
-        if let Err(error) = worker.invalidate_graph() {
+        if let Err(error) = worker.invalidate_graph().map_err(String::from) {
             if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
                 table.graph_request_failed(cx, error);
             }
@@ -704,6 +725,11 @@ impl App {
             self.activate_workspace(cx);
         }
         self.sync_inventory_panels(cx);
+        self.apply_snapshot_graph(cx, error);
+        self.finish_snapshot(cx, complete, finished);
+    }
+
+    fn apply_snapshot_graph(&mut self, cx: &mut Cx, error: Option<String>) {
         match error {
             Some(present_error) => {
                 self.fail_deployed_snapshot(cx, &present_error);
@@ -723,6 +749,9 @@ impl App {
                 self.request_expansion(cx);
             }
         }
+    }
+
+    fn finish_snapshot(&mut self, cx: &mut Cx, complete: bool, finished: bool) {
         self.restore_location_selection(cx, finished);
         self.request_more(cx);
         if complete {
@@ -746,6 +775,19 @@ impl App {
         };
         let keys: std::collections::HashMap<_, _> =
             table.estate().nodes.iter().map(|n| (&n.key, n)).collect();
+        if !Self::scope_existing_graph(graph, &keys) {
+            return;
+        }
+        Self::scope_estate_edges(graph, table.estate().edges.as_slice(), &keys);
+        Self::scope_group_totals(graph, &keys);
+        graph.group_totals_partial =
+            table.estate().edges_truncated || table.estate_error().is_some();
+    }
+
+    fn scope_existing_graph(
+        graph: &mut crate::data::Graph,
+        keys: &std::collections::HashMap<&String, &crate::data::Row>,
+    ) -> bool {
         graph.nodes.retain_mut(|n| {
             if let Some(row) = keys.get(&n.key) {
                 n.tags.clone_from(&row.tags);
@@ -763,11 +805,36 @@ impl App {
             .clone()
             .or_else(|| graph.nodes.first().map(|n| n.key.clone()))
         else {
+            return false;
+        };
+        keys.contains_key(&root)
+    }
+
+    fn push_scoped_node(
+        graph: &mut crate::data::Graph,
+        keys: &std::collections::HashMap<&String, &crate::data::Row>,
+        seen: &mut std::collections::HashSet<String>,
+        key: &String,
+    ) {
+        if let Some(n) = keys.get(key)
+            && seen.insert(key.clone())
+        {
+            graph.nodes.push((**n).clone());
+        }
+    }
+
+    fn scope_estate_edges(
+        graph: &mut crate::data::Graph,
+        edges: &[crate::data::Edge],
+        keys: &std::collections::HashMap<&String, &crate::data::Row>,
+    ) {
+        let Some(root) = graph
+            .tag_root
+            .clone()
+            .or_else(|| graph.nodes.first().map(|n| n.key.clone()))
+        else {
             return;
         };
-        if !keys.contains_key(&root) {
-            return;
-        }
         let mut seen: std::collections::HashSet<_> =
             graph.nodes.iter().map(|n| n.key.clone()).collect();
         let mut relations: std::collections::HashSet<_> = graph
@@ -775,7 +842,7 @@ impl App {
             .iter()
             .map(|e| (e.from.clone(), e.to.clone(), e.label.clone()))
             .collect();
-        for e in &table.estate().edges {
+        for e in edges {
             if e.from != root && e.to != root {
                 continue;
             }
@@ -783,26 +850,41 @@ impl App {
                 continue;
             }
             for key in [&e.from, &e.to] {
-                if let Some(n) = keys.get(key)
-                    && seen.insert(key.clone())
-                {
-                    graph.nodes.push((**n).clone());
-                }
+                Self::push_scoped_node(graph, keys, &mut seen, key);
             }
             graph.edges.push(e.clone());
         }
+    }
+
+    fn add_group_total(
+        totals: &mut std::collections::BTreeMap<(String, bool, String), usize>,
+        keys: &std::collections::HashMap<&String, &crate::data::Row>,
+        e: &crate::data::Edge,
+        outgoing: bool,
+        other_key: &String,
+    ) {
+        if let Some(other) = keys.get(other_key) {
+            let total = totals
+                .entry((e.label.clone(), outgoing, other.kind.clone()))
+                .or_insert(0_usize);
+            *total = total.saturating_add(1);
+        }
+    }
+
+    fn scope_group_totals(
+        graph: &mut crate::data::Graph,
+        keys: &std::collections::HashMap<&String, &crate::data::Row>,
+    ) {
+        let Some(root) = graph
+            .tag_root
+            .clone()
+            .or_else(|| graph.nodes.first().map(|n| n.key.clone()))
+        else {
+            return;
+        };
         let mut totals = std::collections::BTreeMap::new();
         for e in &graph.edges {
-            let outgoing = e.from == root;
-            if !outgoing && e.to != root {
-                continue;
-            }
-            if let Some(other) = keys.get(if outgoing { &e.to } else { &e.from }) {
-                let total = totals
-                    .entry((e.label.clone(), outgoing, other.kind.clone()))
-                    .or_insert(0_usize);
-                *total = total.saturating_add(1);
-            }
+            Self::accumulate_group_total(&mut totals, keys, &root, e);
         }
         graph.group_totals = totals
             .into_iter()
@@ -815,8 +897,20 @@ impl App {
                 },
             )
             .collect();
-        graph.group_totals_partial =
-            table.estate().edges_truncated || table.estate_error().is_some();
+    }
+
+    fn accumulate_group_total(
+        totals: &mut std::collections::BTreeMap<(String, bool, String), usize>,
+        keys: &std::collections::HashMap<&String, &crate::data::Row>,
+        root: &str,
+        edge: &crate::data::Edge,
+    ) {
+        let outgoing = edge.from == root;
+        if !outgoing && edge.to != root {
+            return;
+        }
+        let other_key = if outgoing { &edge.to } else { &edge.from };
+        Self::add_group_total(totals, keys, edge, outgoing, other_key);
     }
 
     fn apply_graph_event(

@@ -67,12 +67,13 @@ pub fn disposition_code(
     conflicting: bool,
 ) -> u8 {
     if unknown {
-        2
-    } else if conflicting {
-        3
-    } else if unowned || owner.is_empty() || team.is_empty() {
-        1
-    } else {
-        0
+        return 2;
     }
+    if conflicting {
+        return 3;
+    }
+    if unowned || owner.is_empty() || team.is_empty() {
+        return 1;
+    }
+    0
 }

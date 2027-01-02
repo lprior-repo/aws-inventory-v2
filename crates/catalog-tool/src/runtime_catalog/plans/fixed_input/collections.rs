@@ -4,7 +4,7 @@ use super::{
 };
 
 pub(super) fn strings(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     values: &[String],
     depth: usize,
@@ -26,7 +26,7 @@ pub(super) fn strings(
 }
 
 fn string_element(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     depth: usize,
     empty: bool,
@@ -51,7 +51,7 @@ fn charge_nodes(budget: &mut Budget, count: usize) -> Result<(), RuntimeCatalogC
 }
 
 pub(super) fn list<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     values: &'a [FixedValue],
     depth: usize,
@@ -70,7 +70,7 @@ pub(super) fn list<'a>(
 }
 
 pub(super) fn structure<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     values: &'a std::collections::BTreeMap<String, FixedValue>,
     depth: usize,
@@ -128,14 +128,14 @@ fn structure_children<'a>(
 }
 
 pub(super) fn map<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     values: &'a std::collections::BTreeMap<String, FixedValue>,
     depth: usize,
     state: &mut State<'a, '_>,
 ) -> Result<(), RuntimeCatalogCompileError> {
     collection(values.len())?;
-    let (key, child) = map_targets(&service, target)?;
+    let (key, child) = map_targets(service, target)?;
     values.keys().try_for_each(|name| {
         text_bound(name.len(), &mut state.budget.bytes)?;
         enum_value(service, key, ValueRef::Text(name))
@@ -156,9 +156,9 @@ fn map_targets(
     service: &Service<'_>,
     target: Target,
 ) -> Result<(Target, Target), RuntimeCatalogCompileError> {
-    let shape = shape(*service, target)?;
+    let shape = shape(service, target)?;
     let key = shape.map_key()?.ok_or_else(unsupported)?;
-    super::super::super::model_path::string_target(*service, key)?;
+    super::super::super::model_path::string_target(service, key)?;
     let child = shape.map_value()?.ok_or_else(unsupported)?;
     Ok((key, child))
 }

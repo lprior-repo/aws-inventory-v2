@@ -8,6 +8,23 @@ use std::io::Read;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const INVALID: &str = "Invalid supplemental tag file";
 
+#[derive(Clone, Copy)]
+pub(super) enum TagFileError {
+    Inspect,
+    Read,
+    Invalid,
+}
+
+impl std::fmt::Display for TagFileError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Inspect => "Cannot inspect supplemental tag file",
+            Self::Read => "Cannot read supplemental tag file",
+            Self::Invalid => INVALID,
+        })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
@@ -25,28 +42,28 @@ struct Pair {
     value: String,
 }
 
-pub(super) fn apply(rows: &mut [Row]) -> Result<(), String> {
+pub(super) fn apply(rows: &mut [Row]) -> Result<(), TagFileError> {
     let Some(path) = std::env::var_os("CMDB_UI_TAG_FILE") else {
         return Ok(());
     };
-    let metadata = std::fs::metadata(&path).map_err(|_| "Cannot inspect supplemental tag file")?;
+    let metadata = std::fs::metadata(&path).map_err(|_| TagFileError::Inspect)?;
     if !metadata.is_file() || metadata.len() > MAX_BYTES {
-        return Err(INVALID.into());
+        return Err(TagFileError::Invalid);
     }
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(|_| "Cannot read supplemental tag file")?;
+        .map_err(|_| TagFileError::Read)?;
     apply_bytes(rows, &bytes)
 }
 
-fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), String> {
+fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), TagFileError> {
     if u64::try_from(bytes.len()).map_or(true, |size| size > MAX_BYTES) {
-        return Err(INVALID.into());
+        return Err(TagFileError::Invalid);
     }
-    let entries: Vec<Entry> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    let entries: Vec<Entry> = serde_json::from_slice(bytes).map_err(|_| TagFileError::Invalid)?;
     if entries.len() > 100_000 {
-        return Err(INVALID.into());
+        return Err(TagFileError::Invalid);
     }
     let mut index = BTreeMap::new();
     for entry in &entries {
@@ -56,13 +73,14 @@ fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), String> {
             &entry.kind,
             &entry.id,
         ];
-        resource_key(key).map_err(|_| INVALID)?;
+        resource_key(key).map_err(|_| TagFileError::Invalid)?;
         if entry.tags.is_empty() || entry.tags.len() > MAX_RESOURCE_TAGS {
-            return Err(INVALID.into());
+            return Err(TagFileError::Invalid);
         }
         let mut tags = Vec::with_capacity(entry.tags.len());
         for pair in &entry.tags {
-            let tag = Tag::new(pair.key.as_str(), pair.value.as_str()).map_err(|_| INVALID)?;
+            let tag = Tag::new(pair.key.as_str(), pair.value.as_str())
+                .map_err(|_| TagFileError::Invalid)?;
             tags.push(ResourceTag {
                 key: tag.key().to_owned(),
                 value: tag.value().to_owned(),
@@ -74,7 +92,7 @@ fn apply_bytes(rows: &mut [Row], bytes: &[u8]) -> Result<(), String> {
             .any(|pair| matches!(pair, [left, right] if left.key == right.key))
             || index.insert(key, tags).is_some()
         {
-            return Err(INVALID.into());
+            return Err(TagFileError::Invalid);
         }
     }
     for row in rows {
@@ -115,7 +133,8 @@ mod tests {
         let item = r#"{"account":"111111111111","region":"us-east-1","kind":"AWS::Example::Thing","id":"one","tags":[{"Key":"team","Value":"blue"}]}"#;
         assert!(apply_bytes(&mut rows, format!("[{item},{item}]").as_bytes()).is_err());
         assert_eq!(rows, [row, other.clone()]);
-        apply_bytes(&mut rows, format!("[{item}]").as_bytes())?;
+        apply_bytes(&mut rows, format!("[{item}]").as_bytes())
+            .map_err(|error| error.to_string())?;
         let [matched, untouched] = rows;
         assert_eq!(untouched, other);
         assert!(!matched.tags_truncated);

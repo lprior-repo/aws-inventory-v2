@@ -144,16 +144,16 @@ pub(super) open spec fn deployed_identity_matches_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == deployed_identity_matches_spec(evidence, resource_digest),
+    result == deployed_identity_matches_spec(*evidence, *resource_digest),
 ))]
 pub(super) fn deployed_identity_matches_inner(
-    evidence: LambdaEvidence,
-    resource_digest: [u8; 32],
+    evidence: &LambdaEvidence,
+    resource_digest: &[u8; 32],
 ) -> bool {
-    let result = evidence.deployed_identity == Some(resource_digest);
+    let result = evidence.deployed_identity == Some(*resource_digest);
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == deployed_identity_matches_spec(evidence, resource_digest)) by {
+        assert(result == deployed_identity_matches_spec(*evidence, *resource_digest)) by {
             reveal(deployed_identity_matches_spec);
         }
     }
@@ -161,7 +161,7 @@ pub(super) fn deployed_identity_matches_inner(
 }
 
 #[cfg(not(inventory_verus))]
-pub fn deployed_identity_matches(evidence: LambdaEvidence, resource_digest: [u8; 32]) -> bool {
+pub fn deployed_identity_matches(evidence: &LambdaEvidence, resource_digest: &[u8; 32]) -> bool {
     deployed_identity_matches_inner(evidence, resource_digest)
 }
 
@@ -469,9 +469,9 @@ pub fn savings_classification(cost: i128) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == quantities_valid_spec(e),
+    result == quantities_valid_spec(*e),
 ))]
-fn quantities_are_valid(e: LambdaEvidence) -> bool {
+fn quantities_are_valid(e: &LambdaEvidence) -> bool {
     let result = e.retry_count >= 0
         && e.recursive_chain_depth >= 0
         && match e.retry_gb_seconds {
@@ -484,7 +484,7 @@ fn quantities_are_valid(e: LambdaEvidence) -> bool {
         };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == quantities_valid_spec(e)) by {
+        assert(result == quantities_valid_spec(*e)) by {
             reveal(quantities_valid_spec);
             reveal(opt_nonneg_spec);
         }
@@ -494,9 +494,9 @@ fn quantities_are_valid(e: LambdaEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resolved_rate_spec(rates),
+    result == resolved_rate_spec(*rates),
 ))]
-fn resolved_rate(rates: LambdaRates) -> Result<i128, NotAssessedReason> {
+fn resolved_rate(rates: &LambdaRates) -> Result<i128, NotAssessedReason> {
     let result = match rates.usd_scaled_per_gb_second {
         None => Err(NotAssessedReason::MissingRate),
         Some(r) if r < 0 => Err(NotAssessedReason::InvalidRate),
@@ -504,7 +504,7 @@ fn resolved_rate(rates: LambdaRates) -> Result<i128, NotAssessedReason> {
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == resolved_rate_spec(rates)) by {
+        assert(result == resolved_rate_spec(*rates)) by {
             reveal(resolved_rate_spec);
         }
     }
@@ -524,9 +524,9 @@ fn priced_cost(quantity: i128, rate: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == signal_gate_spec(quantity, rates),
+    result == signal_gate_spec(quantity, *rates),
 ))]
-fn signal_gate(quantity: Option<i128>, rates: LambdaRates) -> Classification {
+fn signal_gate(quantity: Option<i128>, rates: &LambdaRates) -> Classification {
     let result = match quantity {
         None => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
         Some(qty) if qty < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
@@ -540,7 +540,7 @@ fn signal_gate(quantity: Option<i128>, rates: LambdaRates) -> Classification {
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == signal_gate_spec(quantity, rates)) by {
+        assert(result == signal_gate_spec(quantity, *rates)) by {
             reveal(signal_gate_spec);
             reveal(resolved_rate_spec);
             reveal(priced_cost_spec);
@@ -552,38 +552,41 @@ fn signal_gate(quantity: Option<i128>, rates: LambdaRates) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_retry_spec(e, policy, rates),
+    result == classify_retry_spec(*e, policy, *rates),
 ))]
-fn classify_retry(e: LambdaEvidence, policy: LambdaPolicy, rates: LambdaRates) -> Classification {
+fn classify_retry(e: &LambdaEvidence, policy: LambdaPolicy, rates: &LambdaRates) -> Classification {
     let result = match e.function_class {
-        FunctionClass::DeployedFunction => {
-            if e.retries_observed.is_none() {
+        FunctionClass::DeployedFunction => match () {
+            _ if e.retries_observed.is_none() => {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if e.retries_observed == Some(false) {
-                Classification::NotEligible
-            } else if e.deployed_identity.is_none() {
-                Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-            } else if e.retry_count <= 0 {
-                Classification::NotAssessed(NotAssessedReason::InvalidRetryCount)
-            } else if e.retry_count < policy.retry_count_min {
-                Classification::NotEligible
-            } else if e.dlq_async_complete != Some(true) {
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if !quantities_are_valid(e) {
-                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if e.lookback_days.is_none() {
-                Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if e.lookback_days != Some(WINDOW_DAYS) {
-                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-            } else {
-                signal_gate(e.retry_gb_seconds, rates)
             }
-        }
+            _ if e.retries_observed == Some(false) => Classification::NotEligible,
+            _ if e.deployed_identity.is_none() => {
+                Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+            }
+            _ if e.retry_count <= 0 => {
+                Classification::NotAssessed(NotAssessedReason::InvalidRetryCount)
+            }
+            _ if e.retry_count < policy.retry_count_min => Classification::NotEligible,
+            _ if e.dlq_async_complete != Some(true) => {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            }
+            _ if !quantities_are_valid(e) => {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            }
+            _ if e.lookback_days.is_none() => {
+                Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            }
+            _ if e.lookback_days != Some(WINDOW_DAYS) => {
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
+            }
+            _ => signal_gate(e.retry_gb_seconds, rates),
+        },
         FunctionClass::Other => Classification::NotEligible,
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_retry_spec(e, policy, rates)) by {
+        assert(result == classify_retry_spec(*e, policy, *rates)) by {
             reveal(classify_retry_spec);
             reveal(signal_gate_spec);
         }
@@ -593,42 +596,47 @@ fn classify_retry(e: LambdaEvidence, policy: LambdaPolicy, rates: LambdaRates) -
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_recursion_spec(e, policy, rates),
+    result == classify_recursion_spec(*e, policy, *rates),
 ))]
 fn classify_recursion(
-    e: LambdaEvidence,
+    e: &LambdaEvidence,
     policy: LambdaPolicy,
-    rates: LambdaRates,
+    rates: &LambdaRates,
 ) -> Classification {
     let result = match e.function_class {
-        FunctionClass::DeployedFunction => {
-            if e.recursion_observed.is_none() {
+        FunctionClass::DeployedFunction => match () {
+            _ if e.recursion_observed.is_none() => {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if e.recursion_observed == Some(false) {
-                Classification::NotEligible
-            } else if e.deployed_identity.is_none() {
-                Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-            } else if e.recursive_chain_depth <= 0 {
-                Classification::NotAssessed(NotAssessedReason::InvalidRecursionCount)
-            } else if e.recursive_chain_depth < policy.recursion_depth_min {
-                Classification::NotEligible
-            } else if e.recursion_guard_complete != Some(true) {
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if !quantities_are_valid(e) {
-                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            } else if e.lookback_days.is_none() {
-                Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if e.lookback_days != Some(WINDOW_DAYS) {
-                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-            } else {
-                signal_gate(e.recursive_gb_seconds, rates)
             }
-        }
+            _ if e.recursion_observed == Some(false) => Classification::NotEligible,
+            _ if e.deployed_identity.is_none() => {
+                Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+            }
+            _ if e.recursive_chain_depth <= 0 => {
+                Classification::NotAssessed(NotAssessedReason::InvalidRecursionCount)
+            }
+            _ if e.recursive_chain_depth < policy.recursion_depth_min => {
+                Classification::NotEligible
+            }
+            _ if e.recursion_guard_complete != Some(true) => {
+                Classification::NotAssessed(NotAssessedReason::MissingObservation)
+            }
+            _ if !quantities_are_valid(e) => {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            }
+            _ if e.lookback_days.is_none() => {
+                Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            }
+            _ if e.lookback_days != Some(WINDOW_DAYS) => {
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
+            }
+            _ => signal_gate(e.recursive_gb_seconds, rates),
+        },
         FunctionClass::Other => Classification::NotEligible,
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_recursion_spec(e, policy, rates)) by {
+        assert(result == classify_recursion_spec(*e, policy, *rates)) by {
             reveal(classify_recursion_spec);
             reveal(signal_gate_spec);
         }
@@ -646,13 +654,13 @@ fn policy_is_valid(policy: LambdaPolicy) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, e, policy, rates),
+    result == classify_spec(check, *e, policy, *rates),
 ))]
 pub(super) fn classify_inner(
     check: CheckId,
-    e: LambdaEvidence,
+    e: &LambdaEvidence,
     policy: LambdaPolicy,
-    rates: LambdaRates,
+    rates: &LambdaRates,
 ) -> Classification {
     let result = if !policy_is_valid(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -664,7 +672,7 @@ pub(super) fn classify_inner(
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_spec(check, e, policy, rates)) by {
+        assert(result == classify_spec(check, *e, policy, *rates)) by {
             reveal(classify_spec);
             reveal(classify_retry_spec);
             reveal(classify_recursion_spec);
@@ -677,9 +685,9 @@ pub(super) fn classify_inner(
 #[must_use]
 pub fn classify(
     check: CheckId,
-    evidence: LambdaEvidence,
+    evidence: &LambdaEvidence,
     policy: LambdaPolicy,
-    rates: LambdaRates,
+    rates: &LambdaRates,
 ) -> Classification {
     classify_inner(check, evidence, policy, rates)
 }

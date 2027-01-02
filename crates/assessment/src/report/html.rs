@@ -4,7 +4,9 @@ use crate::evidence::fact::{Eligibility, StableId};
 use crate::evidence::view::AssessmentView;
 use crate::report::action_plan::ActionPlanReport;
 use crate::report::branding::Branding;
-use crate::report::compose::{EvidenceRef, EvidenceRefKind, ReportPresentation};
+use crate::report::compose::{
+    EvidenceRef, EvidenceRefKind, FindingRow, PresentationSection, ReportPresentation,
+};
 use crate::report::filter_controls::{FilterControls, SelectionState};
 
 #[path = "html/assets.rs"]
@@ -260,24 +262,52 @@ fn write_evidence_targets(
     presentation: &ReportPresentation,
 ) -> Result<(), StandaloneHtmlError> {
     for section in presentation.sections() {
-        for finding in section.findings() {
-            let safe = section
-                .safe_finding(finding)
-                .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
-            // Composition assigns each finding a distinct presentation-local ID.
-            let finding_id = finding.reference().local_id();
-            let available = finding
-                .evidence()
-                .iter()
-                .filter(|evidence| {
-                    presentation.evidence_kind(evidence) == Some(EvidenceRefKind::Provenance)
-                })
-                .enumerate()
-                .map(|(index, evidence)| provenance_reference(presentation, evidence, safe, index));
-            write_finding_evidence_targets(writer, finding_id, available)?;
-        }
+        write_section_evidence_targets(writer, presentation, section)?;
     }
     Ok(())
+}
+
+fn write_section_evidence_targets(
+    writer: &mut BoundedHtmlWriter,
+    presentation: &ReportPresentation,
+    section: &crate::report::compose::PresentationSection,
+) -> Result<(), StandaloneHtmlError> {
+    for finding in section.findings() {
+        write_one_finding_evidence_targets(writer, presentation, section, finding)?;
+    }
+    Ok(())
+}
+
+fn write_one_finding_evidence_targets(
+    writer: &mut BoundedHtmlWriter,
+    presentation: &ReportPresentation,
+    section: &crate::report::compose::PresentationSection,
+    finding: &crate::report::compose::FindingRow,
+) -> Result<(), StandaloneHtmlError> {
+    let safe = section
+        .safe_finding(finding)
+        .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
+    let finding_id = finding.reference().local_id();
+    let available = finding
+        .evidence()
+        .iter()
+        .filter(|evidence| {
+            presentation.evidence_kind(evidence) == Some(EvidenceRefKind::Provenance)
+        })
+        .enumerate()
+        .map(|(index, evidence)| {
+            provenance_reference(
+                presentation,
+                ProvenanceContext {
+                    section,
+                    row: finding,
+                },
+                evidence,
+                safe,
+                index,
+            )
+        });
+    write_finding_evidence_targets(writer, finding_id, available)
 }
 
 fn write_finding_evidence_targets(
@@ -287,7 +317,6 @@ fn write_finding_evidence_targets(
 ) -> Result<(), StandaloneHtmlError> {
     let mut emitted = false;
     for result in available {
-        // Validate every provenance, even after this finding's target was emitted.
         if result? && !emitted {
             append(writer, "<div id=\"evidence-local-")?;
             write_day(writer, u64::from(finding_id))?;
@@ -328,42 +357,7 @@ fn write_section(
         "\"><thead><tr><th>Account</th><th>Region</th><th>Kind</th><th>Resource</th><th>Eligibility</th><th>Observation</th></tr></thead><tbody>",
     )?;
     for row in section.resources() {
-        let value = section
-            .safe_resource(row)
-            .and_then(|item_row| item_row.get("resource"))
-            .ok_or(StandaloneHtmlError::MalformedField { field: "resource" })?;
-        append(
-            writer,
-            "<tr data-resource=\"true\" data-filter-row=\"true\"",
-        )?;
-        write_filter_dimensions(writer, value, presentation, row.reference())?;
-        append(writer, "><td>")?;
-        append_field(writer, json_str(value, "account", "resource.account")?)?;
-        append(writer, "</td><td>")?;
-        append_field(writer, json_str(value, "region", "resource.region")?)?;
-        append(writer, "</td><td>")?;
-        append_field(writer, json_str(value, "kind", "resource.kind")?)?;
-        append(writer, "</td><td>")?;
-        append_field(writer, json_str(value, "id", "resource.id")?)?;
-        append(writer, "</td><td>")?;
-        append(
-            writer,
-            match row.eligibility() {
-                Eligibility::Eligible => "Eligible",
-                Eligibility::DefaultResource => "Default resource",
-                Eligibility::Unknown => "Unknown",
-            },
-        )?;
-        append(writer, "</td><td>")?;
-        append(
-            writer,
-            if row.observed() {
-                "Observed"
-            } else {
-                "Not observed (deployment not confirmed)"
-            },
-        )?;
-        append(writer, "</td></tr>")?;
+        write_resource_row(writer, presentation, section, row)?;
     }
     append(writer, "</tbody></table>")?;
     for row in section.unknown_resources() {
@@ -389,62 +383,130 @@ fn write_section(
         "\"><thead><tr><th>Rule</th><th>Resource</th><th>Subject</th><th>Evidence</th></tr></thead><tbody>",
     )?;
     for row in section.findings() {
-        let finding = section
-            .safe_finding(row)
-            .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
-        append(writer, "<tr data-finding=\"true\" data-filter-row=\"true\"")?;
-        if let Some(resource) = presentation
-            .resolve_resource(row.resource())
-            .and_then(|value| value.get("resource"))
-        {
-            write_filter_dimensions(writer, resource, presentation, row.resource())?;
-        }
-        append(writer, "><td>")?;
-        let rule = safe_bytes_text(finding.get("rule_id"), "finding.rule_id")?;
-        append_field(writer, &rule)?;
-        append(writer, "</td><td>")?;
-        let resource = finding
-            .get("resource")
-            .and_then(|value| value.get("id"))
-            .and_then(serde_json::Value::as_str)
-            .ok_or(StandaloneHtmlError::MalformedField {
-                field: "finding.resource.id",
-            })?;
-        append_field(writer, resource)?;
-        append(writer, "</td><td>")?;
-        let subject = safe_bytes_text(finding.get("subject_key"), "finding.subject_key")?;
-        append_field(writer, &subject)?;
-        append(writer, "</td><td>")?;
-        let mut has_anchor = false;
-        let mut provenance_index = 0usize;
-        for evidence in row.evidence() {
-            if presentation.evidence_kind(evidence) != Some(EvidenceRefKind::Provenance) {
-                continue;
-            }
-            let available =
-                provenance_reference(presentation, evidence, finding, provenance_index)?;
-            provenance_index = provenance_index.saturating_add(1);
-            if available {
-                append(
-                    writer,
-                    "<a data-evidence-anchor=\"true\" href=\"#evidence-local-",
-                )?;
-                write_day(writer, u64::from(row.reference().local_id()))?;
-                append(writer, "\">Evidence</a>")?;
-                has_anchor = true;
-                break;
-            }
-        }
-        if !has_anchor {
-            append(
-                writer,
-                "<span data-evidence-unavailable=\"true\">Evidence reference withheld or unknown</span>",
-            )?;
-        }
-        append(writer, "</td></tr>")?;
+        write_finding_row(writer, presentation, section, row)?;
     }
     append(writer, "</tbody></table>")?;
     append(writer, "</section>\n")
+}
+
+fn write_resource_row(
+    writer: &mut BoundedHtmlWriter,
+    presentation: &ReportPresentation,
+    section: &crate::report::compose::PresentationSection,
+    row: &crate::report::compose::ResourceRow,
+) -> Result<(), StandaloneHtmlError> {
+    let value = section
+        .safe_resource(row)
+        .and_then(|item_row| item_row.get("resource"))
+        .ok_or(StandaloneHtmlError::MalformedField { field: "resource" })?;
+    append(
+        writer,
+        "<tr data-resource=\"true\" data-filter-row=\"true\"",
+    )?;
+    write_filter_dimensions(writer, value, presentation, row.reference())?;
+    append(writer, "><td>")?;
+    append_field(writer, json_str(value, "account", "resource.account")?)?;
+    append(writer, "</td><td>")?;
+    append_field(writer, json_str(value, "region", "resource.region")?)?;
+    append(writer, "</td><td>")?;
+    append_field(writer, json_str(value, "kind", "resource.kind")?)?;
+    append(writer, "</td><td>")?;
+    append_field(writer, json_str(value, "id", "resource.id")?)?;
+    append(writer, "</td><td>")?;
+    append(
+        writer,
+        match row.eligibility() {
+            Eligibility::Eligible => "Eligible",
+            Eligibility::DefaultResource => "Default resource",
+            Eligibility::Unknown => "Unknown",
+        },
+    )?;
+    append(writer, "</td><td>")?;
+    append(
+        writer,
+        if row.observed() {
+            "Observed"
+        } else {
+            "Not observed (deployment not confirmed)"
+        },
+    )?;
+    append(writer, "</td></tr>")
+}
+
+fn write_finding_row(
+    writer: &mut BoundedHtmlWriter,
+    presentation: &ReportPresentation,
+    section: &crate::report::compose::PresentationSection,
+    row: &crate::report::compose::FindingRow,
+) -> Result<(), StandaloneHtmlError> {
+    let finding = section
+        .safe_finding(row)
+        .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
+    append(writer, "<tr data-finding=\"true\" data-filter-row=\"true\"")?;
+    if let Some(resource) = presentation
+        .resolve_resource(row.resource())
+        .and_then(|value| value.get("resource"))
+    {
+        write_filter_dimensions(writer, resource, presentation, row.resource())?;
+    }
+    append(writer, "><td>")?;
+    let rule = safe_bytes_text(finding.get("rule_id"), "finding.rule_id")?;
+    append_field(writer, &rule)?;
+    append(writer, "</td><td>")?;
+    let resource = finding
+        .get("resource")
+        .and_then(|value| value.get("id"))
+        .and_then(serde_json::Value::as_str)
+        .ok_or(StandaloneHtmlError::MalformedField {
+            field: "finding.resource.id",
+        })?;
+    append_field(writer, resource)?;
+    append(writer, "</td><td>")?;
+    let subject = safe_bytes_text(finding.get("subject_key"), "finding.subject_key")?;
+    append_field(writer, &subject)?;
+    append(writer, "</td><td>")?;
+    if write_evidence_anchor(writer, presentation, section, row, finding)? {
+        append(writer, "</td></tr>")
+    } else {
+        append(
+            writer,
+            "<span data-evidence-unavailable=\"true\">Evidence reference withheld or unknown</span>",
+        )?;
+        append(writer, "</td></tr>")
+    }
+}
+
+fn write_evidence_anchor(
+    writer: &mut BoundedHtmlWriter,
+    presentation: &ReportPresentation,
+    section: &crate::report::compose::PresentationSection,
+    row: &crate::report::compose::FindingRow,
+    finding: &serde_json::Value,
+) -> Result<bool, StandaloneHtmlError> {
+    let mut provenance_index = 0usize;
+    for evidence in row.evidence() {
+        if presentation.evidence_kind(evidence) != Some(EvidenceRefKind::Provenance) {
+            continue;
+        }
+        let available = provenance_reference(
+            presentation,
+            ProvenanceContext { section, row },
+            evidence,
+            finding,
+            provenance_index,
+        )?;
+        provenance_index = provenance_index.saturating_add(1);
+        if available {
+            append(
+                writer,
+                "<a data-evidence-anchor=\"true\" href=\"#evidence-local-",
+            )?;
+            write_day(writer, u64::from(row.reference().local_id()))?;
+            append(writer, "\">Evidence</a>")?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn write_coverage(
@@ -472,41 +534,12 @@ fn write_coverage(
         },
     )?;
     append(writer, "</dd><dt>Eligible resources</dt><dd>")?;
-    match coverage.eligible_resources() {
-        crate::evidence::view::ResourceDenominator::Known { eligible, observed } => {
-            write_day(writer, u64::from(observed))?;
-            append(writer, " observed of ")?;
-            write_day(writer, u64::from(eligible))?;
-            append(writer, " eligible")?;
-        }
-        crate::evidence::view::ResourceDenominator::Unknown => append(writer, "Unknown")?,
-    }
+    write_resource_denominator(writer, coverage.eligible_resources(), " eligible")?;
     append(writer, "</dd><dt>Default resources</dt><dd>")?;
-    match coverage.default_resources() {
-        crate::evidence::view::ResourceDenominator::Known { eligible, observed } => {
-            write_day(writer, u64::from(observed))?;
-            append(writer, " observed of ")?;
-            write_day(writer, u64::from(eligible))?;
-            append(writer, " default resources")?;
-        }
-        crate::evidence::view::ResourceDenominator::Unknown => append(writer, "Unknown")?,
-    }
+    write_resource_denominator(writer, coverage.default_resources(), " default resources")?;
     append(writer, "</dd><dt>Expected scopes</dt><dd>")?;
-    match coverage.expected_scopes() {
-        crate::evidence::view::ScopeDenominator::Known { expected } => {
-            write_day(writer, u64::from(expected))?
-        }
-        crate::evidence::view::ScopeDenominator::Unknown => append(writer, "Unknown")?,
-    }
-    let (complete, partial, unavailable, unknown) = coverage.scope_counts();
-    append(writer, "</dd><dt>Source scope outcomes</dt><dd>Complete ")?;
-    write_day(writer, u64::from(complete))?;
-    append(writer, "; partial ")?;
-    write_day(writer, u64::from(partial))?;
-    append(writer, "; unavailable ")?;
-    write_day(writer, u64::from(unavailable))?;
-    append(writer, "; unknown ")?;
-    write_day(writer, u64::from(unknown))?;
+    write_scope_denominator(writer, coverage.expected_scopes())?;
+    write_scope_counts(writer, coverage.scope_counts())?;
     append(
         writer,
         "</dd><dt>Resources with unknown eligibility</dt><dd>",
@@ -521,6 +554,52 @@ fn write_coverage(
     }
     Ok(())
 }
+
+fn write_resource_denominator(
+    writer: &mut BoundedHtmlWriter,
+    denominator: crate::evidence::view::ResourceDenominator,
+    suffix: &str,
+) -> Result<(), StandaloneHtmlError> {
+    match denominator {
+        crate::evidence::view::ResourceDenominator::Known { eligible, observed } => {
+            write_day(writer, u64::from(observed))?;
+            append(writer, " observed of ")?;
+            write_day(writer, u64::from(eligible))?;
+            append(writer, suffix)?;
+        }
+        crate::evidence::view::ResourceDenominator::Unknown => append(writer, "Unknown")?,
+    }
+    Ok(())
+}
+
+fn write_scope_denominator(
+    writer: &mut BoundedHtmlWriter,
+    denominator: crate::evidence::view::ScopeDenominator,
+) -> Result<(), StandaloneHtmlError> {
+    match denominator {
+        crate::evidence::view::ScopeDenominator::Known { expected } => {
+            write_day(writer, u64::from(expected))?
+        }
+        crate::evidence::view::ScopeDenominator::Unknown => append(writer, "Unknown")?,
+    }
+    Ok(())
+}
+
+fn write_scope_counts(
+    writer: &mut BoundedHtmlWriter,
+    counts: (u32, u32, u32, u32),
+) -> Result<(), StandaloneHtmlError> {
+    let (complete, partial, unavailable, unknown) = counts;
+    append(writer, "</dd><dt>Source scope outcomes</dt><dd>Complete ")?;
+    write_day(writer, u64::from(complete))?;
+    append(writer, "; partial ")?;
+    write_day(writer, u64::from(partial))?;
+    append(writer, "; unavailable ")?;
+    write_day(writer, u64::from(unavailable))?;
+    append(writer, "; unknown ")?;
+    write_day(writer, u64::from(unknown))
+}
+
 fn write_action_plan(
     writer: &mut BoundedHtmlWriter,
     actions: &ActionPlanReport,
@@ -557,24 +636,8 @@ fn write_action_plan(
         write_day(writer, u64::from(window.end_day()))?;
         append(writer, "</h3><ul>")?;
         for entry in window.actions() {
-            let Some(local_id) = selected_action_id(&entry.finding_id(), identities, selected)?
-            else {
-                continue;
-            };
-            append(writer, "<li data-action=\"true\" data-finding-local-id=\"")?;
-            write_day(writer, u64::from(local_id))?;
-            append(writer, "\">Day ")?;
-            write_day(writer, u64::from(entry.day()))?;
-            append(writer, " - Finding ")?;
-            write_day(writer, u64::from(local_id))?;
-            append(writer, " - ")?;
-            append(writer, crate::report::urgency_label(entry.urgency()))?;
-            append(writer, " urgency - ")?;
-            append(writer, crate::report::action_label(entry.next_action()))?;
-            append(writer, "</li>")?;
-            rendered_entries = rendered_entries
-                .checked_add(1)
-                .ok_or(StandaloneHtmlError::ActionCoverage)?;
+            rendered_entries =
+                write_window_action(writer, entry, identities, selected, rendered_entries)?;
         }
         append(writer, "</ul></div>")?;
     }
@@ -599,43 +662,79 @@ fn write_action_plan(
             "<p data-unprioritized=\"true\">Unprioritized actions requiring scheduling.</p>",
         )?;
         for action in actions.unprioritized() {
-            let Some(local_id) = selected_action_id(&action.finding_id(), identities, selected)?
-            else {
-                continue;
-            };
-            append(
-                writer,
-                "<p data-unprioritized-action=\"true\" data-finding-local-id=\"",
-            )?;
-            write_day(writer, u64::from(local_id))?;
-            append(writer, "\">")?;
-            if let Some(day) = action.day() {
-                append(writer, "Day ")?;
-                write_day(writer, u64::from(day))?;
-            } else {
-                append(writer, "Unscheduled")?;
-            }
-            append(writer, " - Finding ")?;
-            write_day(writer, u64::from(local_id))?;
-            append(writer, " - ")?;
-            append(
-                writer,
-                action
-                    .urgency()
-                    .map_or("unknown", crate::report::urgency_label),
-            )?;
-            append(writer, " urgency - ")?;
-            append(writer, crate::report::action_label(action.next_action()))?;
-            append(writer, "</p>")?;
-            rendered_entries = rendered_entries
-                .checked_add(1)
-                .ok_or(StandaloneHtmlError::ActionCoverage)?;
+            rendered_entries =
+                write_unprioritized_action(writer, action, identities, selected, rendered_entries)?;
         }
     }
     if !decision::window_entries_rendered(expected_entries, rendered_entries) {
         return Err(StandaloneHtmlError::ActionCoverage);
     }
     append(writer, "</section>\n")
+}
+
+fn write_window_action(
+    writer: &mut BoundedHtmlWriter,
+    entry: &crate::report::action_plan::ActionWindowEntry,
+    identities: &[ActionIdentity],
+    selected: &[u32],
+    rendered_entries: usize,
+) -> Result<usize, StandaloneHtmlError> {
+    let Some(local_id) = selected_action_id(&entry.finding_id(), identities, selected)? else {
+        return Ok(rendered_entries);
+    };
+    append(writer, "<li data-action=\"true\" data-finding-local-id=\"")?;
+    write_day(writer, u64::from(local_id))?;
+    append(writer, "\">Day ")?;
+    write_day(writer, u64::from(entry.day()))?;
+    append(writer, " - Finding ")?;
+    write_day(writer, u64::from(local_id))?;
+    append(writer, " - ")?;
+    append(writer, crate::report::urgency_label(entry.urgency()))?;
+    append(writer, " urgency - ")?;
+    append(writer, crate::report::action_label(entry.next_action()))?;
+    append(writer, "</li>")?;
+    rendered_entries
+        .checked_add(1)
+        .ok_or(StandaloneHtmlError::ActionCoverage)
+}
+
+fn write_unprioritized_action(
+    writer: &mut BoundedHtmlWriter,
+    action: &crate::report::action_plan::UnprioritizedActionReport,
+    identities: &[ActionIdentity],
+    selected: &[u32],
+    rendered_entries: usize,
+) -> Result<usize, StandaloneHtmlError> {
+    let Some(local_id) = selected_action_id(&action.finding_id(), identities, selected)? else {
+        return Ok(rendered_entries);
+    };
+    append(
+        writer,
+        "<p data-unprioritized-action=\"true\" data-finding-local-id=\"",
+    )?;
+    write_day(writer, u64::from(local_id))?;
+    append(writer, "\">")?;
+    if let Some(day) = action.day() {
+        append(writer, "Day ")?;
+        write_day(writer, u64::from(day))?;
+    } else {
+        append(writer, "Unscheduled")?;
+    }
+    append(writer, " - Finding ")?;
+    write_day(writer, u64::from(local_id))?;
+    append(writer, " - ")?;
+    append(
+        writer,
+        action
+            .urgency()
+            .map_or("unknown", crate::report::urgency_label),
+    )?;
+    append(writer, " urgency - ")?;
+    append(writer, crate::report::action_label(action.next_action()))?;
+    append(writer, "</p>")?;
+    rendered_entries
+        .checked_add(1)
+        .ok_or(StandaloneHtmlError::ActionCoverage)
 }
 
 fn write_filter_controls(
@@ -844,13 +943,20 @@ fn safe_bytes_text(
     Ok(text)
 }
 
+struct ProvenanceContext<'a> {
+    section: &'a PresentationSection,
+    row: &'a FindingRow,
+}
+
 fn provenance_reference(
     presentation: &ReportPresentation,
+    context: ProvenanceContext<'_>,
     evidence: &EvidenceRef,
     finding: &serde_json::Value,
     provenance_index: usize,
 ) -> Result<bool, StandaloneHtmlError> {
-    let Some(resolved) = presentation.resolve_evidence(evidence) else {
+    let Some(resolved) = presentation.resolve_evidence_for(context.section, context.row, evidence)
+    else {
         return Ok(false);
     };
     let provenance = finding
@@ -1055,20 +1161,6 @@ mod tests {
     }
 
     #[test]
-    fn evidence_target_does_not_hide_later_provenance_errors() {
-        let mut writer = BoundedHtmlWriter::new();
-        let error = StandaloneHtmlError::MalformedField {
-            field: "resolved_finding.provenance",
-        };
-        let result = write_finding_evidence_targets(&mut writer, 3, [Ok(true), Err(error)]);
-        assert_eq!(result, Err(error));
-        assert_eq!(
-            writer.output,
-            "<div id=\"evidence-local-3\" data-evidence-target=\"true\">Evidence available</div>\n"
-        );
-    }
-
-    #[test]
     fn evidence_targets_scale_across_distinct_findings() -> Result<(), StandaloneHtmlError> {
         let mut writer = BoundedHtmlWriter::new();
         for finding_id in 0..4096 {
@@ -1085,6 +1177,20 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[test]
+    fn evidence_target_does_not_hide_later_provenance_errors() {
+        let mut writer = BoundedHtmlWriter::new();
+        let error = StandaloneHtmlError::MalformedField {
+            field: "resolved_finding.provenance",
+        };
+        let result = write_finding_evidence_targets(&mut writer, 3, [Ok(true), Err(error)]);
+        assert_eq!(result, Err(error));
+        assert_eq!(
+            writer.output,
+            "<div id=\"evidence-local-3\" data-evidence-target=\"true\">Evidence available</div>\n"
+        );
     }
 
     #[test]

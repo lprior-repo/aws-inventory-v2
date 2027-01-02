@@ -84,9 +84,11 @@ async fn compare(
         ages.push(age);
         priorities.push(early);
         let key = rank.to_be_bytes();
+        let eligible = !held && (state == 0 || expired);
         if held {
             locked.push(key.to_vec());
-        } else if state == 0 || expired {
+        }
+        if eligible {
             let digest: [u8; 16] = Md5::digest(key).into();
             expected.push((age, std::cmp::Reverse(early), digest, rank));
         }

@@ -1,4 +1,6 @@
-use super::{InstantError, TimestampRejection, epoch_millis, retain_wire_timestamps};
+use super::{
+    ChangeMetadata, InstantError, TimestampRejection, epoch_millis, retain_wire_timestamps,
+};
 
 #[kani::proof]
 fn epoch_constructor_preserves_every_admitted_millisecond() {
@@ -35,8 +37,18 @@ fn wire_february_dates_preserve_millis_or_reject_the_original_field() {
     } else {
         (wire, None)
     };
-    let actual = retain_wire_timestamps((), (), (), (), None::<()>, start, end)
-        .map(|change| (change.start.value(), change.end.map(|end| end.value())));
+    let actual = retain_wire_timestamps(
+        ChangeMetadata {
+            arn: (),
+            source: (),
+            status: (),
+            region: (),
+            targets: None::<()>,
+        },
+        start,
+        end,
+    )
+    .map(|change| (change.start.value(), change.end.map(|end| end.value())));
     let expected = if day == 28 || (leap_year && day == 29) {
         let prior_years = if leap_year { 730 } else { 0 };
         let days = prior_years + 31 + i64::from(day) - 1;
@@ -79,20 +91,29 @@ fn mixed_wire_formats_retain_exact_utc_values_and_metadata() {
     let [.., ones, _, _, _, _, _, _] = &mut wire;
     *ones = b'0' + fraction;
     let wire = core::str::from_utf8(&wire).expect("decimal substitution is ASCII");
-    let actual = retain_wire_timestamps(arn, source, status, region, targets, GMT, Some(wire)).map(
-        |change| {
-            (
-                (
-                    change.arn,
-                    change.source,
-                    change.status,
-                    change.region,
-                    change.targets,
-                ),
-                (change.start.value(), change.end.map(|end| end.value())),
-            )
+    let actual = retain_wire_timestamps(
+        ChangeMetadata {
+            arn,
+            source,
+            status,
+            region,
+            targets,
         },
-    );
+        GMT,
+        Some(wire),
+    )
+    .map(|change| {
+        (
+            (
+                change.arn,
+                change.source,
+                change.status,
+                change.region,
+                change.targets,
+            ),
+            (change.start.value(), change.end.map(|end| end.value())),
+        )
+    });
     assert_eq!(
         actual,
         Ok((

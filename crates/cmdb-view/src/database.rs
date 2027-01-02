@@ -71,14 +71,10 @@ impl DatabaseSnapshot {
     pub async fn visit_records_bounded<E: std::fmt::Debug>(
         &mut self,
         batch: usize,
-        max_rows: usize,
-        max_bytes: usize,
-        max_record_bytes: usize,
+        bounds: &pg::RecordVisitBounds,
         visit: impl FnMut(pg::RecordRef<'_>) -> Result<(), E>,
     ) -> Result<u64, pg::RecordVisitError<E>> {
-        self.inner
-            .visit_records_bounded(batch, max_rows, max_bytes, max_record_bytes, visit)
-            .await
+        self.inner.visit_records_bounded(batch, bounds, visit).await
     }
 }
 

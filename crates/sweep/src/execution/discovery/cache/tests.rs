@@ -212,47 +212,55 @@ fn fixture_key(index: usize) -> EndpointKey {
 #[tokio::test]
 async fn overlapping_misses_call_the_backend_once_per_key_and_period()
 -> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     for (callers, keys) in [(1_usize, 1_usize), (100, 1), (1000, 1), (1000, 100)] {
-        let cache = EndpointCache::default();
-        let cancel = CancellationToken::new();
-        let calls = AtomicUsize::new(0);
-        let requests: Vec<_> = (0..callers)
-            .map(|i| fixture_key(i.checked_rem(keys).unwrap_or_default()))
-            .collect();
-        for period in 1_usize..=2 {
-            let gate = tokio::sync::Semaphore::new(0);
-            let mut pending = Vec::new();
-            for key in &requests {
-                let mut response = Box::pin(cache.resolve_with(key, &cancel, || async {
-                    calls.fetch_add(1, Ordering::Relaxed);
-                    let _permit = gate
-                        .acquire()
-                        .await
-                        .map_err(|_| SweepError::Operation("gate"))?;
-                    Ok((key.1.clone(), Duration::from_secs(60)))
-                }));
-                assert!(futures_util::poll!(&mut response).is_pending());
-                pending.push(response);
-            }
-            assert_eq!(calls.load(Ordering::Relaxed), period.saturating_mul(keys));
-            gate.add_permits(keys);
-            for (key, response) in requests.iter().zip(pending) {
-                let url = timeout(WAIT, response).await??;
-                assert_eq!(&*url, key.1);
-                let hit = timeout(
-                    WAIT,
-                    cache.resolve_with(key, &cancel, || async { Err(ApiError::Timeout.into()) }),
-                )
-                .await??;
-                assert!(Arc::ptr_eq(&url, &hit));
-            }
-            for entry in cache.entries.lock().map_err(|_| "cache")?.values_mut() {
-                let CacheEntry::Ready(lease) = entry else {
-                    return Err("unfinished discovery".into());
-                };
-                lease.expires = Instant::now();
-            }
+        overlapping_misses_for_case(callers, keys).await?;
+    }
+    Ok(())
+}
+
+async fn overlapping_misses_for_case(
+    callers: usize,
+    keys: usize,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cache = EndpointCache::default();
+    let cancel = CancellationToken::new();
+    let calls = AtomicUsize::new(0);
+    let requests: Vec<_> = (0..callers)
+        .map(|i| fixture_key(i.checked_rem(keys).map_or(0, |remainder| remainder)))
+        .collect();
+    for period in 1_usize..=2 {
+        let gate = tokio::sync::Semaphore::new(0);
+        let mut pending = Vec::new();
+        for key in &requests {
+            let mut response = Box::pin(cache.resolve_with(key, &cancel, || async {
+                calls.fetch_add(1, Ordering::Relaxed);
+                let _permit = gate
+                    .acquire()
+                    .await
+                    .map_err(|_| SweepError::Operation("gate"))?;
+                Ok((key.1.clone(), Duration::from_secs(60)))
+            }));
+            assert!(futures_util::poll!(&mut response).is_pending());
+            pending.push(response);
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), period.saturating_mul(keys));
+        gate.add_permits(keys);
+        for (key, response) in requests.iter().zip(pending) {
+            let url = timeout(WAIT, response).await??;
+            assert_eq!(&*url, key.1);
+            let hit = timeout(
+                WAIT,
+                cache.resolve_with(key, &cancel, || async { Err(ApiError::Timeout.into()) }),
+            )
+            .await??;
+            assert!(Arc::ptr_eq(&url, &hit));
+        }
+        for entry in cache.entries.lock().map_err(|_| "cache")?.values_mut() {
+            let CacheEntry::Ready(lease) = entry else {
+                return Err("unfinished discovery".into());
+            };
+            lease.expires = Instant::now();
         }
     }
     Ok(())
@@ -263,28 +271,38 @@ async fn failed_backend_is_shared_and_retriable() -> Result<(), Box<dyn std::err
     let cache = EndpointCache::default();
     let key = fixture_key(1);
     let cancel = CancellationToken::new();
-    for (period, absent) in [false, true, false].into_iter().enumerate() {
-        if period > 0 {
-            tokio::time::advance(FAILURE_RETRY_DELAY).await;
+    for period in [false, true, false].into_iter().enumerate() {
+        failed_backend_period(&cache, &key, &cancel, period).await?;
+    }
+    Ok(())
+}
+
+async fn failed_backend_period(
+    cache: &EndpointCache,
+    key: &EndpointKey,
+    cancel: &CancellationToken,
+    (period, absent): (usize, bool),
+) -> Result<(), Box<dyn std::error::Error>> {
+    if period > 0 {
+        tokio::time::advance(FAILURE_RETRY_DELAY).await;
+    }
+    let mut first = Box::pin(cache.resolve_with(key, cancel, || async {
+        tokio::task::yield_now().await;
+        if absent {
+            Err(SweepError::Absent("absent".into()))
+        } else {
+            Err(ApiError::Denied("denied".into()).into())
         }
-        let mut first = Box::pin(cache.resolve_with(&key, &cancel, || async {
-            tokio::task::yield_now().await;
-            if absent {
-                Err(SweepError::Absent("absent".into()))
-            } else {
-                Err(ApiError::Denied("denied".into()).into())
-            }
-        }));
-        let mut second =
-            Box::pin(cache.resolve_with(&key, &cancel, || async { Err(ApiError::Timeout.into()) }));
-        assert!(futures_util::poll!(&mut first).is_pending());
-        assert!(futures_util::poll!(&mut second).is_pending());
-        for result in [timeout(WAIT, first).await?, timeout(WAIT, second).await?] {
-            if absent {
-                assert!(matches!(result, Err(SweepError::Absent(reason)) if reason=="absent"));
-            } else {
-                assert!(matches!(result, Err(SweepError::Api(ApiError::Denied(_)))));
-            }
+    }));
+    let mut second =
+        Box::pin(cache.resolve_with(key, cancel, || async { Err(ApiError::Timeout.into()) }));
+    assert!(futures_util::poll!(&mut first).is_pending());
+    assert!(futures_util::poll!(&mut second).is_pending());
+    for result in [timeout(WAIT, first).await?, timeout(WAIT, second).await?] {
+        if absent {
+            assert!(matches!(result, Err(SweepError::Absent(reason)) if reason=="absent"));
+        } else {
+            assert!(matches!(result, Err(SweepError::Api(ApiError::Denied(_)))));
         }
     }
     Ok(())

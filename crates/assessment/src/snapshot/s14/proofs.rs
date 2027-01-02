@@ -41,13 +41,17 @@ fn two_reservations_respect_shared_caps_and_reject_adverse_inputs() {
             }
         );
         kani::cover!(second > max_bytes, "oversized page rejected before staging");
-    } else if max_pages == 1 {
+        return;
+    }
+    if max_pages == 1 {
         assert_eq!(second_result, ReserveResult::PagesFull { limit: 1 });
         kani::cover!(
             second <= max_bytes && max_pages == 1,
             "adjacent page limit enforced"
         );
-    } else if u16::from(first) + u16::from(second) > u16::from(max_bytes) {
+        return;
+    }
+    if u16::from(first) + u16::from(second) > u16::from(max_bytes) {
         assert_eq!(
             second_result,
             ReserveResult::BytesFull {
@@ -58,24 +62,24 @@ fn two_reservations_respect_shared_caps_and_reject_adverse_inputs() {
             u16::from(first) + u16::from(second) > u16::from(max_bytes),
             "adjacent byte limit enforced"
         );
-    } else {
-        let ReserveResult::Reserved(after_second) = second_result else {
-            assert!(false);
-            return;
-        };
-        assert_eq!(after_second.pages, 2);
-        assert_eq!(after_second.bytes, usize::from(first) + usize::from(second));
-        assert!(after_second.pages <= usize::from(max_pages));
-        assert!(after_second.bytes <= usize::from(max_bytes));
-        kani::cover!(
-            u16::from(first) + u16::from(second) == u16::from(max_bytes),
-            "two reservations at exact byte limit"
-        );
-        assert_eq!(
-            release(after_second, usize::from(second)),
-            Some(after_first)
-        );
+        return;
     }
+    let ReserveResult::Reserved(after_second) = second_result else {
+        assert!(false);
+        return;
+    };
+    assert_eq!(after_second.pages, 2);
+    assert_eq!(after_second.bytes, usize::from(first) + usize::from(second));
+    assert!(after_second.pages <= usize::from(max_pages));
+    assert!(after_second.bytes <= usize::from(max_bytes));
+    kani::cover!(
+        u16::from(first) + u16::from(second) == u16::from(max_bytes),
+        "two reservations at exact byte limit"
+    );
+    assert_eq!(
+        release(after_second, usize::from(second)),
+        Some(after_first)
+    );
 }
 
 #[kani::proof]

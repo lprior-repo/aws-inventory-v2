@@ -71,26 +71,25 @@ pub fn project_unique_inventory_assessments<'a>(
     for (index, assessment) in assessments.iter().enumerate() {
         let (classification, recommendation, evidence) =
             inventory_projection(assessment, currency, billing_period)?;
-        if let Some(prior) = assessments
-            .get(..index)
-            .unwrap_or_default()
-            .iter()
-            .find(|prior| {
-                prior.check == assessment.check
-                    && same_finding_subject(&prior.finding, &assessment.finding)
-            })
-        {
-            let (prior_classification, prior_recommendation, prior_evidence) =
-                inventory_projection(prior, currency, billing_period)?;
-            if prior_classification != classification
-                || prior_evidence != evidence
-                || prior_recommendation.currency() != recommendation.currency()
-                || prior_recommendation.billing_period() != recommendation.billing_period()
-                || prior.finding.finding() != assessment.finding.finding()
-                || prior.finding.rank() != assessment.finding.rank()
-            {
-                return Err(SavingsBatchProjectionError::ConflictingEvidence);
-            }
+        let prior_assessments = match assessments.get(..index) {
+            Some(prior_assessments) => prior_assessments,
+            None => &[],
+        };
+        if let Some(prior) = prior_assessments.iter().find(|prior| {
+            prior.check == assessment.check
+                && same_finding_subject(&prior.finding, &assessment.finding)
+        }) {
+            reject_conflicting_projection(
+                prior,
+                &ProjectedInventoryAssessment {
+                    assessment,
+                    currency,
+                    billing_period,
+                    classification,
+                    recommendation: &recommendation,
+                    evidence: &evidence,
+                },
+            )?;
             continue;
         }
         projected.push(ProjectedSavingsAssessment {
@@ -99,6 +98,33 @@ pub fn project_unique_inventory_assessments<'a>(
         });
     }
     Ok(projected)
+}
+
+struct ProjectedInventoryAssessment<'a, 'b> {
+    assessment: &'b InventorySavingsAssessment<'a>,
+    currency: &'a str,
+    billing_period: BillingPeriod,
+    classification: Classification,
+    recommendation: &'b SavingsRecommendationInput<'a>,
+    evidence: &'b super::SubjectEvidence,
+}
+
+fn reject_conflicting_projection<'a>(
+    prior: &InventorySavingsAssessment<'a>,
+    projected: &ProjectedInventoryAssessment<'a, '_>,
+) -> Result<(), SavingsBatchProjectionError> {
+    let (prior_classification, prior_recommendation, prior_evidence) =
+        inventory_projection(prior, projected.currency, projected.billing_period)?;
+    if prior_classification == projected.classification
+        && prior_evidence == *projected.evidence
+        && prior_recommendation.currency() == projected.recommendation.currency()
+        && prior_recommendation.billing_period() == projected.recommendation.billing_period()
+        && prior.finding.finding() == projected.assessment.finding.finding()
+        && prior.finding.rank() == projected.assessment.finding.rank()
+    {
+        return Ok(());
+    }
+    Err(SavingsBatchProjectionError::ConflictingEvidence)
 }
 
 fn inventory_projection<'a>(

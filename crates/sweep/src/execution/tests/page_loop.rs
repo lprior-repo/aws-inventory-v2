@@ -145,9 +145,11 @@ async fn settle(
                 page_slots,
             },
             || may_keep,
-            |item_lease, keep| async move { pager.stage(item_lease, keep) },
-            |stage, item_lease| pager.commit(stage, item_lease),
-            |_| std::future::ready(Ok(())),
+            draining::admission::PageCallbacks {
+                stage_page: |item_lease, keep| async move { pager.stage(item_lease, keep) },
+                commit_page: |stage, item_lease| pager.commit(stage, item_lease),
+                renew: |_| std::future::ready(Ok(())),
+            },
         )
         .await)
 }

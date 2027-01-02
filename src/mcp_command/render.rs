@@ -1,4 +1,4 @@
-use super::path::PathStep;
+use super::{McpError, PathError, path::PathStep};
 use crate::query_command::decision::Reason;
 use inventory_assessment::query::{q03, q07};
 use inventory_core::inventory::ResourceKey;
@@ -10,25 +10,27 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
-pub(super) fn cancelled_error() -> String {
-    "Request cancelled".to_owned()
+pub(super) fn cancelled_error() -> McpError {
+    McpError::Cancelled
 }
 
-pub(super) fn missing_database_env(env_name: &str) -> String {
-    format!("set {env_name} to a local PostgreSQL reader URL")
+pub(super) fn missing_database_env(env_name: &str) -> McpError {
+    McpError::MissingDatabaseEnv {
+        env_name: env_name.to_owned(),
+    }
 }
 
-pub(super) fn refused_message(reason: Reason) -> String {
-    format!("query refused: {}", reason.as_str())
+pub(super) fn refused_message(reason: Reason) -> McpError {
+    McpError::Refused(reason)
 }
 
-pub(super) fn unavailable_as_of() -> Result<Value, String> {
-    Ok(json!({
+pub(super) fn unavailable_as_of() -> Value {
+    json!({
         "status": "unavailable",
         "reason": "no verified historical inventory snapshot is available",
         "as_of": {"kind": "unavailable"},
         "evidence_ids": [],
-    }))
+    })
 }
 
 pub(super) fn outcome_json(
@@ -54,21 +56,19 @@ pub(super) fn outcome_json(
             Some(format!("{reason:?}")),
         ),
         q03::QueryOutcome::Cancelled => {
-            return Ok(json!({"status": "cancelled", "evidence_ids": []}));
+            return Ok(terminal_outcome_json("cancelled", None));
         }
         q03::QueryOutcome::Rejected(reason) => {
-            return Ok(json!({
-                "status": "rejected",
-                "reason": format!("{reason:?}"),
-                "evidence_ids": [],
-            }));
+            return Ok(terminal_outcome_json(
+                "rejected",
+                Some(format!("{reason:?}")),
+            ));
         }
         q03::QueryOutcome::Unavailable(reason) => {
-            return Ok(json!({
-                "status": "unavailable",
-                "reason": format!("{reason:?}"),
-                "evidence_ids": [],
-            }));
+            return Ok(terminal_outcome_json(
+                "unavailable",
+                Some(format!("{reason:?}")),
+            ));
         }
     };
     let inner_query = json!({
@@ -109,6 +109,17 @@ pub(super) fn outcome_json(
     Ok(result)
 }
 
+fn terminal_outcome_json(status: &str, reason: Option<String>) -> Value {
+    match reason {
+        Some(reason) => json!({
+            "status": status,
+            "reason": reason,
+            "evidence_ids": [],
+        }),
+        None => json!({"status": status, "evidence_ids": []}),
+    }
+}
+
 pub(super) fn scalar_json(scalar: &q03::Scalar) -> Value {
     match scalar {
         q03::Scalar::Null => Value::Null,
@@ -136,13 +147,15 @@ pub(super) fn search_response(query_digest: &str, page: HeaderPage) -> Value {
     })
 }
 
-pub(super) fn history_response(report: ScopeFreshnessReport) -> Result<Value, String> {
+pub(super) fn history_response(
+    report: ScopeFreshnessReport,
+) -> Result<Value, std::num::TryFromIntError> {
     let evidence_ids = report
         .scopes
         .iter()
         .map(|scope| scope.sweep_id.as_str())
         .collect::<Vec<_>>();
-    let returned = u64::try_from(report.scopes.len()).map_err(|error| error.to_string())?;
+    let returned = u64::try_from(report.scopes.len())?;
     let status = if report.matching_scopes > returned {
         "truncated"
     } else {
@@ -190,23 +203,19 @@ pub(super) fn render_path(
     edges: &[GraphEdge],
     mut index: usize,
     incomplete: bool,
-) -> Result<Value, String> {
+) -> Result<Value, PathError> {
     let mut path = Vec::new();
     let mut nodes = Vec::new();
     let mut seen = BTreeSet::new();
-    loop {
+    for _ in 0..steps.len().saturating_add(1) {
         if !seen.insert(index) {
-            return Err("path predecessor is invalid".to_owned());
+            return Err(PathError::InvalidPredecessor);
         }
-        let step = steps
-            .get(index)
-            .ok_or_else(|| "path predecessor is invalid".to_owned())?;
+        let step = steps.get(index).ok_or(PathError::InvalidPredecessor)?;
         nodes.push(node_json(&step.key));
         match step.parent {
             Some((parent, edge_index)) => {
-                let edge = edges
-                    .get(edge_index)
-                    .ok_or_else(|| "path edge is invalid".to_owned())?;
+                let edge = edges.get(edge_index).ok_or(PathError::InvalidEdge)?;
                 path.push(edge_json(edge));
                 index = parent;
             }

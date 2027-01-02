@@ -140,14 +140,18 @@ fn references(resource: &Value) -> impl Iterator<Item = &str> {
 fn resource_index<'a>(model: &Model<'a>) -> ResourceIndex<'a> {
     let mut index = ResourceIndex::new();
     for (id, resource) in model.of_type("resource") {
-        for operation in references(resource) {
-            let resources = index.entry(operation).or_default();
-            if resources.last().is_none_or(|(previous, _)| *previous != id) {
-                resources.push((id, resource));
-            }
-        }
+        index_resource(&mut index, id, resource);
     }
     index
+}
+
+fn index_resource<'a>(index: &mut ResourceIndex<'a>, id: &'a str, resource: &'a Value) {
+    for operation in references(resource) {
+        let resources = index.entry(operation).or_default();
+        if resources.last().is_none_or(|(previous, _)| *previous != id) {
+            resources.push((id, resource));
+        }
+    }
 }
 
 fn identifier<'a>(resource: &'a Value, member: &'a str, value: &Value) -> Option<&'a str> {

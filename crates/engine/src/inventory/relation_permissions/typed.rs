@@ -3,7 +3,8 @@ use crate::inventory::WorkLease;
 use inventory_core::{
     catalog::runtime::{RelationPathMode, RelationSource, RelationTargetMode, RelationshipPlan},
     inventory::{
-        Edge, Observation, ReferenceComponent, ReferenceTarget, ResourceId, UnresolvedReference,
+        Edge, Observation, ReferenceComponent, ReferenceTarget, ReferenceTargetInput, ResourceId,
+        UnresolvedReference,
     },
     record::{FieldId, MapRef, ValueRef},
 };
@@ -265,6 +266,33 @@ pub(super) fn source_matches(
         })
 }
 
+fn reference_components(
+    rule: &RelationshipPlan,
+    lease: &WorkLease,
+    source: &Observation,
+) -> Result<Option<Vec<ReferenceComponent>>, StoreError> {
+    rule.components
+        .iter()
+        .map(|term| {
+            source_value(
+                term.source,
+                term.source_path_mode,
+                &term.source_path,
+                lease,
+                source,
+            )?
+            .map(|item_value| {
+                Ok(ReferenceComponent {
+                    mode: term.target_mode,
+                    path: term.target_path.clone(),
+                    value: ResourceId::parse(&item_value)?,
+                })
+            })
+            .transpose()
+        })
+        .collect::<Result<Option<Vec<_>>, StoreError>>()
+}
+
 pub(super) fn rule_reference(
     rule: &RelationshipPlan,
     lease: &WorkLease,
@@ -289,38 +317,17 @@ pub(super) fn rule_reference(
     else {
         return Ok(None);
     };
-    let components = rule
-        .components
-        .iter()
-        .map(|term| {
-            source_value(
-                term.source,
-                term.source_path_mode,
-                &term.source_path,
-                lease,
-                source,
-            )?
-            .map(|item_value| {
-                Ok(ReferenceComponent {
-                    mode: term.target_mode,
-                    path: term.target_path.clone(),
-                    value: ResourceId::parse(&item_value)?,
-                })
-            })
-            .transpose()
-        })
-        .collect::<Result<Option<Vec<_>>, StoreError>>()?;
-    let Some(present_components) = components else {
+    let Some(present_components) = reference_components(rule, lease, source)? else {
         return Ok(None);
     };
-    let next_target = ReferenceTarget::typed(
-        edge.to.account.clone(),
-        edge.to.region.clone(),
-        edge.to.kind.clone(),
-        rule.target_path.to_vec(),
-        ResourceId::parse(value)?,
-        rule.target_mode,
-    )?
+    let next_target = ReferenceTarget::typed(ReferenceTargetInput {
+        account: edge.to.account.clone(),
+        region: edge.to.region.clone(),
+        kind: edge.to.kind.clone(),
+        path: rule.target_path.to_vec(),
+        value: ResourceId::parse(value)?,
+        mode: rule.target_mode,
+    })?
     .with_components(present_components)?;
     let inner_target = if rule.target_kinds.len() > 1 {
         next_target.with_candidate_kinds(rule.target_kinds.to_vec())?

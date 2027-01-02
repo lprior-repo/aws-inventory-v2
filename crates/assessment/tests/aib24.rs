@@ -32,6 +32,7 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
@@ -166,9 +167,7 @@ fn ec2_cur2_row<'a>(row_number: usize, usage: &'a str, amount: &'a str) -> Cur2E
 
 fn reference_target<'a>(endpoint: Endpoint<'a>) -> Result<Reference<'a>, CodecError> {
     Reference::new(
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
+        &ReferenceScope::new(endpoint.account(), endpoint.region(), endpoint.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         "billing-target",
@@ -270,12 +269,10 @@ fn with_complete_graph<T>(
     let native = NativeAuthorityEvidence::new(&census)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         endpoint,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference_target(endpoint)?,
         endpoint,
-        &census,
-        EVIDENCE_KEYS,
+        &(&census, EVIDENCE_KEYS),
     )?;
     let nodes = [endpoint.resource_key()?];
     let edges = [outcome];

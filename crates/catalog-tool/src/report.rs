@@ -89,22 +89,35 @@ fn io_error(file: &Path, source: io::Error) -> ReportError {
 }
 
 pub(crate) fn differences(expected: &str, actual: &str) -> Result<String, std::fmt::Error> {
-    use std::fmt::Write as _;
     let mut inner_expected = expected.split_inclusive('\n');
     let mut inner_actual = actual.split_inclusive('\n');
-    std::iter::from_fn(|| match (inner_expected.next(), inner_actual.next()) {
-        (None, None) => None,
-        pair => Some(pair),
-    })
-    .enumerate()
-    .try_fold(String::new(), |mut text, (index, (left, right))| {
-        if left != right {
-            writeln!(
-                text,
-                "line {} differs: expected {left:?}, got {right:?}",
-                index.saturating_add(1)
-            )?;
-        }
-        Ok(text)
-    })
+    let mut text = String::new();
+    for index in 0..line_count(expected, actual) {
+        append_difference(&mut text, index, inner_expected.next(), inner_actual.next())?;
+    }
+    Ok(text)
+}
+
+fn line_count(expected: &str, actual: &str) -> usize {
+    expected
+        .split_inclusive('\n')
+        .count()
+        .max(actual.split_inclusive('\n').count())
+}
+
+fn append_difference(
+    text: &mut String,
+    index: usize,
+    left: Option<&str>,
+    right: Option<&str>,
+) -> Result<(), std::fmt::Error> {
+    use std::fmt::Write as _;
+    if left == right {
+        return Ok(());
+    }
+    writeln!(
+        text,
+        "line {} differs: expected {left:?}, got {right:?}",
+        index.saturating_add(1)
+    )
 }

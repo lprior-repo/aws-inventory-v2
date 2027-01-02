@@ -15,8 +15,10 @@
 
 use super::*;
 
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
 #[test]
-fn intermediate_local_traits_apply_to_transitive_inheritance() -> Result<(), String> {
+fn intermediate_local_traits_apply_to_transitive_inheritance() -> TestResult {
     let source = r#"{"shapes":{
         "n#Base":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":["smithy.api#xmlName"]},"smithy.api#xmlName":"base","smithy.api#xmlNamespace":{"uri":"urn:base"}},"members":{"value":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#default":"base"}}}},
         "n#Middle":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":["smithy.api#xmlNamespace"]},"smithy.api#xmlName":"middle","smithy.api#xmlNamespace":{"uri":"urn:middle"}},"mixins":[{"target":"n#Base"}],"members":{}},
@@ -43,7 +45,7 @@ fn intermediate_local_traits_apply_to_transitive_inheritance() -> Result<(), Str
 }
 
 #[test]
-fn ordered_mixins_merge_same_target_member_traits() -> Result<(), String> {
+fn ordered_mixins_merge_same_target_member_traits() -> TestResult {
     let source = r#"{"shapes":{
         "n#First":{"type":"structure","traits":{"smithy.api#mixin":{},"smithy.api#xmlName":"first"},"members":{"value":{"target":"smithy.api#String","traits":{"smithy.api#required":{},"smithy.api#default":"first"}}}},
         "n#Later":{"type":"structure","traits":{"smithy.api#mixin":{},"smithy.api#xmlName":"later"},"members":{"value":{"target":"smithy.api#String","traits":{"smithy.api#jsonName":"wireValue","smithy.api#default":"later"}}}},
@@ -72,21 +74,24 @@ fn ordered_mixins_merge_same_target_member_traits() -> Result<(), String> {
 }
 
 #[test]
-fn ordered_mixins_reject_conflicting_member_targets() -> Result<(), String> {
+fn ordered_mixins_reject_conflicting_member_targets() -> TestResult {
     let source = r#"{"shapes":{
         "n#Text":{"type":"structure","traits":{"smithy.api#mixin":{}},"members":{"value":{"target":"smithy.api#String"}}},
         "n#Number":{"type":"structure","traits":{"smithy.api#mixin":{}},"members":{"value":{"target":"smithy.api#Integer"}}},
         "n#Input":{"type":"structure","mixins":[{"target":"n#Text"},{"target":"n#Number"}]}
     }}"#;
     assert_eq!(
-        expand(parse(source)?).err().as_deref(),
+        expand(parse(source)?)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("conflicting mixin member targets: value")
     );
     Ok(())
 }
 
 #[test]
-fn custom_local_trait_is_not_inherited() -> Result<(), String> {
+fn custom_local_trait_is_not_inherited() -> TestResult {
     let source = r#"{"shapes":{
         "n#Base":{"type":"structure","traits":{"smithy.api#mixin":{"localTraits":["example#localOnly"]},"example#localOnly":{"value":"payload"}}},
         "n#Input":{"type":"structure","mixins":[{"target":"n#Base"}]}
@@ -108,10 +113,13 @@ fn custom_local_trait_is_not_inherited() -> Result<(), String> {
 }
 
 #[test]
-fn direct_self_cycle_returns_its_shape_id() -> Result<(), String> {
+fn direct_self_cycle_returns_its_shape_id() -> TestResult {
     let source = r#"{"shapes":{"n#Self":{"type":"structure","traits":{"smithy.api#mixin":{}},"mixins":[{"target":"n#Self"}]}}}"#;
     assert_eq!(
-        expand(parse(source)?).err().as_deref(),
+        expand(parse(source)?)
+            .err()
+            .map(|error| error.to_string())
+            .as_deref(),
         Some("mixin cycle includes n#Self")
     );
     Ok(())

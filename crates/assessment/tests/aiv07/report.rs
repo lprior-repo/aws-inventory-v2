@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::{ReferenceRelation, ReferenceScope};
 
 #[test]
 fn accepted_missing_cross_scope_and_recovery_render_distinct_current_reports()
@@ -140,9 +141,7 @@ fn ambiguous_same_kind_candidates_render_complete_ordered_endpoints()
     let second = endpoint("123456789012", "us-east-1", "AWS::EC2::Volume", "vol-b")?;
     let same_id_other_scope = endpoint("210987654321", "us-east-1", "AWS::EC2::Volume", "vol-a")?;
     let target = Reference::new(
-        source.account(),
-        source.region(),
-        "AWS::EC2::Volume",
+        &ReferenceScope::new(source.account(), source.region(), "AWS::EC2::Volume"),
         RelationTargetMode::SelectedFields,
         &[101],
         "shared-selected-value",
@@ -151,8 +150,7 @@ fn ambiguous_same_kind_candidates_render_complete_ordered_endpoints()
     let candidates = [first, second];
     let edge = [ReferenceOutcome::ambiguous(
         source,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target,
         &candidates,
         &["ambiguous-proof"],

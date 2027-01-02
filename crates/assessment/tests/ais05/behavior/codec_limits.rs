@@ -5,7 +5,7 @@ use crate::support::{
 use inventory_assessment::snapshot::s01::{MAX_FILE_BYTES, MAX_SECTION_BYTES};
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, MAX_CANDIDATES, MAX_EVIDENCE_KEYS, MAX_PATH_FIELDS, MAX_SECTION_ENTRIES,
-    Reference, ReferenceOutcome, ReferenceSection, Resolution,
+    Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope, ReferenceSection, Resolution,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation};
@@ -16,8 +16,7 @@ use inventory_core::record::{
 fn outcome_for_keys<'a>(keys: &[&'a str]) -> Result<ReferenceOutcome<'a>, CodecError> {
     ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference()?,
         endpoint("i-target")?,
         keys,
@@ -100,7 +99,13 @@ fn evidence_keys_are_bounded_sorted_unique_printable_ascii()
 #[test]
 fn target_paths_and_candidate_kinds_enforce_bounds() -> Result<(), Box<dyn std::error::Error>> {
     let field_target = |mode, path: &[u32]| {
-        Reference::new(ACCOUNT, REGION, KIND, mode, path, "i-field-value", &[KIND])
+        Reference::new(
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
+            mode,
+            path,
+            "i-field-value",
+            &[KIND],
+        )
     };
     let one = field_target(RelationTargetMode::SelectedFields, &[1])?;
     assert_eq!(one.path(), &[1]);
@@ -122,9 +127,7 @@ fn target_paths_and_candidate_kinds_enforce_bounds() -> Result<(), Box<dyn std::
 
     let canonical_kind_count = |kinds: &[&str]| {
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::CanonicalId,
             &[],
             "i-field-value",
@@ -159,8 +162,7 @@ fn outcome_for_candidates<'a>(
 ) -> Result<ReferenceOutcome<'a>, CodecError> {
     ReferenceOutcome::ambiguous(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         reference()?,
         candidates,
         &["evidence-a"],
@@ -232,12 +234,10 @@ fn verified_section_roundtrip_obeys_aggregate_scan_budget() -> Result<(), Box<dy
     let target = endpoint("i-target")?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         from,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         selector,
         target,
-        &evidence,
-        &["evidence-a", "evidence-b"],
+        &(&evidence, &["evidence-a", "evidence-b"]),
     )?;
     let section = ReferenceSection::new(vec![outcome.clone(); 28])?;
     let bytes = section.encode_to_vec()?;
@@ -315,8 +315,7 @@ fn directory_byte_budget_includes_all_cbor_headers() -> Result<(), Box<dyn std::
                 .collect::<Result<Vec<_>, _>>()?;
             Ok(ReferenceOutcome::ambiguous(
                 endpoint("i-source")?,
-                "uses",
-                EdgeSource::Model,
+                &ReferenceRelation::new("uses", EdgeSource::Model),
                 reference()?,
                 &candidates,
                 &["one"],

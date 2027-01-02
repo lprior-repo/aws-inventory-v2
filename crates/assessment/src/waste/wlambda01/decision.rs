@@ -79,13 +79,13 @@ pub struct LambdaEvidence {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (evidence.deployed_resource_digest == Some(resource_digest)),
+    result == (evidence.deployed_resource_digest == Some(*resource_digest)),
 ))]
 pub(super) fn deployed_identity_matches(
-    evidence: LambdaEvidence,
-    resource_digest: [u8; 32],
+    evidence: &LambdaEvidence,
+    resource_digest: &[u8; 32],
 ) -> bool {
-    evidence.deployed_resource_digest == Some(resource_digest)
+    evidence.deployed_resource_digest == Some(*resource_digest)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -122,11 +122,11 @@ impl ResolvedRate {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         resolved_rate_spec(result) == if rate >= 0 && memory_mib > 0 { Some(rate) } else { None },
         result.memory_mib == Some(memory_mib),
-        result.region_digest == Some(region_digest),
+        result.region_digest == Some(*region_digest),
         result.usd_scaled_per_gb_second == Some(rate),
         result.quote_memory_mib == Some(memory_mib),
-        result.quote_region_digest == Some(region_digest),
-        result.quote_source_digest == Some(source_digest),
+        result.quote_region_digest == Some(*region_digest),
+        result.quote_source_digest == Some(*source_digest),
         result.quote_authority,
         result.quote_unit == Some(1),
         result.quote_currency == Some(1),
@@ -135,21 +135,21 @@ impl ResolvedRate {
     pub(super) const fn from_published_quote(
         rate: i128,
         memory_mib: i128,
-        region_digest: [u8; 32],
-        source_digest: [u8; 32],
+        region_digest: &[u8; 32],
+        source_digest: &[u8; 32],
     ) -> Self {
         let valid_quote = rate >= 0 && memory_mib > 0;
         let result = Self {
             usd_scaled_per_gb_second: Some(rate),
             memory_mib: Some(memory_mib),
-            region_digest: Some(region_digest),
-            source_digest: Some(source_digest),
+            region_digest: Some(*region_digest),
+            source_digest: Some(*source_digest),
             quote_authority: true,
             quote_unit: Some(1),
             quote_currency: Some(1),
             quote_memory_mib: Some(memory_mib),
-            quote_region_digest: Some(region_digest),
-            quote_source_digest: Some(source_digest),
+            quote_region_digest: Some(*region_digest),
+            quote_source_digest: Some(*source_digest),
             quote_validated: valid_quote,
         };
         #[cfg(inventory_verus)]
@@ -454,9 +454,9 @@ pub open spec fn classify_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == !quantities_valid_spec(e),
+    result == !quantities_valid_spec(*e),
 ))]
-fn quantities_are_invalid(e: LambdaEvidence) -> bool {
+fn quantities_are_invalid(e: &LambdaEvidence) -> bool {
     matches!(e.provisioned_concurrency, Some(level) if level < 0)
         || matches!(e.lookback_hours, Some(hours) if hours < 0)
         || matches!(e.observed_invocations, Some(count) if count < 0)
@@ -467,9 +467,9 @@ fn quantities_are_invalid(e: LambdaEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resolved_rate_spec(rate),
+    result == resolved_rate_spec(*rate),
 ))]
-pub(super) fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
+pub(super) fn resolved_rate(rate: &ResolvedRate) -> Option<i128> {
     match (
         rate.usd_scaled_per_gb_second,
         rate.source_digest,
@@ -494,9 +494,9 @@ pub(super) fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == rate_invalid_spec(rate, e),
+    result == rate_invalid_spec(*rate, *e),
 ))]
-pub(super) fn rate_is_invalid(rate: ResolvedRate, e: LambdaEvidence) -> bool {
+pub(super) fn rate_is_invalid(rate: &ResolvedRate, e: &LambdaEvidence) -> bool {
     rate.memory_mib != e.memory_mib
         || rate.region_digest != e.region_digest
         || rate.usd_scaled_per_gb_second.is_some() && resolved_rate(rate).is_none()
@@ -536,9 +536,9 @@ pub(super) fn checked_rate_delta(scaled: i128, rate: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(e, rate),
+    result == priced_gate_spec(*e, rate),
 ))]
-fn priced_gate(e: LambdaEvidence, rate: i128) -> Classification {
+fn priced_gate(e: &LambdaEvidence, rate: i128) -> Classification {
     let result = match (e.lookback_hours, e.metered_gb_seconds) {
         (Some(720), Some(metered)) => match checked_rate_delta(metered, rate) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -550,7 +550,7 @@ fn priced_gate(e: LambdaEvidence, rate: i128) -> Classification {
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(e, rate)) by {
+        assert(result == priced_gate_spec(*e, rate)) by {
             reveal(priced_gate_spec);
             reveal(checked_rate_delta_spec);
             reveal(positive_pricing_classification_spec);
@@ -611,28 +611,26 @@ pub(super) fn rate_scaled_per_gb_second(rate_scaled_usd: i128) -> Option<i128> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_idle_spec(e, rate),
+    result == classify_idle_spec(*e, rate),
 ))]
-fn classify_idle(e: LambdaEvidence, rate: i128) -> Classification {
+fn classify_idle(e: &LambdaEvidence, rate: i128) -> Classification {
     let result = match e.required_floor_excluded {
         None => Classification::NotAssessed(NotAssessedReason::MissingRequiredConcurrencyFloor),
         Some(true) => Classification::NotEligible,
-        Some(false) => match e.lookback_hours {
-            Some(720) => match e.observed_invocations {
-                None => {
-                    Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
-                }
-                Some(invocations) if !idle_observation_is_idle(invocations, true) => {
-                    Classification::NotEligible
-                }
-                Some(_) => priced_gate(e, rate),
-            },
-            _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
+        Some(false) if e.lookback_hours != Some(720) => {
+            Classification::NotAssessed(NotAssessedReason::IncompleteScope)
+        }
+        Some(false) => match e.observed_invocations {
+            None => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
+            Some(invocations) if !idle_observation_is_idle(invocations, true) => {
+                Classification::NotEligible
+            }
+            Some(_) => priced_gate(e, rate),
         },
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_idle_spec(e, rate)) by {
+        assert(result == classify_idle_spec(*e, rate)) by {
             reveal(classify_idle_spec);
             reveal(priced_gate_spec);
             reveal(checked_rate_delta_spec);
@@ -644,32 +642,31 @@ fn classify_idle(e: LambdaEvidence, rate: i128) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_excess_spec(e, rate),
+    result == classify_excess_spec(*e, rate),
 ))]
-fn classify_excess(e: LambdaEvidence, rate: i128) -> Classification {
+fn classify_excess(e: &LambdaEvidence, rate: i128) -> Classification {
     let result = match e.required_floor_excluded {
         None => Classification::NotAssessed(NotAssessedReason::MissingRequiredConcurrencyFloor),
         Some(true) => Classification::NotEligible,
-        Some(false) => match e.lookback_hours {
-            Some(720) => match (e.observed_peak_concurrency, e.provisioned_concurrency) {
-                (None, _) => Classification::NotAssessed(NotAssessedReason::MissingPeakObservation),
-                (Some(_), None) => {
-                    Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
-                }
-                (Some(peak), Some(provisioned)) => {
-                    if excess_capacity_is_reducible(peak, provisioned, true, true) {
-                        priced_gate(e, rate)
-                    } else {
-                        Classification::NotEligible
-                    }
-                }
-            },
-            _ => Classification::NotAssessed(NotAssessedReason::IncompleteScope),
+        Some(false) if e.lookback_hours != Some(720) => {
+            Classification::NotAssessed(NotAssessedReason::IncompleteScope)
+        }
+        Some(false) => match (e.observed_peak_concurrency, e.provisioned_concurrency) {
+            (None, _) => Classification::NotAssessed(NotAssessedReason::MissingPeakObservation),
+            (Some(_), None) => {
+                Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
+            }
+            (Some(peak), Some(provisioned))
+                if excess_capacity_is_reducible(peak, provisioned, true, true) =>
+            {
+                priced_gate(e, rate)
+            }
+            (Some(_), Some(_)) => Classification::NotEligible,
         },
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_excess_spec(e, rate)) by {
+        assert(result == classify_excess_spec(*e, rate)) by {
             reveal(classify_excess_spec);
             reveal(priced_gate_spec);
             reveal(checked_rate_delta_spec);
@@ -681,18 +678,18 @@ fn classify_excess(e: LambdaEvidence, rate: i128) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.0 == classify_bound_spec(check, e, policy, rate, resource_digest),
-    result.1 == (e.deployed_resource_digest == Some(resource_digest)),
-    e.deployed_resource_digest != Some(resource_digest)
-        && matches!(classify_spec(check, e, policy, rate), Classification::Priced { .. })
+    result.0 == classify_bound_spec(check, *e, policy, *rate, *resource_digest),
+    result.1 == (e.deployed_resource_digest == Some(*resource_digest)),
+    e.deployed_resource_digest != Some(*resource_digest)
+        && matches!(classify_spec(check, *e, policy, *rate), Classification::Priced { .. })
         ==> result.0 == Classification::NotAssessed(NotAssessedReason::InvalidBinding),
 ))]
 pub(super) fn classify_bound_resource(
     check: CheckId,
-    e: LambdaEvidence,
+    e: &LambdaEvidence,
     policy: LambdaPolicy,
-    rate: ResolvedRate,
-    resource_digest: [u8; 32],
+    rate: &ResolvedRate,
+    resource_digest: &[u8; 32],
 ) -> (Classification, bool) {
     let deployed_identity_matches = deployed_identity_matches(e, resource_digest);
     let initial_classification = classify(check, e, policy, rate);
@@ -702,25 +699,25 @@ pub(super) fn classify_bound_resource(
     }
     #[cfg(inventory_verus)]
     proof! {
-        assert(deployed_identity_matches == (e.deployed_resource_digest == Some(resource_digest)));
-        assert(initial_classification == classify_spec(check, e, policy, rate));
-        assert(classification == classify_bound_spec(check, e, policy, rate, resource_digest)) by {
+        assert(deployed_identity_matches == (e.deployed_resource_digest == Some(*resource_digest)));
+        assert(initial_classification == classify_spec(check, *e, policy, *rate));
+        assert(classification == classify_bound_spec(check, *e, policy, *rate, *resource_digest)) by {
             reveal(classify_bound_spec);
             reveal(classify_spec);
         }
         if !deployed_identity_matches
-            && matches!(classify_spec(check, e, policy, rate), Classification::Priced { .. }
+            && matches!(classify_spec(check, *e, policy, *rate), Classification::Priced { .. }
                 )
         {
             assert(classification == Classification::NotAssessed(NotAssessedReason::InvalidBinding));
         }
         if !deployed_identity_matches {
-            assert(classification == classify_bound_spec(check, e, policy, rate, resource_digest)) by {
+            assert(classification == classify_bound_spec(check, *e, policy, *rate, *resource_digest)) by {
                 reveal(classify_bound_spec);
                 reveal(classify_spec);
             }
         } else {
-            assert(classification == classify_bound_spec(check, e, policy, rate, resource_digest)) by {
+            assert(classification == classify_bound_spec(check, *e, policy, *rate, *resource_digest)) by {
                 reveal(classify_bound_spec);
                 reveal(classify_spec);
             }
@@ -731,118 +728,51 @@ pub(super) fn classify_bound_resource(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, e, policy, rate),
+    result == classify_spec(check, *e, _policy, *rate),
 ))]
-#[cfg_attr(not(inventory_verus), allow(unused_variables))]
 pub fn classify(
     check: CheckId,
-    e: LambdaEvidence,
-    policy: LambdaPolicy,
-    rate: ResolvedRate,
+    e: &LambdaEvidence,
+    _policy: LambdaPolicy,
+    rate: &ResolvedRate,
 ) -> Classification {
-    match e.resource_kind {
-        ResourceKind::Other => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(Classification::NotEligible == classify_spec(check, e, policy, rate)) by {
-                    reveal(classify_spec);
+    let result = match e.resource_kind {
+        ResourceKind::Other => Classification::NotEligible,
+        ResourceKind::LambdaFunction => {
+            if e.deployed_resource_digest.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+            } else if e.memory_mib.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration)
+            } else if rate_is_invalid(rate, e) {
+                Classification::NotAssessed(NotAssessedReason::InvalidRate)
+            } else if quantities_are_invalid(e) {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if e.provisioned_concurrency.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
+            } else if e.lookback_hours.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
+            } else {
+                match resolved_rate(rate) {
+                    None => Classification::NotAssessed(NotAssessedReason::InvalidRate),
+                    Some(resolved) => match check {
+                        CheckId::IdleProvisionedConcurrency => classify_idle(e, resolved),
+                        CheckId::ExcessProvisionedConcurrency => classify_excess(e, resolved),
+                    },
                 }
             }
-            return Classification::NotEligible;
         }
-        ResourceKind::LambdaFunction => {}
-    }
-    if e.deployed_resource_digest.is_none() {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity);
-    }
-    if e.memory_mib.is_none() {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration);
-    }
-    if rate_is_invalid(rate, e) {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-                reveal(rate_invalid_spec);
-                reveal(resolved_rate_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    if quantities_are_invalid(e) {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
-    if e.provisioned_concurrency.is_none() {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel);
-    }
-    if e.lookback_hours.is_none() {
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
-                == classify_spec(check, e, policy, rate)) by {
-                reveal(classify_spec);
-            }
-        }
-        return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
-    }
-    let resolved = match resolved_rate(rate) {
-        Some(value) => value,
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                    == classify_spec(check, e, policy, rate)) by {
-                    reveal(classify_spec);
-                    reveal(resolved_rate_spec);
-                }
-            }
-            return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-        }
-    };
-    let result = match check {
-        CheckId::IdleProvisionedConcurrency => classify_idle(e, resolved),
-        CheckId::ExcessProvisionedConcurrency => classify_excess(e, resolved),
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_spec(check, e, policy, rate)) by {
-        reveal(classify_spec);
-        reveal(classify_idle_spec);
-        reveal(classify_excess_spec);
-        reveal(rate_invalid_spec);
-        reveal(resolved_rate_spec);
-        reveal(priced_gate_spec);
-        reveal(checked_rate_delta_spec);
-        reveal(positive_pricing_classification_spec);
+        assert(result == classify_spec(check, *e, _policy, *rate)) by {
+            reveal(classify_spec);
+            reveal(classify_idle_spec);
+            reveal(classify_excess_spec);
+            reveal(rate_invalid_spec);
+            reveal(resolved_rate_spec);
+            reveal(priced_gate_spec);
+            reveal(checked_rate_delta_spec);
+            reveal(positive_pricing_classification_spec);
         }
     }
     result

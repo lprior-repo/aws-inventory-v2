@@ -140,23 +140,25 @@ fn report_finding_for_resource(
     resource: &ResourceKey,
 ) -> Result<Finding, Box<dyn Error>> {
     let account_scope = format!("aws/{}", resource.account.as_str());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, account_scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, account_scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
     let subject = resource.id.as_str().as_bytes();
     Ok(Finding::new(
-        rule,
-        b"1",
-        &subject,
-        evidence_source,
-        EvidenceReference::from_bytes([21; 32]),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: rule,
+            rule_version: b"1",
+            subject_key: &subject,
+            evidence_source,
+            evidence_reference: EvidenceReference::from_bytes([21; 32]),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 

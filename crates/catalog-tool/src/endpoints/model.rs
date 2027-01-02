@@ -135,21 +135,57 @@ impl RuleSet {
 
 pub(super) fn guard(value: &Value, depth: usize, steps: &mut usize) -> Result<(), Fault> {
     tick(depth, steps)?;
+    let mut pending = Vec::new();
+    if let Some(children) = visit(value)? {
+        pending.push((children, depth.saturating_add(1)));
+    }
+    while let Some((children, child_depth)) = pending.last_mut() {
+        let Some(child) = children.next() else {
+            pending.pop();
+            continue;
+        };
+        let child_depth = *child_depth;
+        tick(child_depth, steps)?;
+        if let Some(children) = visit(child)? {
+            pending.push((children, child_depth.saturating_add(1)));
+        }
+    }
+    Ok(())
+}
+
+enum Children<'a> {
+    Array(std::slice::Iter<'a, Value>),
+    Object(serde_json::map::Values<'a>),
+}
+
+impl<'a> Iterator for Children<'a> {
+    type Item = &'a Value;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Array(items) => items.next(),
+            Self::Object(values) => values.next(),
+        }
+    }
+}
+
+fn visit(value: &Value) -> Result<Option<Children<'_>>, Fault> {
     match value {
         Value::String(s) if s.len() > MAX_STRING => Err(Fault::Bound("string bytes")),
-        Value::Array(a) => a
-            .iter()
-            .try_for_each(|v| guard(v, depth.saturating_add(1), steps)),
-        Value::Object(o) => {
-            if o.keys().any(|key| key.len() > MAX_STRING) {
-                return Err(Fault::Bound("string bytes"));
-            }
-            validate_call(o)?;
-            o.values()
-                .try_for_each(|v| guard(v, depth.saturating_add(1), steps))
+        Value::Array(items) => Ok(Some(Children::Array(items.iter()))),
+        Value::Object(object) => {
+            check_object(object)?;
+            Ok(Some(Children::Object(object.values())))
         }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(()),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(None),
     }
+}
+
+fn check_object(object: &serde_json::Map<String, Value>) -> Result<(), Fault> {
+    if object.keys().any(|key| key.len() > MAX_STRING) {
+        return Err(Fault::Bound("string bytes"));
+    }
+    validate_call(object)
 }
 
 fn validate_call(object: &serde_json::Map<String, Value>) -> Result<(), Fault> {

@@ -107,15 +107,7 @@ fn compile_single_emission<'a>(
     let emitted = compute_emitted_kinds(emission, kind);
     check_duplicate_kinds(&emitted, seen_kinds)?;
     seen_kinds.extend(emitted);
-    values.push(descriptor(
-        ctx.service_name,
-        ctx.operation_name,
-        kind,
-        &ctx.service,
-        &ctx.operation,
-        emission,
-        ctx.services,
-    )?);
+    values.push(descriptor(ctx, kind, emission)?);
     Ok(())
 }
 
@@ -195,35 +187,37 @@ fn validate_reviewed_count(
 }
 
 fn descriptor(
-    service_name: &str,
-    operation_name: &str,
+    ctx: &EmissionCompileCtx<'_>,
     kind: &str,
-    service: &Service<'_>,
-    operation: &Operation<'_>,
     emission: &ResourceEmission,
-    services: &ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
-    namespace::validate(&emission.identity, operation_name)?;
+    namespace::validate(&emission.identity, ctx.operation_name)?;
     let overlay = resource_overlay(emission);
-    let item =
-        super::super::selection::target(*service, operation.output()?, overlay.items.as_ref())?;
-    super::super::plan_validation::validate_resource(*service, *operation, &overlay)?;
+    let item = super::super::selection::target(
+        ctx.service,
+        ctx.operation.output()?,
+        overlay.items.as_ref(),
+    )?;
+    super::super::plan_validation::validate_resource(ctx.service, ctx.operation, &overlay)?;
     let fields = [
         (1, Value::Text(emission.key.clone())),
         (3, Value::Text(kind.to_owned())),
-        (5, super::item_value(overlay.items.as_ref(), services)?),
+        (5, super::item_value(overlay.items.as_ref(), ctx.services)?),
         (
             6,
-            super::identity_value(overlay.identity.as_ref(), service_name, services)?,
+            super::identity_value(overlay.identity.as_ref(), ctx.service_name, ctx.services)?,
         ),
-        (9, super::exclusions(&overlay, services)?),
+        (9, super::exclusions(&overlay, ctx.services)?),
     ];
-    let tags = super::tags::compile(*service, *operation, &overlay)?;
-    let capabilities = super::capabilities::compile(*service, *operation, &overlay)?;
+    let tags = super::tags::compile(ctx.service, ctx.operation, &overlay)?;
+    let capabilities = super::capabilities::compile(ctx.service, ctx.operation, &overlay)?;
     let map_exclusions = if overlay.exclude_map_keys.is_empty() {
         None
     } else {
-        Some((21, super::map_exclusions::encode(*service, item, &overlay)?))
+        Some((
+            21,
+            super::map_exclusions::encode(&ctx.service, item, &overlay)?,
+        ))
     };
     encode::map(
         fields

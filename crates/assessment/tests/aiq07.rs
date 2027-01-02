@@ -261,13 +261,13 @@ async fn incompatible_snapshot_rejects_and_registered_example_recovers() -> Test
     ));
     check!(matches!(
         admitted
-            .run(
-                q07::QueryId::new(1)?,
-                example,
-                &mismatched,
-                q03::QueryBudget::default(),
-                &CancellationToken::new()
-            )
+            .run(&q07::ValidatedQueryRequest {
+                id: q07::QueryId::new(1)?,
+                supplied: example,
+                tables: &mismatched,
+                budget: q03::QueryBudget::default(),
+                cancel: &CancellationToken::new(),
+            })
             .await,
         Err(q07::NamedQueryRunError::SnapshotSchemaMismatch)
     ));

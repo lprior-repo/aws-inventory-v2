@@ -10,7 +10,7 @@ use crate::iac::{
     },
     pulumi_export::{MAX_EXPORT_BYTES, PulumiError, parse_pulumi_export_value},
     terraform_coverage::MAX_STATE_BYTES,
-    terraform_state::{TfMode, TfStateError, parse_tf_state},
+    terraform_state::{TfMode, TfResource, TfStateError, parse_tf_state},
 };
 use decode::{DecodeError, Decoded};
 use serde_json::{Map, Value};
@@ -391,17 +391,37 @@ impl CdkProjectionBudget {
 }
 
 fn remaining_projected_cdk_nodes(value: &Value, depth: usize, remaining: usize) -> Option<usize> {
+    let mut resolved = remaining;
+    let mut pending = vec![(value, depth)];
+    while let Some((current, current_depth)) = pending.pop() {
+        resolved = remaining_projected_cdk_node(&mut pending, current, current_depth, resolved)?;
+    }
+    Some(resolved)
+}
+
+fn remaining_projected_cdk_node<'a>(
+    pending: &mut Vec<(&'a Value, usize)>,
+    value: &'a Value,
+    depth: usize,
+    remaining: usize,
+) -> Option<usize> {
     let resolved_remaining = remaining.checked_sub(1)?;
     if depth >= MAX_PREVIEW_DEPTH {
         return Some(resolved_remaining);
     }
     let child_depth = depth.checked_add(1)?;
-    let charge_child =
-        |item_remaining, child| remaining_projected_cdk_nodes(child, child_depth, item_remaining);
     match value {
-        Value::Array(values) => values.iter().try_fold(resolved_remaining, charge_child),
+        Value::Array(values) => {
+            for child in values.iter().rev() {
+                pending.push((child, child_depth));
+            }
+            Some(resolved_remaining)
+        }
         Value::Object(values) if encoded_unknown(values, Encoding::CloudFormation).is_none() => {
-            values.values().try_fold(resolved_remaining, charge_child)
+            for child in values.values().rev() {
+                pending.push((child, child_depth));
+            }
+            Some(resolved_remaining)
         }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
             Some(resolved_remaining)
@@ -580,51 +600,80 @@ fn preview_terraform_state(
         .iter()
         .filter(|resource| resource.deposed().is_none())
         .count();
-    let mut validated = state.resources().iter();
-    let mut indices = terraform::IndexBudget::new(&decoded);
-    let mut output = Vec::new();
-    output.try_reserve_exact(live_instances).map_err(|_| {
-        DeclaredConfigPreviewError::Configuration(DeclaredConfigError::ConfigurationLimitExceeded)
-    })?;
+    let mut cursor = TerraformPreviewCursor {
+        validated: state.resources().iter(),
+        indices: terraform::IndexBudget::new(&decoded),
+        output: Vec::new(),
+        source,
+    };
+    cursor
+        .output
+        .try_reserve_exact(live_instances)
+        .map_err(|_| {
+            DeclaredConfigPreviewError::Configuration(
+                DeclaredConfigError::ConfigurationLimitExceeded,
+            )
+        })?;
     for resource in resources {
         let (instances, resource_type, mode) = terraform_resource_parts(resource)?;
         for instance in instances {
-            let parsed = validated
-                .next()
-                .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-            if !terraform::matches_state_instance(&decoded, instance, resource_type, mode, parsed) {
-                return Err(DeclaredConfigPreviewError::MalformedSource);
-            }
-            if parsed.deposed().is_some() {
-                indices.charge_deposed(instance.get("sensitive_attributes"))?;
-                continue;
-            }
-            let inner_instance = instance
-                .as_object()
-                .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-            let configuration = terraform::normalize_configuration(
-                &mut indices,
-                source,
-                resource_type,
-                terraform_attributes(inner_instance)?,
-                inner_instance.get("sensitive_attributes"),
-            )?;
-            output.push(DeclaredConfigPreview {
-                declaration_id: parsed.address().clone(),
-                physical_id: inner_instance
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                deployable: matches!(mode, TfMode::Managed),
-                configuration,
-                source,
-            });
+            push_terraform_instance(&mut cursor, &decoded, instance, resource_type, mode)?;
         }
     }
-    if validated.next().is_some() {
+    if cursor.validated.next().is_some() {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
-    Ok(output.into_boxed_slice())
+    Ok(cursor.output.into_boxed_slice())
+}
+
+struct TerraformPreviewCursor<'state, 'bytes> {
+    validated: std::slice::Iter<'state, TfResource>,
+    indices: terraform::IndexBudget<'bytes>,
+    output: Vec<DeclaredConfigPreview>,
+    source: DeclaredConfigSource,
+}
+
+fn push_terraform_instance(
+    cursor: &mut TerraformPreviewCursor<'_, '_>,
+    decoded: &Decoded,
+    instance: &Value,
+    resource_type: &str,
+    mode: TfMode,
+) -> Result<(), DeclaredConfigPreviewError> {
+    let parsed = cursor
+        .validated
+        .next()
+        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+    if !terraform::matches_state_instance(decoded, instance, resource_type, mode, parsed) {
+        return Err(DeclaredConfigPreviewError::MalformedSource);
+    }
+    if parsed.deposed().is_some() {
+        cursor
+            .indices
+            .charge_deposed(instance.get("sensitive_attributes"))?;
+        return Ok(());
+    }
+    let inner_instance = instance
+        .as_object()
+        .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+    let configuration = terraform::normalize_configuration(
+        &mut cursor.indices,
+        cursor.source,
+        resource_type,
+        terraform_attributes(inner_instance)?,
+        inner_instance.get("sensitive_attributes"),
+    )?;
+    cursor.output.push(DeclaredConfigPreview {
+        declaration_id: parsed.address().clone(),
+        physical_id: inner_instance
+            .get("id")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        deployable: matches!(mode, TfMode::Managed),
+        configuration,
+        source: cursor.source,
+    });
+    Ok(())
 }
 
 fn terraform_attributes(
@@ -683,10 +732,12 @@ fn preview_pulumi(
         .filter(|row| row.get("delete").and_then(Value::as_bool) != Some(true));
     let mut inner_live = live;
     for (urn, resource_type) in export.into_declarations() {
-        let row = inner_live
-            .next()
-            .filter(|row| row.get("urn").and_then(Value::as_str) == Some(&urn))
-            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        let Some(row) = inner_live.next() else {
+            return Err(DeclaredConfigPreviewError::MalformedSource);
+        };
+        if row.get("urn").and_then(Value::as_str) != Some(&urn) {
+            return Err(DeclaredConfigPreviewError::MalformedSource);
+        }
         let source = if matches!(row.get("custom"), Some(Value::Bool(false))) {
             DeclaredConfigSource::PulumiComponent
         } else {
@@ -820,28 +871,54 @@ fn convert_string(
     })
 }
 
+enum ValueByteWork<'a> {
+    Node(&'a Value),
+    ObjectKey(usize),
+}
+
 fn remaining_value_bytes(decoded: &Decoded, value: &Value, remaining: usize) -> Option<usize> {
+    let mut resolved = remaining;
+    let mut pending = vec![ValueByteWork::Node(value)];
+    while let Some(work) = pending.pop() {
+        resolved = remaining_value_byte_step(decoded, &mut pending, work, resolved)?;
+    }
+    Some(resolved)
+}
+
+fn remaining_value_byte_step<'a>(
+    decoded: &Decoded,
+    pending: &mut Vec<ValueByteWork<'a>>,
+    work: ValueByteWork<'a>,
+    remaining: usize,
+) -> Option<usize> {
+    match work {
+        ValueByteWork::ObjectKey(key_bytes) => remaining.checked_sub(key_bytes),
+        ValueByteWork::Node(value) => remaining_value_byte_node(decoded, pending, value, remaining),
+    }
+}
+
+fn remaining_value_byte_node<'a>(
+    decoded: &Decoded,
+    pending: &mut Vec<ValueByteWork<'a>>,
+    value: &'a Value,
+    remaining: usize,
+) -> Option<usize> {
     match value {
         Value::Null | Value::Bool(_) => Some(remaining),
         Value::Number(_) => remaining.checked_sub(decoded.number_token_bytes(value)?),
         Value::String(text) => remaining.checked_sub(text.len()),
         Value::Array(values) => {
-            values
-                .iter()
-                .try_fold(remaining, |matched_remaining, matched_value| {
-                    remaining_value_bytes(decoded, matched_value, matched_remaining)
-                })
+            for matched_value in values.iter().rev() {
+                pending.push(ValueByteWork::Node(matched_value));
+            }
+            Some(remaining)
         }
         Value::Object(values) => {
-            values
-                .iter()
-                .try_fold(remaining, |item_remaining, (key, item_value)| {
-                    remaining_value_bytes(
-                        decoded,
-                        item_value,
-                        item_remaining.checked_sub(key.len())?,
-                    )
-                })
+            for (key, item_value) in values.iter().rev() {
+                pending.push(ValueByteWork::Node(item_value));
+                pending.push(ValueByteWork::ObjectKey(key.len()));
+            }
+            Some(remaining)
         }
     }
 }
@@ -1026,6 +1103,49 @@ fn inspect_pulumi_plaintext(
     inspect_plaintext_value(&decoded, decoded.root(), decode_budget, depth, budget)
 }
 
+enum PlaintextChildren<'a> {
+    Array(std::slice::Iter<'a, Value>),
+    Object(serde_json::map::Values<'a>),
+}
+
+impl<'a> Iterator for PlaintextChildren<'a> {
+    type Item = &'a Value;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Array(values) => values.next(),
+            Self::Object(values) => values.next(),
+        }
+    }
+}
+
+enum PlaintextWork<'a> {
+    Node(&'a Value, usize),
+    Fold {
+        children: PlaintextChildren<'a>,
+        evidence: PlaintextEvidence,
+        child_depth: usize,
+    },
+}
+
+struct PlaintextContext<'a, 'b, 'c, 'd> {
+    decoded: &'a Decoded,
+    decode_budget: &'b PulumiDecodeBudget<'c>,
+    budget: &'d mut ConfigBudget,
+}
+
+fn combine_plaintext_evidence(
+    evidence: PlaintextEvidence,
+    child: PlaintextEvidence,
+) -> PlaintextEvidence {
+    use PlaintextEvidence::{NonNull, Unknown};
+    match child {
+        child @ Unknown(UnknownReason::NestingLimitExceeded) => child,
+        child @ Unknown(_) if matches!(evidence, NonNull) => child,
+        PlaintextEvidence::Null | NonNull | Unknown(_) => evidence,
+    }
+}
+
 fn inspect_plaintext_value(
     decoded: &Decoded,
     value: &Value,
@@ -1033,85 +1153,178 @@ fn inspect_plaintext_value(
     depth: usize,
     budget: &mut ConfigBudget,
 ) -> Result<PlaintextEvidence, UnknownReason> {
+    let mut context = PlaintextContext {
+        decoded,
+        decode_budget,
+        budget,
+    };
+    let mut pending = vec![PlaintextWork::Node(value, depth)];
+    let mut evidence = PlaintextEvidence::NonNull;
+    while let Some(work) = pending.pop() {
+        evidence = inspect_plaintext_work(&mut pending, &mut context, work, evidence)?;
+    }
+    Ok(evidence)
+}
+
+fn inspect_plaintext_work<'a>(
+    pending: &mut Vec<PlaintextWork<'a>>,
+    context: &mut PlaintextContext<'_, '_, '_, '_>,
+    work: PlaintextWork<'a>,
+    evidence: PlaintextEvidence,
+) -> Result<PlaintextEvidence, UnknownReason> {
+    match work {
+        PlaintextWork::Node(current, current_depth) => {
+            match inspect_plaintext_node(pending, context, current, current_depth)? {
+                Some(completed) => Ok(completed),
+                None => Ok(evidence),
+            }
+        }
+        PlaintextWork::Fold {
+            mut children,
+            evidence: accumulated,
+            child_depth,
+        } => {
+            let combined = combine_plaintext_evidence(accumulated, evidence);
+            if let Some(child) = children.next() {
+                pending.push(PlaintextWork::Fold {
+                    children,
+                    evidence: combined,
+                    child_depth,
+                });
+                pending.push(PlaintextWork::Node(child, child_depth));
+                Ok(PlaintextEvidence::NonNull)
+            } else {
+                Ok(combined)
+            }
+        }
+    }
+}
+
+fn inspect_plaintext_node<'a>(
+    pending: &mut Vec<PlaintextWork<'a>>,
+    context: &mut PlaintextContext<'_, '_, '_, '_>,
+    value: &'a Value,
+    depth: usize,
+) -> Result<Option<PlaintextEvidence>, UnknownReason> {
     use PlaintextEvidence::{NonNull, Null, Unknown};
     if depth >= MAX_PREVIEW_DEPTH {
-        return Ok(Unknown(UnknownReason::NestingLimitExceeded));
+        return Ok(Some(Unknown(UnknownReason::NestingLimitExceeded)));
     }
     let child_depth = depth.saturating_add(1);
-    let inspect_child = |item_value: &Value| {
-        inspect_plaintext_value(decoded, item_value, decode_budget, child_depth, budget)
-    };
-    match value {
-        Value::Null => Ok(Null),
-        Value::Number(_) if decoded.is_unsupported_number(value) => {
-            Ok(Unknown(UnknownReason::UnsupportedExpression))
+    let leaf = match value {
+        Value::Null => Null,
+        Value::Number(_) if context.decoded.is_unsupported_number(value) => {
+            Unknown(UnknownReason::UnsupportedExpression)
         }
         Value::String(text) if text == PULUMI_COMPUTED_PLACEHOLDER => {
-            Ok(Unknown(UnknownReason::UnsupportedExpression))
+            Unknown(UnknownReason::UnsupportedExpression)
         }
-        Value::Array(values) => inspect_plaintext_children(values, inspect_child),
+        Value::Array(values) => {
+            return Ok(inspect_plaintext_children(
+                pending,
+                PlaintextChildren::Array(values.iter()),
+                child_depth,
+            ));
+        }
         Value::Object(values) => match values.get(PULUMI_SIGNATURE_KEY) {
-            None => inspect_plaintext_children(values.values(), inspect_child),
-            Some(signature) => match pulumi_envelope(signature, values) {
-                Some(PulumiEnvelope::Plaintext(text)) => {
-                    budget.remaining_nested_plaintext_bytes = budget
-                        .remaining_nested_plaintext_bytes
-                        .checked_sub(text.len())
-                        .ok_or(UnknownReason::ValueLimitExceeded)?;
-                    inspect_pulumi_plaintext(text, decode_budget, child_depth, budget)
-                }
-                Some(PulumiEnvelope::Output {
-                    value: present_value,
-                    ..
-                }) => inspect_plaintext_value(
-                    decoded,
-                    present_value,
-                    decode_budget,
+            None => {
+                return Ok(inspect_plaintext_children(
+                    pending,
+                    PlaintextChildren::Object(values.values()),
                     child_depth,
-                    budget,
-                ),
-                None => Ok(Unknown(UnknownReason::UnsupportedExpression)),
-            },
+                ));
+            }
+            Some(signature) => {
+                return inspect_signed_plaintext_object(
+                    pending,
+                    context,
+                    pulumi_envelope(signature, values),
+                    child_depth,
+                );
+            }
         },
-        Value::Bool(_) | Value::Number(_) | Value::String(_) => Ok(NonNull),
-    }
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => NonNull,
+    };
+    Ok(Some(leaf))
 }
 
 fn inspect_plaintext_children<'a>(
-    values: impl IntoIterator<Item = &'a Value>,
-    mut inspect: impl FnMut(&'a Value) -> Result<PlaintextEvidence, UnknownReason>,
-) -> Result<PlaintextEvidence, UnknownReason> {
-    use PlaintextEvidence::{NonNull, Unknown};
-    values.into_iter().try_fold(NonNull, |evidence, value| {
-        Ok(match inspect(value)? {
-            child @ Unknown(UnknownReason::NestingLimitExceeded) => child,
-            child @ Unknown(_) if matches!(evidence, NonNull) => child,
-            PlaintextEvidence::Null | NonNull | Unknown(_) => evidence,
-        })
-    })
+    pending: &mut Vec<PlaintextWork<'a>>,
+    mut children: PlaintextChildren<'a>,
+    child_depth: usize,
+) -> Option<PlaintextEvidence> {
+    match children.next() {
+        Some(first) => {
+            pending.push(PlaintextWork::Fold {
+                children,
+                evidence: PlaintextEvidence::NonNull,
+                child_depth,
+            });
+            pending.push(PlaintextWork::Node(first, child_depth));
+            None
+        }
+        None => Some(PlaintextEvidence::NonNull),
+    }
+}
+
+fn inspect_signed_plaintext_object<'a>(
+    pending: &mut Vec<PlaintextWork<'a>>,
+    context: &mut PlaintextContext<'_, '_, '_, '_>,
+    envelope: Option<PulumiEnvelope<'a>>,
+    child_depth: usize,
+) -> Result<Option<PlaintextEvidence>, UnknownReason> {
+    use PlaintextEvidence::Unknown;
+    match envelope {
+        Some(PulumiEnvelope::Plaintext(text)) => {
+            context.budget.remaining_nested_plaintext_bytes = context
+                .budget
+                .remaining_nested_plaintext_bytes
+                .checked_sub(text.len())
+                .ok_or(UnknownReason::ValueLimitExceeded)?;
+            let evidence =
+                inspect_pulumi_plaintext(text, context.decode_budget, child_depth, context.budget)?;
+            Ok(Some(evidence))
+        }
+        Some(PulumiEnvelope::Output {
+            value: present_value,
+            ..
+        }) => {
+            pending.push(PlaintextWork::Node(present_value, child_depth));
+            Ok(None)
+        }
+        None => Ok(Some(Unknown(UnknownReason::UnsupportedExpression))),
+    }
 }
 
 fn remaining_pulumi_document_nodes(value: &Value, remaining: usize) -> Option<usize> {
+    let mut resolved = remaining;
+    let mut pending = vec![value];
+    while let Some(current) = pending.pop() {
+        resolved = remaining_pulumi_document_node(&mut pending, current, resolved)?;
+    }
+    Some(resolved)
+}
+
+fn remaining_pulumi_document_node<'a>(
+    pending: &mut Vec<&'a Value>,
+    value: &'a Value,
+    remaining: usize,
+) -> Option<usize> {
     let resolved_remaining = remaining.checked_sub(1)?;
     match value {
         Value::Array(values) => {
-            values
-                .iter()
-                .try_fold(resolved_remaining, |matched_remaining, matched_value| {
-                    remaining_pulumi_document_nodes(matched_value, matched_remaining)
-                })
+            for matched_value in values.iter().rev() {
+                pending.push(matched_value);
+            }
         }
         Value::Object(values) => {
-            values
-                .values()
-                .try_fold(resolved_remaining, |matched_remaining, matched_value| {
-                    remaining_pulumi_document_nodes(matched_value, matched_remaining)
-                })
+            for matched_value in values.values().rev() {
+                pending.push(matched_value);
+            }
         }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
-            Some(resolved_remaining)
-        }
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
+    Some(resolved_remaining)
 }
 
 #[derive(Clone, Copy)]
@@ -1151,63 +1364,130 @@ fn preflight_plaintext(
     }
 }
 
+struct PlaintextScan<'input, 'remaining, 'cutoff> {
+    input: &'input [u8],
+    frames: [PlaintextContainer; MAX_PREVIEW_DEPTH],
+    depth: usize,
+    root_depth: usize,
+    step: PlaintextStep,
+    remaining: &'remaining mut usize,
+    cutoff: &'cutoff mut bool,
+}
+
+impl PlaintextScan<'_, '_, '_> {
+    fn run(&mut self) -> Result<(), UnknownReason> {
+        use UnknownReason::UnsupportedExpression;
+        for _ in 0..=self.input.len().saturating_mul(2) {
+            if self.advance()? {
+                return Ok(());
+            }
+        }
+        Err(UnsupportedExpression)
+    }
+
+    fn advance(&mut self) -> Result<bool, UnknownReason> {
+        use UnknownReason::UnsupportedExpression;
+        self.input = skip_plaintext_whitespace(self.input);
+        self.step = match self.step {
+            PlaintextStep::Value => self.value_step()?,
+            PlaintextStep::Key => self.key_step()?,
+            PlaintextStep::AfterValue if self.depth == self.root_depth => {
+                return self
+                    .input
+                    .is_empty()
+                    .then_some(true)
+                    .ok_or(UnsupportedExpression);
+            }
+            PlaintextStep::FirstChild | PlaintextStep::AfterValue => self.boundary_step()?,
+        };
+        Ok(false)
+    }
+
+    fn value_step(&mut self) -> Result<PlaintextStep, UnknownReason> {
+        let (rest, container) = scan_plaintext_value(self.input)?;
+        self.input = rest;
+        if self.depth >= MAX_PREVIEW_DEPTH {
+            *self.cutoff = true;
+            self.input = skip_cutoff_value(self.input, container)?;
+            return Ok(PlaintextStep::AfterValue);
+        }
+        let (next_depth, next_step) = scan_open_value(
+            &mut *self.remaining,
+            &mut self.frames,
+            self.depth,
+            container,
+        )?;
+        self.depth = next_depth;
+        Ok(next_step)
+    }
+
+    fn key_step(&mut self) -> Result<PlaintextStep, UnknownReason> {
+        use UnknownReason::UnsupportedExpression;
+        self.input = skip_plaintext_whitespace(skip_plaintext_string(self.input)?)
+            .strip_prefix(b":")
+            .ok_or(UnsupportedExpression)?;
+        Ok(PlaintextStep::Value)
+    }
+
+    fn boundary_step(&mut self) -> Result<PlaintextStep, UnknownReason> {
+        let (depth, input, step) =
+            plaintext_boundary(&self.frames, self.depth, self.step, self.input)?;
+        self.depth = depth;
+        self.input = input;
+        Ok(step)
+    }
+}
+
+fn plaintext_boundary<'a>(
+    frames: &[PlaintextContainer; MAX_PREVIEW_DEPTH],
+    depth: usize,
+    step: PlaintextStep,
+    input: &'a [u8],
+) -> Result<(usize, &'a [u8], PlaintextStep), UnknownReason> {
+    use UnknownReason::{NestingLimitExceeded, UnsupportedExpression};
+    let parent = depth.checked_sub(1).ok_or(UnsupportedExpression)?;
+    let (closing, child) = frames.get(parent).ok_or(NestingLimitExceeded)?.boundary();
+    if let Some(rest) = input.strip_prefix(closing) {
+        return Ok((parent, rest, PlaintextStep::AfterValue));
+    }
+    if matches!(step, PlaintextStep::AfterValue) {
+        let rest = input.strip_prefix(b",").ok_or(UnsupportedExpression)?;
+        return Ok((depth, rest, child));
+    }
+    Ok((depth, input, child))
+}
+
 fn scan_plaintext(
-    mut input: &[u8],
+    input: &[u8],
     root_depth: usize,
     remaining: &mut usize,
     cutoff: &mut bool,
 ) -> Result<(), UnknownReason> {
-    use UnknownReason::{NestingLimitExceeded, UnsupportedExpression, ValueLimitExceeded};
-    let mut frames = [PlaintextContainer::Array; MAX_PREVIEW_DEPTH];
-    let mut depth = root_depth;
-    let mut step = PlaintextStep::Value;
-    for _ in 0..=input.len().saturating_mul(2) {
-        input = skip_plaintext_whitespace(input);
-        step = match step {
-            PlaintextStep::Value => {
-                let (rest, container) = scan_plaintext_value(input)?;
-                input = rest;
-                if depth >= MAX_PREVIEW_DEPTH {
-                    *cutoff = true;
-                    input = skip_cutoff_value(input, container)?;
-                    step = PlaintextStep::AfterValue;
-                    continue;
-                }
-                *remaining = remaining.checked_sub(1).ok_or(ValueLimitExceeded)?;
-                if let Some(present_container) = container {
-                    *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = present_container;
-                    depth = depth.saturating_add(1);
-                    PlaintextStep::FirstChild
-                } else {
-                    PlaintextStep::AfterValue
-                }
-            }
-            PlaintextStep::Key => {
-                input = skip_plaintext_whitespace(skip_plaintext_string(input)?)
-                    .strip_prefix(b":")
-                    .ok_or(UnsupportedExpression)?;
-                PlaintextStep::Value
-            }
-            PlaintextStep::AfterValue if depth == root_depth => {
-                return input.is_empty().then_some(()).ok_or(UnsupportedExpression);
-            }
-            PlaintextStep::FirstChild | PlaintextStep::AfterValue => {
-                let parent = depth.checked_sub(1).ok_or(UnsupportedExpression)?;
-                let (closing, child) = frames.get(parent).ok_or(NestingLimitExceeded)?.boundary();
-                if let Some(rest) = input.strip_prefix(closing) {
-                    depth = parent;
-                    input = rest;
-                    PlaintextStep::AfterValue
-                } else if matches!(step, PlaintextStep::AfterValue) {
-                    input = input.strip_prefix(b",").ok_or(UnsupportedExpression)?;
-                    child
-                } else {
-                    child
-                }
-            }
-        };
+    let mut scan = PlaintextScan {
+        input,
+        frames: [PlaintextContainer::Array; MAX_PREVIEW_DEPTH],
+        depth: root_depth,
+        root_depth,
+        step: PlaintextStep::Value,
+        remaining,
+        cutoff,
+    };
+    scan.run()
+}
+
+fn scan_open_value(
+    remaining: &mut usize,
+    frames: &mut [PlaintextContainer; MAX_PREVIEW_DEPTH],
+    depth: usize,
+    container: Option<PlaintextContainer>,
+) -> Result<(usize, PlaintextStep), UnknownReason> {
+    use UnknownReason::{NestingLimitExceeded, ValueLimitExceeded};
+    *remaining = remaining.checked_sub(1).ok_or(ValueLimitExceeded)?;
+    if let Some(present_container) = container {
+        *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = present_container;
+        return Ok((depth.saturating_add(1), PlaintextStep::FirstChild));
     }
-    Err(UnsupportedExpression)
+    Ok((depth, PlaintextStep::AfterValue))
 }
 
 fn skip_cutoff_value(
@@ -1220,30 +1500,51 @@ fn skip_cutoff_value(
     }
 }
 
+enum CutoffContainerStep<'a> {
+    Continue(&'a [u8], usize),
+    Done(&'a [u8]),
+}
+
 fn skip_cutoff_container(mut input: &[u8]) -> Result<&[u8], UnknownReason> {
     let mut open = 1usize;
     while let [byte, rest @ ..] = input {
-        match byte {
-            b'"' => {
-                input = skip_plaintext_string(input)?;
-                continue;
+        match cutoff_container_step(input, *byte, rest, open)? {
+            CutoffContainerStep::Continue(remaining, next_open) => {
+                input = remaining;
+                open = next_open;
             }
-            b'[' | b'{' => {
-                open = open
-                    .checked_add(1)
-                    .ok_or(UnknownReason::ValueLimitExceeded)?;
-            }
-            b']' | b'}' => {
-                open = open.saturating_sub(1);
-                if open == 0 {
-                    return Ok(rest);
-                }
-            }
-            _ => {}
+            CutoffContainerStep::Done(finished) => return Ok(finished),
         }
-        input = rest;
     }
     Err(UnknownReason::UnsupportedExpression)
+}
+
+fn cutoff_container_step<'a>(
+    input: &'a [u8],
+    byte: u8,
+    rest: &'a [u8],
+    open: usize,
+) -> Result<CutoffContainerStep<'a>, UnknownReason> {
+    let next_open = match byte {
+        b'"' => {
+            return Ok(CutoffContainerStep::Continue(
+                skip_plaintext_string(input)?,
+                open,
+            ));
+        }
+        b'[' | b'{' => open
+            .checked_add(1)
+            .ok_or(UnknownReason::ValueLimitExceeded)?,
+        b']' | b'}' => {
+            let closed = open.saturating_sub(1);
+            if closed == 0 {
+                return Ok(CutoffContainerStep::Done(rest));
+            }
+            closed
+        }
+        _ => open,
+    };
+    Ok(CutoffContainerStep::Continue(rest, next_open))
 }
 
 fn scan_plaintext_value(

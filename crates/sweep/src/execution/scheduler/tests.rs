@@ -174,12 +174,7 @@ async fn one_stalled_page_does_not_stop_the_others() -> Result<(), SweepError> {
                     let inner_pages_ran = pages_ran_ref;
                     async move {
                         if lease == 0 {
-                            loop {
-                                notify_copy_2.notified().await;
-                                if inner_finished_others.get() >= 9 {
-                                    break;
-                                }
-                            }
+                            wait_for_other_pages(&notify_copy_2, inner_finished_others).await;
                         } else {
                             tokio::task::yield_now().await;
                         }
@@ -204,6 +199,15 @@ async fn one_stalled_page_does_not_stop_the_others() -> Result<(), SweepError> {
     run_result?;
     assert_eq!(pages_ran.get(), 10);
     Ok(())
+}
+
+async fn wait_for_other_pages(notify: &tokio::sync::Notify, finished_others: &Cell<usize>) {
+    for _ in 0..9 {
+        notify.notified().await;
+        if finished_others.get() >= 9 {
+            break;
+        }
+    }
 }
 
 #[tokio::test]

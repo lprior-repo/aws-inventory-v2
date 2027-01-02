@@ -68,7 +68,7 @@ fn resolve_service_path(
         if shape.kind()? != "structure" {
             return Err(ProjectionError::MappingUnavailable);
         }
-        let id = FieldId::new(field.id).map_err(super::map_record_error)?;
+        let id = FieldId::new(field.id).map_err(|error| super::map_record_error(&error))?;
         let member = shape
             .members()?
             .try_fold(None, |found, candidate| {

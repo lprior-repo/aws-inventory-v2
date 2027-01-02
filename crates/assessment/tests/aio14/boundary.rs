@@ -412,15 +412,15 @@ fn missing_expiry_is_distinct_from_an_unrepresentable_instant() {
         CalendarSignalKind::CertificateExpiry
     );
 
-    let unrepresentable = ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        "health:invalid-instant".to_owned(),
-        HealthEventStatus::Scheduled,
-        None,
-        Region::parse("us-east-1").expect("valid region"),
-        EpochMillis::new(i64::MAX).expect("outside calendar range"),
-        None,
-    )
+    let unrepresentable = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: "health:invalid-instant".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: None,
+        region: Region::parse("us-east-1").expect("valid region"),
+        start: EpochMillis::new(i64::MAX).expect("outside calendar range"),
+        end: None,
+    })
     .expect("valid health change");
     let changes = [unrepresentable];
     let unrepresentable_calendar = calendar(&changes, &[], &[], &[]);

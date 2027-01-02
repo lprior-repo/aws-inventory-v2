@@ -238,15 +238,20 @@ fn encode(protocol: RuntimeProtocol, fields: Vec<(u32, Value)>) -> TestResult<St
 }
 
 fn rejected(fields: Vec<(u32, Value)>) -> TestResult<String> {
-    match encode(RuntimeProtocol::AwsQuery, fields) {
-        Ok(body) => Err(format!("unexpected body {body}").into()),
-        Err(error) => match error.downcast::<EncodeError>() {
-            Ok(resolved_error) => match *resolved_error {
-                EncodeError::Invalid(message) => Ok(message),
-                other => Err(Box::new(other)),
-            },
-            Err(other) => Err(other),
+    let error = match encode(RuntimeProtocol::AwsQuery, fields) {
+        Ok(body) => return Err(format!("unexpected body {body}").into()),
+        Err(error) => error,
+    };
+    invalid_message(error)
+}
+
+fn invalid_message(error: Box<dyn std::error::Error>) -> TestResult<String> {
+    match error.downcast::<EncodeError>() {
+        Ok(resolved_error) => match *resolved_error {
+            EncodeError::Invalid(message) => Ok(message),
+            other => Err(Box::new(other)),
         },
+        Err(other) => Err(other),
     }
 }
 

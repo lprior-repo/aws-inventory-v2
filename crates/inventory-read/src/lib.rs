@@ -24,7 +24,10 @@
 extern crate self as inventory_read;
 
 #[cfg(test)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "shared PostgreSQL fixtures are used by only some test targets"
+)]
 #[path = "../tests/postgres_support/mod.rs"]
 mod postgres_support;
 

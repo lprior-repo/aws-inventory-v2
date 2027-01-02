@@ -178,7 +178,11 @@ pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
     validate_totals(
         totals,
         keys,
-        (observed, matched, unresolved),
+        &TotalCounts {
+            observed,
+            matched,
+            unresolved,
+        },
         graph_coverage,
     )?;
     validate_annualization(object.get("annualization"), keys)?;
@@ -497,12 +501,55 @@ struct ExpectedTotal {
     amounts: Vec<[i128; 3]>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TotalCounts {
+    observed: usize,
+    matched: usize,
+    unresolved: usize,
+}
+
+impl TotalCounts {
+    fn add(self, other: Self) -> Result<Self, JsonError> {
+        Ok(Self {
+            observed: checked_count_sum(self.observed, other.observed)?,
+            matched: checked_count_sum(self.matched, other.matched)?,
+            unresolved: checked_count_sum(self.unresolved, other.unresolved)?,
+        })
+    }
+}
+
+struct TotalsValidation<'a> {
+    totals: &'a [Value],
+    graph_coverage: Option<&'a str>,
+    expected: BTreeMap<&'a str, ExpectedTotal>,
+    published_counts: TotalCounts,
+}
+
 fn validate_totals(
     totals: &[Value],
     keys: &[Value],
-    counts: (usize, usize, usize),
+    counts: &TotalCounts,
     graph_coverage: Option<&str>,
 ) -> Result<(), JsonError> {
+    let expected = collect_expected_totals(keys)?;
+    let mut validation = TotalsValidation {
+        totals,
+        graph_coverage,
+        expected,
+        published_counts: TotalCounts {
+            observed: 0,
+            matched: 0,
+            unresolved: 0,
+        },
+    };
+    validation.check_totals()?;
+    if !validation.expected.is_empty() || validation.published_counts != *counts {
+        return Err(JsonError::InvalidField("finance_attribution.totals"));
+    }
+    Ok(())
+}
+
+fn collect_expected_totals(keys: &[Value]) -> Result<BTreeMap<&str, ExpectedTotal>, JsonError> {
     if keys.len() > crate::finance::bill::MAX_BILL_LINES {
         return Err(JsonError::InvalidField("finance_attribution.totals"));
     }
@@ -538,42 +585,30 @@ fn validate_totals(
             .map_err(|_| JsonError::Allocation)?;
         total.amounts.push(amounts);
     }
-    if totals.len() != expected.len() {
-        return Err(JsonError::InvalidField("finance_attribution.totals"));
+    Ok(expected)
+}
+
+impl<'a> TotalsValidation<'a> {
+    fn check_totals(&mut self) -> Result<(), JsonError> {
+        if self.totals.len() != self.expected.len() {
+            return Err(JsonError::InvalidField("finance_attribution.totals"));
+        }
+        for value in self.totals {
+            self.check_total(value)?;
+        }
+        Ok(())
     }
-    let mut published_counts = (0usize, 0usize, 0usize);
-    for value in totals {
+
+    fn check_total(&mut self, value: &Value) -> Result<(), JsonError> {
         let total = value
             .as_object()
             .ok_or(JsonError::InvalidField("finance_attribution.totals[]"))?;
         let currency = required_string(total, "currency")?;
-        let inner_expected = expected
+        let inner_expected = self
+            .expected
             .remove(currency)
             .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
-        let overflow = JsonError::InvalidField("finance_attribution.totals");
-        let expected_amounts = (
-            exact_signed_sum(
-                inner_expected
-                    .amounts
-                    .iter()
-                    .map(|[observed, _, _]| *observed),
-            )
-            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
-            exact_signed_sum(
-                inner_expected
-                    .amounts
-                    .iter()
-                    .map(|[_, matched, _]| *matched),
-            )
-            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
-            exact_signed_sum(
-                inner_expected
-                    .amounts
-                    .iter()
-                    .map(|[_, _, unresolved]| *unresolved),
-            )
-            .ok_or(overflow)?,
-        );
+        let expected_amounts = expected_amounts(&inner_expected)?;
         let observed = bounded_count(total, "observed_lines")?;
         let matched = bounded_count(total, "matched_lines")?;
         let unresolved = bounded_count(total, "unresolved_lines")?;
@@ -590,23 +625,38 @@ fn validate_totals(
             || (observed_amount, matched_amount, unresolved_amount) != expected_amounts
             || matched_amount.checked_add(unresolved_amount) != Some(observed_amount)
             || matched.checked_add(unresolved) != Some(observed)
-            || !state_matches_counts(state, observed, unresolved, graph_coverage)
+            || !state_matches_counts(state, observed, unresolved, self.graph_coverage)
         {
             return Err(JsonError::InvalidField("finance_attribution.totals[]"));
         }
-        published_counts.0 = checked_count_sum(published_counts.0, observed)?;
-        published_counts.1 = checked_count_sum(published_counts.1, matched)?;
-        published_counts.2 = checked_count_sum(published_counts.2, unresolved)?;
+        self.published_counts = self.published_counts.add(TotalCounts {
+            observed,
+            matched,
+            unresolved,
+        })?;
+        Ok(())
     }
-    if !expected.is_empty() || published_counts != counts {
-        return Err(JsonError::InvalidField("finance_attribution.totals"));
-    }
-    Ok(())
+}
+
+fn expected_amounts(expected: &ExpectedTotal) -> Result<(i128, i128, i128), JsonError> {
+    Ok((
+        exact_signed_sum(expected.amounts.iter().map(|[observed, _, _]| *observed))
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+        exact_signed_sum(expected.amounts.iter().map(|[_, matched, _]| *matched))
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+        exact_signed_sum(
+            expected
+                .amounts
+                .iter()
+                .map(|[_, _, unresolved]| *unresolved),
+        )
+        .ok_or(JsonError::InvalidField("finance_attribution.totals"))?,
+    ))
 }
 
 #[cfg(test)]
 mod currency_total_tests {
-    use super::{Value, attribution_state_for, coverage_state, json, validate_totals};
+    use super::{TotalCounts, Value, attribution_state_for, coverage_state, json, validate_totals};
 
     fn unresolved(currency: &str, amount: i128, count: usize) -> Value {
         json!({
@@ -635,14 +685,29 @@ mod currency_total_tests {
             let mut keys: Vec<_> = amounts.map(|value| unresolved("USD", value, 1)).into();
             keys.push(unresolved("EUR", 7, 1));
             let totals = [unresolved("USD", 1, 3), unresolved("EUR", 7, 1)];
-            assert!(validate_totals(&totals, &keys, (4, 0, 4), Some("complete")).is_ok());
+            let counts = TotalCounts {
+                observed: 4,
+                matched: 0,
+                unresolved: 4,
+            };
+            assert!(validate_totals(&totals, &keys, &counts, Some("complete")).is_ok());
             let wrong = [unresolved("USD", 2, 3), unresolved("EUR", 7, 1)];
-            assert!(validate_totals(&wrong, &keys, (4, 0, 4), Some("complete")).is_err());
-            assert!(validate_totals(&totals, &keys, (3, 0, 3), Some("complete")).is_err());
+            assert!(validate_totals(&wrong, &keys, &counts, Some("complete")).is_err());
+            let mismatched = TotalCounts {
+                observed: 3,
+                matched: 0,
+                unresolved: 3,
+            };
+            assert!(validate_totals(&totals, &keys, &mismatched, Some("complete")).is_err());
         }
         let keys = [unresolved("USD", max, 1), unresolved("USD", 1, 1)];
         let totals = [unresolved("USD", max, 2)];
-        assert!(validate_totals(&totals, &keys, (2, 0, 2), Some("complete")).is_err());
+        let counts = TotalCounts {
+            observed: 2,
+            matched: 0,
+            unresolved: 2,
+        };
+        assert!(validate_totals(&totals, &keys, &counts, Some("complete")).is_err());
     }
 }
 

@@ -666,8 +666,8 @@ fn project_record<'a>(
         return Err(ProjectionError::MappingUnavailable);
     }
     validate_mapping(catalog, schema, kind, mapping)?;
-    let root = MapRef::from_bytes_bounded(record).map_err(map_record_error)?;
-    let field_count = root.count().map_err(map_record_error)?;
+    let root = MapRef::from_bytes_bounded(record).map_err(|error| map_record_error(&error))?;
+    let field_count = root.count().map_err(|error| map_record_error(&error))?;
     if !decision::source_fields_within_limit(field_count, MAX_SOURCE_FIELDS) {
         return Err(ProjectionError::SourceFieldLimit);
     }
@@ -768,15 +768,21 @@ fn project_path<'a>(
         .ok_or(ProjectionError::MappingUnavailable)?;
     let mut map = root;
     for parent in parents {
-        let field_id = FieldId::new(parent.id).map_err(map_record_error)?;
-        match map.get_field(field_id).map_err(map_record_error)? {
+        let field_id = FieldId::new(parent.id).map_err(|error| map_record_error(&error))?;
+        match map
+            .get_field(field_id)
+            .map_err(|error| map_record_error(&error))?
+        {
             Some(ValueRef::Map(nested)) => map = nested,
             Some(ValueRef::Null) | None => return Ok(None),
             Some(_) => return Err(ProjectionError::MalformedRecord),
         }
     }
-    let field_id = FieldId::new(last.id).map_err(map_record_error)?;
-    let value = match map.get_field(field_id).map_err(map_record_error)? {
+    let field_id = FieldId::new(last.id).map_err(|error| map_record_error(&error))?;
+    let value = match map
+        .get_field(field_id)
+        .map_err(|error| map_record_error(&error))?
+    {
         None | Some(ValueRef::Null) => None,
         Some(value) => Some(value),
     };
@@ -873,8 +879,8 @@ fn collect_unknown_fields(
     if depth > 32 {
         return Err(ProjectionError::MalformedRecord);
     }
-    for entry in map.try_iter().map_err(map_record_error)? {
-        let (key, value) = entry.map_err(map_record_error)?;
+    for entry in map.try_iter().map_err(|error| map_record_error(&error))? {
+        let (key, value) = entry.map_err(|error| map_record_error(&error))?;
         let (segment, id) = source_path_segment(key)?;
         scan.visited = scan
             .visited
@@ -946,7 +952,7 @@ fn validate_mapping(
             return Err(ProjectionError::MappingUnavailable);
         }
         for source in field.source_path {
-            let id = FieldId::new(source.id).map_err(map_record_error)?;
+            let id = FieldId::new(source.id).map_err(|error| map_record_error(&error))?;
             if catalog.field_name(id).ok() != Some(source.name) {
                 return Err(ProjectionError::MappingUnavailable);
             }
@@ -975,7 +981,7 @@ fn snapshot_fingerprint(snapshot: &Snapshot<'_>) -> [u8; 32] {
     hash.finalize().into()
 }
 
-fn map_record_error(error: RecordError) -> ProjectionError {
+fn map_record_error(error: &RecordError) -> ProjectionError {
     if matches!(error, RecordError::Allocation) {
         ProjectionError::Allocation
     } else if matches!(error, RecordError::DuplicateKey { .. }) {

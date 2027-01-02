@@ -15,7 +15,8 @@ mod tests;
 
 pub use ecs::InactiveTaskDefinition;
 pub use scan::{
-    ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration,
+    ParentLink, RecordRef, RecordVisitBounds, RecordVisitError, RecordVisitLimit, Revision,
+    SnapshotGeneration,
 };
 pub(crate) use scope_outcomes::filter_binds as scope_outcome_binds;
 pub use scope_outcomes::{
@@ -45,6 +46,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 static NEXT_READ_SNAPSHOT_ID: AtomicU64 = AtomicU64::new(1);
+
+async fn configure_connection(
+    connection: &mut sqlx::postgres::PgConnection,
+    statement_timeout: Option<Duration>,
+) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql("SET search_path = inventory; SET default_transaction_read_only = on")
+        .execute(&mut *connection)
+        .await?;
+    if let Some(limit) = statement_timeout {
+        sqlx::query(
+            "SELECT set_config('statement_timeout',$1,false)
+                            FROM pg_settings WHERE name='statement_timeout'
+                              AND (setting='0' OR setting::bigint > $1::text::bigint)",
+        )
+        .bind(limit.as_millis().to_string())
+        .execute(connection)
+        .await?;
+    }
+    Ok(())
+}
 
 pub struct Database {
     pool: PgPool,
@@ -86,24 +107,7 @@ impl Database {
             .max_connections(max_connections)
             .acquire_timeout(acquire_timeout)
             .after_connect(move |connection, _| {
-                Box::pin(async move {
-                    sqlx::raw_sql(
-                        "SET search_path = inventory; SET default_transaction_read_only = on",
-                    )
-                    .execute(&mut *connection)
-                    .await?;
-                    if let Some(limit) = statement_timeout {
-                        sqlx::query(
-                            "SELECT set_config('statement_timeout',$1,false)
-                            FROM pg_settings WHERE name='statement_timeout'
-                              AND (setting='0' OR setting::bigint > $1::text::bigint)",
-                        )
-                        .bind(limit.as_millis().to_string())
-                        .execute(connection)
-                        .await?;
-                    }
-                    Ok(())
-                })
+                Box::pin(async move { configure_connection(connection, statement_timeout).await })
             })
             .connect(target)
             .await

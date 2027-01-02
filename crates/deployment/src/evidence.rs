@@ -495,10 +495,14 @@ impl Evidence {
     }
 
     pub(crate) fn scope(&self, stored: &Stored<'_>) -> &Scope {
-        self.scopes
+        match self
+            .scopes
             .get(stored.account)
             .and_then(|regions| regions.get(stored.region))
-            .unwrap_or(&self.empty)
+        {
+            Some(scope) => scope,
+            None => &self.empty,
+        }
     }
 
     fn scope_mut(&mut self, stored: &Stored<'_>) -> &mut Scope {

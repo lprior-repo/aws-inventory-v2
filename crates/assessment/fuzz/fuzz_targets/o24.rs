@@ -5,8 +5,9 @@ use inventory_assessment::evidence::view::ViewBuilder;
 use inventory_assessment::ops::calendar::MilestoneKind;
 use inventory_assessment::ops::o24::{
     AssessmentInputError, EnrollmentState, ExtendedSupportAssessment, ExtendedSupportRequest,
-    ExtendedSupportTier, SupportEnrollment, SupportRateItem, SupportTierWindow,
-    SupportUsageSegment, SupportUsageWindow, assess_extended_support,
+    ExtendedSupportTier, SupportEnrollment, SupportRateItem, SupportTierEvidence,
+    SupportTierWindow, SupportUsageEvidence, SupportUsageSegment, SupportUsageWindow,
+    assess_extended_support,
 };
 use inventory_assessment::ops::rds_exposure::{RdsDeployment, assess_rds_cost_report};
 use inventory_assessment::ops::rds_lifecycle::{
@@ -124,9 +125,11 @@ fn assert_tier_contract(data: &[u8]) {
         ExtendedSupportTier::YearsOneAndTwo,
         start,
         end,
-        text,
-        "fuzz:tier",
-        item,
+        SupportTierEvidence {
+            usage_type: text,
+            source_id: "fuzz:tier",
+            item,
+        },
     );
     match result {
         Ok(window) => {
@@ -222,9 +225,11 @@ fn assert_pricing_contract(data: &[u8]) {
         ExtendedSupportTier::YearsOneAndTwo,
         first_tier_start,
         first_tier_end,
-        "ExtendedSupport:Yr1-Yr2:MySQL5.7",
-        "fuzz:first-tier",
-        first_item,
+        SupportTierEvidence {
+            usage_type: "ExtendedSupport:Yr1-Yr2:MySQL5.7",
+            source_id: "fuzz:first-tier",
+            item: first_item,
+        },
     ) else {
         return;
     };
@@ -232,9 +237,11 @@ fn assert_pricing_contract(data: &[u8]) {
         ExtendedSupportTier::YearThree,
         tier_start,
         tier_end,
-        "ExtendedSupport:Yr3:MySQL5.7",
-        "fuzz:pricing-tier",
-        item,
+        SupportTierEvidence {
+            usage_type: "ExtendedSupport:Yr3:MySQL5.7",
+            source_id: "fuzz:pricing-tier",
+            item,
+        },
     ) else {
         return;
     };
@@ -249,9 +256,11 @@ fn assert_pricing_contract(data: &[u8]) {
         &deployment,
         usage_start,
         usage_end,
-        quantity,
-        tier_window,
-        "fuzz:usage",
+        SupportUsageEvidence {
+            vcpu_hours: quantity,
+            tier_window,
+            source_id: "fuzz:usage",
+        },
     ) else {
         return;
     };
@@ -359,9 +368,16 @@ fn assert_report_codec(data: &[u8]) {
     let Ok(end) = PriceInstant::parse("2027-01-01T01:00:00Z") else {
         return;
     };
-    let Ok(segment) =
-        SupportUsageSegment::new(&deployment, start, end, quantity, year_three, "fuzz:usage")
-    else {
+    let Ok(segment) = SupportUsageSegment::new(
+        &deployment,
+        start,
+        end,
+        SupportUsageEvidence {
+            vcpu_hours: quantity,
+            tier_window: year_three,
+            source_id: "fuzz:usage",
+        },
+    ) else {
         return;
     };
     let Some(lifecycle) = codec_milestones(&version) else {
@@ -538,18 +554,22 @@ fn codec_tier_windows<'a>(resource: &'a ResourceKey) -> Option<[SupportTierWindo
             ExtendedSupportTier::YearsOneAndTwo,
             first_start,
             third_start,
-            "ExtendedSupport:Yr1-Yr2:MySQL5.7",
-            "fuzz:first-tier",
-            first_item,
+            SupportTierEvidence {
+                usage_type: "ExtendedSupport:Yr1-Yr2:MySQL5.7",
+                source_id: "fuzz:first-tier",
+                item: first_item,
+            },
         )
         .ok()?,
         SupportTierWindow::new(
             ExtendedSupportTier::YearThree,
             third_start,
             support_end,
-            "ExtendedSupport:Yr3:MySQL5.7",
-            "fuzz:year-three",
-            third_item,
+            SupportTierEvidence {
+                usage_type: "ExtendedSupport:Yr3:MySQL5.7",
+                source_id: "fuzz:year-three",
+                item: third_item,
+            },
         )
         .ok()?,
     ])

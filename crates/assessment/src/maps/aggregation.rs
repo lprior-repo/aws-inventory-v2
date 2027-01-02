@@ -353,16 +353,7 @@ pub fn aggregate_view<'a, 'g>(
             return Err(AggregateError::GraphRejected);
         }
         if step.aggregate {
-            if members.len() < policy.member_threshold {
-                return Err(AggregateError::GraphRejected);
-            }
-            items.push(AggregatedItem::Aggregate(AggregateNode {
-                members,
-                summary: AggregationSummary {
-                    unresolved_edges: step.unresolved_summary,
-                    incomplete_coverage: step.incomplete_coverage,
-                },
-            }));
+            push_aggregate(&mut items, members, &step, policy.member_threshold)?;
         } else {
             for member in members {
                 items.push(AggregatedItem::Individual(member));
@@ -389,6 +380,25 @@ pub fn aggregate_view<'a, 'g>(
         coverage: view.coverage(),
         unresolved_edges,
     })
+}
+
+fn push_aggregate<'a, 'g>(
+    items: &mut Vec<AggregatedItem<'a, 'g>>,
+    members: &'g [&'a ResourceKey],
+    step: &decision::ProjectionStep,
+    member_threshold: usize,
+) -> Result<(), AggregateError> {
+    if members.len() < member_threshold {
+        return Err(AggregateError::GraphRejected);
+    }
+    items.push(AggregatedItem::Aggregate(AggregateNode {
+        members,
+        summary: AggregationSummary {
+            unresolved_edges: step.unresolved_summary,
+            incomplete_coverage: step.incomplete_coverage,
+        },
+    }));
+    Ok(())
 }
 
 fn projection_step(
@@ -426,7 +436,10 @@ fn validate_budget(
     let nodes = view.nodes();
     let mut cursor = 0usize;
     let mut output_nodes = 0usize;
-    while cursor < nodes.len() {
+    for _ in 0..nodes.len() {
+        if cursor >= nodes.len() {
+            break;
+        }
         let end = scope_end(nodes, cursor);
         let Some(step) =
             decision::production_projection_step(cursor, end, policy.member_threshold, 0, false)
@@ -437,6 +450,9 @@ fn validate_budget(
             .checked_add(1)
             .ok_or(AggregateError::Budget(BudgetResource::Nodes))?;
         cursor = step.next_cursor;
+    }
+    if cursor < nodes.len() {
+        return Err(AggregateError::GraphRejected);
     }
     let estimate = estimate_budget(
         BudgetInput {

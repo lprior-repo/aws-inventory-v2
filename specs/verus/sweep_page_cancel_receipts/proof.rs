@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 verus! {
 fn settle(reply: u8) -> (out: (u8, bool))
@@ -15,6 +16,14 @@ fn settle(reply: u8) -> (out: (u8, bool))
 fn main() {
     for reply in 0..=3 {
         let (out, requeued) = settle(reply);
-        println!("<<{}, {}, {}>>", reply, out, u8::from(requeued));
+        if let Err(error) = writeln!(
+            std::io::stdout().lock(),
+            "<<{}, {}, {}>>",
+            reply,
+            out,
+            u8::from(requeued)
+        ) {
+            panic!("failed printing to stdout: {error}");
+        }
     }
 }

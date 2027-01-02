@@ -436,26 +436,7 @@ pub fn assess_and_publish_batch<'view>(
         .try_reserve_exact(network.assessments.len())
         .map_err(|_| ReportPublicationError::Allocation)?;
     for (result, amount) in network.assessments.iter().zip(&amounts) {
-        let mut finding = None;
-        for (_, candidate) in rows.iter().filter(|(input, _)| {
-            input.id == result.policy.id && input.networking.resource == &result.subject
-        }) {
-            let replace = finding.is_some_and(|existing: FindingView<'_>| {
-                candidate
-                    .finding()
-                    .selected_provenance()
-                    .evidence_reference()
-                    .as_bytes()
-                    < existing
-                        .finding()
-                        .selected_provenance()
-                        .evidence_reference()
-                        .as_bytes()
-            });
-            if finding.is_none() || replace {
-                finding = Some(*candidate);
-            }
-        }
+        let finding = select_finding(rows, result);
         let resolved_finding = finding.ok_or(ReportPublicationError::FindingBinding)?;
         recommendations.push(
             SavingsRecommendationInput::new(
@@ -473,6 +454,32 @@ pub fn assess_and_publish_batch<'view>(
         savings_csv,
     })
 }
+fn select_finding<'view>(
+    rows: &[(ConsumerInput<'_>, FindingView<'view>)],
+    result: &ConsumerAssessment,
+) -> Option<FindingView<'view>> {
+    let mut finding = None;
+    for (_, candidate) in rows.iter().filter(|(input, _)| {
+        input.id == result.policy.id && input.networking.resource == &result.subject
+    }) {
+        let replace = finding.is_some_and(|existing: FindingView<'_>| {
+            candidate
+                .finding()
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes()
+                < existing
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference()
+                    .as_bytes()
+        });
+        if finding.is_none() || replace {
+            finding = Some(*candidate);
+        }
+    }
+    finding
+}
 
 fn usd_amount_text(amount: &Money) -> Result<String, ReportPublicationError> {
     if amount.currency().code() != *b"USD" || amount.scaled_units() < 0 {
@@ -487,7 +494,7 @@ pub fn assess_batch(
 ) -> Result<NetworkReport, ConsumerError> {
     let mut publication = Publication::new();
     for input in inputs {
-        publication.publish(consume(index, *input)?);
+        publication.publish(&consume(index, input)?);
     }
     let assessments = publication.items.into_values().collect::<Vec<_>>();
     let total_savings_minor = assessments.iter().try_fold(0_i128, |total, item| {
@@ -602,6 +609,54 @@ fn unpriced_assessment(
     }
 }
 
+fn assessment_without_amount(
+    input: &ConsumerInput<'_>,
+    policy: &Policy,
+    assessment: &Assessment,
+) -> ConsumerAssessment {
+    ConsumerAssessment {
+        subject: input.networking.resource.clone(),
+        policy: *policy,
+        observation: input.observation,
+        assessment: *assessment,
+        amount: None,
+        provenance: None,
+    }
+}
+
+fn scopes_match(input: &ConsumerInput<'_>) -> bool {
+    let resource = input.networking.resource;
+    input.observation_scope.resource == resource
+        && input.usage_scope.resource == resource
+        && input.observation_scope.region == &resource.region
+        && input.usage_scope.region == &resource.region
+        && input.observation.interval == Some(input.observation_scope.interval)
+        && input.observation_scope.interval == input.usage_scope.interval
+        && interval_valid(input.observation_scope.interval)
+}
+
+fn requested_quantity(
+    input: &ConsumerInput<'_>,
+    wanted: NetworkingComponent,
+) -> Result<i128, ConsumerError> {
+    let matching = input
+        .networking
+        .resources
+        .iter()
+        .filter(|usage| usage.component == wanted)
+        .count();
+    if matching != 1 {
+        return Err(ConsumerError::AmbiguousSubjectComponents);
+    }
+    input
+        .networking
+        .resources
+        .iter()
+        .find(|usage| usage.component == wanted)
+        .map(|usage| usage.hours.scaled_units())
+        .ok_or(ConsumerError::AmbiguousSubjectComponents)
+}
+
 fn unpriced_reason(reason: QuoteUnpricedReason) -> UnpricedReason {
     match reason {
         QuoteUnpricedReason::AmbiguousSku
@@ -620,10 +675,10 @@ fn unpriced_reason(reason: QuoteUnpricedReason) -> UnpricedReason {
 
 pub fn consume(
     index: &PriceIndex,
-    input: ConsumerInput<'_>,
+    input: &ConsumerInput<'_>,
 ) -> Result<ConsumerAssessment, ConsumerError> {
     let resource = input.networking.resource;
-    let policy = *POLICIES
+    let policy = POLICIES
         .iter()
         .find(|policy| policy.id == input.id)
         .ok_or(ConsumerError::MissingPolicyMetadata)?;
@@ -633,14 +688,7 @@ pub fn consume(
             NetworkKind::PublicIpv4 => NetworkKind::VpcEndpoint,
         };
         let assessment = assess(input.id, observed_kind, input.observation, empty_charge());
-        return Ok(ConsumerAssessment {
-            subject: resource.clone(),
-            policy,
-            observation: input.observation,
-            assessment,
-            amount: None,
-            provenance: None,
-        });
+        return Ok(assessment_without_amount(input, policy, &assessment));
     }
     let evidence_assessment = assess(
         input.id,
@@ -649,43 +697,17 @@ pub fn consume(
         empty_charge(),
     );
     if evidence_assessment.decision != Decision::Unknown(UnknownReason::MissingQuantity) {
-        return Ok(ConsumerAssessment {
-            subject: resource.clone(),
+        return Ok(assessment_without_amount(
+            input,
             policy,
-            observation: input.observation,
-            assessment: evidence_assessment,
-            amount: None,
-            provenance: None,
-        });
+            &evidence_assessment,
+        ));
     }
-    let scopes_match = input.observation_scope.resource == resource
-        && input.usage_scope.resource == resource
-        && input.observation_scope.region == &resource.region
-        && input.usage_scope.region == &resource.region
-        && input.observation.interval == Some(input.observation_scope.interval)
-        && input.observation_scope.interval == input.usage_scope.interval
-        && interval_valid(input.observation_scope.interval);
-    if !scopes_match {
-        return Ok(conflict_assessment(&input, &policy));
+    if !scopes_match(input) {
+        return Ok(conflict_assessment(input, policy));
     }
     let wanted = component(input.id);
-    let matching = input
-        .networking
-        .resources
-        .iter()
-        .filter(|usage| usage.component == wanted)
-        .count();
-    if matching != 1 {
-        return Err(ConsumerError::AmbiguousSubjectComponents);
-    }
-    let quantity = input
-        .networking
-        .resources
-        .iter()
-        .find(|usage| usage.component == wanted)
-        .ok_or(ConsumerError::AmbiguousSubjectComponents)?
-        .hours
-        .scaled_units();
+    let quantity = requested_quantity(input, wanted)?;
     let expected_quantity = i128::from(LOOKBACK_HOURS).checked_mul(HOUR_SCALE);
     if quantity < 0 || Some(quantity) != expected_quantity {
         let charge = ChargeEvidence {
@@ -693,18 +715,21 @@ pub fn consume(
             ..empty_charge()
         };
         let assessment = assess(input.id, policy_kind(input.id), input.observation, charge);
-        return Ok(ConsumerAssessment {
-            subject: resource.clone(),
-            policy,
-            observation: input.observation,
-            assessment,
-            amount: None,
-            provenance: None,
-        });
+        return Ok(assessment_without_amount(input, policy, &assessment));
     }
     if !policy_offer_matches(index, input.id, input.networking.components) {
-        return Ok(unpriced_assessment(&input, &policy, quantity));
+        return Ok(unpriced_assessment(input, policy, quantity));
     }
+    priced_assessment(index, input, policy, wanted, quantity)
+}
+
+fn priced_assessment(
+    index: &PriceIndex,
+    input: &ConsumerInput<'_>,
+    policy: &Policy,
+    wanted: NetworkingComponent,
+    quantity: i128,
+) -> Result<ConsumerAssessment, ConsumerError> {
     let price = resolve_networking_price(index, input.networking)?;
     let charge = price
         .charges()
@@ -715,7 +740,7 @@ pub fn consume(
     if let ComponentCharge::Priced(priced) = charge
         && priced.billed_hours().scaled_units() != quantity
     {
-        return Ok(conflict_assessment(&input, &policy));
+        return Ok(conflict_assessment(input, policy));
     }
     let (charge_evidence, amount, provenance) = charge_parts(&price, &charge, quantity)?;
     let assessment = assess(
@@ -724,17 +749,17 @@ pub fn consume(
         input.observation,
         charge_evidence,
     );
-    let (inner_amount, inner_provenance) = match assessment.decision {
+    let (amount, provenance) = match assessment.decision {
         Decision::Priced { .. } | Decision::BelowThreshold { .. } => (amount, provenance),
         Decision::Unpriced(_) | Decision::NoMatch | Decision::Unknown(_) => (None, None),
     };
     Ok(ConsumerAssessment {
-        subject: resource.clone(),
-        policy,
+        subject: input.networking.resource.clone(),
+        policy: *policy,
         observation: input.observation,
         assessment,
-        amount: inner_amount,
-        provenance: inner_provenance,
+        amount,
+        provenance,
     })
 }
 
@@ -791,21 +816,21 @@ impl Publication {
         &self.items
     }
 
-    pub fn publish(&mut self, incoming: ConsumerAssessment) -> PublishOutcome {
+    pub fn publish(&mut self, incoming: &ConsumerAssessment) -> PublishOutcome {
         let key = incoming.key();
         match self.items.get(&key) {
             None => {
-                self.items.insert(key, incoming);
+                self.items.insert(key, incoming.clone());
                 PublishOutcome::Published
             }
-            Some(existing) if *existing == incoming => PublishOutcome::Duplicate,
+            Some(existing) if existing == incoming => PublishOutcome::Duplicate,
             Some(existing)
                 if existing.assessment.decision
                     == Decision::Unknown(UnknownReason::ConflictingEvidence)
                     && incoming.assessment.decision
                         != Decision::Unknown(UnknownReason::ConflictingEvidence) =>
             {
-                self.items.insert(key, incoming);
+                self.items.insert(key, incoming.clone());
                 PublishOutcome::Recovered
             }
             Some(_) => {

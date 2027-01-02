@@ -210,20 +210,26 @@ fn project_rows<'a, 'graph>(
     })
 }
 
+fn reserve_slot<T>(selected: &mut Vec<T>) -> Result<(), AccountError> {
+    if selected.len() == selected.capacity() {
+        selected
+            .try_reserve(1)
+            .map_err(|_| AccountError::Allocation)?;
+    }
+    Ok(())
+}
+
 fn collect_resources<'a>(
     rows: &[&'a ResourceKey],
     account: &AccountId,
 ) -> Result<Vec<&'a ResourceKey>, AccountError> {
     let mut selected = Vec::new();
     for row in rows {
-        if decision::belongs_to_account(row.account.as_str(), account.as_str()) {
-            if selected.len() == selected.capacity() {
-                selected
-                    .try_reserve(1)
-                    .map_err(|_| AccountError::Allocation)?;
-            }
-            selected.push(*row);
+        if !decision::belongs_to_account(row.account.as_str(), account.as_str()) {
+            continue;
         }
+        reserve_slot(&mut selected)?;
+        selected.push(*row);
     }
     Ok(selected)
 }
@@ -234,14 +240,11 @@ fn collect_edges<'a>(
 ) -> Result<Vec<&'a ReferenceOutcome<'a>>, AccountError> {
     let mut selected = Vec::new();
     for row in rows {
-        if decision::belongs_to_account(row.from().account(), account.as_str()) {
-            if selected.len() == selected.capacity() {
-                selected
-                    .try_reserve(1)
-                    .map_err(|_| AccountError::Allocation)?;
-            }
-            selected.push(*row);
+        if !decision::belongs_to_account(row.from().account(), account.as_str()) {
+            continue;
         }
+        reserve_slot(&mut selected)?;
+        selected.push(*row);
     }
     Ok(selected)
 }
@@ -253,29 +256,27 @@ fn collect_scopes<'a>(
     let mut selected = Vec::new();
     let mut count: usize = 0;
     for row in rows {
-        if decision::belongs_to_account(row.0.account().as_str(), account.as_str()) {
-            let Some(next_count) = count.checked_add(1) else {
-                return Err(AccountError::ScopeLimitExceeded {
-                    actual: usize::MAX,
-                    limit: MAX_ACCOUNT_SCOPES,
-                });
-            };
-            if !decision::scopes_admitted(next_count) {
-                return Err(AccountError::ScopeLimitExceeded {
-                    actual: next_count,
-                    limit: MAX_ACCOUNT_SCOPES,
-                });
-            }
-            count = next_count;
-            if selected.len() < MAX_ACCOUNT_SCOPES {
-                if selected.len() == selected.capacity() {
-                    selected
-                        .try_reserve(1)
-                        .map_err(|_| AccountError::Allocation)?;
-                }
-                selected.push(row);
-            }
+        if !decision::belongs_to_account(row.0.account().as_str(), account.as_str()) {
+            continue;
         }
+        let Some(next_count) = count.checked_add(1) else {
+            return Err(AccountError::ScopeLimitExceeded {
+                actual: usize::MAX,
+                limit: MAX_ACCOUNT_SCOPES,
+            });
+        };
+        if !decision::scopes_admitted(next_count) {
+            return Err(AccountError::ScopeLimitExceeded {
+                actual: next_count,
+                limit: MAX_ACCOUNT_SCOPES,
+            });
+        }
+        count = next_count;
+        if selected.len() >= MAX_ACCOUNT_SCOPES {
+            continue;
+        }
+        reserve_slot(&mut selected)?;
+        selected.push(row);
     }
     selected.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     if let Some(scope) = selected.windows(2).find_map(|pair| {

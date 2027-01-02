@@ -205,27 +205,41 @@ fn parse_summary(receipt: &str) -> bool {
         && constraints == CONSTRAINT_COUNT
 }
 
+enum ReceiptLine<'a> {
+    Summary(&'a str),
+    Invalid,
+    Ignored,
+}
+
+fn receipt_line(line: &str) -> ReceiptLine<'_> {
+    if let Some(rest) = line.strip_prefix("\u{1b}[1msummary.\u{1b}[0m ") {
+        return match rest.strip_suffix("\u{1b}[0m") {
+            Some(rest) => ReceiptLine::Summary(rest),
+            None => ReceiptLine::Invalid,
+        };
+    }
+    if let Some(rest) = line.strip_prefix("summary. ") {
+        return ReceiptLine::Summary(rest);
+    }
+    if line.contains("summary.")
+        || line.contains(" functions processed:")
+        || line.contains(" function processed:")
+        || line.contains("\u{1b}[1msummary")
+    {
+        return ReceiptLine::Invalid;
+    }
+    ReceiptLine::Ignored
+}
+
 fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
     let stdout = String::from_utf8_lossy(stdout);
     let stderr = String::from_utf8_lossy(stderr);
     let mut found = false;
     for line in stdout.lines().chain(stderr.lines()).map(str::trim) {
-        let receipt = if let Some(rest) = line.strip_prefix("\u{1b}[1msummary.\u{1b}[0m ") {
-            let Some(rest) = rest.strip_suffix("\u{1b}[0m") else {
-                return false;
-            };
-            rest
-        } else if let Some(rest) = line.strip_prefix("summary. ") {
-            rest
-        } else {
-            if line.contains("summary.")
-                || line.contains(" functions processed:")
-                || line.contains(" function processed:")
-                || line.contains("\u{1b}[1msummary")
-            {
-                return false;
-            }
-            continue;
+        let receipt = match receipt_line(line) {
+            ReceiptLine::Summary(receipt) => receipt,
+            ReceiptLine::Invalid => return false,
+            ReceiptLine::Ignored => continue,
         };
         if found || receipt.contains('\u{1b}') || !parse_summary(receipt) {
             return false;

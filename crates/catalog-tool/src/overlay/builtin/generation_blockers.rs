@@ -71,12 +71,16 @@ pub(super) fn apply(policies: &mut [ServiceOverlay]) {
         let Some((_, present_operations)) = operations else {
             continue;
         };
-        for operation in *present_operations {
-            if let Some(entry) = policy.operations.get_mut(*operation)
-                && entry.class == Some(OverlayClass::Defer)
-            {
-                entry.generation_blocker = Some(GenerationBlocker::RequiredBindings);
-            }
+        mark_required_bindings(policy, present_operations);
+    }
+}
+
+fn mark_required_bindings(policy: &mut ServiceOverlay, present_operations: &[&str]) {
+    for operation in present_operations {
+        if let Some(entry) = policy.operations.get_mut(*operation)
+            && entry.class == Some(OverlayClass::Defer)
+        {
+            entry.generation_blocker = Some(GenerationBlocker::RequiredBindings);
         }
     }
 }

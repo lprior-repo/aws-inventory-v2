@@ -14,9 +14,9 @@ pub(super) fn parse_seed_draft(arguments: &[String]) -> Result<SeedDraftOptions,
         .text("--service")
         .filter(|value| !value.is_empty())
         .ok_or_else(|| HarnessError::invalid("seed draft requires --service <name>"))?;
-    let catalog = options
-        .get("--catalog")
-        .unwrap_or_else(|| workspace_root().join("catalog/aws-api.catalog"));
+    let catalog = options.get_or("--catalog", || {
+        workspace_root().join("catalog/aws-api.catalog")
+    });
     Ok((service, catalog, options.get("--output")))
 }
 
@@ -34,28 +34,26 @@ pub(super) fn parse(arguments: &[String]) -> Result<Command, HarnessError> {
 #[cfg(unix)]
 fn parse_unix(arguments: &[String]) -> Result<Command, HarnessError> {
     match arguments.first().map(String::as_str) {
-        Some("head-to-head") => inventory_harness::head_to_head::Args::parse(
-            arguments
-                .get(1..)
-                .map_or(&[], |item_arguments| item_arguments),
-        )
-        .map(Command::HeadToHead),
-        Some("install") => parse_install(arguments.get(1..).unwrap_or_default()),
-        Some("install-graph") => parse_install_graph(arguments.get(1..).unwrap_or_default()),
+        Some("head-to-head") => {
+            inventory_harness::head_to_head::Args::parse(arguments_from(arguments, 1))
+                .map(Command::HeadToHead)
+        }
+        Some("install") => parse_install(arguments_from(arguments, 1)),
+        Some("install-graph") => parse_install_graph(arguments_from(arguments, 1)),
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("bootstrap") => {
-            let options = options(arguments.get(2..).unwrap_or_default(), &["--root"])?;
+            let options = options(arguments_from(arguments, 2), &["--root"])?;
             Ok(Command::CatalogBootstrap {
-                root: options.get("--root").unwrap_or_else(workspace_root),
+                root: options.get_or("--root", workspace_root),
             })
         }
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("universal") => {
-            parse_universal(arguments.get(2..).unwrap_or_default())
+            parse_universal(arguments_from(arguments, 2))
         }
         Some("seed") if arguments.get(1).map(String::as_str) == Some("s3") => {
-            parse_seed_s3(arguments.get(2..).unwrap_or_default())
+            parse_seed_s3(arguments_from(arguments, 2))
         }
         Some("seed") if arguments.get(1).map(String::as_str) == Some("cloud-control") => {
-            parse_seed_cloud_control(arguments.get(2..).unwrap_or_default())
+            parse_seed_cloud_control(arguments_from(arguments, 2))
         }
         _ => Err(HarnessError::invalid(USAGE)),
     }
@@ -67,19 +65,19 @@ fn parse_windows(arguments: &[String]) -> Result<Command, HarnessError> {
         Some("install") => Err(HarnessError::invalid("install command requires Unix")),
         Some("install-graph") => Err(HarnessError::invalid("install-graph command requires Unix")),
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("bootstrap") => {
-            let options = options(arguments.get(2..).unwrap_or_default(), &["--root"])?;
+            let options = options(arguments_from(arguments, 2), &["--root"])?;
             Ok(Command::CatalogBootstrap {
-                root: options.get("--root").unwrap_or_else(workspace_root),
+                root: options.get_or("--root", workspace_root),
             })
         }
         Some("catalog") if arguments.get(1).map(String::as_str) == Some("universal") => {
-            parse_universal(arguments.get(2..).unwrap_or_default())
+            parse_universal(arguments_from(arguments, 2))
         }
         Some("seed") if arguments.get(1).map(String::as_str) == Some("s3") => {
-            parse_seed_s3(arguments.get(2..).unwrap_or_default())
+            parse_seed_s3(arguments_from(arguments, 2))
         }
         Some("seed") if arguments.get(1).map(String::as_str) == Some("cloud-control") => {
-            parse_seed_cloud_control(arguments.get(2..).unwrap_or_default())
+            parse_seed_cloud_control(arguments_from(arguments, 2))
         }
         _ => Err(HarnessError::invalid(USAGE)),
     }
@@ -92,10 +90,10 @@ fn parse_install(arguments: &[String]) -> Result<Command, HarnessError> {
         .filter(|value| !value.starts_with("--"))
         .map(PathBuf::from)
         .ok_or_else(|| HarnessError::invalid(USAGE))?;
-    let options = options(arguments.get(1..).unwrap_or_default(), &["--root"])?;
+    let options = options(arguments_from(arguments, 1), &["--root"])?;
     Ok(Command::Install {
         destination,
-        root: options.get("--root").unwrap_or_else(workspace_root),
+        root: options.get_or("--root", workspace_root),
     })
 }
 
@@ -139,7 +137,10 @@ fn parse_universal(arguments: &[String]) -> Result<Command, HarnessError> {
         }
     }
     Ok(Command::CatalogUniversal {
-        root: root.unwrap_or_else(workspace_root),
+        root: match root {
+            Some(path) => path,
+            None => workspace_root(),
+        },
         check,
     })
 }
@@ -184,7 +185,7 @@ pub(super) fn parse_verify_cloud_control(
     arguments: &[String],
 ) -> Result<inventory_harness::verify::cloud_control::Args, HarnessError> {
     let options = options(arguments, VERIFY_CLOUD_CONTROL_FLAGS)?;
-    let root = options.get("--root").unwrap_or_else(workspace_root);
+    let root = options.get_or("--root", workspace_root);
     let required = |name| {
         options
             .text(name)
@@ -199,15 +200,13 @@ pub(super) fn parse_verify_cloud_control(
         account: options.text("--account"),
         report: options.value("--report")?,
         catalog: root.join("catalog/aws-api.catalog"),
-        universal: options
-            .get("--universal")
-            .unwrap_or_else(|| root.join("catalog/cloudcontrol-universal.json")),
-        differences: options
-            .get("--differences")
-            .unwrap_or_else(|| root.join("catalog/cloudcontrol-differences.tsv")),
-        seeds: options
-            .get("--seeds")
-            .unwrap_or_else(|| root.join("crates/harness/seeds")),
+        universal: options.get_or("--universal", || {
+            root.join("catalog/cloudcontrol-universal.json")
+        }),
+        differences: options.get_or("--differences", || {
+            root.join("catalog/cloudcontrol-differences.tsv")
+        }),
+        seeds: options.get_or("--seeds", || root.join("crates/harness/seeds")),
         oracle: options.get("--oracle"),
     })
 }
@@ -219,6 +218,13 @@ struct Options {
 impl Options {
     fn get(&self, flag: &str) -> Option<PathBuf> {
         self.lookup(flag).map(PathBuf::from)
+    }
+
+    fn get_or(&self, flag: &str, fallback: impl FnOnce() -> PathBuf) -> PathBuf {
+        match self.get(flag) {
+            Some(path) => path,
+            None => fallback(),
+        }
     }
 
     fn text(&self, flag: &str) -> Option<String> {
@@ -234,6 +240,13 @@ impl Options {
 
     fn value(&self, flag: &str) -> Result<PathBuf, HarnessError> {
         self.get(flag).ok_or_else(|| HarnessError::invalid(USAGE))
+    }
+}
+
+fn arguments_from(arguments: &[String], start: usize) -> &[String] {
+    match arguments.get(start..) {
+        Some(remaining) => remaining,
+        None => &[],
     }
 }
 

@@ -32,6 +32,18 @@ async fn settled() {
         tokio::task::yield_now().await;
     }
 }
+fn sample_hosts(gate: &DialGate, hosts: [&str; 3], remote_ms: u64) {
+    for host in hosts {
+        let millis = if host.contains("eu-west-1") {
+            remote_ms
+        } else {
+            40
+        };
+        for _ in 0..4 {
+            gate.sample_tcp(host, Duration::from_millis(millis), Duration::ZERO, false);
+        }
+    }
+}
 
 async fn fill_pace(gate: &DialGate) {
     for index in 0..=BURST {
@@ -703,7 +715,7 @@ async fn incomplete_connect_cannot_lower_the_regional_baseline() -> TestResult {
     let gate = DialGate::with_rate(1_000);
     gate.failed(
         host,
-        SetupFailure {
+        &SetupFailure {
             phase: Phase::Tcp,
             timing: Timing {
                 dns: Duration::from_millis(2990),
@@ -861,16 +873,7 @@ async fn a_single_slow_region_does_not_pin_clean_backlogged_regions_at_the_floor
     for remote_ms in [40, 190] {
         gate.enter("https://queued.test").await;
         gate.enter("https://queued.test").await;
-        for host in hosts {
-            let millis = if host.contains("eu-west-1") {
-                remote_ms
-            } else {
-                40
-            };
-            for _ in 0..4 {
-                gate.sample_tcp(host, Duration::from_millis(millis), Duration::ZERO, false);
-            }
-        }
+        sample_hosts(&gate, hosts, remote_ms);
         let prior = gate.rate();
         tokio::time::advance(EPOCH).await;
         gate.sample(false);

@@ -1,5 +1,5 @@
 use super::graph_tasks::GroupPageRequest;
-use super::{Filter, GraphNode, WorkerEvent};
+use super::{Filter, GraphNode, WorkerError, WorkerEvent};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) const COMMAND_CAPACITY: usize = 32;
@@ -68,7 +68,7 @@ pub(super) struct Revisions {
 }
 
 impl Revisions {
-    pub fn refresh(&self) -> Result<u64, String> {
+    pub fn refresh(&self) -> Result<u64, WorkerError> {
         let revision = self.next()?;
         self.page.store(revision, Ordering::Release);
         self.graph.store(revision, Ordering::Release);
@@ -76,20 +76,20 @@ impl Revisions {
         Ok(revision)
     }
 
-    pub fn ontology(&self) -> Result<u64, String> {
+    pub fn ontology(&self) -> Result<u64, WorkerError> {
         let revision = self.next()?;
         self.ontology.store(revision, Ordering::Release);
         Ok(revision)
     }
 
-    pub fn expand(&self) -> Result<u64, String> {
+    pub fn expand(&self) -> Result<u64, WorkerError> {
         let revision = self.next()?;
         self.graph.store(revision, Ordering::Release);
         self.changed.notify_waiters();
         Ok(revision)
     }
 
-    pub fn explore(&self) -> Result<u64, String> {
+    pub fn explore(&self) -> Result<u64, WorkerError> {
         let revision = self.next()?;
         self.explore.store(revision, Ordering::Release);
         Ok(revision)
@@ -117,22 +117,27 @@ impl Revisions {
     }
 
     async fn wait_until_superseded(&self, current: &AtomicU64, revision: u64) {
-        loop {
-            let changed = self.changed.notified();
+        let mut changed = std::pin::pin!(self.changed.notified());
+        std::future::poll_fn(move |context| {
             if current.load(Ordering::Acquire) != revision {
-                return;
+                return std::task::Poll::Ready(());
             }
-            changed.await;
-        }
+            if Future::poll(changed.as_mut(), context).is_ready() {
+                changed.set(self.changed.notified());
+                context.waker().wake_by_ref();
+            }
+            std::task::Poll::Pending
+        })
+        .await;
     }
 
-    fn next(&self) -> Result<u64, String> {
+    fn next(&self) -> Result<u64, WorkerError> {
         self.serial
             .try_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
             .map(|previous| previous.saturating_add(1))
-            .map_err(|_| "inventory request revision exhausted".to_owned())
+            .map_err(|_| WorkerError::new("inventory request revision exhausted"))
     }
 
     pub fn accepts(&self, output: &Output) -> bool {
@@ -162,10 +167,10 @@ impl Revisions {
         if page.is_none() && estate.is_none() {
             return None;
         }
-        let mut delivery = self
-            .estate
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut delivery = match self.estate.lock() {
+            Ok(delivery) => delivery,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         let revision = self.page();
         if let Some(present_page) = page {
             if !matches!(present_page, WorkerEvent::Snapshot { error: None, .. }) {

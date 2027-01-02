@@ -336,12 +336,13 @@ impl<'g, 'a> SearchState<'g, 'a> {
         if self.truncation.is_some() {
             return Ok(self.finish(self.truncation));
         }
-        loop {
-            match self.advance(target_index)? {
-                Advance::Continue => {}
-                Advance::Finished => return Ok(self.finish(None)),
-                Advance::Truncated(bound) => return Ok(self.finish(Some(bound))),
-            }
+        let mut step = self.advance(target_index)?;
+        while let Advance::Continue = step {
+            step = self.advance(target_index)?;
+        }
+        match step {
+            Advance::Continue | Advance::Finished => Ok(self.finish(None)),
+            Advance::Truncated(bound) => Ok(self.finish(Some(bound))),
         }
     }
 

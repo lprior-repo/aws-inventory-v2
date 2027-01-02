@@ -104,8 +104,8 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::super::{
-        LeaseIdentity, Outcome, Page, QueueState, RestoreManifest, ScopeAddress, ScopeIdentity,
-        SweepError, claim, claimable, commit, release, renew,
+        LeaseIdentity, Outcome, Page, QueueLimits, QueueState, RestoreManifest, ScopeAddress,
+        ScopeIdentity, SweepError, claim, claimable, commit, release, renew,
     };
 
     const SWEEP: &[u8] = b"sweep";
@@ -157,7 +157,12 @@ mod tests {
             logical_bytes: bytes,
             digest: queue.checkpoint_digest(),
         };
-        QueueState::restore_checked(SWEEP, 1, 1, bytes, manifest, queue.into_scopes())
+        QueueState::restore_checked(
+            SWEEP,
+            QueueLimits::new(1, 1, bytes),
+            manifest,
+            queue.into_scopes(),
+        )
     }
 
     #[test]

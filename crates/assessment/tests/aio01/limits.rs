@@ -302,15 +302,15 @@ fn direct_scheduled_change_admission_uses_evidence_not_reserved_capacity() {
     resources.push(resource_key());
 
     let start = EpochMillis::new(1_933_156_800_000).expect("valid start");
-    let change = health_change::ScheduledChange::new(
-        health_event_arn("us-west-2", "AWS_EC2_SYSTEM_MAINTENANCE_EVENT_capacity"),
+    let change = health_change::ScheduledChange::new(health_change::ScheduledChangeInput {
+        event_arn: health_event_arn("us-west-2", "AWS_EC2_SYSTEM_MAINTENANCE_EVENT_capacity"),
         source_id,
-        health_change::HealthEventStatus::Scheduled,
-        Some(resources),
-        Region::parse("us-west-2").expect("valid region"),
+        status: health_change::HealthEventStatus::Scheduled,
+        affected_resources: Some(resources),
+        region: Region::parse("us-west-2").expect("valid region"),
         start,
-        Some(EpochMillis::new(1_933_156_800_001).expect("adjacent millisecond")),
-    )
+        end: Some(EpochMillis::new(1_933_156_800_001).expect("adjacent millisecond")),
+    })
     .expect("small evidence payload accepted despite spare input capacity");
 
     assert_eq!(change.source_id(), "x");
@@ -362,15 +362,15 @@ fn direct_scheduled_change_for_resource_budget(
         .chain(std::iter::repeat_n(short_target, short_count))
         .collect();
 
-    health_change::ScheduledChange::new(
+    health_change::ScheduledChange::new(health_change::ScheduledChangeInput {
         event_arn,
-        String::from(SOURCE_ID),
-        health_change::HealthEventStatus::Scheduled,
-        Some(resources),
+        source_id: String::from(SOURCE_ID),
+        status: health_change::HealthEventStatus::Scheduled,
+        affected_resources: Some(resources),
         region,
         start,
-        Some(end),
-    )
+        end: Some(end),
+    })
 }
 
 #[test]

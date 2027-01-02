@@ -10,7 +10,10 @@ pub(super) fn vpc(
     stored: &super::Stored<'_>,
     scope: &Scope,
 ) -> Result<Deployment, ClassifyError> {
-    let id = text(root, &["VpcId"], catalog)?.unwrap_or(stored.id);
+    let id = match text(root, &["VpcId"], catalog)? {
+        Some(id) => id,
+        None => stored.id,
+    };
     if matches!(
         scope.vpc_state(id),
         VpcEvidenceState::Incomplete | VpcEvidenceState::Ambiguous

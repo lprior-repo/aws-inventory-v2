@@ -10,111 +10,126 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
     ];
     let mut user_history = Vec::new();
     for round in 0..3 {
-        scenario.sweep = SweepId::new(format!("tz-mail-shared-native-identities-{round}"))?;
-        scenario
-            .seed_planned(&catalog, "workmail", &["ListOrganizations"])
-            .await?;
-        let mut branches = Vec::new();
-        while let Some(lease) = scenario.store.claim(&scenario.sweep, 1000, 10000).await? {
-            let plan = catalog
-                .lookup("workmail", lease.scope().operation().as_str())
-                .ok_or("shared collision producer absent")?;
-            let (request, wire) = scenario.request(plan, &lease).await?;
-            let native: Json = serde_json::from_slice(wire.body())?;
-            let body = if round > 0 && plan.operation_name() == "ListUsers" {
-                assert!(organizations.contains(&text(&request, "OrganizationId")?));
-                json!({"Users":[]})
-            } else {
-                response(plan, &lease, &native, &mut branches, true)?
-            };
-            scenario
-                .apply(&catalog, plan, lease, &request, body)
-                .await?;
-            scenario = scenario.reopen(&catalog).await?;
-        }
-        let retired = round == 2;
-        let mut expected_branches = Vec::new();
-        for _ in organizations {
+        scenario =
+            run_mail_round(scenario, &catalog, &organizations, round, &mut user_history).await?;
+    }
+    Ok(())
+}
+
+async fn run_mail_round<'a, 'catalog>(
+    mut scenario: Scenario<'a, 'catalog>,
+    catalog: &'a RuntimeCatalog<'catalog>,
+    organizations: &[&str; 2],
+    round: usize,
+    user_history: &mut Vec<SourceHistory>,
+) -> TestResult<Scenario<'a, 'catalog>> {
+    scenario.sweep = SweepId::new(format!("tz-mail-shared-native-identities-{round}"))?;
+    scenario
+        .seed_planned(catalog, "workmail", &["ListOrganizations"])
+        .await?;
+    let mut branches = Vec::new();
+    while let Some(lease) = scenario.store.claim(&scenario.sweep, 1000, 10000).await? {
+        let plan = catalog
+            .lookup("workmail", lease.scope().operation().as_str())
+            .ok_or("shared collision producer absent")?;
+        let (request, wire) = scenario.request(plan, &lease).await?;
+        let native: Json = serde_json::from_slice(wire.body())?;
+        let body = if round > 0 && plan.operation_name() == "ListUsers" {
+            assert!(organizations.contains(&text(&request, "OrganizationId")?));
+            json!({"Users":[]})
+        } else {
+            response(plan, &lease, &native, &mut branches, true)?
+        };
+        scenario.apply(catalog, plan, lease, &request, body).await?;
+        scenario = scenario.reopen(catalog).await?;
+    }
+    let retired = round == 2;
+    let mut expected_branches = Vec::new();
+    for _ in organizations {
+        expected_branches.extend([
+            "WorkMailAlias:group",
+            "WorkMailAlias:resource",
+            "WorkMailEntityGroup:group",
+            "WorkMailMailboxPermission:resource",
+        ]);
+        if round == 0 {
             expected_branches.extend([
-                "WorkMailAlias:group",
-                "WorkMailAlias:resource",
-                "WorkMailEntityGroup:group",
-                "WorkMailMailboxPermission:resource",
+                "WorkMailAlias:user",
+                "WorkMailEntityGroup:user",
+                "WorkMailMailboxPermission:user",
             ]);
-            if round == 0 {
-                expected_branches.extend([
-                    "WorkMailAlias:user",
-                    "WorkMailEntityGroup:user",
-                    "WorkMailMailboxPermission:user",
-                ]);
-            }
         }
-        expected_branches.sort();
-        branches.sort();
-        assert_eq!(branches, expected_branches);
+    }
+    expected_branches.sort();
+    branches.sort();
+    assert_eq!(branches, expected_branches);
+    scenario
+        .assert_ids(
+            "AWS::ApiOnly::WorkMailUser",
+            if retired {
+                Vec::new()
+            } else {
+                organizations
+                    .iter()
+                    .map(|org| correlated(&[org, "collision"]))
+                    .collect()
+            },
+        )
+        .await?;
+    for (kind, parents, prefix) in [
+        ("WorkMailAlias", &["user", "group", "resource"][..], "alias"),
+        (
+            "WorkMailEntityGroup",
+            &["user", "group"][..],
+            "entity-group",
+        ),
+        (
+            "WorkMailMailboxPermission",
+            &["user", "resource"][..],
+            "grantee",
+        ),
+    ] {
+        let inner_kind = format!("AWS::ApiOnly::{kind}");
+        let local = local_id(prefix, "shared");
         scenario
             .assert_ids(
-                "AWS::ApiOnly::WorkMailUser",
-                if retired {
-                    Vec::new()
-                } else {
-                    organizations
-                        .iter()
-                        .map(|org| correlated(&[org, "collision"]))
-                        .collect()
-                },
+                &inner_kind,
+                organizations
+                    .iter()
+                    .map(|org| correlated(&[org, "collision", &local]))
+                    .collect(),
             )
             .await?;
-        for (kind, parents, prefix) in [
-            ("WorkMailAlias", &["user", "group", "resource"][..], "alias"),
-            (
-                "WorkMailEntityGroup",
-                &["user", "group"][..],
-                "entity-group",
-            ),
-            (
-                "WorkMailMailboxPermission",
-                &["user", "resource"][..],
-                "grantee",
-            ),
-        ] {
-            let inner_kind = format!("AWS::ApiOnly::{kind}");
-            let local = local_id(prefix, "shared");
-            scenario
-                .assert_ids(
-                    &inner_kind,
-                    organizations
-                        .iter()
-                        .map(|org| correlated(&[org, "collision", &local]))
-                        .collect(),
-                )
-                .await?;
-            let mut edges = Vec::new();
-            for org in organizations {
-                for parent in parents {
+        let edges = organizations
+            .iter()
+            .flat_map(|org| {
+                parents.iter().filter_map(|parent| {
                     if retired && *parent == "user" {
-                        continue;
+                        return None;
                     }
                     let target = match *parent {
                         "user" => "WorkMailUser",
                         "group" => "WorkMailGroup",
                         _ => "WorkMailResource",
                     };
-                    edges.push((
+                    Some((
                         correlated(&[org, "collision", &local]),
                         format!("AWS::ApiOnly::{target}"),
                         correlated(&[org, "collision"]),
-                    ));
-                }
-            }
-            scenario
-                .assert_edges(&inner_kind, "FOR_ENTITY", edges)
-                .await?;
-        }
-        assert_shared_facets(&scenario, &organizations, retired, &mut user_history).await?;
+                    ))
+                })
+            })
+            .collect();
+        scenario
+            .assert_edges(&inner_kind, "FOR_ENTITY", edges)
+            .await?;
     }
-    Ok(())
+    assert_shared_facets(&scenario, organizations, retired, user_history).await?;
+    Ok(scenario)
 }
+
+type FacetRow = (String, String, String, String, String, String, Vec<u8>);
+type ExpectedFacetRow = (String, String, String, String, String, String);
 
 type SourceHistory = (
     String,
@@ -127,6 +142,31 @@ type SourceHistory = (
     i64,
 );
 
+fn assert_permission_values(
+    kind: &str,
+    parent_kind: &str,
+    bytes: Vec<u8>,
+    permission_field: inventory_core::record::FieldId,
+) -> TestResult {
+    if kind != "AWS::ApiOnly::WorkMailMailboxPermission" {
+        return Ok(());
+    }
+    let facet = Record::from_bytes(bytes)?;
+    let permissions = record::path_value(facet.root(), &[permission_field])?
+        .ok_or("permission facet omitted native metadata")?
+        .to_value()?;
+    let expected = if parent_kind == "AWS::ApiOnly::WorkMailUser" {
+        "READ"
+    } else {
+        "FULL_ACCESS"
+    };
+    assert_eq!(
+        permissions,
+        Value::List(vec![Value::Text(expected.to_owned())])
+    );
+    Ok(())
+}
+
 async fn assert_shared_facets(
     scenario: &Scenario<'_, '_>,
     organizations: &[&str],
@@ -134,8 +174,7 @@ async fn assert_shared_facets(
     user_history: &mut Vec<SourceHistory>,
 ) -> TestResult {
     let reader = scenario.reader().await?;
-    type Row = (String, String, String, String, String, String, Vec<u8>);
-    let rows: Vec<Row> = sqlx::query_as(
+    let rows: Vec<FacetRow> = sqlx::query_as(
         "SELECT f.account,f.region,f.kind,f.id,p.parent_kind,p.parent_id,f.record FROM resource_facets f JOIN resource_parents p ON p.child_account=f.account AND p.child_region=f.region AND p.child_kind=f.kind AND p.child_id=f.id AND p.scope_key=f.source_key WHERE f.kind IN ('AWS::ApiOnly::WorkMailAlias','AWS::ApiOnly::WorkMailEntityGroup','AWS::ApiOnly::WorkMailMailboxPermission') ORDER BY f.account,f.region,f.kind,f.id,p.parent_kind,p.parent_id"
     ).fetch_all(&reader).await?;
     let mut actual = Vec::new();
@@ -145,57 +184,10 @@ async fn assert_shared_facets(
         .id("PermissionValues")
         .ok_or("pinned PermissionValues absent")?;
     for (account, region, kind, id, parent_kind, parent_id, bytes) in rows {
-        if kind == "AWS::ApiOnly::WorkMailMailboxPermission" {
-            let facet = Record::from_bytes(bytes)?;
-            let permissions = record::path_value(facet.root(), &[permission_field])?
-                .ok_or("permission facet omitted native metadata")?
-                .to_value()?;
-            let expected = if parent_kind == "AWS::ApiOnly::WorkMailUser" {
-                "READ"
-            } else {
-                "FULL_ACCESS"
-            };
-            assert_eq!(
-                permissions,
-                Value::List(vec![Value::Text(expected.to_owned())])
-            );
-        }
+        assert_permission_values(&kind, &parent_kind, bytes, permission_field)?;
         actual.push((account, region, kind, id, parent_kind, parent_id));
     }
-    let mut expected = Vec::new();
-    for org in organizations {
-        for (kind, parents, prefix) in [
-            (
-                "WorkMailAlias",
-                &["WorkMailUser", "WorkMailGroup", "WorkMailResource"][..],
-                "alias",
-            ),
-            (
-                "WorkMailEntityGroup",
-                &["WorkMailUser", "WorkMailGroup"][..],
-                "entity-group",
-            ),
-            (
-                "WorkMailMailboxPermission",
-                &["WorkMailUser", "WorkMailResource"][..],
-                "grantee",
-            ),
-        ] {
-            for parent in parents {
-                if retired && *parent == "WorkMailUser" {
-                    continue;
-                }
-                expected.push((
-                    "123456789012".to_owned(),
-                    "us-east-1".to_owned(),
-                    format!("AWS::ApiOnly::{kind}"),
-                    correlated(&[org, "collision", &local_id(prefix, "shared")]),
-                    format!("AWS::ApiOnly::{parent}"),
-                    correlated(&[org, "collision"]),
-                ));
-            }
-        }
-    }
+    let mut expected = expected_facet_rows(organizations, retired);
     expected.sort();
     assert_eq!(actual, expected);
     if retired {
@@ -272,4 +264,44 @@ async fn assert_shared_facets(
     }
     reader.close().await;
     Ok(())
+}
+
+fn expected_facet_rows(organizations: &[&str], retired: bool) -> Vec<ExpectedFacetRow> {
+    let kinds = [
+        (
+            "WorkMailAlias",
+            &["WorkMailUser", "WorkMailGroup", "WorkMailResource"][..],
+            "alias",
+        ),
+        (
+            "WorkMailEntityGroup",
+            &["WorkMailUser", "WorkMailGroup"][..],
+            "entity-group",
+        ),
+        (
+            "WorkMailMailboxPermission",
+            &["WorkMailUser", "WorkMailResource"][..],
+            "grantee",
+        ),
+    ];
+    organizations
+        .iter()
+        .flat_map(|org| {
+            kinds.into_iter().flat_map(move |(kind, parents, prefix)| {
+                parents.iter().filter_map(move |parent| {
+                    if retired && *parent == "WorkMailUser" {
+                        return None;
+                    }
+                    Some((
+                        "123456789012".to_owned(),
+                        "us-east-1".to_owned(),
+                        format!("AWS::ApiOnly::{kind}"),
+                        correlated(&[org, "collision", &local_id(prefix, "shared")]),
+                        format!("AWS::ApiOnly::{parent}"),
+                        correlated(&[org, "collision"]),
+                    ))
+                })
+            })
+        })
+        .collect()
 }

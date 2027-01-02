@@ -345,7 +345,7 @@ fn append_resource<'a>(
         schema.map(|inner_schema| inner_schema.kind().as_str()),
         row.kind,
     );
-    let identity = decision::resource_identity(row.account, row.region, kind, row.id);
+    let identity = decision::resource_identity(row.account, row.region, &kind, row.id);
     let history = find_history(&input.histories, &key);
     let valid_history = match history.filter(|inner_history| {
         inner_history.identity.first_seen() <= input.as_of

@@ -26,6 +26,7 @@ use inventory_assessment::maps::path::{
 use inventory_assessment::maps::scene::prepare_scene;
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -91,16 +92,19 @@ fn verified_edge_with_source<'a>(
     evidence_keys: &[&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
         &[to.kind()],
     )?;
-    let edge =
-        ReferenceOutcome::resolved(from, relation, source, target.clone(), to, evidence_keys)?;
+    let edge = ReferenceOutcome::resolved(
+        from,
+        &ReferenceRelation::new(relation, source),
+        target.clone(),
+        to,
+        evidence_keys,
+    )?;
     let observations = [
         reference_records::observation_for_endpoint(from, &target)?,
         reference_records::observation_for_endpoint(to, &target)?,
@@ -142,16 +146,22 @@ fn unresolved_panel(evidence: &[&str]) -> Result<String, Box<dyn Error>> {
     let source = endpoint("a")?;
     let target_endpoint = endpoint("b")?;
     let target = Reference::new(
-        target_endpoint.account(),
-        target_endpoint.region(),
-        target_endpoint.kind(),
+        &ReferenceScope::new(
+            target_endpoint.account(),
+            target_endpoint.region(),
+            target_endpoint.kind(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         target_endpoint.id(),
         &[target_endpoint.kind()],
     )?;
-    let edge =
-        ReferenceOutcome::unresolved(source, "connects", EdgeSource::Model, target, evidence)?;
+    let edge = ReferenceOutcome::unresolved(
+        source,
+        &ReferenceRelation::new("connects", EdgeSource::Model),
+        target,
+        evidence,
+    )?;
     let edges = [edge];
     let graph = graph(&nodes, &edges, SnapshotCoverage::Partial)?;
     let selection = select_for_test(&graph, nodes.first(), nodes.get(1))?;
@@ -939,8 +949,7 @@ fn actual_path_publication_rejects_edge_and_selected_endpoint_mismatches_then_re
 
     let unverified_edge = ReferenceOutcome::resolved(
         endpoint("a")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         edges[0].target().clone(),
         endpoint("b")?,
         &evidence_one,

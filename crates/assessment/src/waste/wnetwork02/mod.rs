@@ -416,12 +416,12 @@ fn expected_component(id: CheckId) -> PriceComponentId {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == price_decision_spec(id, evidence, observation, price)))]
+    result == price_decision_spec(id, *evidence, *observation, *price)))]
 fn price_decision(
     id: CheckId,
-    evidence: Evidence,
-    observation: Observation,
-    price: Option<PriceComponent>,
+    evidence: &Evidence,
+    observation: &Observation,
+    price: &Option<PriceComponent>,
 ) -> PriceDecision {
     match observation.protection {
         Protection::Protected => return PriceDecision::CleanupBlocked(CleanupBlock::Protected),
@@ -431,7 +431,7 @@ fn price_decision(
         Retention::Retained => return PriceDecision::CleanupBlocked(CleanupBlock::Retained),
         Retention::None => {}
     }
-    let Some(present_price) = price else {
+    let Some(present_price) = *price else {
         return PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence);
     };
     if present_price.component != expected_component(id) {
@@ -471,11 +471,11 @@ pub(crate) fn active_traffic(observed: i128, threshold: i128) -> bool {
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == sample_bytes_spec(sample, policy, interval, namespace, name)))]
+    result == sample_bytes_spec(*sample, *policy, interval, namespace, name)))]
 #[allow(clippy::result_large_err)]
 fn sample_bytes(
-    sample: MetricSample,
-    policy: Policy,
+    sample: &MetricSample,
+    policy: &Policy,
     interval: Interval,
     namespace: MetricNamespace,
     name: MetricName,
@@ -530,31 +530,31 @@ fn sample_bytes(
     Ok(bytes)
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == combine_bytes_spec(left, right)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == combine_bytes_spec(*left, *right)))]
 #[allow(clippy::result_large_err)]
 fn combine_bytes(
-    left: Result<i128, Evaluation>,
-    right: Result<i128, Evaluation>,
+    left: &Result<i128, Evaluation>,
+    right: &Result<i128, Evaluation>,
 ) -> Result<i128, Evaluation> {
     match left {
-        Err(error) => Err(error),
+        Err(error) => Err(*error),
         Ok(resolved_left) => match right {
-            Err(error) => Err(error),
+            Err(error) => Err(*error),
             Ok(resolved_right) => Ok(if resolved_left > resolved_right {
-                resolved_left
+                *resolved_left
             } else {
-                resolved_right
+                *resolved_right
             }),
         },
     }
 }
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == bind_metrics_spec(policy, interval, metrics)))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == bind_metrics_spec(*policy, interval, *metrics)))]
 #[allow(clippy::result_large_err)]
 fn bind_metrics(
-    policy: Policy,
+    policy: &Policy,
     interval: Interval,
-    metrics: MetricEvidence,
+    metrics: &MetricEvidence,
 ) -> Result<i128, Evaluation> {
     match (policy.kind, metrics) {
         (
@@ -606,7 +606,10 @@ fn bind_metrics(
                     MetricName::BytesOutToDestination,
                 ),
             };
-            combine_bytes(combine_bytes(combine_bytes(first, second), third), fourth)
+            combine_bytes(
+                &combine_bytes(&combine_bytes(&first, &second), &third),
+                &fourth,
+            )
         }
         (NetworkKind::VpcEndpoint, MetricEvidence::Endpoint { bytes_processed }) => {
             match bytes_processed {
@@ -663,7 +666,7 @@ pub fn evaluate(
     let Some(metrics) = observation.metrics else {
         return Evaluation::Unknown(UnknownReason::MissingMetrics);
     };
-    let observed_bytes = match bind_metrics(policy, interval, metrics) {
+    let observed_bytes = match bind_metrics(&policy, interval, &metrics) {
         Ok(bytes) => bytes,
         Err(result) => return result,
     };
@@ -686,7 +689,7 @@ pub fn evaluate(
     Evaluation::Match(Match {
         id,
         evidence,
-        decision: price_decision(id, evidence, observation, price),
+        decision: price_decision(id, &evidence, &observation, &price),
     })
 }
 

@@ -87,7 +87,7 @@ impl<'a> SeedModels<'a> {
         let caller = locate(catalog, "sts", "GetCallerIdentity")?;
         let caller_account = caller_path(&caller, "Account")?;
         let caller_arn = caller_path(&caller, "Arn")?;
-        let operations = operation::prepare(catalog, scenario)?;
+        let operations = operation::prepare(&catalog, scenario)?;
         let steps = scenario
             .steps()
             .iter()
@@ -123,8 +123,8 @@ fn prepare_step<'a>(
     let operation = *operations
         .get(usize::from(step.id.0))
         .ok_or(SeedError::Invalid("seed prepared operation is missing"))?;
-    let resource = identity::resource(operation, step)?;
-    let (inputs, checks) = step_parts(operations, operation, step)?;
+    let resource = identity::resource(&operation, step)?;
+    let (inputs, checks) = step_parts(operations, &operation, step)?;
     Ok(PreparedStep {
         id: step.id,
         operation,
@@ -139,18 +139,18 @@ type StepParts = (Vec<PreparedInput>, Vec<PreparedCheck>);
 
 fn step_parts<'a>(
     operations: &[SeedOperation<'a>],
-    operation: SeedOperation<'a>,
+    operation: &SeedOperation<'a>,
     step: &SeedStep,
 ) -> Result<StepParts, SeedError> {
     let inputs = step
         .inputs
         .iter()
-        .map(|input| prepare_input(operations, &operation, &input.field, &input.value))
+        .map(|input| prepare_input(operations, operation, &input.field, &input.value))
         .collect::<Result<Vec<_>, _>>()?;
     let checks = step
         .response_checks
         .iter()
-        .map(|check| prepare_check(&operation, &check.path, &check.input_field))
+        .map(|check| prepare_check(operation, &check.path, &check.input_field))
         .collect::<Result<Vec<_>, _>>()?;
     Ok((inputs, checks))
 }
@@ -254,7 +254,7 @@ fn modeled_path(
     path: &FieldPath,
 ) -> Result<Vec<FieldId>, SeedError> {
     let parts = path.parts().iter().map(String::as_str).collect::<Vec<_>>();
-    field_path(*service, target, &parts)
+    field_path(service, target, &parts)
 }
 
 fn read_relation(

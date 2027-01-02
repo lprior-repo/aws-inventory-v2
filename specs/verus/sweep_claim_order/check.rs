@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::BTreeSet,
     env,
@@ -10,6 +11,11 @@ use std::{
 };
 
 type Check<T = ()> = Result<T, Box<dyn Error>>;
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
 type Row = [u64; 6];
 type Package = [String; 4];
 const SUITE: &str = "specs/verus/sweep_claim_order";
@@ -43,7 +49,13 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not clean {}: {e}", self.0.display());
+            if let Err(output_error) = writeln!(
+                std::io::stderr().lock(),
+                "could not clean {}: {e}",
+                self.0.display()
+            ) {
+                panic!("failed printing to stderr: {output_error}");
+            }
         }
     }
 }
@@ -152,39 +164,52 @@ fn extract(repo: &Path, work: &Path, native: &Path) -> Check {
     Ok(())
 }
 
+fn package_scalars(block: &str) -> Check<[Option<&str>; 4]> {
+    let mut scalars = [None; 4];
+    for line in block.lines().take_while(|line| !line.starts_with('[')) {
+        let Some((key, raw)) = line.split_once(" = ") else {
+            continue;
+        };
+        let Some(index) = ["name", "version", "source", "checksum"]
+            .iter()
+            .position(|v| *v == key)
+        else {
+            continue;
+        };
+        let value = raw
+            .strip_prefix('"')
+            .and_then(|value| value.strip_suffix('"'))
+            .filter(|value| !value.is_empty() && !value.contains(['"', '\\']))
+            .ok_or("noncanonical Cargo.lock scalar")?;
+        if scalars[index].replace(value).is_some() {
+            return Err(format!("duplicate Cargo.lock package key: {key}").into());
+        }
+    }
+    Ok(scalars)
+}
+
+fn insert_package(out: &mut BTreeSet<Package>, scalars: [Option<&str>; 4]) -> Check {
+    match scalars {
+        [Some(name), Some(version), Some(source), Some(hash)] => {
+            if hash.len() != 64
+                || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+                || !out.insert([name, version, source, hash].map(str::to_owned))
+            {
+                return Err("invalid or duplicated Cargo.lock checksum identity".into());
+            }
+            Ok(())
+        }
+        [Some(_), Some(_), _, None] => Ok(()),
+        _ => Err("incomplete Cargo.lock package identity".into()),
+    }
+}
+
 fn packages(path: &Path) -> Check<BTreeSet<Package>> {
     let text = fs::read_to_string(path)?;
     let mut out = BTreeSet::new();
     for block in text.split("\n[[package]]\n").skip(1) {
-        let mut scalars = [None; 4];
-        for line in block.lines().take_while(|line| !line.starts_with('[')) {
-            if let Some((key, raw)) = line.split_once(" = ")
-                && let Some(index) = ["name", "version", "source", "checksum"]
-                    .iter()
-                    .position(|v| *v == key)
-            {
-                let value = raw
-                    .strip_prefix('"')
-                    .and_then(|value| value.strip_suffix('"'))
-                    .filter(|value| !value.is_empty() && !value.contains(['"', '\\']))
-                    .ok_or("noncanonical Cargo.lock scalar")?;
-                if scalars[index].replace(value).is_some() {
-                    return Err(format!("duplicate Cargo.lock package key: {key}").into());
-                }
-            }
-        }
-        match scalars {
-            [Some(name), Some(version), Some(source), Some(hash)] => {
-                if hash.len() != 64
-                    || !hash.bytes().all(|b| b.is_ascii_hexdigit())
-                    || !out.insert([name, version, source, hash].map(str::to_owned))
-                {
-                    return Err("invalid or duplicated Cargo.lock checksum identity".into());
-                }
-            }
-            [Some(_), Some(_), _, None] => {}
-            _ => return Err("incomplete Cargo.lock package identity".into()),
-        }
+        let scalars = package_scalars(block)?;
+        insert_package(&mut out, scalars)?;
     }
     Ok(out)
 }
@@ -231,6 +256,54 @@ const CASES: [(&str, Option<Row>); 4] = [
     ("collapse", Some([11, 1, 0, 2, 0, 1])),
 ];
 
+fn fault_mutation(fault: &str, old: &str) -> Check<Option<String>> {
+    match fault {
+        "start" => Ok(Some(replace(
+            old,
+            "Ok(_) if state.first_error.is_some() => break,",
+            "Ok(_) if false => break,",
+        )?)),
+        "order" | "collapse" => {
+            let anchor = "std::mem::take(&mut *self.leases()).into_values().collect()";
+            let suffix = if fault == "order" {
+                "v.sort_by_key(|a| a.0);"
+            } else {
+                "v.dedup();"
+            };
+            Ok(Some(replace(
+                old,
+                anchor,
+                &format!("let mut v:Vec<_>={anchor}; {suffix} v"),
+            )?))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn compare_fault(
+    fault: &str,
+    witness: Option<Row>,
+    modeled: &[Row],
+    actual: BTreeSet<Row>,
+    normal: BTreeSet<Row>,
+) -> Check<BTreeSet<Row>> {
+    if let Some(witness) = witness {
+        if !modeled.contains(&witness) || !actual.contains(&witness) || normal.contains(&witness) {
+            return Err(format!("{fault} missed matching TLC and native counterexample").into());
+        }
+        emit(format_args!("{fault} matched counterexample {witness:?}"));
+        return Ok(normal);
+    }
+    if actual != modeled.iter().copied().collect::<BTreeSet<_>>()
+        || actual.iter().map(|row| row[0]).collect::<BTreeSet<_>>()
+            != [1, 2, 11, 12, 21, 22].into_iter().collect()
+    {
+        return Err("native/TLC mismatch".into());
+    }
+    emit(format_args!("all six native/TLC receipts match {actual:?}"));
+    Ok(actual)
+}
+
 fn verify_native(work: &Path, native: &Path, jar: &Path) -> Check<BTreeSet<Row>> {
     let mut normal = BTreeSet::new();
     for (fault, witness) in CASES {
@@ -240,27 +313,7 @@ fn verify_native(work: &Path, native: &Path, jar: &Path) -> Check<BTreeSet<Row>>
             "src/extract.rs"
         });
         let old = fs::read_to_string(&source)?;
-        let mutation = match fault {
-            "start" => Some(replace(
-                &old,
-                "Ok(_) if state.first_error.is_some() => break,",
-                "Ok(_) if false => break,",
-            )?),
-            "order" | "collapse" => {
-                let anchor = "std::mem::take(&mut *self.leases()).into_values().collect()";
-                let suffix = if fault == "order" {
-                    "v.sort_by_key(|a| a.0);"
-                } else {
-                    "v.dedup();"
-                };
-                Some(replace(
-                    &old,
-                    anchor,
-                    &format!("let mut v:Vec<_>={anchor}; {suffix} v"),
-                )?)
-            }
-            _ => None,
-        };
+        let mutation = fault_mutation(fault, &old)?;
         if let Some(mutated) = mutation {
             fs::write(&source, mutated)?;
         }
@@ -296,26 +349,7 @@ fn verify_native(work: &Path, native: &Path, jar: &Path) -> Check<BTreeSet<Row>>
             },
         )?;
         let modeled = rows(&tlog, true)?;
-        if let Some(witness) = witness {
-            if !modeled.contains(&witness)
-                || !actual.contains(&witness)
-                || normal.contains(&witness)
-            {
-                return Err(
-                    format!("{fault} missed matching TLC and native counterexample").into(),
-                );
-            }
-            println!("{fault} matched counterexample {witness:?}");
-        } else {
-            if actual != modeled.into_iter().collect()
-                || actual.iter().map(|row| row[0]).collect::<BTreeSet<_>>()
-                    != [1, 2, 11, 12, 21, 22].into_iter().collect()
-            {
-                return Err("native/TLC mismatch".into());
-            }
-            println!("all six native/TLC receipts match {actual:?}");
-            normal = actual;
-        }
+        normal = compare_fault(fault, witness, &modeled, actual, normal)?;
         fs::write(source, old)?;
     }
     Ok(normal)
@@ -334,6 +368,22 @@ fn scheduler_command(program: &str) -> Command {
     command
 }
 
+fn check_tool_versions(native: &Path) -> Check {
+    for (program, expected) in [
+        ("cargo", "cargo 1.100.0 (3acc79c0c 2026-11-05)"),
+        ("rustc", "rustc 1.100.0 (0ef1bc386 2026-11-09)"),
+    ] {
+        let version = run(native, scheduler_command(program).arg("--version"), 0, &[])?;
+        if version.trim() != expected {
+            return Err(
+                format!("wrong native scheduler tool: expected {expected}, got {version}").into(),
+            );
+        }
+        emit(format_args!("{expected}"));
+    }
+    Ok(())
+}
+
 fn prepare_native(repo: &Path, suite: &Path, work: &Path, scheduler_only: bool) -> Check<PathBuf> {
     let native = work.join("native");
     fs::create_dir_all(native.join("src/execution"))?;
@@ -341,19 +391,7 @@ fn prepare_native(repo: &Path, suite: &Path, work: &Path, scheduler_only: bool) 
     fs::copy(repo.join("Cargo.lock"), native.join("Cargo.lock"))?;
     fs::copy(suite.join("probe.rs"), native.join("src/main.rs"))?;
     let mut cargo = if scheduler_only {
-        for (program, expected) in [
-            ("cargo", "cargo 1.100.0 (3acc79c0c 2026-11-05)"),
-            ("rustc", "rustc 1.100.0 (0ef1bc386 2026-11-09)"),
-        ] {
-            let version = run(&native, scheduler_command(program).arg("--version"), 0, &[])?;
-            if version.trim() != expected {
-                return Err(format!(
-                    "wrong native scheduler tool: expected {expected}, got {version}"
-                )
-                .into());
-            }
-            println!("{expected}");
-        }
+        check_tool_versions(&native)?;
         scheduler_command("cargo")
     } else {
         timed("cargo")
@@ -368,7 +406,10 @@ fn prepare_native(repo: &Path, suite: &Path, work: &Path, scheduler_only: bool) 
     if selected.is_empty() || !selected.is_subset(&packages(&repo.join("Cargo.lock"))?) {
         return Err("lock identity drift".into());
     }
-    println!("{} exact root lock identities", selected.len());
+    emit(format_args!(
+        "{} exact root lock identities",
+        selected.len()
+    ));
     extract(repo, work, &native)?;
     Ok(native)
 }
@@ -410,7 +451,9 @@ fn verify_native_scheduler(repo: &Path, work: &Path, native: &Path) -> Check {
             "disabled_admission_never_invokes_the_claim_callback ... ok",
         ],
     )?;
-    println!("21 native scheduler tests passed; wall-clock benchmark ignored");
+    emit(format_args!(
+        "21 native scheduler tests passed; wall-clock benchmark ignored"
+    ));
     for (file, filter, from, to, assertion) in [
         (
             scheduler.join("claim_capacity.rs"),
@@ -437,7 +480,7 @@ fn verify_native_scheduler(repo: &Path, work: &Path, native: &Path) -> Check {
         );
         fs::write(file, original)?;
         result?;
-        println!("native control rejected: {assertion}");
+        emit(format_args!("native control rejected: {assertion}"));
     }
     Ok(())
 }
@@ -514,7 +557,9 @@ fn main() -> Check {
     {
         return Err("Verus/native/TLC mismatch".into());
     }
-    println!("Verus projection proves and matches all six receipts");
+    emit(format_args!(
+        "Verus projection proves and matches all six receipts"
+    ));
     let source = fs::read_to_string(proof)?;
     for (label, from, to) in [
         ("start", "let started = 0u8;", "let started = attached;"),
@@ -537,7 +582,9 @@ fn main() -> Check {
             1,
             &["postcondition not satisfied", "0 verified, 1 errors"],
         )?;
-        println!("{label} Verus postcondition failed as expected");
+        emit(format_args!(
+            "{label} Verus postcondition failed as expected"
+        ));
     }
     Ok(())
 }

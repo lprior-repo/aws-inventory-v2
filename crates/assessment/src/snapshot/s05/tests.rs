@@ -121,9 +121,7 @@ fn section_requires_complete_records_on_every_reload() -> Result<(), Box<dyn std
         other_evidence,
     ];
     let target = Reference::new(
-        source.account(),
-        source.region(),
-        source.kind(),
+        &ReferenceScope::new(source.account(), source.region(), source.kind()),
         RelationTargetMode::SelectedRootText,
         &[],
         "match",
@@ -132,24 +130,21 @@ fn section_requires_complete_records_on_every_reload() -> Result<(), Box<dyn std
     let candidates = [to, other];
     let alternate = ReferenceOutcome::ambiguous(
         source,
-        "selects",
-        EdgeSource::Model,
+        &ReferenceRelation::new("selects", EdgeSource::Model),
         target.clone(),
         &candidates,
         &["a", "b"],
     )?;
     let invalid_candidates = ReferenceOutcome::ambiguous(
         source,
-        "selects",
-        EdgeSource::Model,
+        &ReferenceRelation::new("selects", EdgeSource::Model),
         target.clone(),
         &[source, to],
         &["a", "b"],
     )?;
     let selected = ReferenceOutcome::resolved(
         source,
-        "selects",
-        EdgeSource::Model,
+        &ReferenceRelation::new("selects", EdgeSource::Model),
         target,
         to,
         &["a", "b"],
@@ -258,8 +253,7 @@ fn rejects_same_length_detached_replacements() -> Result<(), Box<dyn std::error:
     let edited_records = [EndpointEvidence::new(&edited_source, &[]), target_evidence];
     let edited_edges = ReferenceSection::new(vec![ReferenceOutcome::resolved(
         source,
-        "other",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("other", EdgeSource::ReviewedRule),
         outcome.target().clone(),
         to,
         &["a", "b"],
@@ -359,8 +353,7 @@ fn bound_context_must_belong_to_the_committed_observation() -> Result<(), Box<dy
         .with_components(vec![bound_root, bound_field])?;
     let outcome = ReferenceOutcome::resolved(
         source,
-        "links",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("links", EdgeSource::ReviewedRule),
         target,
         to,
         &["a", "b"],
@@ -472,9 +465,7 @@ fn same_selector_distinguishes_equal_paths_prefixes_and_root() -> Result<(), Cod
     use RelationTargetMode::{SelectedFields, SelectedRootText};
 
     let target = Reference::new(
-        "123456789012",
-        "global",
-        "a::b::c",
+        &ReferenceScope::new("123456789012", "global", "a::b::c"),
         SelectedFields,
         &[1],
         "y",
@@ -493,8 +484,7 @@ fn same_selector_distinguishes_equal_paths_prefixes_and_root() -> Result<(), Cod
         let target_copy = target.clone().with_components(vec![term])?;
         let result = ReferenceOutcome::resolved(
             endpoint,
-            "links",
-            EdgeSource::Model,
+            &ReferenceRelation::new("links", EdgeSource::Model),
             target_copy,
             endpoint,
             &["a"],

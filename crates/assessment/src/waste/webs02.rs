@@ -361,13 +361,36 @@ pub enum Classification {
     NotEligible,
 }
 
+fn add_excess_cost(
+    monthly: i128,
+    provisioned: Option<i128>,
+    included: i128,
+    excess_rate: Option<i128>,
+) -> Result<i128, NotAssessedReason> {
+    let Some(quantity) = provisioned else {
+        return Ok(monthly);
+    };
+    if quantity <= included {
+        return Ok(monthly);
+    }
+    let excess = quantity
+        .checked_sub(included)
+        .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+    let rate = excess_rate.ok_or(NotAssessedReason::MissingExcessRate)?;
+    let cost = excess
+        .checked_mul(rate)
+        .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+    monthly
+        .checked_add(cost)
+        .ok_or(NotAssessedReason::ArithmeticOverflow)
+}
+
 #[cfg(not(inventory_verus))]
-#[allow(clippy::collapsible_if)]
 pub fn gp2_to_gp3_delta(
-    vol: VolumeEvidence,
+    vol: &VolumeEvidence,
     gp2_rate: i128,
     gp3_rate: i128,
-    baseline: Gp3Baseline,
+    baseline: &Gp3Baseline,
 ) -> Result<i128, NotAssessedReason> {
     validate_quantities(vol)?;
     if gp2_rate < 0 || gp3_rate < 0 {
@@ -383,38 +406,18 @@ pub fn gp2_to_gp3_delta(
         .checked_mul(gp3_rate)
         .ok_or(NotAssessedReason::ArithmeticOverflow)?;
 
-    if let Some(iops) = vol.provisioned_iops {
-        if iops > baseline.included_iops {
-            let excess = iops
-                .checked_sub(baseline.included_iops)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-            let rate = baseline
-                .excess_iops_rate_per_unit
-                .ok_or(NotAssessedReason::MissingExcessRate)?;
-            let cost = excess
-                .checked_mul(rate)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-            gp3_monthly = gp3_monthly
-                .checked_add(cost)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-        }
-    }
-    if let Some(tp) = vol.provisioned_throughput_mbps {
-        if tp > baseline.included_throughput_mbps {
-            let excess = tp
-                .checked_sub(baseline.included_throughput_mbps)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-            let rate = baseline
-                .excess_throughput_rate_per_unit
-                .ok_or(NotAssessedReason::MissingExcessRate)?;
-            let cost = excess
-                .checked_mul(rate)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-            gp3_monthly = gp3_monthly
-                .checked_add(cost)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-        }
-    }
+    gp3_monthly = add_excess_cost(
+        gp3_monthly,
+        vol.provisioned_iops,
+        baseline.included_iops,
+        baseline.excess_iops_rate_per_unit,
+    )?;
+    gp3_monthly = add_excess_cost(
+        gp3_monthly,
+        vol.provisioned_throughput_mbps,
+        baseline.included_throughput_mbps,
+        baseline.excess_throughput_rate_per_unit,
+    )?;
     gp2_monthly
         .checked_sub(gp3_monthly)
         .ok_or(NotAssessedReason::ArithmeticOverflow)
@@ -422,7 +425,7 @@ pub fn gp2_to_gp3_delta(
 
 #[cfg(not(inventory_verus))]
 pub fn io1_to_io2_delta(
-    vol: VolumeEvidence,
+    vol: &VolumeEvidence,
     io1_rate: i128,
     io2_rate: i128,
     io1_iops_rate: Option<i128>,
@@ -483,16 +486,16 @@ pub fn classify(
         return Classification::NotEligible;
     }
     match check {
-        CheckId::Gp2ToGp3Delta => classify_gp2_to_gp3(vol, rates, baseline, threshold),
-        CheckId::Io1ToIo2Delta => classify_io1_to_io2(vol, rates, threshold),
+        CheckId::Gp2ToGp3Delta => classify_gp2_to_gp3(&vol, &rates, &baseline, threshold),
+        CheckId::Io1ToIo2Delta => classify_io1_to_io2(&vol, &rates, threshold),
     }
 }
 
 #[cfg(not(inventory_verus))]
 fn classify_gp2_to_gp3(
-    vol: VolumeEvidence,
-    rates: ClassRates,
-    baseline: Gp3Baseline,
+    vol: &VolumeEvidence,
+    rates: &ClassRates,
+    baseline: &Gp3Baseline,
     threshold: i128,
 ) -> Classification {
     let gp2_rate = match rates.gp2_per_gib_month {
@@ -510,7 +513,11 @@ fn classify_gp2_to_gp3(
 }
 
 #[cfg(not(inventory_verus))]
-fn classify_io1_to_io2(vol: VolumeEvidence, rates: ClassRates, threshold: i128) -> Classification {
+fn classify_io1_to_io2(
+    vol: &VolumeEvidence,
+    rates: &ClassRates,
+    threshold: i128,
+) -> Classification {
     let io1_rate = match rates.io1_per_gib_month {
         Some(r) => r,
         None => return Classification::NotAssessed(NotAssessedReason::MissingSourceRate),
@@ -532,7 +539,7 @@ fn classify_io1_to_io2(vol: VolumeEvidence, rates: ClassRates, threshold: i128) 
 }
 
 #[cfg(not(inventory_verus))]
-fn validate_quantities(vol: VolumeEvidence) -> Result<(), NotAssessedReason> {
+fn validate_quantities(vol: &VolumeEvidence) -> Result<(), NotAssessedReason> {
     if vol.provisioned_gib < 0
         || vol.provisioned_iops.is_some_and(|iops| iops < 0)
         || vol.provisioned_throughput_mbps.is_some_and(|tp| tp < 0)
@@ -543,7 +550,7 @@ fn validate_quantities(vol: VolumeEvidence) -> Result<(), NotAssessedReason> {
 }
 
 #[cfg(not(inventory_verus))]
-fn validate_baseline(baseline: Gp3Baseline) -> Result<(), NotAssessedReason> {
+fn validate_baseline(baseline: &Gp3Baseline) -> Result<(), NotAssessedReason> {
     if baseline.included_iops < 0 || baseline.included_throughput_mbps < 0 {
         return Err(NotAssessedReason::InvalidQuantity);
     }

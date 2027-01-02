@@ -7,7 +7,7 @@ use crate::explore::pending::Purpose;
 use crate::explore::{ExploreGraph, Hood, LegendRow, NeighbourRow, PageRequest, source_words};
 use crate::table::badge::badge_colour;
 use makepad_widgets::{
-    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ScriptApply, ScriptMod,
+    Actions, ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, Rect, ScriptApply, ScriptMod,
     TextInputWidgetRefExt, TooltipPosition, ViewWidgetRefExt, ids, script_apply_eval,
 };
 
@@ -266,6 +266,10 @@ pub(super) struct ExpansionError {
     pub(super) message: String,
 }
 
+fn legend_id<'a>(ids: &'a [&'a [LiveId]; LEGEND_ROWS], index: usize) -> &'a [LiveId] {
+    ids.get(index).copied().unwrap_or(&[])
+}
+
 pub(super) struct ExploreAnswer {
     purpose: Purpose,
     hood: Hood,
@@ -370,16 +374,11 @@ impl App {
             if row.finger_hover_in(actions).is_some() {
                 let text = kind.text();
                 let cut = crate::tips::label_is_cut_short(cx, &kind);
-                let request = match crate::tips::group_tip(cut, &[&text]) {
-                    Some(tip) => crate::tips::TipRequest::Show {
-                        rect: row.area().rect(cx),
-                        text: tip,
-                        side: TooltipPosition::Left,
-                    },
-                    None => crate::tips::TipRequest::Hide,
-                };
+                let request = neighbour_tip_request(cut, &text, || row.area().rect(cx));
                 self.apply_tip(cx, request);
-            } else if row.finger_hover_out(actions).is_some() {
+                continue;
+            }
+            if row.finger_hover_out(actions).is_some() {
                 self.apply_tip(cx, crate::tips::TipRequest::Hide);
             }
         }
@@ -628,7 +627,7 @@ impl App {
         }
         self.refresh(cx);
     }
-    fn push_map_history(&mut self, present_previous: Row) {
+    pub(super) fn push_map_history(&mut self, present_previous: Row) {
         if self.map_history.len() == HISTORY_CAP {
             self.map_history.pop_front();
         }
@@ -853,11 +852,7 @@ impl App {
         let target = match pending.purpose {
             Purpose::Seed => {
                 self.explore_failed = Some(pending.row);
-                if let Some(present_graph) = graph {
-                    self.apply_scoped_graph(cx, present_graph, Some(message));
-                } else if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
-                    table.graph_request_failed(cx, message);
-                }
+                self.fail_seed_load(cx, graph, message);
                 return;
             }
             Purpose::Expand => pending.root,
@@ -868,6 +863,15 @@ impl App {
         }
     }
 
+    fn fail_seed_load(&mut self, cx: &mut Cx, graph: Option<Graph>, message: String) {
+        let Some(present_graph) = graph else {
+            if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                table.graph_request_failed(cx, message);
+            }
+            return;
+        };
+        self.apply_scoped_graph(cx, present_graph, Some(message));
+    }
     fn send_explore_loads(&mut self, cx: &mut Cx, first: Load) {
         let mut next = Some(first);
         while let Some(load) = next.take() {
@@ -895,7 +899,11 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.expand_explored(node, true, Some(ticket)),
+            |worker| {
+                worker
+                    .expand_explored(node, true, Some(ticket))
+                    .map_err(String::from)
+            },
         )
     }
 
@@ -913,7 +921,7 @@ impl App {
         };
         self.worker.as_ref().map_or_else(
             || Err("inventory worker is not running".to_owned()),
-            |worker| worker.page(node, group, ticket),
+            |worker| worker.page(node, group, ticket).map_err(String::from),
         )
     }
 
@@ -1113,13 +1121,7 @@ impl App {
         } else if self.explore.is_empty() {
             String::new()
         } else {
-            let mut totals: Totals = canvas::totals(&self.explore);
-            if marks.is_some()
-                && let Some(dag) = self.ui.widget(cx, ids!(dag)).borrow::<DagView>()
-            {
-                (totals.resources, totals.relationships) = dag.displayed_resources_and_links();
-            }
-            canvas::status_text(totals, self.explore.any_truncated(), limit)
+            self.explore_status_text(cx, marks, limit)
         };
         let mut status_label = self.ui.label(cx, ids!(explore_status));
         status_label.set_text(cx, &status);
@@ -1234,6 +1236,20 @@ impl App {
         self.sync_edge_card(cx);
         self.sync_find_count(cx);
     }
+    fn explore_status_text(
+        &mut self,
+        cx: &mut Cx,
+        marks: Option<&Marks>,
+        limit: Option<&str>,
+    ) -> String {
+        let mut totals: Totals = canvas::totals(&self.explore);
+        if marks.is_some()
+            && let Some(dag) = self.ui.widget(cx, ids!(dag)).borrow::<DagView>()
+        {
+            (totals.resources, totals.relationships) = dag.displayed_resources_and_links();
+        }
+        canvas::status_text(totals, self.explore.any_truncated(), limit)
+    }
     fn sync_neighbour_rows(&mut self, cx: &mut Cx, rows: &[NeighbourRow]) {
         for (index, row_id) in NEIGHBOUR_ROW_IDS.iter().enumerate() {
             let row = rows.get(index);
@@ -1265,13 +1281,7 @@ impl App {
                 .stack
                 .as_deref()
                 .is_some_and(|stack| self.explore.page_refused(stack));
-            let (text, enabled) = if refused {
-                ("Limit", false)
-            } else if present_row.stack.is_some() {
-                ("Add", true)
-            } else {
-                ("Shown", false)
-            };
+            let (text, enabled) = neighbour_add_control(refused, present_row.stack.is_some());
             let button = self.ui.button(cx, add);
             button.set_text(cx, text);
             button.set_visible(cx, true);
@@ -1359,17 +1369,13 @@ impl App {
     fn sync_kind_rows(&mut self, cx: &mut Cx, rows: &[LegendRow]) -> usize {
         for (index, row) in rows.iter().enumerate().take(LEGEND_ROWS) {
             self.ui
-                .widget(cx, LEGEND_KIND_ROW_IDS.get(index).copied().unwrap_or(&[]))
+                .widget(cx, legend_id(&LEGEND_KIND_ROW_IDS, index))
                 .set_visible(cx, true);
             let name = panel::kind_label(&row.name);
             let colour = badge_colour(&row.name);
-            let mut swatch = self
-                .ui
-                .view(cx, LEGEND_SWATCH_IDS.get(index).copied().unwrap_or(&[]));
+            let mut swatch = self.ui.view(cx, legend_id(&LEGEND_SWATCH_IDS, index));
             script_apply_eval!(cx, swatch, { draw_bg +: { color: #(colour) } });
-            let mut label = self
-                .ui
-                .label(cx, LEGEND_KIND_NAME_IDS.get(index).copied().unwrap_or(&[]));
+            let mut label = self.ui.label(cx, legend_id(&LEGEND_KIND_NAME_IDS, index));
             label.set_text(cx, &name);
             if row.hidden {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
@@ -1377,15 +1383,15 @@ impl App {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
             }
             self.ui
-                .label(cx, LEGEND_KIND_COUNT_IDS.get(index).copied().unwrap_or(&[]))
+                .label(cx, legend_id(&LEGEND_KIND_COUNT_IDS, index))
                 .set_text(cx, &row.count.to_string());
             self.ui
-                .button(cx, LEGEND_KIND_IDS.get(index).copied().unwrap_or(&[]))
+                .button(cx, legend_id(&LEGEND_KIND_IDS, index))
                 .set_text(cx, if row.hidden { "Show" } else { "Hide" });
         }
         for index in rows.len()..LEGEND_ROWS {
             self.ui
-                .widget(cx, LEGEND_KIND_ROW_IDS.get(index).copied().unwrap_or(&[]))
+                .widget(cx, legend_id(&LEGEND_KIND_ROW_IDS, index))
                 .set_visible(cx, false);
         }
         rows.len().saturating_sub(LEGEND_ROWS)
@@ -1395,18 +1401,14 @@ impl App {
         for index in 0..LEGEND_ROWS {
             let row = rows.get(index);
             self.ui
-                .widget(
-                    cx,
-                    LEGEND_RELATION_ROW_IDS.get(index).copied().unwrap_or(&[]),
-                )
+                .widget(cx, legend_id(&LEGEND_RELATION_ROW_IDS, index))
                 .set_visible(cx, row.is_some());
             let Some(present_row) = row else {
                 continue;
             };
-            let mut label = self.ui.label(
-                cx,
-                LEGEND_RELATION_NAME_IDS.get(index).copied().unwrap_or(&[]),
-            );
+            let mut label = self
+                .ui
+                .label(cx, legend_id(&LEGEND_RELATION_NAME_IDS, index));
             label.set_text(cx, &present_row.name);
             if present_row.hidden {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_faint } });
@@ -1414,15 +1416,36 @@ impl App {
                 script_apply_eval!(cx, label, { draw_text +: { color: mod.tokens.text_secondary } });
             }
             self.ui
-                .label(
-                    cx,
-                    LEGEND_RELATION_COUNT_IDS.get(index).copied().unwrap_or(&[]),
-                )
+                .label(cx, legend_id(&LEGEND_RELATION_COUNT_IDS, index))
                 .set_text(cx, &present_row.count.to_string());
             self.ui
-                .button(cx, LEGEND_RELATION_IDS.get(index).copied().unwrap_or(&[]))
+                .button(cx, legend_id(&LEGEND_RELATION_IDS, index))
                 .set_text(cx, if present_row.hidden { "Show" } else { "Hide" });
         }
         rows.len().saturating_sub(LEGEND_ROWS)
+    }
+}
+
+fn neighbour_tip_request(
+    cut: bool,
+    text: &str,
+    rect: impl FnOnce() -> Rect,
+) -> crate::tips::TipRequest {
+    match crate::tips::group_tip(cut, &[text]) {
+        Some(tip) => crate::tips::TipRequest::Show {
+            rect: rect(),
+            text: tip,
+            side: TooltipPosition::Left,
+        },
+        None => crate::tips::TipRequest::Hide,
+    }
+}
+fn neighbour_add_control(refused: bool, stacked: bool) -> (&'static str, bool) {
+    if refused {
+        ("Limit", false)
+    } else if stacked {
+        ("Add", true)
+    } else {
+        ("Shown", false)
     }
 }

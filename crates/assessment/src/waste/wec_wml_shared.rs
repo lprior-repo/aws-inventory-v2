@@ -46,7 +46,28 @@ pub(crate) struct RateRequirements {
     instance_type_digest: Option<[u8; 32]>,
 }
 
-pub(crate) trait ProjectionPolicy {
+pub(crate) struct ProjectionInput<'a, P: ProjectionPolicy> {
+    pub(crate) check: P::Check,
+    pub(crate) finding: FindingView<'a>,
+    pub(crate) evidence: P::Evidence,
+    pub(crate) rate: P::Rate,
+    pub(crate) threshold: i128,
+}
+
+impl<'a, P: ProjectionPolicy> From<&ProjectionRow<'a, P>> for ProjectionInput<'a, P> {
+    fn from(row: &ProjectionRow<'a, P>) -> Self {
+        let (check, finding, evidence, rate, threshold) = *row;
+        Self {
+            check,
+            finding,
+            evidence,
+            rate,
+            threshold,
+        }
+    }
+}
+
+pub(crate) trait ProjectionPolicy: Sized {
     type Check: Copy + PartialEq;
     type Classification: Debug + PartialEq + Eq;
     type Evidence: Copy;
@@ -54,35 +75,20 @@ pub(crate) trait ProjectionPolicy {
 
     fn finding_rule_id(check: Self::Check) -> &'static [u8];
     fn pre_classify(
-        _check: Self::Check,
-        _finding: FindingView<'_>,
-        _evidence: Self::Evidence,
+        _input: &ProjectionInput<'_, Self>,
     ) -> Result<(), SavingsProjectionError<Self::Classification>> {
         Ok(())
     }
-    fn classify(
-        check: Self::Check,
-        evidence: Self::Evidence,
-        rate: Self::Rate,
-        threshold: i128,
-    ) -> Self::Classification;
+    fn classify(input: &ProjectionInput<'_, Self>) -> Self::Classification;
     fn priced_monthly_savings(
-        check: Self::Check,
+        input: &ProjectionInput<'_, Self>,
         classification: Self::Classification,
-        finding: FindingView<'_>,
-        evidence: Self::Evidence,
     ) -> Result<i128, SavingsProjectionError<Self::Classification>>;
     fn required_quantity_hours(
-        check: Self::Check,
-        evidence: Self::Evidence,
+        input: &ProjectionInput<'_, Self>,
     ) -> Result<Option<i128>, SavingsProjectionError<Self::Classification>>;
-    fn is_bound_to(
-        rate: Self::Rate,
-        check: Self::Check,
-        finding: &FindingView<'_>,
-        requirements: &RateRequirements,
-    ) -> bool;
-    fn instance_type_digest(evidence: Self::Evidence) -> Option<[u8; 32]>;
+    fn is_bound_to(input: &ProjectionInput<'_, Self>, requirements: &RateRequirements) -> bool;
+    fn instance_type_digest(evidence: &Self::Evidence) -> Option<[u8; 32]>;
     fn missing_rate_binding() -> Self::Classification;
 }
 
@@ -98,24 +104,21 @@ macro_rules! ec2_projection_methods {
         }
 
         fn classify(
-            check: Self::Check,
-            evidence: Self::Evidence,
-            rate: Self::Rate,
-            threshold: i128,
+            input: &$crate::waste::wec_wml_shared::ProjectionInput<'_, Self>,
         ) -> Self::Classification {
-            super::classify(check, evidence, rate, threshold)
+            super::classify(input.check, input.evidence, input.rate, input.threshold)
         }
 
         fn is_bound_to(
-            rate: Self::Rate,
-            check: Self::Check,
-            finding: &$crate::evidence::view::FindingView<'_>,
+            input: &$crate::waste::wec_wml_shared::ProjectionInput<'_, Self>,
             requirements: &$crate::waste::wec_wml_shared::RateRequirements,
         ) -> bool {
-            rate.is_bound_to(check, finding, requirements)
+            input
+                .rate
+                .is_bound_to(input.check, &input.finding, requirements)
         }
 
-        fn instance_type_digest(evidence: Self::Evidence) -> Option<[u8; 32]> {
+        fn instance_type_digest(evidence: &Self::Evidence) -> Option<[u8; 32]> {
             evidence.instance_type_digest
         }
 
@@ -149,19 +152,17 @@ macro_rules! ec2_projection_api {
         }
 
         pub fn project_savings_row(
-            check: super::CheckId,
             view: &$crate::evidence::view::AssessmentView<'_>,
             safe_report: &$crate::report::redaction::ShareSafeReport<'_>,
-            finding: $crate::evidence::view::FindingView<'_>,
-            evidence: super::WorkloadEvidence,
-            rate: super::OnDemandRate,
-            threshold: i128,
+            row: &(
+                super::CheckId,
+                $crate::evidence::view::FindingView<'_>,
+                super::WorkloadEvidence,
+                super::OnDemandRate,
+                i128,
+            ),
         ) -> Result<String, SavingsProjectionError> {
-            $crate::waste::wec_wml_shared::project_savings_row::<Policy>(
-                view,
-                safe_report,
-                &(check, finding, evidence, rate, threshold),
-            )
+            $crate::waste::wec_wml_shared::project_savings_row::<Policy>(view, safe_report, row)
         }
     };
 }
@@ -173,26 +174,26 @@ fn priced_amount<P: ProjectionPolicy>(
     safe_report: &ShareSafeReport<'_>,
     row: &ProjectionRow<'_, P>,
 ) -> Result<String, SavingsProjectionError<P::Classification>> {
-    let (check, finding, evidence, rate, threshold) = *row;
-    if finding.finding().rule_id() != P::finding_rule_id(check) {
+    let input = ProjectionInput::from(row);
+    if input.finding.finding().rule_id() != P::finding_rule_id(input.check) {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     }
-    P::pre_classify(check, finding, evidence)?;
-    let classification = P::classify(check, evidence, rate, threshold);
-    let monthly_savings = P::priced_monthly_savings(check, classification, finding, evidence)?;
+    P::pre_classify(&input)?;
+    let classification = P::classify(&input);
+    let monthly_savings = P::priced_monthly_savings(&input, classification)?;
     let requirements = RateRequirements {
-        quantity_hours: P::required_quantity_hours(check, evidence)?,
-        instance_type_digest: P::instance_type_digest(evidence),
+        quantity_hours: P::required_quantity_hours(&input)?,
+        instance_type_digest: P::instance_type_digest(&input.evidence),
     };
-    if !P::is_bound_to(rate, check, &finding, &requirements) {
+    if !P::is_bound_to(&input, &requirements) {
         return Err(SavingsProjectionError::NotPriced(P::missing_rate_binding()));
     }
-    if finding.resource().kind.as_str() != super::EC2_INSTANCE
+    if input.finding.resource().kind.as_str() != super::EC2_INSTANCE
         || !safe_report.finding_matches(
             report_local_id,
-            finding.finding(),
-            finding.resource(),
-            finding.rank(),
+            input.finding.finding(),
+            input.finding.resource(),
+            input.finding.rank(),
         )
     {
         return Err(SavingsProjectionError::NotCurrentFinding);
@@ -310,6 +311,37 @@ impl RateBinding {
         instance_type: &str,
         usage_hours: i128,
     ) -> Result<Self, crate::prices::p04::Ec2PriceError> {
+        let validated = Self::validated_quote(price, finding, instance_type, usage_hours)?;
+        Ok(Self {
+            resource_digest: *finding.resource().digest().as_bytes(),
+            stable_id: *finding.stable_id().as_bytes(),
+            evidence_reference: *finding
+                .finding()
+                .selected_provenance()
+                .evidence_reference()
+                .as_bytes(),
+            period: finding.finding().period(),
+            region_digest: *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes(),
+            sku_digest: *blake3::hash(price.offer().sku().as_bytes()).as_bytes(),
+            effective_date: price.rate_date(),
+            currency: validated.currency,
+            source_region_digest: *blake3::hash(price.source().region().as_str().as_bytes())
+                .as_bytes(),
+            source_partition: price.source().partition(),
+            source_date: price.source().source_date(),
+            source_sha256: *price.source().source_sha256(),
+            quantity_scaled: validated.quantity_scaled,
+            instance_type_digest: *blake3::hash(instance_type.as_bytes()).as_bytes(),
+            usd_scaled_per_hour: validated.hourly_scaled,
+        })
+    }
+
+    fn validated_quote(
+        price: &crate::prices::p04::Ec2Price<'_>,
+        finding: &FindingView<'_>,
+        instance_type: &str,
+        usage_hours: i128,
+    ) -> Result<ValidatedQuote, crate::prices::p04::Ec2PriceError> {
         use crate::prices::p01::{Currency, Unit};
         let quantity_scaled = UsageHours::new(usage_hours)
             .and_then(UsageHours::scaled)
@@ -338,27 +370,10 @@ impl RateBinding {
         if hourly_scaled < 0 || price.amount().scaled_units() != expected_amount {
             return Err(crate::prices::p04::Ec2PriceError::Unpriced);
         }
-        Ok(Self {
-            resource_digest: *finding.resource().digest().as_bytes(),
-            stable_id: *finding.stable_id().as_bytes(),
-            evidence_reference: *finding
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                .as_bytes(),
-            period: finding.finding().period(),
-            region_digest: *blake3::hash(finding.resource().region.as_str().as_bytes()).as_bytes(),
-            sku_digest: *blake3::hash(price.offer().sku().as_bytes()).as_bytes(),
-            effective_date: price.rate_date(),
+        Ok(ValidatedQuote {
             currency: resolved_rate.amount().currency(),
-            source_region_digest: *blake3::hash(price.source().region().as_str().as_bytes())
-                .as_bytes(),
-            source_partition: price.source().partition(),
-            source_date: price.source().source_date(),
-            source_sha256: *price.source().source_sha256(),
-            quantity_scaled: price.hours().amount().scaled_units(),
-            instance_type_digest: *blake3::hash(instance_type.as_bytes()).as_bytes(),
-            usd_scaled_per_hour: hourly_scaled,
+            quantity_scaled,
+            hourly_scaled,
         })
     }
 
@@ -404,17 +419,24 @@ impl RateBinding {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ValidatedQuote {
+    currency: crate::prices::p01::Currency,
+    quantity_scaled: i128,
+    hourly_scaled: i128,
+}
+
 macro_rules! impl_ec2_rate_binding {
     () => {
         impl OnDemandRate {
             pub fn from_ec2_quote(
-                price: crate::prices::p04::Ec2Price<'_>,
-                finding: crate::evidence::view::FindingView<'_>,
+                price: &crate::prices::p04::Ec2Price<'_>,
+                finding: &crate::evidence::view::FindingView<'_>,
                 instance_type: &str,
                 usage_hours: i128,
             ) -> Result<Self, crate::prices::p04::Ec2PriceError> {
                 let binding =
-                    RateBinding::from_ec2_quote(&price, &finding, instance_type, usage_hours)?;
+                    RateBinding::from_ec2_quote(price, finding, instance_type, usage_hours)?;
                 Ok(Self {
                     usd_scaled_per_hour: Some(binding.usd_scaled_per_hour),
                     binding: Some(binding),

@@ -141,12 +141,16 @@ fn discovery_and_retirement_follow_the_compiled_root_route() -> TestResult {
             .lookup(service, operation)
             .ok_or("missing root plan")?;
         for (region, excluded) in [("us-east-1", !at_home), ("eu-west-2", true)] {
+            let service_id = ServiceId::parse(service)?;
+            let operation_id = OperationId::parse(operation)?;
             let (scope, _) = root_input(
-                &account,
-                &home,
+                &RootOperation {
+                    account: &account,
+                    home: &home,
+                    service: &service_id,
+                    operation: &operation_id,
+                },
                 plan,
-                &ServiceId::parse(service)?,
-                &OperationId::parse(operation)?,
                 None,
                 Region::parse(region)?,
             )?;
@@ -188,11 +192,13 @@ fn compiled_publisher_plans_keep_supported_regions_and_exclude_only_reviewed_gap
             let service = ServiceId::parse(plan.service_name())?;
             let operation = OperationId::parse(plan.operation_name())?;
             let (scope, _) = root_input(
-                &account,
-                &home,
+                &RootOperation {
+                    account: &account,
+                    home: &home,
+                    service: &service,
+                    operation: &operation,
+                },
                 plan,
-                &service,
-                &operation,
                 None,
                 Region::parse(region)?,
             )?;

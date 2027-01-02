@@ -234,10 +234,12 @@ async fn load_balancer_questions_reject_removed_scope_and_preserve_repeated_resu
                 subject,
                 *question,
                 &projection,
-                None,
-                None,
-                QueryBudget::default(),
-                &CancellationToken::new(),
+                &InventoryRunOptions::new(
+                    None,
+                    None,
+                    QueryBudget::default(),
+                    &CancellationToken::new(),
+                ),
             )
             .await?;
         assert!(
@@ -262,10 +264,12 @@ async fn load_balancer_questions_reject_removed_scope_and_preserve_repeated_resu
                     subject,
                     question,
                     &adverse,
-                    account,
-                    region,
-                    QueryBudget::default(),
-                    &CancellationToken::new(),
+                    &InventoryRunOptions::new(
+                        account,
+                        region,
+                        QueryBudget::default(),
+                        &CancellationToken::new(),
+                    ),
                 )
                 .await;
             assert!(matches!(result, Err(LibraryRunError::CoverageIncomplete)));
@@ -276,10 +280,12 @@ async fn load_balancer_questions_reject_removed_scope_and_preserve_repeated_resu
             subject,
             Question::CountByAccount,
             &adverse,
-            Some("222222222222"),
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("222222222222"),
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     assert!(
@@ -298,10 +304,12 @@ async fn load_balancer_questions_reject_removed_scope_and_preserve_repeated_resu
                 subject,
                 *question,
                 &reordered,
-                None,
-                None,
-                QueryBudget::default(),
-                &CancellationToken::new(),
+                &InventoryRunOptions::new(
+                    None,
+                    None,
+                    QueryBudget::default(),
+                    &CancellationToken::new(),
+                ),
             )
             .await?;
         assert!(
@@ -318,10 +326,12 @@ async fn load_balancer_questions_reject_removed_scope_and_preserve_repeated_resu
             subject,
             Question::CountByAccount,
             &repeated,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     assert!(
@@ -422,10 +432,12 @@ async fn named_inventory_questions_run_against_offline_snapshot()
             Subject::Instances,
             Question::Identifiers,
             &projection,
-            Some("111111111111"),
-            Some("us-east-1"),
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("111111111111"),
+                Some("us-east-1"),
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match ids {
@@ -455,10 +467,12 @@ async fn named_inventory_questions_run_against_offline_snapshot()
             Subject::Instances,
             Question::CountByAccount,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match account_counts {
@@ -484,10 +498,12 @@ async fn named_inventory_questions_run_against_offline_snapshot()
             Subject::Instances,
             Question::CountByRegion,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match region_counts {
@@ -507,10 +523,12 @@ async fn named_inventory_questions_run_against_offline_snapshot()
             Subject::Instances,
             Question::ByState,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match states {
@@ -538,10 +556,12 @@ async fn named_inventory_questions_run_against_offline_snapshot()
             Subject::Instances,
             Question::MissingDetails,
             &projection,
-            Some("222222222222"),
-            Some("us-west-2"),
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("222222222222"),
+                Some("us-west-2"),
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match missing {
@@ -584,10 +604,12 @@ async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
                 Subject::Instances,
                 Question::CountByAccount,
                 &adverse_projection,
-                account,
-                region,
-                QueryBudget::default(),
-                &CancellationToken::new(),
+                &InventoryRunOptions::new(
+                    account,
+                    region,
+                    QueryBudget::default(),
+                    &CancellationToken::new(),
+                ),
             )
             .await;
         assert!(matches!(rejected, Err(LibraryRunError::CoverageIncomplete)));
@@ -603,10 +625,12 @@ async fn refreshed_tables_and_stale_coverage_are_structurally_unpairable()
             Subject::Instances,
             Question::CountByAccount,
             &recovered,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     assert!(
@@ -640,10 +664,12 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             Subject::Instances,
             Question::CountByAccount,
             &incomplete,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await;
     assert!(matches!(
@@ -655,10 +681,12 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             Subject::Instances,
             Question::CountByAccount,
             &incomplete,
-            Some("111111111111"),
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("111111111111"),
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await;
     assert!(matches!(
@@ -675,10 +703,12 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             Subject::Instances,
             Question::CountByAccount,
             &no_scope,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await;
     assert!(matches!(
@@ -690,10 +720,12 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             Subject::Instances,
             Question::CountByAccount,
             &incomplete,
-            Some("222222222222"),
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("222222222222"),
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     assert!(
@@ -708,10 +740,12 @@ async fn unavailable_coverage_is_rejected_instead_of_reporting_zero()
             Subject::Instances,
             Question::CountByAccount,
             &recovered_projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     assert!(
@@ -797,10 +831,12 @@ async fn snapshot_questions_run_against_two_account_fixture()
             Subject::Snapshots,
             Question::Identifiers,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match identifiers {
@@ -840,10 +876,12 @@ async fn snapshot_questions_run_against_two_account_fixture()
             Subject::Snapshots,
             Question::CountByAccount,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match account_counts {
@@ -873,10 +911,12 @@ async fn snapshot_questions_run_against_two_account_fixture()
             Subject::Snapshots,
             Question::CountByRegion,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match region_counts {
@@ -899,10 +939,12 @@ async fn snapshot_questions_run_against_two_account_fixture()
             Subject::Snapshots,
             Question::ByState,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match states {
@@ -933,10 +975,12 @@ async fn snapshot_questions_run_against_two_account_fixture()
             Subject::Snapshots,
             Question::MissingDetails,
             &projection,
-            Some("222222222222"),
-            Some("us-west-2"),
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("222222222222"),
+                Some("us-west-2"),
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match missing {
@@ -972,10 +1016,12 @@ async fn snapshot_coverage_removed_from_one_scope_invents_no_zero_or_cross_accou
             Subject::Snapshots,
             Question::CountByAccount,
             &degraded,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await;
     assert!(matches!(
@@ -988,10 +1034,12 @@ async fn snapshot_coverage_removed_from_one_scope_invents_no_zero_or_cross_accou
             Subject::Snapshots,
             Question::CountByAccount,
             &degraded,
-            Some("222222222222"),
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("222222222222"),
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await;
     assert!(matches!(
@@ -1004,10 +1052,12 @@ async fn snapshot_coverage_removed_from_one_scope_invents_no_zero_or_cross_accou
             Subject::Snapshots,
             Question::Identifiers,
             &degraded,
-            Some("111111111111"),
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                Some("111111111111"),
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?;
     match account_a {
@@ -1041,10 +1091,7 @@ async fn cancellation_and_output_budget_remain_query_runner_outcomes()
         .run(
             Question::Identifiers,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &cancelled,
+            &InventoryRunOptions::new(None, None, QueryBudget::default(), &cancelled),
         )
         .await?;
     assert_eq!(outcome, QueryOutcome::Cancelled);
@@ -1054,10 +1101,7 @@ async fn cancellation_and_output_budget_remain_query_runner_outcomes()
         .run(
             Question::Identifiers,
             &projection,
-            None,
-            None,
-            budget,
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(None, None, budget, &CancellationToken::new()),
         )
         .await?;
     assert!(

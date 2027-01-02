@@ -6,6 +6,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     mpsc::{SyncSender, sync_channel},
 };
+use tokio_util::sync::CancellationToken;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 const CADENCE: Duration = Duration::from_millis(10);

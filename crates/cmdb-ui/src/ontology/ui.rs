@@ -182,7 +182,7 @@ pub(crate) fn schema_graph(model: &OntologyModel, details: &InventoryDetails) ->
         graph.add_node_styled(
             NodeKind::Other,
             node.kind.as_str(),
-            node_label(node, details.get(&node.kind).copied().unwrap_or_default()),
+            node_label(node, &kind_details(details, &node.kind)),
             accent,
         );
     }
@@ -219,14 +219,7 @@ pub(crate) fn centered_schema(
     let neighborhood = Neighborhood::of(model, center);
     let mut graph = DagGraph::default();
     graph.set_grid_layout(true);
-    let scope = accounts.first().map(|first| {
-        if accounts.len() == 1 {
-            format!("Account scope\n{first}")
-        } else {
-            format!("Account scope\n{} accounts", count(accounts.len()))
-        }
-    });
-    if let Some(label) = scope {
+    if let Some(label) = account_scope_label(accounts) {
         graph.add_node_styled(NodeKind::Other, ACCOUNT_SCOPE, label, 0x81aaff);
     }
     for node in neighborhood
@@ -235,23 +228,7 @@ pub(crate) fn centered_schema(
         .copied()
         .chain(std::iter::once(center))
     {
-        let caption = directory
-            .map(|index| index.linked(&center.kind, &node.kind))
-            .filter(|members| !members.is_empty() && members.len() < node.resources)
-            .map_or_else(
-                || node_label(node, details.get(&node.kind).copied().unwrap_or_default()),
-                |members| {
-                    with_counts(
-                        format!(
-                            "{}\n{} of {} linked",
-                            friendly_kind(&node.kind),
-                            count(members.len()),
-                            count(node.resources)
-                        ),
-                        details.get(&node.kind).copied().unwrap_or_default(),
-                    )
-                },
-            );
+        let caption = centered_caption(node, center, directory, details);
         graph.add_node_styled(
             NodeKind::Other,
             &node.kind,
@@ -260,22 +237,7 @@ pub(crate) fn centered_schema(
         );
     }
     graph.center_kind(&center.kind);
-    let mut relation_of_edge = Vec::new();
-    for (index, relation) in &neighborhood.relations {
-        let endpoints = graph
-            .index_of(&relation.from_kind)
-            .zip(graph.index_of(&relation.to_kind));
-        if let Some((from, to)) = endpoints {
-            let label = format!(
-                "{} · {}",
-                link_caption(&relation.relation),
-                count(relation.count)
-            );
-            if graph.add_relationship_edge(from, to, label, String::new()) {
-                relation_of_edge.push(*index);
-            }
-        }
-    }
+    let relation_of_edge = draw_relations(&mut graph, &neighborhood);
     let undrawn_relations = neighborhood
         .relations
         .len()
@@ -288,6 +250,59 @@ pub(crate) fn centered_schema(
         relation_of_edge,
         undrawn_relations,
     }
+}
+
+fn account_scope_label(accounts: &std::collections::BTreeSet<&str>) -> Option<String> {
+    let first = accounts.first()?;
+    if accounts.len() == 1 {
+        Some(format!("Account scope\n{first}"))
+    } else {
+        Some(format!("Account scope\n{} accounts", count(accounts.len())))
+    }
+}
+
+fn centered_caption(
+    node: &KindNode,
+    center: &KindNode,
+    directory: Option<&inventory_relationships::topology::Directory>,
+    details: &InventoryDetails,
+) -> String {
+    let linked = directory
+        .map(|index| index.linked(&center.kind, &node.kind))
+        .filter(|members| !members.is_empty() && members.len() < node.resources);
+    let Some(members) = linked else {
+        return node_label(node, &kind_details(details, &node.kind));
+    };
+    with_counts(
+        format!(
+            "{}\n{} of {} linked",
+            friendly_kind(&node.kind),
+            count(members.len()),
+            count(node.resources)
+        ),
+        kind_details(details, &node.kind),
+    )
+}
+
+fn draw_relations<'a>(graph: &mut DagGraph, neighborhood: &Neighborhood<'a>) -> Vec<usize> {
+    let mut relation_of_edge = Vec::new();
+    for (index, relation) in &neighborhood.relations {
+        let endpoints = graph
+            .index_of(&relation.from_kind)
+            .zip(graph.index_of(&relation.to_kind));
+        let Some((from, to)) = endpoints else {
+            continue;
+        };
+        let label = format!(
+            "{} · {}",
+            link_caption(&relation.relation),
+            count(relation.count)
+        );
+        if graph.add_relationship_edge(from, to, label, String::new()) {
+            relation_of_edge.push(*index);
+        }
+    }
+    relation_of_edge
 }
 
 pub(crate) fn link_caption(relation: &str) -> String {
@@ -313,6 +328,13 @@ pub(crate) fn link_caption(relation: &str) -> String {
     }
 }
 
+fn kind_details(details: &InventoryDetails, kind: &str) -> KindDetails {
+    match details.get(kind) {
+        Some(details) => *details,
+        None => KindDetails::default(),
+    }
+}
+
 pub(crate) fn with_counts(mut text: String, details: KindDetails) -> String {
     for (total, label) in [
         (details.metadata, "Metadata"),
@@ -327,21 +349,31 @@ pub(crate) fn with_counts(mut text: String, details: KindDetails) -> String {
     text
 }
 
-fn node_label(node: &KindNode, details: KindDetails) -> String {
-    let caption = if node.resources > 0 {
-        with_counts(member_count(node), details)
-    } else if details.metadata > 0 {
-        format!("Metadata · {}", count(details.metadata))
-    } else if details.unclassified > 0 {
-        format!("Unclassified · {}", count(details.unclassified))
-    } else if details.unreadable > 0 {
-        format!("Unreadable · {}", count(details.unreadable))
-    } else if details.hidden > 0 {
-        "Hidden by name filter".to_owned()
-    } else {
-        "Relationship only".to_owned()
-    };
-    format!("{}\n{caption}", friendly_kind(&node.kind))
+fn node_label(node: &KindNode, details: &KindDetails) -> String {
+    format!(
+        "{}\n{}",
+        friendly_kind(&node.kind),
+        node_caption(node, details)
+    )
+}
+
+fn node_caption(node: &KindNode, details: &KindDetails) -> String {
+    if node.resources > 0 {
+        return with_counts(member_count(node), *details);
+    }
+    if details.metadata > 0 {
+        return format!("Metadata · {}", count(details.metadata));
+    }
+    if details.unclassified > 0 {
+        return format!("Unclassified · {}", count(details.unclassified));
+    }
+    if details.unreadable > 0 {
+        return format!("Unreadable · {}", count(details.unreadable));
+    }
+    if details.hidden > 0 {
+        return "Hidden by name filter".to_owned();
+    }
+    "Relationship only".to_owned()
 }
 
 pub(crate) fn relation_label(relation: &KindRelation) -> String {

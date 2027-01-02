@@ -235,6 +235,15 @@ impl<'a> EndpointEvidence<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct OperationScope<'query> {
+    pub(crate) account: &'query str,
+    pub(crate) region: &'query str,
+    pub(crate) service: &'query str,
+    pub(crate) operation: &'query str,
+    pub(crate) sweep_id: &'query str,
+}
+
 pub struct EndpointEvidenceSet<'a> {
     entries: &'a [EndpointEvidence<'a>],
     authority: [[u8; 32]; 2],
@@ -330,6 +339,24 @@ impl<'a> EndpointEvidenceSet<'a> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReferenceScope<'a> {
+    account: &'a str,
+    region: &'a str,
+    kind: &'a str,
+}
+
+impl<'a> ReferenceScope<'a> {
+    #[must_use]
+    pub const fn new(account: &'a str, region: &'a str, kind: &'a str) -> Self {
+        Self {
+            account,
+            region,
+            kind,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reference<'a> {
     account: &'a str,
@@ -342,19 +369,17 @@ pub struct Reference<'a> {
 
 impl<'a> Reference<'a> {
     pub fn new(
-        account: &'a str,
-        region: &'a str,
-        kind: &'a str,
+        scope: &ReferenceScope<'a>,
         mode: RelationTargetMode,
         path: &[u32],
         value: &'a str,
         candidate_kinds: &[&'a str],
     ) -> Result<Self, CodecError> {
-        validate_reference_parts(account, region, kind, candidate_kinds)?;
+        validate_reference_parts(scope.account, scope.region, scope.kind, candidate_kinds)?;
         Ok(Self {
-            account,
-            region,
-            kind,
+            account: scope.account,
+            region: scope.region,
+            kind: scope.kind,
             primary: ReferenceTerm::new(mode, path, value)?,
             candidate_kinds: copy_bounded(candidate_kinds)?,
             components: Box::default(),
@@ -700,22 +725,38 @@ impl PartialEq for ReferenceOutcome<'_> {
 
 impl Eq for ReferenceOutcome<'_> {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReferenceRelation<'a> {
+    relation: &'a str,
+    provenance: EdgeSource,
+}
+
+impl<'a> ReferenceRelation<'a> {
+    #[must_use]
+    pub const fn new(relation: &'a str, provenance: EdgeSource) -> Self {
+        Self {
+            relation,
+            provenance,
+        }
+    }
+}
+
 impl<'a> ReferenceOutcome<'a> {
     fn new(
         from: &Endpoint<'a>,
-        &(relation, provenance): &(&'a str, EdgeSource),
+        relation: &ReferenceRelation<'a>,
         target: Reference<'a>,
         resolution: Resolution<'a>,
         evidence_keys: &[&'a str],
     ) -> Result<Self, CodecError> {
-        let order = validate_evidence_keys(relation, evidence_keys)?;
+        let order = validate_evidence_keys(relation.relation, evidence_keys)?;
         if !resolution_valid(&target, &resolution) {
             return Err(CodecError::Resolution);
         }
         Ok(Self {
             from: *from,
-            relation,
-            provenance,
+            relation: relation.relation,
+            provenance: relation.provenance,
             target,
             resolution,
             evidence_keys: EvidenceKeys {
@@ -728,15 +769,14 @@ impl<'a> ReferenceOutcome<'a> {
 
     pub fn resolved(
         from: Endpoint<'a>,
-        relation: &'a str,
-        provenance: EdgeSource,
+        relation: &ReferenceRelation<'a>,
         target: Reference<'a>,
         to: Endpoint<'a>,
         evidence_keys: &[&'a str],
     ) -> Result<Self, CodecError> {
         Self::new(
             &from,
-            &(relation, provenance),
+            relation,
             target,
             Resolution::Resolved(to),
             evidence_keys,
@@ -745,33 +785,29 @@ impl<'a> ReferenceOutcome<'a> {
 
     pub fn resolved_with_evidence(
         from: Endpoint<'a>,
-        relation: &'a str,
-        provenance: EdgeSource,
+        relation: &ReferenceRelation<'a>,
         target: Reference<'a>,
         to: Endpoint<'a>,
-        endpoint_evidence: &EndpointEvidenceSet<'_>,
-        evidence_keys: &[&'a str],
+        evidence: &(&EndpointEvidenceSet<'_>, &[&'a str]),
     ) -> Result<Self, CodecError> {
-        Self::resolved(from, relation, provenance, target, to, evidence_keys)?
-            .revalidate(endpoint_evidence)
+        Self::resolved(from, relation, target, to, evidence.1)?.revalidate(evidence.0)
     }
 
     pub fn ambiguous(
         from: Endpoint<'a>,
-        relation: &'a str,
-        provenance: EdgeSource,
+        relation: &ReferenceRelation<'a>,
         target: Reference<'a>,
         candidates: &[Endpoint<'a>],
         evidence_keys: &[&'a str],
     ) -> Result<Self, CodecError> {
-        let order = validate_evidence_keys(relation, evidence_keys)?;
+        let order = validate_evidence_keys(relation.relation, evidence_keys)?;
         if !ambiguous_valid(&target, candidates) {
             return Err(CodecError::Resolution);
         }
         Ok(Self {
             from,
-            relation,
-            provenance,
+            relation: relation.relation,
+            provenance: relation.provenance,
             target,
             resolution: Resolution::Ambiguous(copy_bounded(candidates)?),
             evidence_keys: EvidenceKeys {
@@ -784,34 +820,23 @@ impl<'a> ReferenceOutcome<'a> {
 
     pub fn ambiguous_with_evidence(
         from: Endpoint<'a>,
-        relation: &'a str,
-        provenance: EdgeSource,
+        relation: &ReferenceRelation<'a>,
         target: Reference<'a>,
         candidates: &[Endpoint<'a>],
-        endpoint_evidence: &EndpointEvidenceSet<'_>,
-        evidence_keys: &[&'a str],
+        evidence: &(&EndpointEvidenceSet<'_>, &[&'a str]),
     ) -> Result<Self, CodecError> {
-        Self::ambiguous(
-            from,
-            relation,
-            provenance,
-            target,
-            candidates,
-            evidence_keys,
-        )?
-        .revalidate(endpoint_evidence)
+        Self::ambiguous(from, relation, target, candidates, evidence.1)?.revalidate(evidence.0)
     }
 
     pub fn unresolved(
         from: Endpoint<'a>,
-        relation: &'a str,
-        provenance: EdgeSource,
+        relation: &ReferenceRelation<'a>,
         target: Reference<'a>,
         evidence_keys: &[&'a str],
     ) -> Result<Self, CodecError> {
         Self::new(
             &from,
-            &(relation, provenance),
+            relation,
             target,
             Resolution::Unresolved,
             evidence_keys,

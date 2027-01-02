@@ -218,20 +218,25 @@ impl LambdaRates {
 }
 
 #[cfg(not(inventory_verus))]
+fn lambda_product_matches(index: &PriceIndex, query: RateQuery<'_>) -> bool {
+    let product = index.sku(query.sku, query.dimensions);
+    product.is_some_and(|offer| {
+        offer
+            .dimensions()
+            .iter()
+            .any(|(key, value)| key == "servicecode" && value == "AWSLambda")
+            && offer
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "regionCode" && value == query.region.as_str())
+    })
+}
+
+#[cfg(not(inventory_verus))]
 impl LambdaRates {
     #[must_use]
     pub fn resolve(index: &PriceIndex, check: CheckId, query: RateQuery<'_>) -> Self {
-        let product = index.sku(query.sku, query.dimensions);
-        let product_is_lambda = product.is_some_and(|offer| {
-            offer
-                .dimensions()
-                .iter()
-                .any(|(key, value)| key == "servicecode" && value == "AWSLambda")
-                && offer
-                    .dimensions()
-                    .iter()
-                    .any(|(key, value)| key == "regionCode" && value == query.region.as_str())
-        });
+        let product_is_lambda = lambda_product_matches(index, query);
         if index.region() != query.region
             || index.partition() != inventory_fleet_core::Partition::Aws
             || !product_is_lambda
@@ -439,6 +444,25 @@ pub fn classify_with_policy_lookback(
     classify(check, e, rates)
 }
 
+#[cfg(not(inventory_verus))]
+fn storage_rate_overflows(
+    check: CheckId,
+    e: &LambdaEvidence,
+    rates: &LambdaRates,
+    excess: i128,
+) -> bool {
+    if !matches!(check, CheckId::OverallocatedEphemeralStorage) {
+        return false;
+    }
+    let Some(rate) = rates.rate_for_check(check) else {
+        return false;
+    };
+    let Some(numerator) = e.billed_gb_seconds.checked_mul(excess) else {
+        return true;
+    };
+    numerator.checked_mul(rate).is_none()
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     check == CheckId::LowMeasuredMemory
@@ -532,15 +556,8 @@ pub fn classify(check: CheckId, e: LambdaEvidence, rates: LambdaRates) -> Classi
         return Classification::NotAssessed(NotAssessedReason::IncompleteLookback);
     }
     #[cfg(not(inventory_verus))]
-    if matches!(check, CheckId::OverallocatedEphemeralStorage)
-        && let Some(rate) = rates.rate_for_check(check)
-    {
-        let Some(numerator) = e.billed_gb_seconds.checked_mul(excess) else {
-            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-        };
-        if numerator.checked_mul(rate).is_none() {
-            return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-        }
+    if storage_rate_overflows(check, &e, &rates, excess) {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     }
     let signal_matches = measured <= allocated / 4;
     if !signal_matches {
@@ -855,8 +872,39 @@ impl LambdaAssessment {
 }
 
 #[cfg(not(inventory_verus))]
-fn unused_dimension(value: Option<i128>) -> i128 {
-    value.unwrap_or_default()
+fn unused_dimension(value: &Option<i128>) -> i128 {
+    (*value).unwrap_or_default()
+}
+
+#[cfg(not(inventory_verus))]
+fn complete_metric_samples(
+    check: CheckId,
+    observation: &LambdaObservation,
+) -> Result<(u64, u64), NotAssessedReason> {
+    let metric_samples_complete = matches!(
+        (
+            observation.expected_metric_samples,
+            observation.observed_metric_samples,
+            observation.observation_seconds,
+        ),
+        (Some(expected), Some(observed), Some(seconds))
+            if seconds > 0
+                && flux_core::metric_samples_complete(
+                    i128::from(expected),
+                    i128::from(observed),
+                    flux_core::required_sample_count(check.lookback_seconds(), METRIC_PERIOD_SECONDS),
+                )
+    );
+    if !metric_samples_complete {
+        return Err(NotAssessedReason::IncompleteMetricCoverage);
+    }
+    let expected_metric_samples = observation
+        .expected_metric_samples
+        .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
+    let observed_metric_samples = observation
+        .observed_metric_samples
+        .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
+    Ok((expected_metric_samples, observed_metric_samples))
 }
 
 #[cfg(not(inventory_verus))]
@@ -897,48 +945,27 @@ fn complete_evidence(
     let observation_seconds = observation
         .observation_seconds
         .ok_or(NotAssessedReason::MissingObservation)?;
-    let metric_samples_complete = matches!(
-        (
-            observation.expected_metric_samples,
-            observation.observed_metric_samples,
-            observation.observation_seconds,
-        ),
-        (Some(expected), Some(observed), Some(seconds))
-            if seconds > 0
-                && flux_core::metric_samples_complete(
-                    i128::from(expected),
-                    i128::from(observed),
-                    flux_core::required_sample_count(check.lookback_seconds(), METRIC_PERIOD_SECONDS),
-                )
-    );
-    if !metric_samples_complete {
-        return Err(NotAssessedReason::IncompleteMetricCoverage);
-    }
-    let expected_metric_samples = observation
-        .expected_metric_samples
-        .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
-    let observed_metric_samples = observation
-        .observed_metric_samples
-        .ok_or(NotAssessedReason::IncompleteMetricCoverage)?;
+    let (expected_metric_samples, observed_metric_samples) =
+        complete_metric_samples(check, observation)?;
     Ok(LambdaEvidence {
         allocated_memory_mb: match check {
             CheckId::LowMeasuredMemory => resolved_allocated,
             CheckId::OverallocatedEphemeralStorage => {
-                unused_dimension(observation.allocated_memory_mb)
+                unused_dimension(&observation.allocated_memory_mb)
             }
         },
         measured_memory_mb: match check {
             CheckId::LowMeasuredMemory => resolved_measured,
             CheckId::OverallocatedEphemeralStorage => {
-                unused_dimension(observation.measured_memory_mb)
+                unused_dimension(&observation.measured_memory_mb)
             }
         },
         allocated_storage_mb: match check {
-            CheckId::LowMeasuredMemory => unused_dimension(observation.allocated_storage_mb),
+            CheckId::LowMeasuredMemory => unused_dimension(&observation.allocated_storage_mb),
             CheckId::OverallocatedEphemeralStorage => resolved_allocated,
         },
         measured_storage_mb: match check {
-            CheckId::LowMeasuredMemory => unused_dimension(observation.measured_storage_mb),
+            CheckId::LowMeasuredMemory => unused_dimension(&observation.measured_storage_mb),
             CheckId::OverallocatedEphemeralStorage => resolved_measured,
         },
         billed_gb_seconds,
@@ -1084,22 +1111,26 @@ fn merge_not_assessed(slot: &mut Option<NotAssessedReason>, reason: NotAssessedR
 }
 
 #[cfg(not(inventory_verus))]
-fn conflict_comparable(classification: Classification) -> bool {
-    matches!(classification, Classification::Priced { .. })
+fn conflict_comparable(classification: &Classification) -> bool {
+    matches!(*classification, Classification::Priced { .. })
         || matches!(
-            classification,
+            *classification,
             Classification::NotAssessed(NotAssessedReason::MissingDurationArchitectureQuote)
         )
 }
 
 #[cfg(not(inventory_verus))]
-fn merge_input(existing: &mut LambdaResult, input: LambdaInput, classification: Classification) {
-    let existing_comparable = conflict_comparable(existing.classification);
+fn merge_input_and_report_replacement(
+    existing: &mut LambdaResult,
+    input: &LambdaInput,
+    classification: Classification,
+) -> bool {
+    let existing_comparable = conflict_comparable(&existing.classification);
     if classification != Classification::NotEligible
         && !existing.blocked
         && existing_comparable
-        && conflict_comparable(classification)
-        && !same_relevant_input(&existing.input, &input)
+        && conflict_comparable(&classification)
+        && !same_relevant_input(&existing.input, input)
     {
         existing.conflict = true;
     }
@@ -1109,16 +1140,13 @@ fn merge_input(existing: &mut LambdaResult, input: LambdaInput, classification: 
     if classification == Classification::NotEligible {
         existing.blocked = true;
     }
-    let replace_input = if let Classification::NotAssessed(reason) = classification {
+
+    if let Classification::NotAssessed(reason) = classification {
         let prior_reason = existing.not_assessed;
         merge_not_assessed(&mut existing.not_assessed, reason);
         prior_reason != existing.not_assessed && existing.not_assessed == Some(reason)
     } else {
         classification == Classification::NotEligible
-    };
-    if replace_input {
-        existing.input = input;
-        existing.classification = classification;
     }
 }
 
@@ -1141,65 +1169,91 @@ where
     };
     for input in inputs {
         let classification = classify_input(&input);
-        let existing = if items.len() < LINEAR_LIMIT {
-            items
-                .iter()
-                .position(|item| same_assessment_subject(&item.input, &input))
-        } else {
-            if positions.is_empty() {
-                positions.extend(
-                    items
-                        .iter()
-                        .enumerate()
-                        .map(|(index, item)| (identity(&item.input), index)),
-                );
-            }
-            let key = identity(&input);
-            match positions.get(&key).copied() {
-                Some(index)
-                    if items
-                        .get(index)
-                        .is_some_and(|item| same_assessment_subject(&item.input, &input)) =>
-                {
-                    Some(index)
-                }
-                Some(_) => items
-                    .iter()
-                    .position(|item| same_assessment_subject(&item.input, &input)),
-                None => {
-                    positions.insert(key, items.len());
-                    None
-                }
-            }
-        };
+        let existing = existing_position(&items, &mut positions, &input, &identity, LINEAR_LIMIT);
         if let Some(present_existing) = existing.and_then(|index| items.get_mut(index)) {
-            merge_input(present_existing, input, classification);
+            if merge_input_and_report_replacement(present_existing, &input, classification) {
+                present_existing.input = input;
+                present_existing.classification = classification;
+            }
             continue;
         }
-        let blocked = classification == Classification::NotEligible;
-        let not_assessed = match classification {
-            Classification::NotAssessed(reason) => Some(reason),
-            Classification::Priced { .. } | Classification::NotEligible => None,
-        };
-        items.push(LambdaResult {
-            input,
-            classification,
-            conflict: false,
-            blocked,
-            not_assessed,
-        });
+        items.push(new_result(input, classification));
     }
     for item in &mut items {
-        if item.blocked {
-            item.classification = Classification::NotEligible;
-        } else if item.conflict {
-            item.classification =
-                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-        } else if let Some(reason) = item.not_assessed {
-            item.classification = Classification::NotAssessed(reason);
-        }
+        finalize_result(item);
     }
     LambdaAssessment { items }
+}
+
+#[cfg(not(inventory_verus))]
+fn existing_position(
+    items: &[LambdaResult],
+    positions: &mut std::collections::HashMap<u64, usize>,
+    input: &LambdaInput,
+    identity: &impl Fn(&LambdaInput) -> u64,
+    linear_limit: usize,
+) -> Option<usize> {
+    if items.len() < linear_limit {
+        return items
+            .iter()
+            .position(|item| same_assessment_subject(&item.input, input));
+    }
+    if positions.is_empty() {
+        positions.extend(
+            items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| (identity(&item.input), index)),
+        );
+    }
+    let key = identity(input);
+    match positions.get(&key).copied() {
+        Some(index)
+            if items
+                .get(index)
+                .is_some_and(|item| same_assessment_subject(&item.input, input)) =>
+        {
+            Some(index)
+        }
+        Some(_) => items
+            .iter()
+            .position(|item| same_assessment_subject(&item.input, input)),
+        None => {
+            positions.insert(key, items.len());
+            None
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn new_result(input: LambdaInput, classification: Classification) -> LambdaResult {
+    let blocked = classification == Classification::NotEligible;
+    let not_assessed = match classification {
+        Classification::NotAssessed(reason) => Some(reason),
+        Classification::Priced { .. } | Classification::NotEligible => None,
+    };
+    LambdaResult {
+        input,
+        classification,
+        conflict: false,
+        blocked,
+        not_assessed,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn finalize_result(item: &mut LambdaResult) {
+    if item.blocked {
+        item.classification = Classification::NotEligible;
+        return;
+    }
+    if item.conflict {
+        item.classification = Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+        return;
+    }
+    if let Some(reason) = item.not_assessed {
+        item.classification = Classification::NotAssessed(reason);
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -1331,8 +1385,8 @@ fn require_usd_currency(currency: &str) -> Result<(), SavingsInputError> {
 }
 
 #[cfg(not(inventory_verus))]
-fn outcome_amount_text(outcome: Classification) -> Result<Option<String>, SavingsInputError> {
-    match outcome {
+fn outcome_amount_text(outcome: &Classification) -> Result<Option<String>, SavingsInputError> {
+    match *outcome {
         Classification::Priced { monthly_savings } => {
             live_consumer::priced_amount_text(monthly_savings).map(Some)
         }
@@ -1341,18 +1395,24 @@ fn outcome_amount_text(outcome: Classification) -> Result<Option<String>, Saving
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug)]
+pub struct SavingsInputOptions<'view> {
+    pub amount: Option<&'view str>,
+    pub currency: &'view str,
+    pub billing_period: BillingPeriod,
+}
+
+#[cfg(not(inventory_verus))]
 pub fn savings_input<'view, 'data>(
     view: &AssessmentView<'data>,
     assessment: &LambdaAssessment,
     recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
+    options: &SavingsInputOptions<'view>,
 ) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
 where
     'data: 'view,
 {
-    require_usd_currency(currency)?;
+    require_usd_currency(options.currency)?;
     if matches!(
         recommendation.outcome,
         Classification::Priced { monthly_savings } if monthly_savings <= 0
@@ -1374,14 +1434,15 @@ where
         )?,
         |result| result.classification(),
         &recommendation.outcome,
-        |outcome: &Classification| outcome_amount_text(*outcome),
-        amount,
+        |outcome: &Classification| outcome_amount_text(outcome),
+        options.amount,
         |_| Ok(()),
     )?
     else {
         return Ok(None);
     };
-    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
+    live_consumer::build_savings_input(validated, options.currency, options.billing_period)
+        .map(Some)
 }
 
 #[cfg(not(inventory_verus))]
@@ -1413,9 +1474,11 @@ pub fn savings_csv(
             view,
             assessment,
             recommendation,
-            amount.as_deref(),
-            currency,
-            billing_period,
+            &SavingsInputOptions {
+                amount: amount.as_deref(),
+                currency,
+                billing_period,
+            },
         )? {
             inputs.push(input);
         }

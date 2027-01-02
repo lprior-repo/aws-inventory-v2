@@ -271,22 +271,32 @@ pub fn evaluate_batch(
     let mut results: Vec<ConsumerResult> = Vec::new();
     for observation in observations {
         let identity = batch_identity(observation);
-        if let Some(&index) = positions.get(&identity) {
-            if let (Some(prior), Some(result)) = (seen.get_mut(index), results.get_mut(index))
-                && *prior != observation
-            {
-                result.classification =
-                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
-                result.guidance = Guidance::NotRecommended;
-                *prior = observation;
-            }
+        let Some(&index) = positions.get(&identity) else {
+            positions.insert(identity, seen.len());
+            seen.push(observation);
+            results.push(evaluate(policy, *observation, threshold));
             continue;
-        }
-        positions.insert(identity, seen.len());
-        seen.push(observation);
-        results.push(evaluate(policy, *observation, threshold));
+        };
+        reconcile_batch_duplicate(observation, index, &mut seen, &mut results);
     }
     results
+}
+
+fn reconcile_batch_duplicate<'a>(
+    observation: &'a ScopedEvidence,
+    index: usize,
+    seen: &mut Vec<&'a ScopedEvidence>,
+    results: &mut [ConsumerResult],
+) {
+    let (Some(prior), Some(result)) = (seen.get_mut(index), results.get_mut(index)) else {
+        return;
+    };
+    if *prior == observation {
+        return;
+    }
+    result.classification = Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+    result.guidance = Guidance::NotRecommended;
+    *prior = observation;
 }
 
 #[must_use]

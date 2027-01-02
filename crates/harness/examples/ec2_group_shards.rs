@@ -35,6 +35,24 @@ impl Walk {
         Ok(())
     }
 
+    fn insert(&mut self, ids: Option<&Vec<String>>, row: SecurityGroupRule) -> Check<()> {
+        if let Some(group_ids) = ids {
+            let group = row.group_id.as_ref().ok_or("missing group on rule")?;
+            if group_ids.binary_search(group).is_err() {
+                return Err("rule outside requested groups");
+            }
+        }
+        let id = row
+            .security_group_rule_id()
+            .filter(|s| !s.is_empty())
+            .ok_or("missing rule id")?
+            .to_owned();
+        if self.rules.insert(id, row).is_some() {
+            return Err("duplicate rule on chain");
+        }
+        Ok(())
+    }
+
     fn page(
         &mut self,
         seen: &mut HashSet<String>,
@@ -114,20 +132,7 @@ async fn chain(api: Client, ids: Option<Vec<String>>) -> Check<Walk> {
             .map_err(|_| "DescribeSecurityGroupRules failed")?;
         let empty = page.security_group_rules().is_empty();
         for row in page.security_group_rules.unwrap_or_default() {
-            if let Some(group_ids) = &ids {
-                let group = row.group_id.as_ref().ok_or("missing group on rule")?;
-                if group_ids.binary_search(group).is_err() {
-                    return Err("rule outside requested groups");
-                }
-            }
-            let id = row
-                .security_group_rule_id()
-                .filter(|s| !s.is_empty())
-                .ok_or("missing rule id")?
-                .to_owned();
-            if walk.rules.insert(id, row).is_some() {
-                return Err("duplicate rule on chain");
-            }
+            walk.insert(ids.as_ref(), row)?;
         }
         token = walk.page(&mut seen, page.next_token, empty)?;
         if token.is_none() {

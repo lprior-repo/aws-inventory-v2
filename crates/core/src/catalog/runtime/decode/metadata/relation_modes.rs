@@ -47,7 +47,7 @@ pub(super) fn guard(fields: MapRef<'_>) -> Result<Option<RelationGuard>, Runtime
     let Some(value) = fields.get_field(FieldId::new(13)?)? else {
         return Ok(None);
     };
-    let resolved_fields = map(value)?;
+    let resolved_fields = map(&value)?;
     only_fields(resolved_fields, &[1, 2, 3, 4])?;
     let source = choose(integer(resolved_fields, 1)?, &SOURCES)?;
     let path_mode = choose(integer(resolved_fields, 2)?, &PATH_MODES)?;
@@ -107,7 +107,7 @@ fn component(
     value: &ValueRef<'_>,
 ) -> Result<crate::catalog::runtime::RelationshipComponentPlan, RuntimeCatalogError> {
     use crate::catalog::runtime::RelationshipComponentPlan;
-    let fields = map(*value)?;
+    let fields = map(value)?;
     only_fields(fields, &[1, 2, 3, 4, 5])?;
     let source = choose(integer(fields, 1)?, &SOURCES)?;
     let source_path = selected_path(list(fields, 2)?)?;

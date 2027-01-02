@@ -149,34 +149,28 @@ impl CommitmentUtilizationSummary {
         }
     }
 
-    fn record_complete<M: core::borrow::Borrow<Money>>(
+    fn record_complete(
         &mut self,
-        committed: M,
-        utilized: M,
-        unused: M,
+        committed: &Money,
+        utilized: &Money,
+        unused: &Money,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.complete_count)?;
-        push_signed(&mut pending.complete_committed, committed.borrow())?;
-        push_signed(&mut pending.complete_utilized, utilized.borrow())?;
-        push_signed(&mut pending.complete_unused, unused.borrow())
+        push_signed(&mut pending.complete_committed, committed)?;
+        push_signed(&mut pending.complete_utilized, utilized)?;
+        push_signed(&mut pending.complete_unused, unused)
     }
 
-    fn record_partial<M: core::borrow::Borrow<Money>>(
+    fn record_partial(
         &mut self,
-        observed_committed: M,
-        observed_utilized: M,
+        observed_committed: &Money,
+        observed_utilized: &Money,
         pending: &mut PendingSignedTotals,
     ) -> Result<(), CommitmentUtilizationSummaryError> {
         increment(&mut self.partial_count)?;
-        push_signed(
-            &mut pending.partial_observed_committed,
-            observed_committed.borrow(),
-        )?;
-        push_signed(
-            &mut pending.partial_observed_utilized,
-            observed_utilized.borrow(),
-        )
+        push_signed(&mut pending.partial_observed_committed, observed_committed)?;
+        push_signed(&mut pending.partial_observed_utilized, observed_utilized)
     }
 
     fn finish_utilization(
@@ -312,8 +306,8 @@ mod tests {
                 observed_committed,
                 observed_utilized,
             ] = row;
-            summary.record_complete(committed, utilized, unused, &mut pending)?;
-            summary.record_partial(observed_committed, observed_utilized, &mut pending)?;
+            summary.record_complete(&committed, &utilized, &unused, &mut pending)?;
+            summary.record_partial(&observed_committed, &observed_utilized, &mut pending)?;
         }
         summary.finish_utilization(&pending)?;
         assert_eq!(summary.complete_count, values.len());
@@ -366,7 +360,7 @@ mod tests {
         let mut pending = PendingSignedTotals::default();
         let mut summary = CommitmentUtilizationSummary::default();
         summary
-            .record_partial(usd(0), usd(0), &mut pending)
+            .record_partial(&usd(0), &usd(0), &mut pending)
             .unwrap();
         summary.finish_utilization(&pending).unwrap();
         assert_eq!(summary.complete_committed, None);

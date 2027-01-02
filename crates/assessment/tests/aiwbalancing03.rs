@@ -132,10 +132,7 @@ fn unpriced_checks_are_never_published() {
     let refused = consume_and_publish(
         request(CheckId::UnusedCapacityReservation),
         Err(UnpricedReason::MissingRate),
-        ACCOUNT,
-        REGION,
-        RESOURCE,
-        evidence_reference(),
+        &context(),
     );
     assert!(matches!(refused, Err(PublicationError::NotPriced)));
 }

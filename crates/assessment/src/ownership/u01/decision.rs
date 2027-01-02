@@ -111,24 +111,16 @@ pub(crate) fn team_key_matches(configured: &str, observed: &str) -> bool {
     code <= 8,
 ))]
 pub(crate) fn strategy_code(name: &str) -> u8 {
-    if name == "ExplicitOverride" {
-        0
-    } else if name == "Directory" {
-        1
-    } else if name == "Iac" {
-        2
-    } else if name == "Tags" {
-        3
-    } else if name == "Stack" {
-        4
-    } else if name == "Application" {
-        5
-    } else if name == "DedicatedAccount" {
-        6
-    } else if name == "OptInNaming" {
-        7
-    } else {
-        8
+    match name {
+        "ExplicitOverride" => 0,
+        "Directory" => 1,
+        "Iac" => 2,
+        "Tags" => 3,
+        "Stack" => 4,
+        "Application" => 5,
+        "DedicatedAccount" => 6,
+        "OptInNaming" => 7,
+        _ => 8,
     }
 }
 

@@ -179,16 +179,22 @@ pub struct WorkflowPanel {
     #[rust]
     bookmark_painted: Vec<Option<bool>>,
 }
+impl WorkflowPanel {
+    fn draw_indexed_list(&mut self, cx: &mut Cx2d, list: &mut PortalList, list_index: usize) {
+        match list_index {
+            0 => self.draw_views(cx, list),
+            1 => self.draw_bookmarks(cx, list),
+            _ => {}
+        }
+    }
+}
+
 impl Widget for WorkflowPanel {
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
         let mut list_index: usize = 0;
         while let Some(step) = self.view.draw_walk(cx, scope, walk).step() {
             if let Some(mut list) = step.as_portal_list().borrow_mut() {
-                match list_index {
-                    0 => self.draw_views(cx, &mut list),
-                    1 => self.draw_bookmarks(cx, &mut list),
-                    _ => {}
-                }
+                self.draw_indexed_list(cx, &mut list, list_index);
                 list_index = list_index.saturating_add(1);
             }
         }
@@ -211,17 +217,21 @@ fn draw_list_empty(cx: &mut Cx2d, list: &mut PortalList, message: &str) {
     }
 }
 
+struct HoverRows<'a> {
+    matches: &'a [usize],
+    current: Option<usize>,
+}
+
 fn hovered_row(
     cx: &mut Cx,
     view: &View,
     actions: &Actions,
     path: &[LiveId],
-    matches: &[usize],
-    current: Option<usize>,
+    rows: &HoverRows<'_>,
 ) -> Option<usize> {
-    let mut hover = current;
+    let mut hover = rows.current;
     for (position, item) in view.portal_list(cx, path).items_with_actions(actions) {
-        let Some(&index) = matches.get(position) else {
+        let Some(&index) = rows.matches.get(position) else {
             continue;
         };
         let head = item.view(cx, ids!(row_head));
@@ -452,21 +462,25 @@ impl WorkflowPanel {
         comparison.set_text(cx, &comparison_text(selected, self.current.as_ref()));
     }
     fn render_status(&mut self, cx: &mut Cx) {
-        let status = if self.workspace.is_blocked() {
-            read_only_status(
+        let status = self.status_message();
+        self.view.label(cx, ids!(status)).set_text(cx, &status);
+    }
+    fn status_message(&self) -> String {
+        if self.workspace.is_blocked() {
+            return read_only_status(
                 self.workspace
                     .storage_error
                     .as_deref()
-                    .unwrap_or("reload to retry"),
-            )
-        } else if let Some(error) = &self.workspace.storage_error {
-            format!("Could not save local workspace: {error}")
-        } else if self.status_text.is_empty() {
-            "Saved on this device only.".to_owned()
-        } else {
-            self.status_text.clone()
-        };
-        self.view.label(cx, ids!(status)).set_text(cx, &status);
+                    .map_or("reload to retry", |hint| hint),
+            );
+        }
+        if let Some(error) = &self.workspace.storage_error {
+            return format!("Could not save local workspace: {error}");
+        }
+        if self.status_text.is_empty() {
+            return "Saved on this device only.".to_owned();
+        }
+        self.status_text.clone()
     }
     fn draw_views(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.view_matches.is_empty() {
@@ -480,27 +494,30 @@ impl WorkflowPanel {
         }
         list.set_item_range(cx, 0, self.view_matches.len());
         while let Some(position) = list.next_visible_item(cx) {
-            let Some((index, entry)) = self
-                .view_matches
-                .get(position)
-                .and_then(|&index| self.workspace.views.get(index).map(|v| (index, v)))
-            else {
-                continue;
-            };
-            let (item, existed) = list.item_with_existed(cx, position, id!(Row));
-            item.label(cx, ids!(row_name)).set_text(cx, &entry.name);
-            item.label(cx, ids!(row_filter))
-                .set_text(cx, &filter_summary(&entry.filter));
-            item.view(cx, ids!(selected_mark))
-                .set_visible(cx, index == self.view_index);
-            let hovered = self.view_hover == Some(index);
-            if !existed || self.view_painted.get(position).copied().flatten() != Some(hovered) {
-                let head = item.view(cx, ids!(row_head));
-                style_row_head(cx, head, hovered);
-                remember_slot(&mut self.view_painted, position, hovered);
-            }
-            item.draw_all_unscoped(cx);
+            self.draw_view_row(cx, list, position);
         }
+    }
+    fn draw_view_row(&mut self, cx: &mut Cx2d, list: &mut PortalList, position: usize) {
+        let Some((index, entry)) = self
+            .view_matches
+            .get(position)
+            .and_then(|&index| self.workspace.views.get(index).map(|v| (index, v)))
+        else {
+            return;
+        };
+        let (item, existed) = list.item_with_existed(cx, position, id!(Row));
+        item.label(cx, ids!(row_name)).set_text(cx, &entry.name);
+        item.label(cx, ids!(row_filter))
+            .set_text(cx, &filter_summary(&entry.filter));
+        item.view(cx, ids!(selected_mark))
+            .set_visible(cx, index == self.view_index);
+        let hovered = self.view_hover == Some(index);
+        if !existed || self.view_painted.get(position).copied().flatten() != Some(hovered) {
+            let head = item.view(cx, ids!(row_head));
+            style_row_head(cx, head, hovered);
+            remember_slot(&mut self.view_painted, position, hovered);
+        }
+        item.draw_all_unscoped(cx);
     }
     fn draw_bookmarks(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
         if self.bookmark_matches.is_empty() {
@@ -514,30 +531,33 @@ impl WorkflowPanel {
         }
         list.set_item_range(cx, 0, self.bookmark_matches.len());
         while let Some(position) = list.next_visible_item(cx) {
-            let Some((index, entry)) = self
-                .bookmark_matches
-                .get(position)
-                .and_then(|&index| self.workspace.bookmarks.get(index).map(|b| (index, b)))
-            else {
-                continue;
-            };
-            let (item, existed) = list.item_with_existed(cx, position, id!(Row));
-            item.label(cx, ids!(row_resource))
-                .set_text(cx, &bookmark_title(entry));
-            item.label(cx, ids!(row_scope)).set_text(
-                cx,
-                &format!("{} · {} · {}", entry.account, entry.region, entry.kind),
-            );
-            item.view(cx, ids!(selected_mark))
-                .set_visible(cx, index == self.bookmark_index);
-            let hovered = self.bookmark_hover == Some(index);
-            if !existed || self.bookmark_painted.get(position).copied().flatten() != Some(hovered) {
-                let head = item.view(cx, ids!(row_head));
-                style_row_head(cx, head, hovered);
-                remember_slot(&mut self.bookmark_painted, position, hovered);
-            }
-            item.draw_all_unscoped(cx);
+            self.draw_bookmark_row(cx, list, position);
         }
+    }
+    fn draw_bookmark_row(&mut self, cx: &mut Cx2d, list: &mut PortalList, position: usize) {
+        let Some((index, entry)) = self
+            .bookmark_matches
+            .get(position)
+            .and_then(|&index| self.workspace.bookmarks.get(index).map(|b| (index, b)))
+        else {
+            return;
+        };
+        let (item, existed) = list.item_with_existed(cx, position, id!(Row));
+        item.label(cx, ids!(row_resource))
+            .set_text(cx, &bookmark_title(entry));
+        item.label(cx, ids!(row_scope)).set_text(
+            cx,
+            &format!("{} · {} · {}", entry.account, entry.region, entry.kind),
+        );
+        item.view(cx, ids!(selected_mark))
+            .set_visible(cx, index == self.bookmark_index);
+        let hovered = self.bookmark_hover == Some(index);
+        if !existed || self.bookmark_painted.get(position).copied().flatten() != Some(hovered) {
+            let head = item.view(cx, ids!(row_head));
+            style_row_head(cx, head, hovered);
+            remember_slot(&mut self.bookmark_painted, position, hovered);
+        }
+        item.draw_all_unscoped(cx);
     }
     fn clicked_position(
         &self,
@@ -573,16 +593,20 @@ impl WorkflowPanel {
             &self.view,
             actions,
             ids!(saved_rows),
-            &self.view_matches,
-            self.view_hover,
+            &HoverRows {
+                matches: &self.view_matches,
+                current: self.view_hover,
+            },
         );
         let bookmark_hover = hovered_row(
             cx,
             &self.view,
             actions,
             ids!(bookmark_rows),
-            &self.bookmark_matches,
-            self.bookmark_hover,
+            &HoverRows {
+                matches: &self.bookmark_matches,
+                current: self.bookmark_hover,
+            },
         );
         if (view_hover, bookmark_hover) != (self.view_hover, self.bookmark_hover) {
             self.view_hover = view_hover;
@@ -610,36 +634,73 @@ impl WorkflowPanel {
     }
     fn take_action_inner(&mut self, cx: &mut Cx, actions: &Actions) -> Option<WorkflowAction> {
         self.select_clicked_rows(cx, actions);
-        let clicked =
-            |next_cx: &mut Cx, path: &[LiveId]| self.view.button(next_cx, path).clicked(actions);
-        if clicked(cx, ids!(save_view)) {
+        for path in [
+            ids!(save_view),
+            ids!(bookmark_current),
+            ids!(export_loaded),
+            ids!(previous_view),
+            ids!(next_view),
+            ids!(apply_view),
+            ids!(delete_view),
+            ids!(rename_view),
+            ids!(previous_bookmark),
+            ids!(next_bookmark),
+            ids!(compare_bookmark),
+            ids!(delete_bookmark),
+        ] {
+            if self.view.button(cx, path).clicked(actions) {
+                return self.clicked_action(cx, path);
+            }
+        }
+        None
+    }
+    fn clicked_action(&mut self, cx: &mut Cx, path: &[LiveId]) -> Option<WorkflowAction> {
+        let is = |candidate: &[LiveId]| path == candidate;
+        if is(ids!(save_view)) {
             self.save_current_filter(cx);
-        } else if clicked(cx, ids!(bookmark_current)) {
+            return None;
+        }
+        if is(ids!(bookmark_current)) {
             self.bookmark_current();
-        } else if clicked(cx, ids!(export_loaded)) {
+            return None;
+        }
+        if is(ids!(export_loaded)) {
             return Some(WorkflowAction::ExportLoadedRows);
-        } else if clicked(cx, ids!(previous_view)) {
+        }
+        if is(ids!(previous_view)) {
             self.view_index = step(&self.view_matches, self.view_index, Step::Previous);
-        } else if clicked(cx, ids!(next_view)) {
+            return None;
+        }
+        if is(ids!(next_view)) {
             self.view_index = step(&self.view_matches, self.view_index, Step::Next);
-        } else if clicked(cx, ids!(apply_view)) {
+            return None;
+        }
+        if is(ids!(apply_view)) {
             return self.apply_saved_view(self.view_index);
-        } else if clicked(cx, ids!(delete_view)) {
+        }
+        if is(ids!(delete_view)) {
             self.delete_selected_view();
-        } else if clicked(cx, ids!(rename_view)) {
+            return None;
+        }
+        if is(ids!(rename_view)) {
             self.rename_selected_view(cx);
-        } else if clicked(cx, ids!(previous_bookmark)) {
+            return None;
+        }
+        if is(ids!(previous_bookmark)) {
             self.bookmark_index = step(&self.bookmark_matches, self.bookmark_index, Step::Previous);
-        } else if clicked(cx, ids!(next_bookmark)) {
+            return None;
+        }
+        if is(ids!(next_bookmark)) {
             self.bookmark_index = step(&self.bookmark_matches, self.bookmark_index, Step::Next);
-        } else if clicked(cx, ids!(compare_bookmark)) {
+            return None;
+        }
+        if is(ids!(compare_bookmark)) {
             return self
                 .selected_bookmark()
                 .cloned()
                 .map(WorkflowAction::OpenResource);
-        } else if clicked(cx, ids!(delete_bookmark)) {
-            self.delete_selected_bookmark();
         }
+        self.delete_selected_bookmark();
         None
     }
     fn selected_view(&self) -> Option<&SavedView> {
@@ -688,7 +749,7 @@ impl WorkflowPanel {
         };
         self.bookmark_index = index;
         let title = self.workspace.bookmarks.get(index).map(bookmark_title);
-        let title_ref = title.as_deref().unwrap_or(row.id.as_str());
+        let title_ref = title.as_deref().map_or(row.id.as_str(), |title| title);
         self.status_text = if added {
             format!("Bookmarked {title_ref}.")
         } else {
@@ -844,7 +905,7 @@ fn filter_summary(f: &Filter) -> String {
         p.push(format!(
             "tag {}={}",
             t.key,
-            t.value.as_deref().unwrap_or("<present>")
+            t.value.as_deref().map_or("<present>", |value| value)
         ));
     }
     if p.is_empty() {

@@ -126,53 +126,15 @@ async fn stage_lease(
         }
     };
     let plan = setup.plan;
-    if context.bootstrap.config.endpoint.is_none()
-        && super::availability::excludes(plan, lease.scope())
-    {
-        return PageStage::Finalize {
-            outcome: StoredOutcome::Unobserved,
-            detail: Some(WorkSpec::REGION_UNAVAILABLE_DETAIL),
-        };
+    if let Some(stage) = excluded_stage(context, &lease, plan, &setup.cursor) {
+        return stage;
     }
-    let cursor = &setup.cursor;
-    if cursor.partial || cursor.pages >= context.bootstrap.config.max_pages {
-        return PageStage::Finalize {
-            outcome: StoredOutcome::Partial,
-            detail: None,
-        };
-    }
-    if plan.service_name() == "sfn"
-        && context
-            .evidence
-            .excludes_aliases(&lease, context.bootstrap.executor)
-            .await
-    {
-        context.bootstrap.metrics.skipped_children(1);
-        tracing::trace!(target: "inventory_timing", kind = "derived_empty",
-            service = plan.service_name(), operation = plan.operation_name(),
-            region = lease.scope().region().as_str(), reason = "no_state_machine_version");
-        return PageStage::Finalize {
-            outcome: StoredOutcome::Complete,
-            detail: Some("No published version in complete ListStateMachineVersions inventory"),
-        };
-    }
-    if plan.service_name() == "lambda"
-        && let Some(versions) = &context.lambda_versions
-        && versions
-            .excludes_provisioned(&lease, context.bootstrap.executor)
-            .await
-    {
-        context.bootstrap.metrics.skipped_children(1);
-        tracing::trace!(target: "inventory_timing", kind = "derived_empty",
-            service = plan.service_name(), operation = plan.operation_name(),
-            region = lease.scope().region().as_str(), reason = "no_published_version");
-        return PageStage::Finalize {
-            outcome: StoredOutcome::Complete,
-            detail: Some("No published version in complete regional ListFunctions inventory"),
-        };
+    if let Some(stage) = derived_empty_stage(context, &lease, plan).await {
+        return stage;
     }
     let prepare_start = trace_start.map(|_| std::time::Instant::now());
-    let prepared = match Box::pin(preparation::prepare(context, &lease, plan, cursor)).await {
+    let prepared = match Box::pin(preparation::prepare(context, &lease, plan, &setup.cursor)).await
+    {
         Ok(prepared) => prepared,
         Err(error) => {
             return PageStage::Failure {
@@ -281,28 +243,103 @@ async fn stage_lease(
     stage
 }
 
+fn excluded_stage(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    lease: &WorkLease,
+    plan: &CallablePlan<'_>,
+    cursor: &cursor::Cursor,
+) -> Option<PageStage> {
+    if context.bootstrap.config.endpoint.is_none()
+        && super::availability::excludes(plan, lease.scope())
+    {
+        return Some(PageStage::Finalize {
+            outcome: StoredOutcome::Unobserved,
+            detail: Some(WorkSpec::REGION_UNAVAILABLE_DETAIL),
+        });
+    }
+    if cursor.partial || cursor.pages >= context.bootstrap.config.max_pages {
+        return Some(PageStage::Finalize {
+            outcome: StoredOutcome::Partial,
+            detail: None,
+        });
+    }
+    None
+}
+
+async fn derived_empty_stage(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    lease: &WorkLease,
+    plan: &CallablePlan<'_>,
+) -> Option<PageStage> {
+    if plan.service_name() == "sfn"
+        && context
+            .evidence
+            .excludes_aliases(lease, context.bootstrap.executor)
+            .await
+    {
+        context.bootstrap.metrics.skipped_children(1);
+        tracing::trace!(
+            target: "inventory_timing",
+            kind = "derived_empty",
+            service = plan.service_name(),
+            operation = plan.operation_name(),
+            region = lease.scope().region().as_str(),
+            reason = "no_state_machine_version"
+        );
+        return Some(PageStage::Finalize {
+            outcome: StoredOutcome::Complete,
+            detail: Some("No published version in complete ListStateMachineVersions inventory"),
+        });
+    }
+    if plan.service_name() == "lambda"
+        && let Some(versions) = &context.lambda_versions
+        && versions
+            .excludes_provisioned(lease, context.bootstrap.executor)
+            .await
+    {
+        context.bootstrap.metrics.skipped_children(1);
+        tracing::trace!(
+            target: "inventory_timing",
+            kind = "derived_empty",
+            service = plan.service_name(),
+            operation = plan.operation_name(),
+            region = lease.scope().region().as_str(),
+            reason = "no_published_version"
+        );
+        return Some(PageStage::Finalize {
+            outcome: StoredOutcome::Complete,
+            detail: Some("No published version in complete regional ListFunctions inventory"),
+        });
+    }
+    None
+}
+
 async fn admit<'gate>(
     context: &RuntimeContext<'gate, '_, impl CredentialSource, impl InventoryStore>,
     plan: &CallablePlan<'_>,
     lease: &WorkLease,
 ) -> dispatch::Ticket<'gate> {
     let region = lease.scope().region();
-    let lane = if lease.token().is_some() {
-        dispatch::Lane::Continuation
-    } else if !lease.context().is_empty()
-        || context
-            .lead_roots
-            .get()
-            .is_some_and(|leads| leads.contains(lease.scope()))
-    {
-        dispatch::Lane::Lead
-    } else if matches!(region, Region::Global) || region.as_str() == context.bootstrap.home.as_str()
-    {
-        dispatch::Lane::Home
-    } else {
-        dispatch::Lane::Normal
-    };
+    let lane = lease_lane(context, lease);
     admission_timing::admit(context.bootstrap.dispatch, plan, region, lane).await
+}
+
+fn lease_lane(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    lease: &WorkLease,
+) -> dispatch::Lane {
+    if lease.token().is_some() {
+        return dispatch::Lane::Continuation;
+    }
+    let leads = context.lead_roots.get();
+    if !lease.context().is_empty() || leads.is_some_and(|leads| leads.contains(lease.scope())) {
+        return dispatch::Lane::Lead;
+    }
+    let region = lease.scope().region();
+    if matches!(region, Region::Global) || region.as_str() == context.bootstrap.home.as_str() {
+        return dispatch::Lane::Home;
+    }
+    dispatch::Lane::Normal
 }
 
 fn request_base<'a>(
@@ -565,17 +602,7 @@ async fn stage_parts(
         };
     }
     if context.bootstrap.config.endpoint.is_none() {
-        for work in &mut parts.children {
-            let scope = work.scope();
-            if super::availability::unavailable_pair(scope)
-                && let Some(plan) = context
-                    .bootstrap
-                    .catalog
-                    .lookup(scope.service().as_str(), scope.operation().as_str())
-            {
-                super::availability::mark(work, plan);
-            }
-        }
+        mark_unavailable_children(context, &mut parts.children);
     }
     let done = parts.next.is_none();
     let rows = parts.rows;
@@ -593,6 +620,23 @@ async fn stage_parts(
             error,
             output_shape: None,
         },
+    }
+}
+
+fn mark_unavailable_children(
+    context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
+    children: &mut [inventory_engine::inventory::WorkSpec],
+) {
+    for work in children {
+        let scope = work.scope();
+        if super::availability::unavailable_pair(scope)
+            && let Some(plan) = context
+                .bootstrap
+                .catalog
+                .lookup(scope.service().as_str(), scope.operation().as_str())
+        {
+            super::availability::mark(work, plan);
+        }
     }
 }
 
@@ -776,9 +820,11 @@ fn record_commit_timing(
             asked_to_keep = keep, repeated_token = committed.repeated_token);
     }
     context.bootstrap.metrics.committed_scope(
-        lease.scope().service().as_str(),
-        lease.scope().operation().as_str(),
-        lease.scope().region().as_str(),
+        crate::lookup::Key(
+            lease.scope().service().as_str(),
+            lease.scope().operation().as_str(),
+            lease.scope().region().as_str(),
+        ),
         started,
         result.is_ok(),
     );

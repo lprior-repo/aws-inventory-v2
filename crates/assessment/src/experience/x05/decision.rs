@@ -148,12 +148,13 @@ pub fn portable_publication_decision(
     tags: TagEvidenceVisibility,
 ) -> PortablePublication {
     if !input_valid {
-        PortablePublication::RejectInvalidInput
-    } else if failed_tag_read_visible(tags) {
-        PortablePublication::RejectTagEvidence
-    } else if !desktop_counts_match_cli(cli, desktop) {
-        PortablePublication::RejectCountMismatch
-    } else {
-        PortablePublication::Replace
+        return PortablePublication::RejectInvalidInput;
     }
+    if failed_tag_read_visible(tags) {
+        return PortablePublication::RejectTagEvidence;
+    }
+    if !desktop_counts_match_cli(cli, desktop) {
+        return PortablePublication::RejectCountMismatch;
+    }
+    PortablePublication::Replace
 }

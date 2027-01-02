@@ -32,13 +32,19 @@ impl Drop for ChildOwner {
         match self.0.try_wait() {
             Ok(Some(_)) => return,
             Ok(None) => {}
-            Err(error) => eprintln!("failed to inspect owned UI test child: {error}"),
+            Err(error) => cmdb_ui::output::stderr(format_args!(
+                "failed to inspect owned UI test child: {error}\n"
+            )),
         }
         if let Err(error) = self.0.kill() {
-            eprintln!("failed to terminate owned UI test child: {error}");
+            cmdb_ui::output::stderr(format_args!(
+                "failed to terminate owned UI test child: {error}\n"
+            ));
         }
         if let Err(error) = self.0.wait() {
-            eprintln!("failed to reap owned UI test child: {error}");
+            cmdb_ui::output::stderr(format_args!(
+                "failed to reap owned UI test child: {error}\n"
+            ));
         }
     }
 }

@@ -53,7 +53,6 @@ fn project(
     class: crate::data::RecordClass,
     inspect: bool,
 ) -> Result<PortableSnapshot, PortableReadError> {
-    let mut selected_rows = Vec::new();
     let bytes = read_bounded_file(&config.input, MAX_ESTATE_INPUT_BYTES)?;
     if bytes.is_empty() {
         return Err(PortableReadError::new(
@@ -68,69 +67,36 @@ fn project(
     let observed = x05::snapshot_evidence(&mut input, catalog_ref, &digest)?;
     input.set_position(0);
 
-    let mut rows: Vec<Row> = Vec::new();
-    let mut resources: Vec<StoredResource> = Vec::new();
-    let mut records: Vec<EstateRecord> = Vec::new();
-    let mut row_count = 0usize;
-    let mut input_bytes = 0usize;
-    let mut tag_visibility = None;
+    let mut projection = Projection {
+        class,
+        inspect,
+        selected_rows: Vec::new(),
+        rows: Vec::new(),
+        resources: Vec::new(),
+        records: Vec::new(),
+        row_count: 0,
+        input_bytes: 0,
+        tag_visibility: None,
+    };
     let counts = x05::select_rows(&mut input, catalog_ref, &observed, &digest, |selected| {
-        let visibility = match selected.row.tag_observation.as_ref() {
-            Some(observation) => observation.visibility()?,
-            None => TagEvidenceVisibility::Unobserved,
-        };
-        tag_visibility = Some(merge_tag_evidence(tag_visibility, visibility));
-        row_count = row_count
-            .checked_add(1)
-            .ok_or(PortableError::InputTooLarge)?;
-        input_bytes = input_bytes
-            .checked_add(selected.item.len())
-            .ok_or(PortableError::InputTooLarge)?;
-        if row_count > MAX_ESTATE_ROWS || input_bytes > MAX_ESTATE_INPUT_BYTES {
-            return Err(PortableError::InputTooLarge);
-        }
-        records
-            .try_reserve(1)
-            .map_err(|_| PortableError::AllocationFailed)?;
-        let record = estate_record(&selected);
-        if class != crate::data::RecordClass::Deployed
-            && class.includes(record.disposition, &record.id)
-        {
-            selected_rows
-                .try_reserve(1)
-                .map_err(|_| PortableError::AllocationFailed)?;
-            selected_rows.push(
-                row_from_resource(&selected.row.stored_resource()?)
-                    .map_err(|_| PortableError::InvalidRow("desktop resource projection"))?,
-            );
-        }
-        if inspect
-            && matches!(
-                record.disposition,
-                EstateDisposition::Excluded | EstateDisposition::Unknown
-            )
-        {
-            resources
-                .try_reserve(1)
-                .map_err(|_| PortableError::AllocationFailed)?;
-            resources.push(selected.row.stored_resource()?);
-        }
-        records.push(record);
-        if selected.deployment == Some(Deployment::Deployed) {
-            let stored = selected.row.stored_resource()?;
-            let row = row_from_resource(&stored)
-                .map_err(|_| PortableError::InvalidRow("desktop resource projection"))?;
-            rows.try_reserve(1)
-                .map_err(|_| PortableError::AllocationFailed)?;
-            resources
-                .try_reserve(1)
-                .map_err(|_| PortableError::AllocationFailed)?;
-            rows.push(row);
-            resources.push(stored);
-        }
-        Ok(())
+        projection.absorb(&selected)
     })?;
+    finish_projection(projection, counts.cli_counts(), catalog)
+}
 
+fn finish_projection(
+    projection: Projection,
+    counts: x05::BoundaryCounts,
+    catalog: Vec<u8>,
+) -> Result<PortableSnapshot, PortableReadError> {
+    let Projection {
+        mut selected_rows,
+        mut rows,
+        mut resources,
+        mut records,
+        tag_visibility,
+        ..
+    } = projection;
     rows.sort_unstable_by(compare_rows);
     resources.sort_unstable_by(|left, right| {
         (
@@ -154,9 +120,8 @@ fn project(
             &right.id,
         ))
     });
-    let inner_tag_visibility = tag_visibility.unwrap_or(TagEvidenceVisibility::Unobserved);
-    let deployed =
-        PortableDeployment::new(rows, counts.cli_counts(), inner_tag_visibility, records)?;
+    let visibility = tag_visibility.unwrap_or(TagEvidenceVisibility::Unobserved);
+    let deployed = PortableDeployment::new(rows, counts, visibility, records)?;
     let estate = deployed.estate();
     selected_rows.sort_unstable_by(compare_rows);
     Ok(PortableSnapshot {
@@ -168,39 +133,129 @@ fn project(
     })
 }
 
-fn read_catalog(path: &Path) -> Result<Vec<u8>, String> {
-    let max = usize::try_from(MAX_CATALOG_BYTES).unwrap_or(usize::MAX);
-    read_bounded_file(path, max).map_err(|error| format!("portable catalog: {error}"))
+struct Projection {
+    class: crate::data::RecordClass,
+    inspect: bool,
+    selected_rows: Vec<Row>,
+    rows: Vec<Row>,
+    resources: Vec<StoredResource>,
+    records: Vec<EstateRecord>,
+    row_count: usize,
+    input_bytes: usize,
+    tag_visibility: Option<TagEvidenceVisibility>,
 }
 
-fn read_bounded_file(path: &Path, max: usize) -> Result<Vec<u8>, String> {
-    let file = File::open(path).map_err(|error| format!("opening {} · {error}", path.display()))?;
+impl Projection {
+    fn absorb(&mut self, selected: &x05::SelectedRow<'_>) -> Result<(), PortableError> {
+        let visibility = match selected.row.tag_observation.as_ref() {
+            Some(observation) => observation.visibility()?,
+            None => TagEvidenceVisibility::Unobserved,
+        };
+        self.tag_visibility = Some(merge_tag_evidence(self.tag_visibility, visibility));
+        self.row_count = self
+            .row_count
+            .checked_add(1)
+            .ok_or(PortableError::InputTooLarge)?;
+        self.input_bytes = self
+            .input_bytes
+            .checked_add(selected.item.len())
+            .ok_or(PortableError::InputTooLarge)?;
+        if self.row_count > MAX_ESTATE_ROWS || self.input_bytes > MAX_ESTATE_INPUT_BYTES {
+            return Err(PortableError::InputTooLarge);
+        }
+        self.records
+            .try_reserve(1)
+            .map_err(|_| PortableError::AllocationFailed)?;
+        let record = estate_record(selected);
+        if self.class != crate::data::RecordClass::Deployed
+            && self.class.includes(record.disposition, &record.id)
+        {
+            self.selected_rows
+                .try_reserve(1)
+                .map_err(|_| PortableError::AllocationFailed)?;
+            self.selected_rows.push(
+                row_from_resource(&selected.row.stored_resource()?)
+                    .map_err(|_| PortableError::InvalidRow("desktop resource projection"))?,
+            );
+        }
+        if self.inspect
+            && matches!(
+                record.disposition,
+                EstateDisposition::Excluded | EstateDisposition::Unknown
+            )
+        {
+            self.resources
+                .try_reserve(1)
+                .map_err(|_| PortableError::AllocationFailed)?;
+            self.resources.push(selected.row.stored_resource()?);
+        }
+        self.records.push(record);
+        self.absorb_deployed(selected)
+    }
+
+    fn absorb_deployed(&mut self, selected: &x05::SelectedRow<'_>) -> Result<(), PortableError> {
+        if selected.deployment != Some(Deployment::Deployed) {
+            return Ok(());
+        }
+        let stored = selected.row.stored_resource()?;
+        let row = row_from_resource(&stored)
+            .map_err(|_| PortableError::InvalidRow("desktop resource projection"))?;
+        self.rows
+            .try_reserve(1)
+            .map_err(|_| PortableError::AllocationFailed)?;
+        self.resources
+            .try_reserve(1)
+            .map_err(|_| PortableError::AllocationFailed)?;
+        self.rows.push(row);
+        self.resources.push(stored);
+        Ok(())
+    }
+}
+
+fn read_catalog(path: &Path) -> Result<Vec<u8>, PortableReadError> {
+    let max = usize::try_from(MAX_CATALOG_BYTES).unwrap_or(usize::MAX);
+    read_bounded_file(path, max)
+        .map_err(|error| PortableReadError::invalid(format!("portable catalog: {error}")))
+}
+
+fn read_bounded_file(path: &Path, max: usize) -> Result<Vec<u8>, PortableReadError> {
+    let file = File::open(path).map_err(|error| {
+        PortableReadError::invalid(format!("opening {} · {error}", path.display()))
+    })?;
     let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
     let mut input = file.take(limit);
     let mut bytes = Vec::new();
     let mut chunk = [0u8; 8192];
-    loop {
-        let read = input
-            .read(&mut chunk)
-            .map_err(|error| format!("reading {} · {error}", path.display()))?;
+
+    for _ in 0..=limit {
+        let read = input.read(&mut chunk).map_err(|error| {
+            PortableReadError::invalid(format!("reading {} · {error}", path.display()))
+        })?;
         if read == 0 {
-            break;
+            return Ok(bytes);
         }
-        bytes
-            .try_reserve(read)
-            .map_err(|_| format!("reading {} · allocation failed", path.display()))?;
+        bytes.try_reserve(read).map_err(|_| {
+            PortableReadError::invalid(format!("reading {} · allocation failed", path.display()))
+        })?;
         let filled = chunk.get(..read).ok_or_else(|| {
-            format!(
+            PortableReadError::invalid(format!(
                 "reading {} · reader returned an out-of-range length",
                 path.display()
-            )
+            ))
         })?;
         bytes.extend_from_slice(filled);
         if bytes.len() > max {
-            return Err(format!("{} exceeds the {} byte bound", path.display(), max));
+            return Err(PortableReadError::invalid(format!(
+                "{} exceeds the {} byte bound",
+                path.display(),
+                max
+            )));
         }
     }
-    Ok(bytes)
+    Err(PortableReadError::invalid(format!(
+        "reading {} · reader did not reach the end",
+        path.display()
+    )))
 }
 
 fn compare_rows(left: &Row, right: &Row) -> std::cmp::Ordering {
@@ -210,6 +265,22 @@ fn compare_rows(left: &Row, right: &Row) -> std::cmp::Ordering {
         &right.kind,
         &right.id,
     ))
+}
+
+fn evidence_reason(evidence: &inventory_deployment::EvidenceProvenance) -> Option<EstateReason> {
+    if evidence.unresolved_field {
+        return Some(EstateReason::UnresolvedField);
+    }
+    if evidence.ambiguous {
+        return Some(EstateReason::AmbiguousVpcEvidence);
+    }
+    if evidence.incomplete_vpc {
+        return Some(EstateReason::IncompleteVpcEvidence);
+    }
+    if evidence.incomplete_resource {
+        return Some(EstateReason::IncompleteResource);
+    }
+    None
 }
 
 fn estate_record(selected: &x05::SelectedRow<'_>) -> EstateRecord {
@@ -222,16 +293,9 @@ fn estate_record(selected: &x05::SelectedRow<'_>) -> EstateRecord {
         }
         None => (EstateDisposition::Unreadable, EstateReason::InvalidRecord),
     };
-    let inner_reason = if selected.evidence.unresolved_field {
-        EstateReason::UnresolvedField
-    } else if selected.evidence.ambiguous {
-        EstateReason::AmbiguousVpcEvidence
-    } else if selected.evidence.incomplete_vpc {
-        EstateReason::IncompleteVpcEvidence
-    } else if selected.evidence.incomplete_resource {
-        EstateReason::IncompleteResource
-    } else {
-        reason
+    let inner_reason = match evidence_reason(&selected.evidence) {
+        Some(evidence_reason) => evidence_reason,
+        None => reason,
     };
     EstateRecord {
         account: row.account.clone(),

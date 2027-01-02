@@ -260,10 +260,12 @@ impl SectionDirectory {
         for frame in &self.frames {
             let end = decision::range_end(frame.offset, frame.length)
                 .ok_or(DirectoryError::ArithmeticOverflow)?;
+            if !decision::range_valid(frame.offset, end, previous_end, self.file_length)
+                && frame.offset < previous_end
+            {
+                return Err(DirectoryError::Overlap);
+            }
             if !decision::range_valid(frame.offset, end, previous_end, self.file_length) {
-                if frame.offset < previous_end {
-                    return Err(DirectoryError::Overlap);
-                }
                 return Err(DirectoryError::OutOfBounds);
             }
             previous_end = end;

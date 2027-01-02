@@ -171,23 +171,24 @@ fn compare_object(
             incomparable_key = true;
             continue;
         };
-        while declared
-            .peek()
-            .is_some_and(|(declared_key, _)| declared_key.as_str() < name_key)
-        {
+        if skip_declared_before(&mut declared, name_key) {
             unknown = Some(ComparisonUnknownReason::MissingInventoryFact);
-            declared.next();
         }
-        match declared.peek() {
+        let matched = match declared.peek() {
             Some((declared_key, declared_value)) if declared_key.as_str() == name_key => {
-                match compare_configured(declared_value, &observed, depth)? {
-                    PropertyResult::Mismatch => return Ok(PropertyResult::Mismatch),
-                    PropertyResult::Unknown(reason) => unknown = Some(reason),
-                    PropertyResult::Match => {}
-                }
+                let result = compare_configured(declared_value, &observed, depth)?;
                 declared.next();
+                Some(result)
             }
-            _ => extra_property = true,
+            _ => {
+                extra_property = true;
+                None
+            }
+        };
+        match matched {
+            Some(PropertyResult::Mismatch) => return Ok(PropertyResult::Mismatch),
+            Some(PropertyResult::Unknown(reason)) => unknown = Some(reason),
+            _ => {}
         }
     }
     if declared.next().is_some() {
@@ -206,6 +207,21 @@ fn compare_object(
         Some(reason) => Ok(PropertyResult::Unknown(reason)),
         None => Ok(PropertyResult::Match),
     }
+}
+
+fn skip_declared_before<'a>(
+    declared: &mut std::iter::Peekable<impl Iterator<Item = (&'a String, &'a ConfiguredValue)>>,
+    name_key: &str,
+) -> bool {
+    let mut skipped = false;
+    while let Some((declared_key, _)) = declared.peek() {
+        if declared_key.as_str() >= name_key {
+            break;
+        }
+        skipped = true;
+        declared.next();
+    }
+    skipped
 }
 
 fn compare_configured(
@@ -237,7 +253,6 @@ fn publish(
 }
 
 #[cfg(test)]
-#[allow(clippy::panic_in_result_fn)]
 mod tests {
     use super::compare_values;
     use crate::iac::config_comparison::{ComparisonUnknownReason, PropertyResult};

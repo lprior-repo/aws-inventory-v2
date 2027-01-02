@@ -364,7 +364,7 @@ fn query_name(
     if protocol != RuntimeProtocol::Ec2Query {
         return None;
     }
-    let base = xml_name.unwrap_or(name);
+    let base = xml_name.map_or(name, |name| name);
     if let Some(present_ec2_name) = ec2_name {
         return (present_ec2_name != base).then(|| present_ec2_name.into());
     }
@@ -499,7 +499,7 @@ fn uri_pattern(
         .split_once('?')
         .map_or((pattern, None), |(path, query)| (path, Some(query)));
     let inner_path = if legacy && path.len() > 1 {
-        path.strip_suffix('/').unwrap_or(path)
+        path.strip_suffix('/').map_or(path, |path| path)
     } else {
         path
     };

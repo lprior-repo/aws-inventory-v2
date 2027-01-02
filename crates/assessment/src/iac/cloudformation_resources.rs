@@ -159,13 +159,13 @@ pub(super) fn type_segments(value: &str) -> (bool, bool) {
     let mut separated = false;
     let mut in_segment = false;
     while let Some(byte) = bytes.next() {
-        if byte.is_ascii_alphanumeric() {
-            in_segment = true;
-        } else if byte == b':' && in_segment && bytes.next() == Some(b':') {
-            separated = true;
-            in_segment = false;
-        } else {
-            return (separated, false);
+        match byte {
+            b if b.is_ascii_alphanumeric() => in_segment = true,
+            b':' if in_segment && bytes.next() == Some(b':') => {
+                separated = true;
+                in_segment = false;
+            }
+            _ => return (separated, false),
         }
     }
     (separated, in_segment)

@@ -52,21 +52,17 @@ fn structure(
     let mut variant = false;
     while next(decoder, &mut remaining)? {
         let name = decoder.str().map_err(malformed)?;
-        if decoder.datatype().map_err(malformed)? == Type::Null || name == "__type" {
-            decoder.skip().map_err(malformed)?;
+        if skip_reserved(decoder, &name)? {
             continue;
         }
+        if union && variant {
+            return Err(DecodeError::malformed("mixed union variants"));
+        }
         if union {
-            if variant {
-                return Err(DecodeError::malformed("mixed union variants"));
-            }
             variant = true;
         }
         let Some((_, member)) = shape.member_by_name(&name) else {
-            if union {
-                return Err(DecodeError::UnknownUnion(shape.name.clone()));
-            }
-            decoder.skip().map_err(malformed)?;
+            unknown_member(shape, decoder, union)?;
             continue;
         };
         if context.excluded(member) {
@@ -87,6 +83,25 @@ fn structure(
         super::defaults::fill(context, shape, &mut fields, member_depth)?;
     }
     Ok(fields)
+}
+
+fn skip_reserved(decoder: &mut Decoder<'_>, name: &str) -> Result<bool, DecodeError> {
+    if decoder.datatype().map_err(malformed)? == Type::Null || name == "__type" {
+        decoder.skip().map_err(malformed)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+fn unknown_member(
+    shape: &ShapeIr,
+    decoder: &mut Decoder<'_>,
+    union: bool,
+) -> Result<(), DecodeError> {
+    if union {
+        return Err(DecodeError::UnknownUnion(shape.name.clone()));
+    }
+    decoder.skip().map_err(malformed)
 }
 
 fn read(
@@ -126,7 +141,7 @@ fn read(
             let mut remaining = decoder.list().map_err(malformed)?;
             let capacity = remaining
                 .and_then(|n| usize::try_from(n.min(256)).ok())
-                .unwrap_or_default();
+                .unwrap_or(0);
             let mut values = Vec::with_capacity(capacity);
             let target = context.shape(list.element.target)?;
             let child = context.deeper(depth)?;

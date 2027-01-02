@@ -256,10 +256,11 @@ pub struct CostArgs {
     pub format: CostFormat,
 }
 
-fn parse_period(value: &str) -> Result<String, String> {
+fn parse_period(
+    value: &str,
+) -> Result<String, inventory_assessment::finance::cur_line::CurParseError> {
     inventory_assessment::finance::cur_line::BillingPeriod::parse(value)
         .map(|period| period.as_str().to_owned())
-        .map_err(|error| error.to_string())
 }
 
 #[derive(Args, Debug)]
@@ -313,10 +314,8 @@ pub struct MapArgs {
     pub statement_timeout_ms: u64,
 }
 
-fn parse_account(value: &str) -> Result<String, String> {
-    inventory_core::inventory::AccountId::parse(value)
-        .map(|account| account.as_str().to_owned())
-        .map_err(|error| error.to_string())
+fn parse_account(value: &str) -> Result<String, inventory_core::inventory::InventoryError> {
+    inventory_core::inventory::AccountId::parse(value).map(|account| account.as_str().to_owned())
 }
 
 #[derive(Subcommand, Debug)]

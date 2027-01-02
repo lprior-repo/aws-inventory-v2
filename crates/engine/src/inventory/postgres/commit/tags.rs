@@ -338,23 +338,23 @@ async fn observation_scopes(
     let mut cache: std::collections::HashMap<(&ResourceKey, &str), usize> =
         std::collections::HashMap::new();
     for tag in &page.tags {
-        let producer = if tag.source() == TagSource::Dedicated {
-            let sweep_str = tag
-                .observed_sweep()
-                .map_or_else(|| page.lease.sweep().as_str(), |sweep| sweep.as_str());
-            let key = (tag.resource(), sweep_str);
-            if let Some(&index) = cache.get(&key) {
-                producers.get(index).cloned().flatten()
-            } else {
-                let value = dedicated_producer_scope_for_tag(tx, page, tag).await?;
-                cache.insert(key, producers.len());
-                value
-            }
-        } else {
-            None
-        };
         scopes.push(root.clone());
-        producers.push(producer);
+        if tag.source() != TagSource::Dedicated {
+            producers.push(None);
+            continue;
+        }
+        let sweep_str = tag
+            .observed_sweep()
+            .map_or_else(|| page.lease.sweep().as_str(), |sweep| sweep.as_str());
+        let key = (tag.resource(), sweep_str);
+        if let Some(&index) = cache.get(&key) {
+            let cached = producers.get(index).cloned().flatten();
+            producers.push(cached);
+            continue;
+        }
+        let value = dedicated_producer_scope_for_tag(tx, page, tag).await?;
+        cache.insert(key, producers.len());
+        producers.push(value);
     }
     Ok((producers, scopes))
 }

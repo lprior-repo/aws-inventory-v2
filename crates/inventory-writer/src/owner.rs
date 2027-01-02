@@ -56,23 +56,23 @@ impl Owner {
 
     pub async fn drain(mut self, grace: Duration) -> Result<WriterStats, WriterError> {
         self.producer.close();
-        let deadline = Instant::now()
-            .checked_add(grace)
-            .unwrap_or_else(Instant::now);
-        let cleanup = grace
-            .checked_div(10)
-            .unwrap_or_default()
-            .min(Duration::from_millis(50));
-        let drain_until = deadline.checked_sub(cleanup).unwrap_or(deadline);
+        let deadline = match Instant::now().checked_add(grace) {
+            Some(deadline) => deadline,
+            None => Instant::now(),
+        };
+        let cleanup = match grace.checked_div(10) {
+            Some(cleanup) => cleanup.min(Duration::from_millis(50)),
+            None => Duration::ZERO,
+        };
+        let drain_until = match deadline.checked_sub(cleanup) {
+            Some(until) => until,
+            None => deadline,
+        };
         let (mut failures, expired) = self.join_workers_until(drain_until).await;
         if expired {
             self.tasks.abort_all();
         }
-        while let Ok(Some(result)) = timeout_at(deadline, self.tasks.join_next()).await {
-            if !matches!(result, Ok(Ok(()))) {
-                failures = failures.saturating_add(1);
-            }
-        }
+        failures = self.collect_remaining(deadline, failures).await;
         let unsettled_workers = self.tasks.len();
         self.drained = unsettled_workers == 0;
         let statistics = self.producer.statistics();
@@ -81,10 +81,19 @@ impl Owner {
                 expired,
                 failures,
                 unsettled_workers,
-                statistics,
+                &statistics,
             ));
         }
         Ok(statistics)
+    }
+
+    async fn collect_remaining(&mut self, deadline: Instant, mut failures: u8) -> u8 {
+        while let Ok(Some(result)) = timeout_at(deadline, self.tasks.join_next()).await {
+            if !matches!(result, Ok(Ok(()))) {
+                failures = failures.saturating_add(1);
+            }
+        }
+        failures
     }
 
     async fn join_workers_until(&mut self, drain_until: Instant) -> (u8, bool) {
@@ -116,13 +125,13 @@ fn shutdown_report(
     deadline_exceeded: bool,
     failed_workers: u8,
     unsettled_workers: usize,
-    statistics: WriterStats,
+    statistics: &WriterStats,
 ) -> WriterError {
     WriterError::Shutdown {
         deadline_exceeded,
         failed_workers,
         unsettled_workers,
-        statistics: Box::new(statistics),
+        statistics: Box::new(*statistics),
     }
 }
 
@@ -148,7 +157,7 @@ mod tests {
             queued_commands: 5,
             ..WriterStats::default()
         };
-        let report = shutdown_report(true, 3, 2, statistics);
+        let report = shutdown_report(true, 3, 2, &statistics);
         check_eq!(
             report.to_string(),
             "group writer shutdown failed: deadline_exceeded=true, failed_workers=3, unsettled_workers=2"
@@ -167,7 +176,7 @@ mod tests {
             }
             _ => return Err("expected shutdown report".into()),
         }
-        let exhausted = shutdown_report(false, u8::MAX, 0, statistics);
+        let exhausted = shutdown_report(false, u8::MAX, 0, &statistics);
         check_eq!(
             exhausted.to_string(),
             "group writer shutdown failed: deadline_exceeded=false, failed_workers=255, unsettled_workers=0"

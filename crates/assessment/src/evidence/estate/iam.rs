@@ -28,6 +28,8 @@ const SUBSCRIPTION: &str = "AWS::SNS::Subscription";
 const FLOW_LOG: &str = "AWS::EC2::FlowLog";
 
 type Key<'a> = [&'a str; 4];
+type Records<'a, 'c> = BTreeMap<Key<'a>, Option<Fields<'a, 'c>>>;
+type Accounts<'a> = BTreeMap<(&'a str, &'a str), Option<Key<'a>>>;
 
 #[derive(Clone, Copy)]
 struct Fields<'a, 'c> {
@@ -203,49 +205,100 @@ fn reference<'a>(
     [account, region, kind, id]: Key<'a>,
     fields: &Fields<'a, '_>,
 ) -> Option<(&'a str, &'static str, &'static str)> {
-    match kind {
-        FUNCTION | VERSION if fields.text("FunctionArn")? == id => {
-            let (partition, owner, resource) = arn(id, "lambda", region)?;
-            let function = resource.strip_prefix("function:")?;
-            let provenance = if kind == VERSION {
-                let (name, version) = function.split_once(':')?;
-                if name.is_empty()
-                    || fields.text("Version")? != version
-                    || !version.bytes().all(|byte| byte.is_ascii_digit())
-                {
-                    return None;
-                }
-                "record:Version.Role"
-            } else {
-                if function.is_empty() || function.contains(':') {
-                    return None;
-                }
-                "record:Function.Role"
-            };
-            let role = fields.text("Role")?;
-            (account == owner && region != "global" && arn(role, "iam", "")?.0 == partition)
-                .then_some((role, "ASSUMES_ROLE", provenance))
-        }
-        SUBSCRIPTION => {
-            let attributes = fields.child("Attributes")?;
-            let (partition, _, _) = arn(id, "sns", region)?;
-            let principal = attributes.text("SubscriptionPrincipal")?;
-            (attributes.text("SubscriptionArn")? == id
-                && attributes.text("Owner")? == account
-                && region != "global"
-                && arn(principal, "iam", "")?.0 == partition)
-                .then_some((
-                    principal,
-                    "SUBSCRIPTION_PRINCIPAL",
-                    "record:Attributes.SubscriptionPrincipal",
-                ))
-        }
-        FLOW_LOG if fields.text("FlowLogId")? == id && region != "global" => Some((
+    if matches!(kind, FUNCTION | VERSION) && fields.text("FunctionArn")? == id {
+        return function_reference(account, region, kind, id, fields);
+    }
+    if kind == SUBSCRIPTION {
+        return subscription_reference(account, region, id, fields);
+    }
+    if kind == FLOW_LOG && fields.text("FlowLogId")? == id && region != "global" {
+        return Some((
             fields.text("DeliverLogsPermissionArn")?,
             "USES_ROLE",
             "record:DeliverLogsPermissionArn",
-        )),
-        _ => None,
+        ));
+    }
+    None
+}
+
+fn function_reference<'a>(
+    account: &'a str,
+    region: &str,
+    kind: &str,
+    id: &'a str,
+    fields: &Fields<'a, '_>,
+) -> Option<(&'a str, &'static str, &'static str)> {
+    let (partition, owner, resource) = arn(id, "lambda", region)?;
+    let function = resource.strip_prefix("function:")?;
+    let provenance = if kind == VERSION {
+        version_provenance(function, fields)?
+    } else {
+        function_provenance(function)?
+    };
+    let role = fields.text("Role")?;
+    (account == owner && region != "global" && arn(role, "iam", "")?.0 == partition).then_some((
+        role,
+        "ASSUMES_ROLE",
+        provenance,
+    ))
+}
+
+fn version_provenance<'a>(function: &str, fields: &Fields<'a, '_>) -> Option<&'static str> {
+    let (name, version) = function.split_once(':')?;
+    if name.is_empty()
+        || fields.text("Version")? != version
+        || !version.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return None;
+    }
+    Some("record:Version.Role")
+}
+
+fn function_provenance(function: &str) -> Option<&'static str> {
+    if function.is_empty() || function.contains(':') {
+        return None;
+    }
+    Some("record:Function.Role")
+}
+
+fn subscription_reference<'a>(
+    account: &'a str,
+    region: &str,
+    id: &'a str,
+    fields: &Fields<'a, '_>,
+) -> Option<(&'a str, &'static str, &'static str)> {
+    let attributes = fields.child("Attributes")?;
+    let (partition, _, _) = arn(id, "sns", region)?;
+    let principal = attributes.text("SubscriptionPrincipal")?;
+    (attributes.text("SubscriptionArn")? == id
+        && attributes.text("Owner")? == account
+        && region != "global"
+        && arn(principal, "iam", "")?.0 == partition)
+        .then_some((
+            principal,
+            "SUBSCRIPTION_PRINCIPAL",
+            "record:Attributes.SubscriptionPrincipal",
+        ))
+}
+
+struct Context<'a, 'c> {
+    records: Records<'a, 'c>,
+    accounts: Accounts<'a>,
+}
+
+impl<'a, 'c> Context<'a, 'c> {
+    fn global(
+        &self,
+        account: &'a str,
+        kind: &'static str,
+        id: &'a str,
+    ) -> Option<(Key<'a>, Fields<'a, 'c>)> {
+        let target = [account, "global", kind, id];
+        self.records
+            .get(&target)
+            .copied()
+            .flatten()
+            .map(|record| (target, record))
     }
 }
 
@@ -253,14 +306,44 @@ pub fn iam_edges<'a>(
     rows: impl IntoIterator<Item = Stored<'a>>,
     catalog: Catalog<'_>,
 ) -> Vec<GraphEdge> {
-    let mut records = BTreeMap::new();
+    let mut context = Context {
+        records: Records::new(),
+        accounts: Accounts::new(),
+    };
+    collect_records(&mut context.records, rows, catalog);
+    context.accounts = account_scopes(&context.records);
+    let mut edges = Vec::new();
+    for (key, value) in &context.records {
+        let Some(fields) = value else { continue };
+        append_edges(&context, *key, fields, &mut edges);
+    }
+    services::append(&context.records, &mut edges);
+    network::append(&context.records, &mut edges);
+    edges
+}
+
+fn collect_records<'a, 'c>(
+    records: &mut Records<'a, 'c>,
+    rows: impl IntoIterator<Item = Stored<'a>>,
+    catalog: Catalog<'c>,
+) {
     for row in rows {
-        if row.kind == VERSION && row.id.ends_with(":$LATEST") {
+        if !relevant_row(&row) {
             continue;
         }
-        if !network::relevant(row.kind)
-            && !services::relevant(row.kind)
-            && !matches!(
+        let key = [row.account, row.region, row.kind, row.id];
+        records
+            .entry(key)
+            .and_modify(|previous| *previous = None)
+            .or_insert_with(|| parse_record(row, catalog));
+    }
+}
+
+fn relevant_row(row: &Stored<'_>) -> bool {
+    !(row.kind == VERSION && row.id.ends_with(":$LATEST"))
+        && (network::relevant(row.kind)
+            || services::relevant(row.kind)
+            || matches!(
                 row.kind,
                 ACCOUNT
                     | ASSIGNMENT
@@ -275,32 +358,33 @@ pub fn iam_edges<'a>(
                     | VERSION
                     | SUBSCRIPTION
                     | FLOW_LOG
-            )
-        {
-            continue;
-        }
-        let key = [row.account, row.region, row.kind, row.id];
-        records
-            .entry(key)
-            .and_modify(|previous| *previous = None)
-            .or_insert_with(|| {
-                let root = MapRef::from_bytes_bounded(row.record).ok()?;
-                let fields = Fields { root, catalog };
-                if matches!(row.kind, ROLE | USER | POLICY | PROFILE) {
-                    let identity = iam_identity(row.id, row.kind, row.account)?;
-                    if row.region != "global"
-                        || fields.text("Arn")? != row.id
-                        || !fields.matches_optional_text("Path", identity.path)
-                        || !fields.matches_optional_text(identity.name_field, identity.name)
-                    {
-                        return None;
-                    }
-                }
-                Some(fields)
-            });
+            ))
+}
+
+fn parse_record<'a, 'c>(row: Stored<'a>, catalog: Catalog<'c>) -> Option<Fields<'a, 'c>> {
+    let root = MapRef::from_bytes_bounded(row.record).ok()?;
+    let fields = Fields { root, catalog };
+    if matches!(row.kind, ROLE | USER | POLICY | PROFILE) {
+        return identity_fields(row, fields);
     }
-    let mut accounts = BTreeMap::new();
-    for (key, value) in &records {
+    Some(fields)
+}
+
+fn identity_fields<'a, 'c>(row: Stored<'a>, fields: Fields<'a, 'c>) -> Option<Fields<'a, 'c>> {
+    let identity = iam_identity(row.id, row.kind, row.account)?;
+    if row.region != "global"
+        || fields.text("Arn")? != row.id
+        || !fields.matches_optional_text("Path", identity.path)
+        || !fields.matches_optional_text(identity.name_field, identity.name)
+    {
+        return None;
+    }
+    Some(fields)
+}
+
+fn account_scopes<'a, 'c>(records: &Records<'a, 'c>) -> Accounts<'a> {
+    let mut accounts = Accounts::new();
+    for (key, value) in records {
         if matches!(key, [_, _, ACCOUNT, _])
             && let Some(scope) = value.as_ref().and_then(|f| member(*key, f))
         {
@@ -310,147 +394,231 @@ pub fn iam_edges<'a>(
                 .or_insert(Some(*key));
         }
     }
-    let mut edges = Vec::new();
-    for (key, value) in &records {
-        let Some(fields) = value else { continue };
-        let [account, region, kind, id] = *key;
-        let global = |target_kind, target_id| {
-            let target = [account, "global", target_kind, target_id];
-            records
-                .get(&target)
-                .copied()
-                .flatten()
-                .map(|record| (target, record))
-        };
-        match kind {
-            ALIAS => {
-                if fields.text("AliasArn") == Some(id)
-                    && let Some(name) = fields.text("Name")
-                    && let Some(parent) =
-                        inventory_deployment::lambda_alias_parent(id, name, account, region)
-                    && let Some(Some(function)) = records.get(&[account, region, FUNCTION, parent])
-                    && function.text("FunctionArn") == Some(parent)
-                {
-                    edges.push(edge(
-                        key,
-                        &[account, region, FUNCTION, parent],
-                        "ALIAS_OF",
-                        "record:Alias.AliasArn",
-                    ));
-                }
-            }
-            ASSIGNMENT => {
-                let Some((partition, member, permission)) = assignment(id, fields) else {
-                    continue;
-                };
-                if regional_partition(region) != Some(partition) {
-                    continue;
-                }
-                let target = [account, region, PERMISSION_SET, permission];
-                if let Some(Some(record)) = records.get(&target)
-                    && record.text("$") == Some(permission)
-                {
-                    edges.push(edge(
-                        key,
-                        &target,
-                        "ASSIGNS_PERMISSION_SET",
-                        "record:AccountAssignment.PermissionSetArn",
-                    ));
-                }
-                if let Some(&Some(org)) = accounts.get(&(partition, member))
-                    && matches!(org, [collector, _, _, _] if collector == account)
-                {
-                    edges.push(edge(
-                        key,
-                        &org,
-                        "ASSIGNED_TO_ACCOUNT",
-                        "record:AccountAssignment.AccountId",
-                    ));
-                }
-            }
-            ROLE | USER => {
-                if kind == ROLE
-                    && let Some(partition) = iam_partition(*key)
-                {
-                    if let Some(&Some(org)) = accounts.get(&(partition, account)) {
-                        edges.push(edge(
-                            &org,
-                            key,
-                            "SCOPES",
-                            "scope:Organizations.Account.Id = Role.account",
-                        ));
-                    }
-                    if let Some(trusted) = trust::accounts(*fields, partition) {
-                        for member in trusted {
-                            if let Some(&Some(org)) = accounts.get(&(partition, member)) {
-                                edges.push(edge(
-                                    key,
-                                    &org,
-                                    "DECLARES_TRUST",
-                                    "record:AssumeRolePolicyDocument.trust_statements.principals.AWS",
-                                ));
-                            }
-                        }
-                    }
-                }
-                if let Some(boundary) = fields.child("PermissionsBoundary")
-                    && matches!(
-                        boundary.lookup("PermissionsBoundaryType"),
-                        Some(None | Some(ValueRef::Text("Policy" | "PermissionsBoundaryPolicy")))
-                    )
-                    && let Some(policy) = boundary.text("PermissionsBoundaryArn")
-                    && let Some((target, _)) = global(POLICY, policy)
-                    && iam_partition(*key) == iam_partition(target)
-                {
-                    edges.push(edge(
-                        &target,
-                        key,
-                        "PERMISSIONS_BOUNDARY_FOR",
-                        "record:PermissionsBoundary.PermissionsBoundaryArn",
-                    ));
-                }
-            }
-            PROFILE => {
-                if let Some(role) = fields.profile_role()
-                    && let Some(role_arn) = role.text("Arn")
-                    && let Some((target, record)) = global(ROLE, role_arn)
-                    && iam_partition(*key) == iam_partition(target)
-                    && let Some(identity) = iam_identity(role_arn, ROLE, account)
-                    && role.matches_optional_text("Path", identity.path)
-                    && role.matches_optional_text("RoleName", identity.name)
-                    && role.matches_optional_id("RoleId", record, "RoleId")
-                {
-                    edges.push(edge(key, &target, "HAS_ROLE", "record:Roles[].Arn"));
-                }
-            }
-            INSTANCE if region != "global" && fields.text("InstanceId") == Some(id) => {
-                if let Some(profile) = fields.child("IamInstanceProfile")
-                    && let Some(profile_arn) = profile.text("Arn")
-                    && let Some((target, record)) = global(PROFILE, profile_arn)
-                    && iam_partition(target) == regional_partition(region)
-                    && profile.matches_optional_id("Id", record, "InstanceProfileId")
-                {
-                    edges.push(edge(
-                        key,
-                        &target,
-                        "USES_INSTANCE_PROFILE",
-                        "record:IamInstanceProfile.Arn",
-                    ));
-                }
-            }
-            _ => {
-                if let Some((role, relation, provenance)) = reference(*key, fields)
-                    && let Some((target, _)) = global(ROLE, role)
-                    && iam_partition(target) == regional_partition(region)
-                {
-                    edges.push(edge(key, &target, relation, provenance));
-                }
-            }
+    accounts
+}
+
+fn append_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [_, _, kind, _] = key;
+    match kind {
+        ALIAS => alias_edges(context, key, fields, edges),
+        ASSIGNMENT => assignment_edges(context, key, fields, edges),
+        ROLE | USER => role_edges(context, key, fields, edges),
+        PROFILE => profile_edges(context, key, fields, edges),
+        INSTANCE => instance_edges(context, key, fields, edges),
+        _ => reference_edges(context, key, fields, edges),
+    }
+}
+
+fn alias_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, id] = key;
+    if fields.text("AliasArn") == Some(id)
+        && let Some(name) = fields.text("Name")
+        && let Some(parent) = inventory_deployment::lambda_alias_parent(id, name, account, region)
+        && let Some(Some(function)) = context.records.get(&[account, region, FUNCTION, parent])
+        && function.text("FunctionArn") == Some(parent)
+    {
+        edges.push(edge(
+            &key,
+            &[account, region, FUNCTION, parent],
+            "ALIAS_OF",
+            "record:Alias.AliasArn",
+        ));
+    }
+}
+
+fn assignment_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, id] = key;
+    let Some((partition, member, permission)) = assignment(id, fields) else {
+        return;
+    };
+    if regional_partition(region) != Some(partition) {
+        return;
+    }
+    let target = [account, region, PERMISSION_SET, permission];
+    if let Some(Some(record)) = context.records.get(&target)
+        && record.text("$") == Some(permission)
+    {
+        edges.push(edge(
+            &key,
+            &target,
+            "ASSIGNS_PERMISSION_SET",
+            "record:AccountAssignment.PermissionSetArn",
+        ));
+    }
+    if let Some(&Some(org)) = context.accounts.get(&(partition, member))
+        && matches!(org, [collector, _, _, _] if collector == account)
+    {
+        edges.push(edge(
+            &key,
+            &org,
+            "ASSIGNED_TO_ACCOUNT",
+            "record:AccountAssignment.AccountId",
+        ));
+    }
+}
+
+fn role_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [_, _, kind, _] = key;
+    if kind == ROLE {
+        role_scope_edges(context, key, fields, edges);
+    }
+    boundary_edges(context, key, fields, edges);
+}
+
+fn role_scope_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, _, _, _] = key;
+    let Some(partition) = iam_partition(key) else {
+        return;
+    };
+    if let Some(&Some(org)) = context.accounts.get(&(partition, account)) {
+        edges.push(edge(
+            &org,
+            &key,
+            "SCOPES",
+            "scope:Organizations.Account.Id = Role.account",
+        ));
+    }
+    declare_trust_edges(context, key, fields, partition, edges);
+}
+
+fn declare_trust_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    partition: &'a str,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let Some(trusted) = trust::accounts(fields, partition) else {
+        return;
+    };
+    for member in trusted {
+        if let Some(&Some(org)) = context.accounts.get(&(partition, member)) {
+            edges.push(edge(
+                &key,
+                &org,
+                "DECLARES_TRUST",
+                "record:AssumeRolePolicyDocument.trust_statements.principals.AWS",
+            ));
         }
     }
-    services::append(&records, &mut edges);
-    network::append(&records, &mut edges);
-    edges
+}
+
+fn boundary_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, _, _, _] = key;
+    let Some(boundary) = fields.child("PermissionsBoundary") else {
+        return;
+    };
+    if !matches!(
+        boundary.lookup("PermissionsBoundaryType"),
+        Some(None | Some(ValueRef::Text("Policy" | "PermissionsBoundaryPolicy")))
+    ) {
+        return;
+    }
+    let Some(policy) = boundary.text("PermissionsBoundaryArn") else {
+        return;
+    };
+    let Some((target, _)) = context.global(account, POLICY, policy) else {
+        return;
+    };
+    if iam_partition(key) != iam_partition(target) {
+        return;
+    }
+    edges.push(edge(
+        &target,
+        &key,
+        "PERMISSIONS_BOUNDARY_FOR",
+        "record:PermissionsBoundary.PermissionsBoundaryArn",
+    ));
+}
+
+fn profile_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, _, _, _] = key;
+    if let Some(role) = fields.profile_role()
+        && let Some(role_arn) = role.text("Arn")
+        && let Some((target, record)) = context.global(account, ROLE, role_arn)
+        && iam_partition(key) == iam_partition(target)
+        && let Some(identity) = iam_identity(role_arn, ROLE, account)
+        && role.matches_optional_text("Path", identity.path)
+        && role.matches_optional_text("RoleName", identity.name)
+        && role.matches_optional_id("RoleId", record, "RoleId")
+    {
+        edges.push(edge(&key, &target, "HAS_ROLE", "record:Roles[].Arn"));
+    }
+}
+
+fn instance_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, id] = key;
+    if region == "global" || fields.text("InstanceId") != Some(id) {
+        return;
+    }
+    if let Some(profile) = fields.child("IamInstanceProfile")
+        && let Some(profile_arn) = profile.text("Arn")
+        && let Some((target, record)) = context.global(account, PROFILE, profile_arn)
+        && iam_partition(target) == regional_partition(region)
+        && profile.matches_optional_id("Id", record, "InstanceProfileId")
+    {
+        edges.push(edge(
+            &key,
+            &target,
+            "USES_INSTANCE_PROFILE",
+            "record:IamInstanceProfile.Arn",
+        ));
+    }
+}
+
+fn reference_edges<'a, 'c>(
+    context: &Context<'a, 'c>,
+    key: Key<'a>,
+    fields: &Fields<'a, 'c>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, _, _] = key;
+    if let Some((role, relation, provenance)) = reference(key, fields)
+        && let Some((target, _)) = context.global(account, ROLE, role)
+        && iam_partition(target) == regional_partition(region)
+    {
+        edges.push(edge(&key, &target, relation, provenance));
+    }
 }
 
 #[cfg(test)]

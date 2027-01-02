@@ -1,4 +1,5 @@
 #![feature(proc_macro_hygiene)]
+use std::io::Write as _;
 use vstd::prelude::*;
 #[path = "../../crates/assessment/src/waste/wcontainers01/flux_core.rs"]
 mod wcontainers01;
@@ -221,5 +222,10 @@ fn main() {
     witness_protection_blocks_price();
     witness_threshold_boundaries();
     witness_invalid_adjacent_values();
-    println!("all containers01 Verus witnesses verified");
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
+        "all containers01 Verus witnesses verified"
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
 }

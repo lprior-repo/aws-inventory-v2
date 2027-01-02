@@ -165,15 +165,19 @@ fn policy_boundaries_match_both_known_encodings_without_cross_account_or_partiti
                 ),
             ]))?;
             let edges = iam_edges(targets.into_iter().chain([row(kind, id, &record)]), catalog);
-            assert_eq!(edges.len(), count);
-            for edge in edges {
-                assert_eq!(edge.relation, "PERMISSIONS_BOUNDARY_FOR");
-                assert_eq!(edge.from.id, POLICY_ARN);
-                assert_eq!(edge.to.id, id);
-            }
+            check_boundary_edges(edges, id, count);
         }
     }
     Ok(())
+}
+
+fn check_boundary_edges(edges: Vec<GraphEdge>, id: &str, count: usize) {
+    assert_eq!(edges.len(), count);
+    for edge in edges {
+        assert_eq!(edge.relation, "PERMISSIONS_BOUNDARY_FOR");
+        assert_eq!(edge.from.id, POLICY_ARN);
+        assert_eq!(edge.to.id, id);
+    }
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -20,11 +21,17 @@ verus! {
                  earlier_join < later_join,
         ensures observation < later_join,
     {}
-    #[verifier::external_body]
-    fn main() {
-        for arm in [true, false] {
-            let (a, b, c) = projected_receipt(arm);
-            println!("FLEET_UNWIND_RECEIPT {a} {b} {c}");
-        }
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn main() {
+    for arm in [true, false] {
+        let (a, b, c) = projected_receipt(arm);
+        emit(format_args!("FLEET_UNWIND_RECEIPT {a} {b} {c}"));
     }
 }

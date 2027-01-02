@@ -380,50 +380,61 @@ fn append_type_signature(
         CtyType::Bool => push_signature_byte(signature, b'b'),
         CtyType::Dynamic => false,
         CtyType::Sequence(kind, index) => {
-            let Some(element) = schema.elements.get(*index) else {
+            let (Some(element), Some(items)) = (schema.elements.get(*index), value.as_array())
+            else {
                 return false;
             };
-            let Some(items) = value.as_array() else {
-                return false;
+            let marker = if *kind == SequenceKind::List {
+                b'l'
+            } else {
+                b'e'
             };
-            if !push_signature_byte(
-                signature,
-                if *kind == SequenceKind::List {
-                    b'l'
-                } else {
-                    b'e'
-                },
-            ) {
-                return false;
-            }
-            append_element_signature(schema, element, items.iter(), next, signature)
+            push_signature_byte(signature, marker)
+                && append_element_signature(schema, element, items.iter(), next, signature)
         }
-        CtyType::Map(index) => {
-            let Some(element) = schema.elements.get(*index) else {
-                return false;
-            };
-            let Some(items) = value.as_object() else {
-                return false;
-            };
-            push_signature_byte(signature, b'm')
-                && append_element_signature(schema, element, items.values(), next, signature)
-        }
-        CtyType::Tuple(types) => {
-            let Some(items) = value.as_array() else {
-                return false;
-            };
-            if types.len() != items.len()
-                || !push_signature_byte(signature, b't')
-                || !push_signature_len(signature, types.len())
-            {
-                return false;
-            }
-            types.iter().zip(items).all(|(item_ty, item)| {
-                append_type_signature(schema, item_ty, item, next, signature)
-            })
-        }
+        CtyType::Map(index) => append_map_signature(schema, *index, value, next, signature),
+        CtyType::Tuple(types) => append_tuple_signature(schema, types, value, next, signature),
         CtyType::Object(object) => append_object_signature(schema, object, value, next, signature),
     }
+}
+
+fn append_map_signature(
+    schema: &Schema<'_>,
+    index: usize,
+    value: &Value<'_>,
+    depth: usize,
+    signature: &mut Vec<u8>,
+) -> bool {
+    let Some(element) = schema.elements.get(index) else {
+        return false;
+    };
+    let Some(items) = value.as_object() else {
+        return false;
+    };
+    push_signature_byte(signature, b'm')
+        && append_element_signature(schema, element, items.values(), depth, signature)
+}
+
+fn append_tuple_signature(
+    schema: &Schema<'_>,
+    types: &[CtyType<'_>],
+    value: &Value<'_>,
+    depth: usize,
+    signature: &mut Vec<u8>,
+) -> bool {
+    let Some(items) = value.as_array() else {
+        return false;
+    };
+    if types.len() != items.len()
+        || !push_signature_byte(signature, b't')
+        || !push_signature_len(signature, types.len())
+    {
+        return false;
+    }
+    types
+        .iter()
+        .zip(items)
+        .all(|(item_ty, item)| append_type_signature(schema, item_ty, item, depth, signature))
 }
 
 fn append_declared_type(

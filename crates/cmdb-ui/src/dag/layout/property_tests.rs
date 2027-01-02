@@ -373,17 +373,27 @@ fn fan_out(children: usize, sink: bool) -> Result<DagGraph, &'static str> {
     Ok(graph)
 }
 
-fn assert_no_overlap(layout: &DagLayout, count: usize) -> Result<(), String> {
+fn assert_no_overlap(layout: &DagLayout, count: usize) -> Result<(), Box<dyn std::error::Error>> {
     let placed: Vec<(usize, LayoutRect)> = (0..count)
         .filter_map(|index| layout.rect(index).map(|rect| (index, rect)))
         .collect();
     for (k, (i, a)) in placed.iter().enumerate() {
-        for (j, b) in placed.iter().skip(k.saturating_add(1)) {
-            let overlap =
-                a.x < b.right() && b.x < a.right() && a.y < b.y + b.height && b.y < a.y + a.height;
-            if overlap {
-                return Err(format!("rects {i}/{j} overlap: {a:?} vs {b:?}"));
-            }
+        assert_no_overlap_with_later_rects(&placed, k, *i, *a)?;
+    }
+    Ok(())
+}
+
+fn assert_no_overlap_with_later_rects(
+    placed: &[(usize, LayoutRect)],
+    k: usize,
+    i: usize,
+    a: LayoutRect,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for (j, b) in placed.iter().skip(k.saturating_add(1)) {
+        let overlap =
+            a.x < b.right() && b.x < a.right() && a.y < b.y + b.height && b.y < a.y + a.height;
+        if overlap {
+            return Err(format!("rects {i}/{j} overlap: {a:?} vs {b:?}").into());
         }
     }
     Ok(())

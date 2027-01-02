@@ -52,13 +52,13 @@ fn proxy_resolved_offer_rejects_wrong_finding_then_recovers() {
         assert_eq!(
             input
                 .clone()
-                .with_proxy_item_price(quote, wrong_finding)
+                .with_proxy_item_price(&quote, &wrong_finding)
                 .err(),
             Some(RdsPricingError::InvalidFinding)
         );
         let bound = input
             .clone()
-            .with_proxy_item_price(quote, finding)
+            .with_proxy_item_price(&quote, &finding)
             .expect("exact finding recovers from rejected binding");
         assert_eq!(bound.cost.usd_micros_per_month, Some(18));
         let assessment = assess_rds(view, &[bound]);
@@ -114,7 +114,7 @@ fn fractional_micro_month_price_is_priced_and_truncates_after_excess_product() {
         assert_eq!(quote.priced().amount().scaled_units(), 100_800_720);
         let bound = input
             .clone()
-            .with_proxy_item_price(quote, finding)
+            .with_proxy_item_price(&quote, &finding)
             .expect("sub-micro monthly cost is priced");
         assert_eq!(bound.cost.usd_micros_per_month, Some(10_080));
         assert_eq!(bound.cost.scaled_units_per_month, Some(100_800_720));
@@ -162,12 +162,12 @@ fn aurora_instance_offer_cannot_publish_cluster_month_savings() {
         assert_eq!(
             input
                 .clone()
-                .with_managed_db_price(quote, wrong_finding)
+                .with_managed_db_price(&quote, &wrong_finding)
                 .err(),
             Some(RdsPricingError::InvalidFinding)
         );
         assert_eq!(
-            input.clone().with_managed_db_price(quote, finding).err(),
+            input.clone().with_managed_db_price(&quote, &finding).err(),
             Some(RdsPricingError::IncompleteClusterPricingScope)
         );
         let assessment = assess_rds(view, &[input]);

@@ -17,12 +17,12 @@ pub(in crate::inventory_seed) fn resolve(
 }
 
 pub(in crate::inventory_seed) fn resolve_template(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     value: &Value,
 ) -> Result<Value, SeedError> {
     super::validate_template(value)?;
-    resolve_value(&service, target, value)
+    resolve_value(service, target, value)
 }
 
 fn resolve_value(service: &Service<'_>, target: Target, value: &Value) -> Result<Value, SeedError> {
@@ -52,7 +52,7 @@ fn complete_modeled(mut values: Vec<Value>) -> Result<Value, SeedError> {
         .ok_or(SeedError::Invalid("modeled seed literal is absent"))
 }
 
-fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, SeedError> {
+fn shape<'a>(service: &Service<'a>, target: Target) -> Result<Shape<'a>, SeedError> {
     let Target::Shape(index) = target else {
         return Err(SeedError::Invalid(
             "seed container does not target a modeled shape",
@@ -75,7 +75,7 @@ fn visit<'a>(
         .ok_or(SeedError::Invalid("seed literal depth overflow"))?;
     match value {
         Value::List(items) => {
-            let element = members::element(*service, target)?;
+            let element = members::element(service, target)?;
             tasks.push(Action::Finish(None, items.len()));
             tasks.extend(
                 items
@@ -84,7 +84,7 @@ fn visit<'a>(
                     .map(|item| Action::Visit((element, item), next)),
             );
         }
-        Value::Map(items) => map(*service, target, items, (tasks, next))?,
+        Value::Map(items) => map(service, target, items, (tasks, next))?,
         matched_value @ (Value::Null
         | Value::Bool(_)
         | Value::Int(_)
@@ -97,7 +97,7 @@ fn visit<'a>(
 }
 
 fn map<'a>(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     items: &'a std::collections::BTreeMap<Key, Value>,
     (tasks, depth): (&mut Vec<Task<'a>>, usize),
@@ -105,7 +105,7 @@ fn map<'a>(
     let fields = items
         .iter()
         .map(|(key, value)| {
-            let (resolved_key, resolved_target) = map_field(&service, target, key)?;
+            let (resolved_key, resolved_target) = map_field(service, target, key)?;
             Ok((resolved_key, resolved_target, value))
         })
         .collect::<Result<Vec<_>, SeedError>>()?;
@@ -129,7 +129,7 @@ fn map_field(service: &Service<'_>, target: Target, key: &Key) -> Result<(Key, T
     if members::is_document(service, target)? {
         return Ok((key.clone(), target));
     }
-    let shape = shape(*service, target)?;
+    let shape = shape(service, target)?;
     match shape.kind()? {
         "structure" | "union" => {
             let member = members::member(service, target, name)?;

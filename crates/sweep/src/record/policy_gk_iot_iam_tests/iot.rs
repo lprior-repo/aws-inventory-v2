@@ -151,88 +151,110 @@ fn roots() -> Vec<RootCase> {
     ]
 }
 
+async fn empty_first_page(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
+    mut scenario: Scenario,
+    case: &RootCase,
+) -> TestResult<Scenario> {
+    let first = scenario.claim(case.operation).await?;
+    let request = scenario.request(plan, &first)?;
+    let empty = json!({(case.items):[],(case.token):"resume2"});
+    scenario
+        .apply(catalog, plan, first, &request, &serde_json::to_vec(&empty)?)
+        .await?;
+    scenario = scenario.reopen().await?;
+    assert!(scenario.assert_nodes(case.kind, 0).await?.is_empty());
+    Ok(scenario)
+}
+
+async fn child_version_page(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    scenario: &Scenario,
+    parent_operation: &str,
+) -> TestResult {
+    if parent_operation != "ListPackages" && parent_operation != "ListProvisioningTemplates" {
+        return Ok(());
+    }
+    let (operation, items) = if parent_operation == "ListPackages" {
+        ("ListPackageVersions", "packageVersionSummaries")
+    } else {
+        ("ListProvisioningTemplateVersions", "versions")
+    };
+    let child = fixture::plan(catalog, "iot", operation)?;
+    let lease = scenario.claim(operation).await?;
+    let bound_request = scenario.request(child, &lease)?;
+    scenario
+        .apply(
+            catalog,
+            child,
+            lease,
+            &bound_request,
+            &serde_json::to_vec(&json!({items:[]}))?,
+        )
+        .await?;
+    Ok(())
+}
+
+async fn run_root_case(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    case: RootCase,
+) -> TestResult {
+    let plan = fixture::plan(catalog, "iot", case.operation)?;
+    let scenario = Scenario::new(catalog, case.operation).await?;
+    scenario.seed(plan).await?;
+    let mut scenario = empty_first_page(catalog, plan, scenario, &case).await?;
+    let second = scenario.claim(case.operation).await?;
+    let resolved_request = scenario.request(plan, &second)?;
+    let id = if case.identity == "packageName" {
+        "visible".to_owned()
+    } else {
+        format!("arn:aws:iot:us-east-1:123456789012:{}/visible", case.prefix)
+    };
+    let mut row = case.row;
+    row.as_object_mut()
+        .ok_or("summary not an object")?
+        .insert(case.identity.to_owned(), json!(id));
+    let wire = scenario
+        .apply(
+            catalog,
+            plan,
+            second,
+            &resolved_request,
+            &serde_json::to_vec(&json!({(case.items):[row]}))?,
+        )
+        .await?;
+    request_contains(
+        &wire,
+        if case.token == "nextMarker" {
+            "marker=resume2"
+        } else {
+            "nextToken=resume2"
+        },
+    )?;
+    let nodes = scenario.assert_nodes(case.kind, 1).await?;
+    assert_eq!(nodes.first().ok_or("page-two root absent")?.2, id);
+    assert_eq!(nodes.first().ok_or("page-two root absent")?.1, "us-east-1");
+    child_version_page(catalog, &scenario, case.operation).await?;
+    assert!(
+        scenario
+            .store
+            .claim(&scenario.sweep, 1000, 10000)
+            .await?
+            .is_none(),
+        "unreviewed extra work remained"
+    );
+    scenario.finish().await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_empty_iot_first_pages_when_real_cursors_resume_then_every_safe_root_is_durable_and_projectable()
 -> TestResult {
     let catalog = fixture::catalog()?;
     for case in roots() {
-        let plan = fixture::plan(&catalog, "iot", case.operation)?;
-        let mut scenario = Scenario::new(&catalog, case.operation).await?;
-        scenario.seed(plan).await?;
-        let first = scenario.claim(case.operation).await?;
-        let request = scenario.request(plan, &first)?;
-        let empty = json!({(case.items):[],(case.token):"resume2"});
-        scenario
-            .apply(
-                &catalog,
-                plan,
-                first,
-                &request,
-                &serde_json::to_vec(&empty)?,
-            )
-            .await?;
-        scenario = scenario.reopen().await?;
-        assert!(scenario.assert_nodes(case.kind, 0).await?.is_empty());
-        let second = scenario.claim(case.operation).await?;
-        let resolved_request = scenario.request(plan, &second)?;
-        let id = if case.identity == "packageName" {
-            "visible".to_owned()
-        } else {
-            format!("arn:aws:iot:us-east-1:123456789012:{}/visible", case.prefix)
-        };
-        let mut row = case.row;
-        row.as_object_mut()
-            .ok_or("summary not an object")?
-            .insert(case.identity.to_owned(), json!(id));
-        let wire = scenario
-            .apply(
-                &catalog,
-                plan,
-                second,
-                &resolved_request,
-                &serde_json::to_vec(&json!({(case.items):[row]}))?,
-            )
-            .await?;
-        request_contains(
-            &wire,
-            if case.token == "nextMarker" {
-                "marker=resume2"
-            } else {
-                "nextToken=resume2"
-            },
-        )?;
-        let nodes = scenario.assert_nodes(case.kind, 1).await?;
-        assert_eq!(nodes.first().ok_or("page-two root absent")?.2, id);
-        assert_eq!(nodes.first().ok_or("page-two root absent")?.1, "us-east-1");
-        if case.operation == "ListPackages" || case.operation == "ListProvisioningTemplates" {
-            let (operation, items) = if case.operation == "ListPackages" {
-                ("ListPackageVersions", "packageVersionSummaries")
-            } else {
-                ("ListProvisioningTemplateVersions", "versions")
-            };
-            let child = fixture::plan(&catalog, "iot", operation)?;
-            let lease = scenario.claim(operation).await?;
-            let bound_request = scenario.request(child, &lease)?;
-            scenario
-                .apply(
-                    &catalog,
-                    child,
-                    lease,
-                    &bound_request,
-                    &serde_json::to_vec(&json!({items:[]}))?,
-                )
-                .await?;
-        }
-        assert!(
-            scenario
-                .store
-                .claim(&scenario.sweep, 1000, 10000)
-                .await?
-                .is_none(),
-            "unreviewed extra work remained"
-        );
-        scenario.finish().await?;
+        run_root_case(&catalog, case).await?;
     }
     Ok(())
 }

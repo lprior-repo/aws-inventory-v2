@@ -113,27 +113,7 @@ impl<'a> MapRef<'a> {
         let target = KeyRef::Field(field);
         let mut decoder = Decoder::new(self.bytes);
         let count = readers::definite(decoder.map()?, 0)?;
-        let mut found_span: Option<(usize, usize)> = None;
-        for _ in 0..count {
-            let key = readers::read_key(&mut decoder)?;
-            let val_start = decoder.position();
-            match key.cmp(&target) {
-                Ordering::Equal => {
-                    let existing = readers::read_value(&mut decoder)?;
-                    if existing.kind() != ValueKind::Text {
-                        return Err(RecordError::KindMismatch {
-                            field,
-                            expected: ValueKind::Text,
-                            found: existing.kind(),
-                        });
-                    }
-                    found_span = Some((val_start, decoder.position()));
-                    break;
-                }
-                Ordering::Greater => break,
-                Ordering::Less => skip::value(&mut decoder)?,
-            }
-        }
+        let found_span = find_text_field(&mut decoder, count, target, field)?;
         let (val_start, val_end) = found_span.ok_or_else(|| RecordError::Missing {
             offset: decoder.position(),
         })?;
@@ -165,6 +145,40 @@ impl<'a> MapRef<'a> {
         out.extend_from_slice(suffix);
         Ok(super::Record(out))
     }
+}
+
+fn find_text_field(
+    decoder: &mut Decoder<'_>,
+    count: u64,
+    target: KeyRef<'_>,
+    field: FieldId,
+) -> Result<Option<(usize, usize)>, RecordError> {
+    for _ in 0..count {
+        let key = readers::read_key(decoder)?;
+        let val_start = decoder.position();
+        match key.cmp(&target) {
+            Ordering::Equal => return text_field_span(decoder, val_start, field).map(Some),
+            Ordering::Greater => return Ok(None),
+            Ordering::Less => skip::value(decoder)?,
+        }
+    }
+    Ok(None)
+}
+
+fn text_field_span(
+    decoder: &mut Decoder<'_>,
+    val_start: usize,
+    field: FieldId,
+) -> Result<(usize, usize), RecordError> {
+    let existing = readers::read_value(decoder)?;
+    if existing.kind() != ValueKind::Text {
+        return Err(RecordError::KindMismatch {
+            field,
+            expected: ValueKind::Text,
+            found: existing.kind(),
+        });
+    }
+    Ok((val_start, decoder.position()))
 }
 impl<'a> ListRef<'a> {
     pub fn from_bytes(bytes: &'a [u8]) -> Result<Self, RecordError> {

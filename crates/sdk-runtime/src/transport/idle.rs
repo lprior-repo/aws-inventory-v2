@@ -720,19 +720,12 @@ pub(super) fn prune_one_client(state: &mut IdleRegistryState) -> Option<OriginCl
     if entry.active_requests != 0 {
         return None;
     }
-    #[cfg(test)]
-    let mut inspected = 0_usize;
-    while entry
+    let inspected = entry
         .connections
-        .front()
-        .is_some_and(|connection| connection.strong_count() == 0)
-    {
-        entry.connections.pop_front();
-        #[cfg(test)]
-        {
-            inspected = inspected.saturating_add(1);
-        }
-    }
+        .iter()
+        .take_while(|connection| connection.strong_count() == 0)
+        .count();
+    drop(entry.connections.drain(..inspected));
     let has_connections = !entry.connections.is_empty();
     #[cfg(test)]
     {

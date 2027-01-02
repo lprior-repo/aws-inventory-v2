@@ -1,3 +1,5 @@
+use std::borrow::Borrow;
+
 use makepad_widgets::{
     Cx, DVec2, Event, FingerUpEvent, Hit, KeyCode, MouseCursor, Rect, Vec2Index, WidgetActionCxExt,
     WidgetNode, dvec2,
@@ -6,7 +8,7 @@ use makepad_widgets::{
 use super::layout::EstateLayout;
 use super::model::EstateModel;
 use super::{Drag, EstateMap, EstateMapAction};
-use crate::dag::motion::scroll_zoom_factor;
+use crate::dag::motion::{PanRelease, scroll_zoom_factor};
 use crate::dag::view::{ViewTransform, f32_of};
 
 pub(super) const CLICK_SLOP: f64 = 4.0;
@@ -107,13 +109,8 @@ fn release(map: &mut EstateMap, cx: &mut Cx, fe: &FingerUpEvent) {
     };
     if fe.cancelled || drag.moved > CLICK_SLOP {
         if !fe.cancelled {
-            map.camera.finish_pan(
-                &fe.device,
-                drag.velocity,
-                drag.moved,
-                fe.time - drag.last_time,
-                map.reduced_motion,
-            );
+            let release = PanRelease::new(drag.moved, fe.time - drag.last_time, map.reduced_motion);
+            map.camera.finish_pan(&fe.device, drag.velocity, &release);
             if map.camera.is_active() {
                 map.kick(cx);
             }
@@ -160,7 +157,14 @@ pub(super) fn select(map: &mut EstateMap, cx: &mut Cx, node: Option<usize>) {
     cx.widget_action(map.uid, EstateMapAction { key, open: false });
 }
 
-fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: DVec2) {
+fn scroll(
+    map: &mut EstateMap,
+    cx: &mut Cx,
+    event: &Event,
+    scroll: impl Borrow<DVec2>,
+    abs: impl Borrow<DVec2>,
+) {
+    let (scroll, abs) = (scroll.borrow(), abs.borrow());
     let area = map.draw_bg.area();
     let owned = matches!(event, Event::Scroll(se)
         if cx.is_scroll_owner(se, area, Vec2Index::Y, true)
@@ -168,19 +172,19 @@ fn scroll(map: &mut EstateMap, cx: &mut Cx, event: &Event, scroll: DVec2, abs: D
     if !owned {
         return;
     }
-    let Some(factor) = scroll_zoom_factor(scroll) else {
+    let Some(factor) = scroll_zoom_factor(*scroll) else {
         return;
     };
-    map.pointer = Some(abs);
+    map.pointer = Some(*abs);
     map.tip_changed(cx);
     map.at_home = false;
     let floor = map.min_scale();
     if map.reduced_motion {
-        map.view = map.bounded(&map.view.zoomed_within(factor, abs, map.map_rect, floor));
+        map.view = map.bounded(&map.view.zoomed_within(factor, *abs, map.map_rect, floor));
         map.hover_at_pointer();
         map.redraw(cx);
     } else {
-        map.camera.zoom_within(map.view, factor, abs, floor);
+        map.camera.zoom_within(map.view, factor, *abs, floor);
         map.kick(cx);
     }
 }
@@ -192,9 +196,10 @@ pub(super) enum LabelHit {
 }
 
 impl LabelHit {
-    fn contains(&self, abs: DVec2) -> bool {
+    fn contains(&self, abs: impl Borrow<DVec2>) -> bool {
+        let abs = abs.borrow();
         match self {
-            Self::Node(area, _) | Self::Caption(area) => area.contains(abs),
+            Self::Node(area, _) | Self::Caption(area) => area.contains(*abs),
         }
     }
 }
@@ -222,18 +227,19 @@ pub(super) fn click_target(map: &EstateMap, abs: DVec2) -> Option<usize> {
 
 pub(super) fn painted_at(
     layout: &EstateLayout,
-    view: ViewTransform,
-    map_rect: Rect,
+    view: impl Borrow<ViewTransform>,
+    map_rect: impl Borrow<Rect>,
     labels: &[LabelHit],
-    abs: DVec2,
+    abs: impl Borrow<DVec2>,
 ) -> Option<usize> {
+    let (view, map_rect, abs) = (view.borrow(), map_rect.borrow(), abs.borrow());
     if let Some(label) = labels.iter().rev().find(|label| label.contains(abs)) {
         return match label {
             LabelHit::Node(_, node) => Some(*node),
             LabelHit::Caption(_) => None,
         };
     }
-    let (x, y) = view.to_world(map_rect, abs);
+    let (x, y) = view.to_world(*map_rect, *abs);
     let minimum = f32_of(minimum_dot(layout, view.scale) / f64::from(view.scale.max(f32::EPSILON)));
     layout.pick(x, y, 0.0, minimum)
 }
@@ -258,15 +264,15 @@ pub(super) fn hit(map: &EstateMap, abs: DVec2) -> Option<usize> {
 
 pub(super) fn hit_at(
     layout: &EstateLayout,
-    view: ViewTransform,
-    map_rect: Rect,
-    abs: DVec2,
+    view: impl Borrow<ViewTransform>,
+    map_rect: impl Borrow<Rect>,
+    abs: impl Borrow<DVec2>,
 ) -> Option<usize> {
-    let (x, y) = view.to_world(map_rect, abs);
+    let (view, map_rect, abs) = (view.borrow(), map_rect.borrow(), abs.borrow());
+    let (x, y) = view.to_world(*map_rect, *abs);
     let slop = f32_of(HIT_SLOP / f64::from(view.scale.max(0.01)));
     let painted_minimum =
         f32_of(minimum_dot(layout, view.scale) / f64::from(view.scale.max(f32::EPSILON)));
-    // Keep the bounded hover slop, but never exclude ink from the minimum-sized dot.
     let minimum = (painted_minimum - slop).max(0.0);
     layout.pick(x, y, slop, minimum)
 }

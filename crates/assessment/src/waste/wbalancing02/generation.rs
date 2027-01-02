@@ -91,25 +91,25 @@ mod tests {
         };
         let (version, version_len) = resource_bound_version(b"1", &resource)?;
         let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-        let envelope = Envelope::new(
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
             context,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_000,
-            1_000,
-            AmountBasis::Gross {
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_000,
+            confidence_permille: 1_000,
+            amount_basis: AmountBasis::Gross {
                 usd_micros: 4_200_000,
             },
-        )?;
-        Ok(Finding::new(
-            b"aiwbalancing02.zero_requests_over_window",
-            &version[..version_len],
-            resource.id.as_str().as_bytes(),
-            b"aws.cloudwatch.count.verified.requests",
-            EvidenceReference::from_bytes([7; 32]),
-            60,
+        })?;
+        Ok(Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: b"aiwbalancing02.zero_requests_over_window",
+            rule_version: &version[..version_len],
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_source: b"aws.cloudwatch.count.verified.requests",
+            evidence_reference: EvidenceReference::from_bytes([7; 32]),
+            period: 60,
             envelope,
-        )?)
+        })?)
     }
 
     #[test]

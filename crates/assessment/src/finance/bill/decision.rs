@@ -94,9 +94,8 @@ pub fn first_adjacent_duplicate_id<'a>(ordered_ids: &[(usize, &'a str)]) -> Opti
             !(ordered_ids@[previous_index - 1].1@ =~= #[trigger] ordered_ids@[previous_index].1@),
         decreases ordered_ids.len() - index,
     ))]
-    while index < ordered_ids.len() {
+    while let Some((_, file_id)) = ordered_ids.get(index) {
         if index > 0 && adjacent_duplicate_id(ordered_ids, index) {
-            let (_, file_id) = ordered_ids.get(index)?;
             return Some(*file_id);
         }
         index = index.saturating_add(1);

@@ -171,14 +171,7 @@ pub fn savings_recommendations<'a>(
             (candidate.check.as_str(), candidate.finding.resource()),
             candidate,
         ) {
-            if previous.finding.finding() != candidate.finding.finding()
-                || previous.classification != candidate.classification
-                || previous.amount != candidate.amount
-                || previous.currency != candidate.currency
-                || previous.period != candidate.period
-            {
-                return Err(SavingsProjectionError::ConflictingDuplicate);
-            }
+            reject_conflicting_projection(previous, candidate)?;
             continue;
         }
         if matches!(
@@ -187,21 +180,44 @@ pub fn savings_recommendations<'a>(
         ) {
             continue;
         }
-        if recommendations.len() == recommendations.capacity() {
-            recommendations
-                .try_reserve(1)
-                .map_err(|_| SavingsProjectionError::Allocation)?;
-        }
-        recommendations.push(savings_recommendation(
-            candidate.check,
-            candidate.finding,
-            candidate.classification,
-            candidate.amount,
-            candidate.currency,
-            candidate.period,
-        )?);
+        push_projection(&mut recommendations, candidate)?;
     }
     Ok(recommendations)
+}
+
+fn reject_conflicting_projection<'a>(
+    previous: &ClassifiedSavings<'a>,
+    candidate: &ClassifiedSavings<'a>,
+) -> Result<(), SavingsProjectionError> {
+    if previous.finding.finding() == candidate.finding.finding()
+        && previous.classification == candidate.classification
+        && previous.amount == candidate.amount
+        && previous.currency == candidate.currency
+        && previous.period == candidate.period
+    {
+        return Ok(());
+    }
+    Err(SavingsProjectionError::ConflictingDuplicate)
+}
+
+fn push_projection<'a>(
+    recommendations: &mut Vec<SavingsRecommendationInput<'a>>,
+    candidate: &ClassifiedSavings<'a>,
+) -> Result<(), SavingsProjectionError> {
+    if recommendations.len() == recommendations.capacity() {
+        recommendations
+            .try_reserve(1)
+            .map_err(|_| SavingsProjectionError::Allocation)?;
+    }
+    recommendations.push(savings_recommendation(
+        candidate.check,
+        candidate.finding,
+        candidate.classification,
+        candidate.amount,
+        candidate.currency,
+        candidate.period,
+    )?);
+    Ok(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -372,22 +388,9 @@ fn amount_matches_micros(text: &str, expected: i128) -> bool {
         Some(value) => value,
         None => return false,
     };
-    let fraction = match parts.next() {
-        Some(value) if value.len() <= 6 && value.bytes().all(|byte| byte.is_ascii_digit()) => {
-            let mut padded = match value.parse::<i128>() {
-                Ok(resolved_value) => resolved_value,
-                Err(_) => return false,
-            };
-            for _ in value.len()..6 {
-                padded = match padded.checked_mul(10) {
-                    Some(present_value) => present_value,
-                    None => return false,
-                };
-            }
-            padded
-        }
-        Some(_) => return false,
-        None => 0,
+    let fraction = match parse_fraction(parts.next()) {
+        Some(value) => value,
+        None => return false,
     };
     if parts.next().is_some() || whole < 0 {
         return false;
@@ -396,6 +399,23 @@ fn amount_matches_micros(text: &str, expected: i128) -> bool {
         .checked_mul(1_000_000)
         .and_then(|value| value.checked_add(fraction))
         == Some(expected)
+}
+
+fn parse_fraction(value: Option<&str>) -> Option<i128> {
+    let Some(value) = value else {
+        return Some(0);
+    };
+    if value.len() > 6 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let mut padded = match value.parse::<i128>() {
+        Ok(resolved_value) => resolved_value,
+        Err(_) => return None,
+    };
+    for _ in value.len()..6 {
+        padded = padded.checked_mul(10)?;
+    }
+    Some(padded)
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -986,16 +1006,23 @@ pub fn assess_cloudwatch_resource(
         _ => EvidenceContext::unknown_scope(Eligibility::Unknown),
     };
     let (coverage, reason, basis) = assessment_envelope(classification, scope_known)?;
-    let envelope = Envelope::new(context, coverage, reason, input.observed_at_ms, 1000, basis)?;
-    let finding = Finding::new(
-        input.check.as_str().as_bytes(),
-        b"2",
-        input.resource.id.as_str().as_bytes(),
-        input.evidence_source,
-        input.evidence_reference,
-        input.observation_period,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: input.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: input.check.as_str().as_bytes(),
+        rule_version: b"2",
+        subject_key: input.resource.id.as_str().as_bytes(),
+        evidence_source: input.evidence_source,
+        evidence_reference: input.evidence_reference,
+        period: input.observation_period,
         envelope,
-    )?;
+    })?;
     let amount = match classification {
         Classification::Priced { monthly_savings } => Some(format_micros(monthly_savings)?),
         Classification::BelowThreshold { .. }

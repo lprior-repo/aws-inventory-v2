@@ -6,7 +6,8 @@ use crate::inventory::postgres::{
     work::{self, seed},
 };
 use crate::inventory::{
-    BatchCounts, ChangeStats, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
+    BatchCounts, ChangeStats, MemorySeed, MemoryTrace, StoreError, SweepId, WorkCommit, WorkSpec,
+    memory_queue::LeaseFence,
     work::transitions::{encode_scope, put_text},
 };
 use inventory_core::inventory::{AccountId, ScopeOutcome};
@@ -38,6 +39,14 @@ const VERIFIED: &str = "SELECT \
 enum PublishConnectionResult {
     Cancelled,
     Finished(Result<ChangeStats, StoreError>),
+}
+
+fn abandon(tx: Transaction<'_, Postgres>, error: StoreError) -> PublishConnectionResult {
+    drop(tx);
+    if matches!(error, StoreError::Cancelled) {
+        return PublishConnectionResult::Cancelled;
+    }
+    PublishConnectionResult::Finished(Err(error))
 }
 
 impl PgStore {
@@ -102,13 +111,13 @@ impl PgStore {
         (first, last): (i64, i64),
         cancellation: &CancellationToken,
     ) -> PublishConnectionResult {
-        let fsync = tokio::select! {
+        let fsync = match tokio::select! {
             biased;
             () = cancellation.cancelled() => return PublishConnectionResult::Cancelled,
-            result = sqlx::query_scalar::<_, String>("SHOW fsync").fetch_one(&mut *connection) => match result {
-                Ok(value) => value,
-                Err(error) => return PublishConnectionResult::Finished(Err(error.into())),
-            },
+            result = sqlx::query_scalar::<_, String>("SHOW fsync").fetch_one(&mut *connection) => result,
+        } {
+            Ok(value) => value,
+            Err(error) => return PublishConnectionResult::Finished(Err(error.into())),
         };
         if fsync != "on" {
             return PublishConnectionResult::Finished(Err(StoreError::Invalid(
@@ -131,15 +140,10 @@ impl PgStore {
         };
         let stats = match prepared {
             Ok(stats) => stats,
-            Err(StoreError::Cancelled) => {
-                drop(tx);
-                return PublishConnectionResult::Cancelled;
-            }
-            Err(error) => return PublishConnectionResult::Finished(Err(error)),
+            Err(error) => return abandon(tx, error),
         };
         if cancellation.is_cancelled() {
-            drop(tx);
-            return PublishConnectionResult::Cancelled;
+            return abandon(tx, StoreError::Cancelled);
         }
         match tx.commit().await {
             Ok(()) => PublishConnectionResult::Finished(Ok(stats)),
@@ -183,13 +187,15 @@ impl PgStore {
         let completed = completion::drain(
             self,
             fences.tx(),
-            &trace.sweep,
-            &trace.account,
-            last,
+            completion::Completion {
+                sweep: &trace.sweep,
+                account: &trace.account,
+                at: last,
+            },
             &mut pending,
         )
         .await?;
-        completion::add(&mut stats, completed)?;
+        completion::add(&mut stats, &completed)?;
         verify(fences.tx(), trace).await?;
         pending.flush(fences.tx()).await?;
         Ok(stats)
@@ -327,52 +333,76 @@ impl PgStore {
         pending: &mut outbox::Pending,
         seed_at: i64,
     ) -> Result<ChangeStats, StoreError> {
-        let work_count = trace.work.len();
-        let mut seeds = trace.seeds.iter().peekable();
-        let mut changes = trace.lease_fences.iter().peekable();
+        let sweep = &trace.sweep;
+        let work = &mut trace.work;
+        let work_count = work.len();
         let mut stats = ChangeStats::default();
-        let mut offset = 0;
-        let mut claim_windows = 0usize;
-        for _ in 0..work_count {
-            if offset == work_count {
-                break;
-            }
-            seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, offset, seed_at).await?;
-            let next_seed = seeds.peek().map_or(work_count, |seed| seed.before_item);
-            let available = trace
-                .work
-                .get_mut(offset..next_seed)
-                .ok_or(StoreError::Invalid("invalid memory shadow claim window"))?;
-            let len = claims::window_len(available)?;
-            let window = available.get_mut(..len).ok_or(StoreError::Invalid(
-                "invalid bounded memory shadow claim window",
-            ))?;
-            while let Some(change) = changes.next_if(|r| r.offset < offset.saturating_add(len)) {
-                let item = change
-                    .offset
-                    .checked_sub(offset)
-                    .and_then(|index| window.get(index))
-                    .ok_or(StoreError::StaleLease)?;
-                claims::apply_fence(fences.tx(), item.lease(), change).await?;
-            }
-            claim_window(fences.tx(), &trace.sweep, window).await?;
-            claim_windows = claim_windows.saturating_add(1);
-            self.persist_shadow_window(fences, window, pending, &mut stats)
+        let mut session = ShadowSession {
+            fences,
+            pending,
+            stats: &mut stats,
+            seed_at,
+        };
+        let mut replay = ShadowReplay {
+            seeds: trace.seeds.iter().peekable(),
+            changes: trace.lease_fences.iter().peekable(),
+            offset: 0,
+            claim_windows: 0,
+        };
+        while replay.offset < work_count {
+            self.replay_window(&mut session, sweep, work, &mut replay)
                 .await?;
-            offset = offset
-                .checked_add(len)
-                .ok_or(StoreError::Invalid("memory shadow claim offset overflow"))?;
         }
-        if offset != work_count {
+        if replay.offset != work_count {
             return Err(StoreError::Invalid("invalid memory shadow claim window"));
         }
         tracing::debug!(
             work_items = work_count,
-            claim_statements = claim_windows,
+            claim_statements = replay.claim_windows,
             "memory shadow replay exact lease claim windows"
         );
-        seed_at_offset(fences.tx(), &trace.sweep, &mut seeds, work_count, seed_at).await?;
+        seed_at_offset(
+            session.fences.tx(),
+            sweep,
+            &mut replay.seeds,
+            work_count,
+            session.seed_at,
+        )
+        .await?;
         Ok(stats)
+    }
+
+    async fn replay_window(
+        &self,
+        session: &mut ShadowSession<'_, '_, '_>,
+        sweep: &SweepId,
+        work: &mut [WorkCommit],
+        replay: &mut ShadowReplay<'_>,
+    ) -> Result<(), StoreError> {
+        let work_count = work.len();
+        let offset = replay.offset;
+        seed_at_offset(
+            session.fences.tx(),
+            sweep,
+            &mut replay.seeds,
+            offset,
+            session.seed_at,
+        )
+        .await?;
+        let next_seed = replay
+            .seeds
+            .peek()
+            .map_or(work_count, |seed| seed.before_item);
+        let (len, window) = claim_window_slice(work, offset, next_seed)?;
+        apply_fences(session.fences.tx(), &mut replay.changes, offset, window).await?;
+        claim_window(session.fences.tx(), sweep, window).await?;
+        replay.claim_windows = replay.claim_windows.saturating_add(1);
+        self.persist_shadow_window(session.fences, window, session.pending, session.stats)
+            .await?;
+        replay.offset = offset
+            .checked_add(len)
+            .ok_or(StoreError::Invalid("memory shadow claim offset overflow"))?;
+        Ok(())
     }
 
     async fn persist_shadow_window(
@@ -399,9 +429,7 @@ impl PgStore {
                 ));
             };
             let Some(results) = persist_and_drain(
-                self,
-                fences.tx(),
-                &prepared,
+                (self, fences.tx(), &prepared),
                 &mut plan,
                 pending,
                 Vec::new(),
@@ -419,11 +447,57 @@ impl PgStore {
                 ));
             }
             for result in results {
-                completion::add(stats, result.stats)?;
+                completion::add(stats, &result.stats)?;
             }
         }
         Ok(())
     }
+}
+
+struct ShadowSession<'a, 'b, 'c> {
+    fences: &'a mut locking::ShadowFences<'b, 'c>,
+    pending: &'a mut outbox::Pending,
+    stats: &'a mut ChangeStats,
+    seed_at: i64,
+}
+
+struct ShadowReplay<'a> {
+    seeds: std::iter::Peekable<std::slice::Iter<'a, MemorySeed>>,
+    changes: std::iter::Peekable<std::slice::Iter<'a, LeaseFence>>,
+    offset: usize,
+    claim_windows: usize,
+}
+
+fn claim_window_slice(
+    work: &mut [WorkCommit],
+    offset: usize,
+    next_seed: usize,
+) -> Result<(usize, &mut [WorkCommit]), StoreError> {
+    let available = work
+        .get_mut(offset..next_seed)
+        .ok_or(StoreError::Invalid("invalid memory shadow claim window"))?;
+    let len = claims::window_len(available)?;
+    let window = available.get_mut(..len).ok_or(StoreError::Invalid(
+        "invalid bounded memory shadow claim window",
+    ))?;
+    Ok((len, window))
+}
+
+async fn apply_fences<'a>(
+    tx: &mut Transaction<'_, Postgres>,
+    changes: &mut std::iter::Peekable<impl Iterator<Item = &'a LeaseFence>>,
+    offset: usize,
+    window: &[WorkCommit],
+) -> Result<(), StoreError> {
+    while let Some(change) = changes.next_if(|r| r.offset < offset.saturating_add(window.len())) {
+        let item = change
+            .offset
+            .checked_sub(offset)
+            .and_then(|index| window.get(index))
+            .ok_or(StoreError::StaleLease)?;
+        claims::apply_fence(tx, item.lease(), change).await?;
+    }
+    Ok(())
 }
 
 async fn claim_window(
@@ -532,11 +606,16 @@ async fn admit(
 async fn seed_at_offset<'a>(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
-    seeds: &mut std::iter::Peekable<impl Iterator<Item = &'a crate::inventory::MemorySeed>>,
+    seeds: &mut std::iter::Peekable<
+        impl ExactSizeIterator<Item = &'a crate::inventory::MemorySeed>,
+    >,
     offset: usize,
     at: i64,
 ) -> Result<(), StoreError> {
-    while seeds.peek().is_some_and(|seed| seed.before_item == offset) {
+    for _ in 0..seeds.len() {
+        if seeds.peek().is_none_or(|seed| seed.before_item != offset) {
+            break;
+        }
         let event = seeds
             .next()
             .ok_or(StoreError::Invalid("memory shadow seed cursor lost"))?;

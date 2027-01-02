@@ -59,13 +59,7 @@ pub(super) fn read<'a>(
 ) -> Result<Vec<CallablePlan<'a>>, RuntimeCatalogError> {
     let workers = std::thread::available_parallelism().map_or(1, |n| n.get().min(16));
     let mut plans = if workers > 1 {
-        let mut items = Vec::new();
-        for entry in list.try_iter()? {
-            if items.len() >= metadata::MAX_ITEMS {
-                return Err(RuntimeCatalogError::Bounds);
-            }
-            items.push(entry?);
-        }
+        let items = bounded_items(list)?;
         if items.len() >= 64 {
             parallel_plans(version, services, &items, workers)?
         } else {
@@ -86,6 +80,19 @@ pub(super) fn read<'a>(
     dependencies::validate(&mut plans)?;
     skips::validate(&plans)?;
     Ok(plans)
+}
+
+fn bounded_items(
+    list: crate::record::ListRef<'_>,
+) -> Result<Vec<ValueRef<'_>>, RuntimeCatalogError> {
+    let mut items = Vec::new();
+    for entry in list.try_iter()? {
+        if items.len() >= metadata::MAX_ITEMS {
+            return Err(RuntimeCatalogError::Bounds);
+        }
+        items.push(entry?);
+    }
+    Ok(items)
 }
 
 fn parallel_plans<'a>(
@@ -159,7 +166,7 @@ fn plan<'a>(
     value: &ValueRef<'_>,
     cache: &mut IdentityPatternCache<'a>,
 ) -> Result<CallablePlan<'a>, RuntimeCatalogError> {
-    let fields = metadata::IndexedFields::<27>::new(map(*value)?)?;
+    let fields = metadata::IndexedFields::<27>::new(map(value)?)?;
     quota::fields(version, &fields)?;
     let service_name = fields.text(1)?;
     let operation_name = fields.text(2)?;
@@ -199,13 +206,15 @@ fn decode_plan<'a>(
         capabilities::read_indexed(fields, service, operation, &items)?;
     let resources = super::super::types::ResourceEmissions::new(
         super::super::types::ResourceEmissionPlan::primary(
-            &kind,
-            &items,
-            &identity,
-            tags.as_ref(),
-            &exclusions,
-            projection.as_ref(),
-            classification.as_ref(),
+            super::super::types::PrimaryEmissionInput {
+                kind: &kind,
+                items: &items,
+                identity: &identity,
+                tags: tags.as_ref(),
+                exclusions: &exclusions,
+                projection: projection.as_ref(),
+                classification: classification.as_ref(),
+            },
         ),
         emissions::additional(version, fields, &service_name, service, operation)?,
     )?;
@@ -408,7 +417,7 @@ fn identity(map_value: crate::record::MapRef<'_>) -> Result<IdentityPlan, Runtim
         2 => {
             let paths = metadata::bounded(
                 metadata::list(map_value, 2)?,
-                |entry| metadata::selected_path(list_value(*entry)?),
+                |entry| metadata::selected_path(list_value(entry)?),
                 8,
             )?;
             if paths.is_empty() {
@@ -424,7 +433,7 @@ fn identity_part<'a>(
     value_input: impl std::borrow::Borrow<ValueRef<'a>>,
 ) -> Result<IdentityPart, RuntimeCatalogError> {
     let value = value_input.borrow();
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let kind = metadata::integer(fields, 1)?;
     match kind {
         0 => {
@@ -450,13 +459,13 @@ fn identity_part<'a>(
 }
 
 fn binding_value(value: &ValueRef<'_>) -> Result<BindingValue, RuntimeCatalogError> {
-    fixed_input::decode(*value)
+    fixed_input::decode(value)
 }
 
 fn exclusions(list: crate::record::ListRef<'_>) -> Result<Exclusions, RuntimeCatalogError> {
     let paths = metadata::bounded(
         list,
-        |value| metadata::id_path(list_value(*value)?).map(Vec::from),
+        |value| metadata::id_path(list_value(value)?).map(Vec::from),
         4096,
     )?;
     Ok(Exclusions::new(paths)?)

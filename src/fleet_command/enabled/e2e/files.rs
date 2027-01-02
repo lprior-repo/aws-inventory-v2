@@ -21,10 +21,10 @@ pub(super) async fn create_directory(path: &Path) -> Result<()> {
         .create(path)
         .await
         .with_context(|| format!("creating new output directory {}", path.display()))?;
-    let parent = path
-        .parent()
-        .filter(|value| !value.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let parent = match path.parent().filter(|value| !value.as_os_str().is_empty()) {
+        Some(parent) => parent,
+        None => Path::new("."),
+    };
     sync(parent).await
 }
 

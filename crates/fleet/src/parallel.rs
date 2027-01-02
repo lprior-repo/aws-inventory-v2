@@ -6,7 +6,11 @@ use futures_util::{StreamExt, stream};
 use inventory_fleet_core::{AccountOutcome, AccountReport, FleetPlan, FleetTotals, Shard, Target};
 use tokio_util::sync::CancellationToken;
 
-use crate::{AccountRunner, FleetReport, orchestration::execute};
+use crate::{
+    AccountRunner, FleetReport,
+    orchestration::{ExecutionLimits, execute},
+    report::OrderedAccounts,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ParallelError {
@@ -89,26 +93,21 @@ fn scoped(
                 workers,
                 ordinal,
             )?;
-            let queue_ref = &queue;
-            let token = &cancel;
-            let spawned = worker_builder(ordinal).spawn_scoped(scope, move || {
-                let mut guard = WorkerGuard {
-                    cancel: token,
-                    armed: true,
-                };
-                let rows = handle.block_on(worker(
-                    queue_ref,
-                    active,
+            let spawned = spawn_worker(
+                scope,
+                ordinal,
+                WorkerContext {
+                    queue: &queue,
+                    cancel: &cancel,
+                    handle,
                     runner,
-                    token,
-                    Duration::from_secs(u64::from(spec.account_timeout_seconds)),
-                    Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
-                ));
-                if rows.is_ok() {
-                    guard.armed = false;
-                }
-                rows
-            });
+                    limits: WorkerLimits {
+                        timeout: Duration::from_secs(u64::from(spec.account_timeout_seconds)),
+                        grace: Duration::from_secs(u64::from(spec.shutdown_grace_seconds)),
+                    },
+                },
+                active,
+            );
             match spawned {
                 Ok(worker) => handles.push(worker),
                 Err(error) => {
@@ -167,17 +166,65 @@ impl Queue<'_, '_> {
     }
 }
 
+struct WorkerLimits {
+    timeout: Duration,
+    grace: Duration,
+}
+
+struct WorkerContext<'a, 'target, R: AccountRunner> {
+    queue: &'a Queue<'a, 'target>,
+    cancel: &'a CancellationToken,
+    handle: &'a tokio::runtime::Handle,
+    runner: &'a R,
+    limits: WorkerLimits,
+}
+
+fn spawn_worker<'scope, 'env: 'scope, 'target, R: AccountRunner>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    ordinal: usize,
+    context: WorkerContext<'env, 'target, R>,
+    active: usize,
+) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, inventory_fleet_core::Result<()>>> {
+    let WorkerContext {
+        queue,
+        cancel,
+        handle,
+        runner,
+        limits,
+    } = context;
+    worker_builder(ordinal).spawn_scoped(scope, move || {
+        let mut guard = WorkerGuard {
+            cancel,
+            armed: true,
+        };
+        let rows = handle.block_on(worker(queue, active, runner, cancel, &limits));
+        if rows.is_ok() {
+            guard.armed = false;
+        }
+        rows
+    })
+}
+
 async fn worker(
     queue: &Queue<'_, '_>,
     active: usize,
     runner: &impl AccountRunner,
     cancel: &CancellationToken,
-    timeout: Duration,
-    grace: Duration,
+    limits: &WorkerLimits,
 ) -> inventory_fleet_core::Result<()> {
     let jobs = stream::iter(std::iter::from_fn(|| queue.next()))
         .map(|slot| async move {
-            let (_, report) = execute(slot.target, runner, cancel, timeout, grace, active > 1).await;
+            let (_, report) = execute(
+                slot.target,
+                runner,
+                cancel,
+                ExecutionLimits {
+                    timeout: limits.timeout,
+                    grace: limits.grace,
+                    multiplexed: active > 1,
+                },
+            )
+            .await;
             tracing::info!(account = report.account, outcome = ?report.outcome, "fleet account settled");
             slot.report.set(report).map_err(|_| inventory_fleet_core::Error::DuplicateResult)
         })
@@ -237,7 +284,14 @@ fn finish(
         accounts.push(outcome.into_report());
     }
     Ok(FleetReport::from_ordered_accounts(
-        plan, shard, selected, started, totals, accounts,
+        plan,
+        OrderedAccounts {
+            shard,
+            selected,
+            started,
+            totals,
+            accounts,
+        },
     ))
 }
 

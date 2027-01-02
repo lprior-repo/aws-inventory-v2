@@ -161,23 +161,7 @@ pub(super) async fn run(
         "connectcases" | "connecthealth" => "IN_DOMAIN",
         _ => return Err("unreviewed membership parent relation".into()),
     };
-    let mut expected_edges = BTreeSet::new();
-    for case in &cases {
-        for owner in &case.owners {
-            let target = owners
-                .get(&owner.value)
-                .ok_or("fixture owner was not selected")?;
-            for page in &owner.pages {
-                expected_edges.insert((
-                    case.kind.to_owned(),
-                    page.id.clone(),
-                    target.kind.to_string(),
-                    target.id.to_string(),
-                    parent_relation.to_owned(),
-                ));
-            }
-        }
-    }
+    let expected_edges = expected_edges(&cases, &owners, parent_relation)?;
     let (returned, seen) = pages::PageContext {
         service,
         catalog: &catalog,
@@ -229,5 +213,40 @@ pub(super) async fn run(
     assert_eq!(persisted_edges, expected_edges);
     store.close().await;
     database.finish().await?;
+    Ok(())
+}
+
+fn expected_edges(
+    cases: &[Case],
+    owners: &BTreeMap<String, ResourceKey>,
+    parent_relation: &str,
+) -> TestResult<BTreeSet<(String, String, String, String, String)>> {
+    let mut expected = BTreeSet::new();
+    for case in cases {
+        collect_case_edges(case, owners, parent_relation, &mut expected)?;
+    }
+    Ok(expected)
+}
+
+fn collect_case_edges(
+    case: &Case,
+    owners: &BTreeMap<String, ResourceKey>,
+    parent_relation: &str,
+    expected: &mut BTreeSet<(String, String, String, String, String)>,
+) -> TestResult {
+    for owner in &case.owners {
+        let target = owners
+            .get(&owner.value)
+            .ok_or("fixture owner was not selected")?;
+        for page in &owner.pages {
+            expected.insert((
+                case.kind.to_owned(),
+                page.id.clone(),
+                target.kind.to_string(),
+                target.id.to_string(),
+                parent_relation.to_owned(),
+            ));
+        }
+    }
     Ok(())
 }

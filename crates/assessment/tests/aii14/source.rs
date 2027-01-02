@@ -1,6 +1,7 @@
 use super::*;
 use inventory_assessment::iac::config_comparison::{
-    ConfigComparisonError, DeclarationSourceAssociation, DeclarationSourceUnknownReason,
+    ConfigComparisonError, ConfigComparisonInput, DeclarationSourceAssociation,
+    DeclarationSourceUnknownReason, SourceBoundConfigComparisonInput,
     compare_declared_configurations_with_source,
 };
 use inventory_assessment::iac::declared_config::preview_declared_configurations;
@@ -35,18 +36,20 @@ async fn source_bound_report_preserves_exact_provenance() -> Result<(), Box<dyn 
         path,
         bytes: source.as_slice(),
     };
-    let report = compare_declared_configurations_with_source(
+    let report = compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
         input,
         artifact,
         repository,
         revision,
-        &[provenance],
-        &[fixture.endpoint],
-        &[fixture.property.as_str()],
-        &observations,
-        &index,
-        &fixture.catalog,
-    )?;
+        provenance: &[provenance],
+        comparison: ConfigComparisonInput {
+            declaration_endpoints: &[fixture.endpoint],
+            properties: &[fixture.property.as_str()],
+            observations: &observations,
+            index: &index,
+            catalog: &fixture.catalog,
+        },
+    })?;
     let comparison = report
         .comparisons()
         .first()
@@ -92,18 +95,20 @@ async fn provenance_unknown_and_ambiguous_duplicates_never_invent_keys()
     };
     let wrong_revision = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     let wrong = parse_source_provenance(repository, wrong_revision, path, SourceKind::Pulumi)?;
-    let unbound = compare_declared_configurations_with_source(
+    let unbound = compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
         input,
         artifact,
         repository,
         revision,
-        &[wrong],
-        &[fixture.endpoint],
-        &[fixture.property.as_str()],
-        &observations,
-        &index,
-        &fixture.catalog,
-    )?;
+        provenance: &[wrong],
+        comparison: ConfigComparisonInput {
+            declaration_endpoints: &[fixture.endpoint],
+            properties: &[fixture.property.as_str()],
+            observations: &observations,
+            index: &index,
+            catalog: &fixture.catalog,
+        },
+    })?;
     let comparison = unbound
         .comparisons()
         .first()
@@ -117,18 +122,21 @@ async fn provenance_unknown_and_ambiguous_duplicates_never_invent_keys()
         }
     ));
     let duplicated = [provenance, provenance];
-    let ambiguous = compare_declared_configurations_with_source(
-        input,
-        artifact,
-        repository,
-        revision,
-        &duplicated,
-        &[fixture.endpoint],
-        &[fixture.property.as_str()],
-        &observations,
-        &index,
-        &fixture.catalog,
-    )?;
+    let ambiguous =
+        compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
+            input,
+            artifact,
+            repository,
+            revision,
+            provenance: &duplicated,
+            comparison: ConfigComparisonInput {
+                declaration_endpoints: &[fixture.endpoint],
+                properties: &[fixture.property.as_str()],
+                observations: &observations,
+                index: &index,
+                catalog: &fixture.catalog,
+            },
+        })?;
     let comparison = ambiguous
         .comparisons()
         .first()
@@ -167,18 +175,21 @@ async fn source_mismatch_preserves_identity_and_mismatched_artifact_is_rejected(
         path,
         bytes: mismatch_source.as_slice(),
     };
-    let mismatch = compare_declared_configurations_with_source(
-        mismatch_input,
-        mismatch_artifact,
+    let comparison_input = ConfigComparisonInput {
+        declaration_endpoints: &[fixture.endpoint],
+        properties: &[fixture.property.as_str()],
+        observations: &observations,
+        index: &index,
+        catalog: &fixture.catalog,
+    };
+    let mismatch = compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
+        input: mismatch_input,
+        artifact: mismatch_artifact,
         repository,
         revision,
-        &[provenance],
-        &[fixture.endpoint],
-        &[fixture.property.as_str()],
-        &observations,
-        &index,
-        &fixture.catalog,
-    )?;
+        provenance: &[provenance],
+        comparison: comparison_input,
+    })?;
     let comparison = mismatch
         .comparisons()
         .first()
@@ -194,18 +205,14 @@ async fn source_mismatch_preserves_identity_and_mismatched_artifact_is_rejected(
         path,
         bytes: mismatch_source.as_slice(),
     };
-    let rejected = compare_declared_configurations_with_source(
+    let rejected = compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
         input,
-        wrong_artifact,
+        artifact: wrong_artifact,
         repository,
         revision,
-        &[provenance],
-        &[fixture.endpoint],
-        &[fixture.property.as_str()],
-        &observations,
-        &index,
-        &fixture.catalog,
-    );
+        provenance: &[provenance],
+        comparison: comparison_input,
+    });
     assert!(matches!(
         rejected,
         Err(ConfigComparisonError::SourceBindingInputMismatch)
@@ -317,18 +324,21 @@ async fn source_associations_cover_each_supported_iac_format() -> Result<(), Box
         } else {
             (&fixture, &index, &observations)
         };
-        let report = compare_declared_configurations_with_source(
-            input,
-            artifact,
-            repository,
-            revision,
-            &[provenance],
-            &[selected.endpoint],
-            &[selected.property.as_str()],
-            selected_observations,
-            selected_index,
-            &selected.catalog,
-        )?;
+        let report =
+            compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
+                input,
+                artifact,
+                repository,
+                revision,
+                provenance: &[provenance],
+                comparison: ConfigComparisonInput {
+                    declaration_endpoints: &[selected.endpoint],
+                    properties: &[selected.property.as_str()],
+                    observations: selected_observations,
+                    index: selected_index,
+                    catalog: &selected.catalog,
+                },
+            })?;
         let comparison = report
             .comparisons()
             .first()
@@ -393,18 +403,20 @@ fn cdk_source_binding_uses_stack_path_for_repeated_logical_ids() -> Result<(), B
         parse_source_provenance(repository, revision, files[0].path, SourceKind::Cdk)?,
         parse_source_provenance(repository, revision, files[1].path, SourceKind::Cdk)?,
     ];
-    let report = compare_declared_configurations_with_source(
+    let report = compare_declared_configurations_with_source(SourceBoundConfigComparisonInput {
         input,
-        files[0],
+        artifact: files[0],
         repository,
         revision,
-        &sources,
-        &endpoints,
-        &[fixture.property.as_str()],
-        &[],
-        &EdgeIndex::build(&[])?,
-        &fixture.catalog,
-    )?;
+        provenance: &sources,
+        comparison: ConfigComparisonInput {
+            declaration_endpoints: &endpoints,
+            properties: &[fixture.property.as_str()],
+            observations: &[],
+            index: &EdgeIndex::build(&[])?,
+            catalog: &fixture.catalog,
+        },
+    })?;
     let [first, second] = report.comparisons() else {
         return Err("expected both CDK stack comparisons".into());
     };

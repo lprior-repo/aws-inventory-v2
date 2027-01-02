@@ -449,6 +449,25 @@ fn observation_index(observations: &[Observation]) -> BTreeMap<&ResourceKey, &Ob
         .collect()
 }
 
+fn resource_change(
+    key: &ResourceKey,
+    base_contains: bool,
+    head_contains: bool,
+    base_complete: bool,
+    head_complete: bool,
+) -> Option<Change<ResourceKey>> {
+    if decision::resource_addition_admitted(base_contains, head_contains, base_complete) {
+        return Some(Change::Added(key.clone()));
+    }
+    if decision::resource_removal_admitted(base_contains, head_contains, head_complete) {
+        return Some(Change::Removed(key.clone()));
+    }
+    if decision::resource_removal_uncertain(base_contains, head_contains, head_complete) {
+        return Some(Change::UncertainRemoval(key.clone()));
+    }
+    None
+}
+
 fn compare_resources<'a>(
     base: &BTreeMap<&'a ResourceKey, &'a Observation>,
     head: &BTreeMap<&'a ResourceKey, &'a Observation>,
@@ -461,25 +480,13 @@ fn compare_resources<'a>(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .filter_map(|key| {
-            let base_contains = base.contains_key(key);
-            let head_contains = head.contains_key(key);
-            if decision::resource_addition_admitted(base_contains, head_contains, base_complete) {
-                Some(Change::Added(key.clone()))
-            } else if decision::resource_removal_admitted(
-                base_contains,
-                head_contains,
+            resource_change(
+                key,
+                base.contains_key(key),
+                head.contains_key(key),
+                base_complete,
                 head_complete,
-            ) {
-                Some(Change::Removed(key.clone()))
-            } else if decision::resource_removal_uncertain(
-                base_contains,
-                head_contains,
-                head_complete,
-            ) {
-                Some(Change::UncertainRemoval(key.clone()))
-            } else {
-                None
-            }
+            )
         })
         .collect()
 }
@@ -688,19 +695,19 @@ fn compare_edges(base: &Snapshot<'_>, head: &Snapshot<'_>) -> Vec<Change<Edge>> 
     before.iter().for_each(|(key, (edge, count))| {
         let after_count = after.get(key).map_or(0, |(_, after_count)| *after_count);
         if *count > after_count {
-            changes.extend(
-                std::iter::repeat_with(|| Change::Removed((*edge).clone()))
-                    .take(count.saturating_sub(after_count)),
-            );
+            let removal_count = count.saturating_sub(after_count);
+            for _ in 0..removal_count {
+                changes.push(Change::Removed((*edge).clone()));
+            }
         }
     });
     after.iter().for_each(|(key, (edge, count))| {
         let before_count = before.get(key).map_or(0, |(_, before_count)| *before_count);
         if *count > before_count {
-            changes.extend(
-                std::iter::repeat_with(|| Change::Added((*edge).clone()))
-                    .take(count.saturating_sub(before_count)),
-            );
+            let addition_count = count.saturating_sub(before_count);
+            for _ in 0..addition_count {
+                changes.push(Change::Added((*edge).clone()));
+            }
         }
     });
     changes

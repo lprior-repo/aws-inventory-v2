@@ -33,7 +33,8 @@ use inventory_assessment::snapshot::s01::{
     SectionCodec, SectionDirectory, SectionFrame, SectionKind,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 
@@ -82,24 +83,26 @@ fn graph_with_coverage<'a>(
 
 fn unrelated_partial_finding() -> Result<Finding, Box<dyn Error>> {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/111122223333")?;
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        2,
-        1000,
-        AmountBasis::Incremental { usd_micros: 1_000 },
-    )?;
+        coverage_class: CoverageClass::Partial,
+        reason_code: ReasonCode::PartialCoverage,
+        observed_at_ms: 2,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Incremental { usd_micros: 1_000 },
+    })?;
     let source = b"unrelated-partial-observation";
     let reference = EvidenceReference::from_bytes(sha2::Sha256::digest(source).into());
     Ok(Finding::new(
-        b"aii04.unrelated",
-        b"v1",
-        b"other-resource",
-        source,
-        reference,
-        1,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aii04.unrelated",
+            rule_version: b"v1",
+            subject_key: b"other-resource",
+            evidence_source: source,
+            evidence_reference: reference,
+            period: 1,
+            envelope,
+        },
     )?)
 }
 
@@ -496,9 +499,7 @@ fn verified_reference<'a>(
     let (directory, file) = verified_snapshot(&entries)?;
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     let reference = Reference::new(
-        target.account(),
-        target.region(),
-        target.kind(),
+        &ReferenceScope::new(target.account(), target.region(), target.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         target.id(),
@@ -506,12 +507,10 @@ fn verified_reference<'a>(
     )?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference,
         target,
-        &evidence,
-        &["identity-match", "relationship-verified"],
+        &(&evidence, &["identity-match", "relationship-verified"]),
     )?)
 }
 
@@ -761,9 +760,7 @@ fn assert_unverified_claim_does_not_link_relationship() -> Result<(), Box<dyn Er
     let candidate = Endpoint::new(ACCOUNT, REGION, KIND, PHYSICAL_ID)?;
     let source = Endpoint::new(ACCOUNT, REGION, KIND, "i-unverified-source")?;
     let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         "not-observed",
@@ -771,8 +768,7 @@ fn assert_unverified_claim_does_not_link_relationship() -> Result<(), Box<dyn Er
     )?;
     let claim = ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference,
         candidate,
         &["unverified-cfn-target"],
@@ -817,12 +813,9 @@ fn assert_unrelated_partial_coverage_preserves_relationship(
     let verified = verified_self_reference(target)?;
     let unrelated_claim = ReferenceOutcome::resolved(
         unrelated_source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::SelectedFields,
             &[101],
             PHYSICAL_ID,

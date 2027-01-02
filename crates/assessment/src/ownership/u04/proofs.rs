@@ -1,5 +1,21 @@
 use super::decision::{EvidenceClass, assignment_admitted, evidence_class};
 
+fn expected_evidence_class(mapping: bool, stack: bool, tag: bool, author: bool) -> EvidenceClass {
+    if mapping {
+        return EvidenceClass::VerifiedMapping;
+    }
+    if stack {
+        return EvidenceClass::VerifiedStack;
+    }
+    if tag {
+        return EvidenceClass::Tag;
+    }
+    if author {
+        return EvidenceClass::Author;
+    }
+    EvidenceClass::Missing
+}
+
 #[cfg(kani)]
 #[kani::proof]
 fn symbolic_evidence_priority_admission_and_all_classes_are_reachable() {
@@ -9,17 +25,7 @@ fn symbolic_evidence_priority_admission_and_all_classes_are_reachable() {
     let author: bool = kani::any();
 
     let class = evidence_class(mapping, stack, tag, author);
-    let expected = if mapping {
-        EvidenceClass::VerifiedMapping
-    } else if stack {
-        EvidenceClass::VerifiedStack
-    } else if tag {
-        EvidenceClass::Tag
-    } else if author {
-        EvidenceClass::Author
-    } else {
-        EvidenceClass::Missing
-    };
+    let expected = expected_evidence_class(mapping, stack, tag, author);
     assert_eq!(class, expected);
     assert_eq!(assignment_admitted(class), mapping || stack);
 

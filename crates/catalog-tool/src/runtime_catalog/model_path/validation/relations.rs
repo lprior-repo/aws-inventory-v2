@@ -17,7 +17,15 @@ pub(super) fn validate_relations(
             target(context, kind, &relation.target)?;
         }
     }
-    validate_compound_relations(context)
+    for relation in context.kinds.compound_relations().iter() {
+        if !active(context, &relation.source_kind, &relation.target_kinds) {
+            continue;
+        }
+        for component in &relation.components {
+            validate_component(context, relation, component)?;
+        }
+    }
+    Ok(())
 }
 
 fn validate_source(
@@ -54,25 +62,20 @@ fn active(
             .all(|kind| crate::runtime_catalog::model_path::active_kind(context, kind))
 }
 
-fn validate_compound_relations(
+fn validate_component(
     context: &ValidationContext<'_, '_>,
+    relation: &crate::kind_map::ReviewedCompoundRelation,
+    component: &crate::kind_map::ReviewedRelationComponent,
 ) -> Result<(), RuntimeCatalogCompileError> {
-    for relation in context.kinds.compound_relations().iter() {
-        if !active(context, &relation.source_kind, &relation.target_kinds) {
-            continue;
-        }
-        for component in &relation.components {
-            source(
-                context,
-                &relation.source_kind,
-                &component.source,
-                Terminal::Text,
-                "relation source",
-            )?;
-            for kind in relation.target_kinds.iter() {
-                target(context, kind, &component.target)?;
-            }
-        }
+    source(
+        context,
+        &relation.source_kind,
+        &component.source,
+        Terminal::Text,
+        "relation source",
+    )?;
+    for kind in relation.target_kinds.iter() {
+        target(context, kind, &component.target)?;
     }
     Ok(())
 }

@@ -283,11 +283,17 @@ impl App {
         self.sync_palette_query(cx, &text);
         if matches!(key, KeyCode::Escape) {
             self.close_command_palette(cx);
-        } else if matches!(key, KeyCode::ArrowDown | KeyCode::ArrowUp) {
+            return;
+        }
+        if matches!(key, KeyCode::ArrowDown | KeyCode::ArrowUp) {
             self.step_palette_cursor(cx, matches!(key, KeyCode::ArrowDown));
-        } else if matches!(key, KeyCode::Backspace) {
+            return;
+        }
+        if matches!(key, KeyCode::Backspace) {
             self.backspace_palette_query(cx);
-        } else if matches!(key, KeyCode::ReturnKey | KeyCode::NumpadEnter)
+            return;
+        }
+        if matches!(key, KeyCode::ReturnKey | KeyCode::NumpadEnter)
             && let Some(item) = self.palette_items.get(self.palette_cursor).cloned()
         {
             self.run_palette_item(cx, item);

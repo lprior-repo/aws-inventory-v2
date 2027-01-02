@@ -22,7 +22,10 @@ pub(super) fn prepare_query(options: SqlArgs) -> anyhow::Result<PreparedSql> {
         rows: options.limit,
         ..Bounds::default()
     };
-    let sql = options.sql.as_deref().unwrap_or(DEFAULT_POSTGRES_SQL);
+    let sql = match options.sql.as_deref() {
+        Some(sql) => sql,
+        None => DEFAULT_POSTGRES_SQL,
+    };
     validate(sql)?;
     bounds.validate()?;
     let database = resolve_database_source(
@@ -42,9 +45,10 @@ pub(super) fn resolve_database_source(
 ) -> DatabaseSource {
     match database {
         Some(url) => DatabaseSource::Direct(url),
-        None => {
-            DatabaseSource::EnvVar(database_env.unwrap_or_else(|| DEFAULT_DATABASE_ENV.to_owned()))
-        }
+        None => DatabaseSource::EnvVar(match database_env {
+            Some(database_env) => database_env,
+            None => DEFAULT_DATABASE_ENV.to_owned(),
+        }),
     }
 }
 

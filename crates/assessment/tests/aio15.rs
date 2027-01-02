@@ -18,7 +18,9 @@ use inventory_assessment::ops::certificate_expiry::{
     CertificateEvidence, CertificateExpirySource, parse_certificate_expiry,
 };
 use inventory_assessment::ops::eks_lifecycle::{EksCalendarRow, parse_eks_milestone};
-use inventory_assessment::ops::health_change::{HealthEventStatus, ScheduledChange};
+use inventory_assessment::ops::health_change::{
+    HealthEventStatus, ScheduledChange, ScheduledChangeInput,
+};
 use inventory_assessment::ops::maintenance_calendar::{
     CalendarBuild, CalendarBuildError, CalendarSignalKind, EksLifecycleSignal, LifecycleSignal,
     MAX_CALENDAR_ENTRIES, RejectedCause, UndatedCause, build_calendar_entries,
@@ -33,29 +35,29 @@ use std::error::Error;
 const HEALTH_ARN: &str = "arn:aws:health:us-east-1::event/EC2/AWS_EC2_SYSTEM_MAINTENANCE_EVENT/AWS_EC2_SYSTEM_MAINTENANCE_EVENT_123";
 
 fn event(source_id: &str, millis: i64) -> Result<ScheduledChange, Box<dyn Error>> {
-    Ok(ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        source_id.to_owned(),
-        HealthEventStatus::Scheduled,
-        None,
-        Region::parse("us-east-1")?,
-        EpochMillis::new(millis)?,
-        Some(EpochMillis::new(millis + 3_600_000)?),
-    )?)
+    Ok(ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: source_id.to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: None,
+        region: Region::parse("us-east-1")?,
+        start: EpochMillis::new(millis)?,
+        end: Some(EpochMillis::new(millis + 3_600_000)?),
+    })?)
 }
 
 #[test]
 fn ordered_builder_preserves_equal_keys_and_interleaves_expiries() -> Result<(), Box<dyn Error>> {
     let start = 1_933_156_800_000;
-    let long = ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        "same-a-long".to_owned(),
-        HealthEventStatus::Scheduled,
-        None,
-        Region::parse("us-east-1")?,
-        EpochMillis::new(start)?,
-        Some(EpochMillis::new(start + 7_200_000)?),
-    )?;
+    let long = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: "same-a-long".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: None,
+        region: Region::parse("us-east-1")?,
+        start: EpochMillis::new(start)?,
+        end: Some(EpochMillis::new(start + 7_200_000)?),
+    })?;
     let changes = [
         long,
         event("same-b-short", start)?,
@@ -97,15 +99,15 @@ fn ordered_builder_preserves_equal_keys_and_interleaves_expiries() -> Result<(),
         not_after: None,
         source: CertificateExpirySource::new("unknown".to_owned())?,
     })?];
-    let outside = [ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        "unrepresentable".to_owned(),
-        HealthEventStatus::Scheduled,
-        None,
-        Region::parse("us-east-1")?,
-        EpochMillis::new(i64::MAX)?,
-        None,
-    )?];
+    let outside = [ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: "unrepresentable".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: None,
+        region: Region::parse("us-east-1")?,
+        start: EpochMillis::new(i64::MAX)?,
+        end: None,
+    })?];
     let next = build_calendar_entries(&outside, &[], &unknown, &[])?;
     assert!(next.dated().is_empty());
     assert_eq!(next.undated().len(), 2);

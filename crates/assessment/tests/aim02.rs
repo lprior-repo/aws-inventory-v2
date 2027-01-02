@@ -18,8 +18,9 @@ use std::{collections::VecDeque, future::Future, num::NonZeroU16};
 use inventory_assessment::{
     AZURE_RESOURCE_GRAPH_ENDPOINT, AzureAdapterError, AzureCoverage, AzureGraphRequest,
     AzureGraphResponse, AzureGraphTransport, AzureObservedResource, AzurePage, CloudKeyError,
-    CloudResourceKey, MAX_AZURE_PAGE_ROWS, MAX_AZURE_PAGES, MAX_AZURE_RESPONSE_BYTES, NativeRow,
-    PageBody, azure_graph_request, parse_azure_graph_page, plan_azure, read_azure_graph,
+    CloudResourceKey, CloudResourceParts, MAX_AZURE_PAGE_ROWS, MAX_AZURE_PAGES,
+    MAX_AZURE_RESPONSE_BYTES, NativeRow, PageBody, azure_graph_request, parse_azure_graph_page,
+    plan_azure, read_azure_graph,
 };
 use inventory_core::inventory::ScopeOutcome;
 use serde_json::Value;
@@ -57,25 +58,25 @@ fn limit(value: u16) -> NonZeroU16 {
 }
 
 fn key(scope: &str, name: &str) -> Result<CloudResourceKey, CloudKeyError> {
-    CloudResourceKey::from_parts_in_partition(
-        Some("azure"),
-        inventory_fleet_core::Partition::Aws,
+    CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some("azure"),
+        partition: inventory_fleet_core::Partition::Aws,
         scope,
-        "eastus",
-        VM,
-        &row(scope, name).id,
-    )
+        location: "eastus",
+        kind: VM,
+        id: &row(scope, name).id,
+    })
 }
 
 fn global_key(scope: &str, name: &str) -> Result<CloudResourceKey, CloudKeyError> {
-    CloudResourceKey::from_parts_in_partition(
-        Some("azure"),
-        inventory_fleet_core::Partition::Aws,
+    CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+        provider: Some("azure"),
+        partition: inventory_fleet_core::Partition::Aws,
         scope,
-        "global",
-        VM,
-        &row(scope, name).id,
-    )
+        location: "global",
+        kind: VM,
+        id: &row(scope, name).id,
+    })
 }
 
 fn response(status: u16, body: &[u8]) -> AzureGraphResponse {
@@ -980,14 +981,14 @@ async fn caller_keeps_extended_location_for_lowercase_resource_graph_vm_type()
     let mut transport = ScriptedTransport::new([Ok(Some(response(200, &bytes)))]);
     let coverage = read_azure_graph(&mut transport, &selected(&[S1]), limit(4)).await;
     let expected = vec![AzureObservedResource {
-        key: CloudResourceKey::from_parts_in_partition(
-            Some("azure"),
-            inventory_fleet_core::Partition::Aws,
-            S1,
-            "eastus",
-            lowercase_vm,
-            &id,
-        )?,
+        key: CloudResourceKey::from_parts_in_partition(&CloudResourceParts {
+            provider: Some("azure"),
+            partition: inventory_fleet_core::Partition::Aws,
+            scope: S1,
+            location: "eastus",
+            kind: lowercase_vm,
+            id: &id,
+        })?,
         tags: Some(serde_json::json!({})),
         extended_location: Some(serde_json::json!({"name": "edge"})),
     }];

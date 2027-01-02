@@ -36,6 +36,17 @@ use crate::dag::view::f32_of;
 use crate::data::{Data, Filter, Row};
 use crate::tips::{TipRequest, label_is_cut_short, row_group_tip};
 
+fn hover_tip(cx: &mut Cx, head: &WidgetRef, item: &WidgetRef) -> TipRequest {
+    match row_tip(cx, item) {
+        Some(text) => TipRequest::Show {
+            rect: head.area().rect(cx),
+            text,
+            side: TooltipPosition::Bottom,
+        },
+        None => TipRequest::Hide,
+    }
+}
+
 fn row_tip(cx: &mut Cx, item: &WidgetRef) -> Option<String> {
     let labels = [
         item.label(cx, ids!(name)),
@@ -445,8 +456,9 @@ impl ResourceTable {
         let mut clicked = None;
         for (index, item) in list.items_with_actions(actions) {
             let head = item.view(cx, ids!(row_head));
-            if let Some(down) = head.finger_down(actions)
-                && down.device.is_primary_hit()
+            if head
+                .finger_down(actions)
+                .is_some_and(|down| down.device.is_primary_hit())
             {
                 self.pressed = Some(index);
             }
@@ -464,28 +476,32 @@ impl ResourceTable {
         let list = self.view.portal_list(cx, ids!(list));
         let mut changed = false;
         for (index, item) in list.items_with_actions(actions) {
-            let head = item.view(cx, ids!(row_head));
-            if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
-                self.set_hover(Some(index));
-                self.pending_tip = Some(match row_tip(cx, &item) {
-                    Some(text) => TipRequest::Show {
-                        rect: head.area().rect(cx),
-                        text,
-                        side: TooltipPosition::Bottom,
-                    },
-                    None => TipRequest::Hide,
-                });
-                changed = true;
-            }
-            if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
-                self.set_hover(None);
-                self.pending_tip = Some(TipRequest::Hide);
-                changed = true;
-            }
+            changed |= self.hover_row(cx, actions, &item, index);
         }
         if changed {
             self.view.redraw(cx);
         }
+    }
+
+    fn hover_row(
+        &mut self,
+        cx: &mut Cx,
+        actions: &Actions,
+        item: &WidgetRef,
+        index: usize,
+    ) -> bool {
+        let head = item.view(cx, ids!(row_head));
+        if head.finger_hover_in(actions).is_some() && self.hover != Some(index) {
+            self.set_hover(Some(index));
+            self.pending_tip = Some(hover_tip(cx, &head, item));
+            return true;
+        }
+        if head.finger_hover_out(actions).is_some() && self.hover == Some(index) {
+            self.set_hover(None);
+            self.pending_tip = Some(TipRequest::Hide);
+            return true;
+        }
+        false
     }
 
     pub(crate) fn take_tip(&mut self) -> Option<TipRequest> {
@@ -877,9 +893,11 @@ impl ResourceTable {
             draw_empty(
                 cx,
                 list,
-                &self.scoped_status(),
-                self.data.is_loading(),
-                self.data.empty_inventory_unavailable(),
+                widget::EmptyStatus {
+                    text: &self.scoped_status(),
+                    loading: self.data.is_loading(),
+                    inventory_failed: self.data.empty_inventory_unavailable(),
+                },
                 table_height,
             );
         } else {
@@ -906,7 +924,7 @@ impl ResourceTable {
             cmdb_ui::naming::write_friendly_kind(&row.kind, &mut kind);
             Self::fill_row(cx, &item, row, &kind, accounts);
             let style = RowStyle::new(&row.kind, &kind, row_bucket(row, now));
-            if styles.needs_apply(item.widget_uid(), existed, style) {
+            if styles.needs_apply(item.widget_uid(), existed, &style) {
                 style.apply(cx, &item);
             }
             item.draw_all_unscoped(cx);

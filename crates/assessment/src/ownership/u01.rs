@@ -420,14 +420,14 @@ impl OwnershipPolicy {
         Self::select(
             self.team_key.as_str(),
             observation,
-            OwnershipEvidence::empty(),
+            &OwnershipEvidence::empty(),
         )
     }
 
     fn select<'a>(
         key: &str,
         observation: &'a TagObservation,
-        evidence: OwnershipEvidence<'a>,
+        evidence: &OwnershipEvidence<'a>,
     ) -> TeamTagEvidence<'a> {
         let matched = observation
             .tags()
@@ -439,19 +439,7 @@ impl OwnershipPolicy {
             coverage == TagCoverage::Complete,
             coverage == TagCoverage::Partial,
         );
-        let claim_source = tag.and_then(|observed| {
-            if disposition == decision::EvidenceDisposition::Fresh {
-                Some(observation.source())
-            } else {
-                evidence
-                    .tag_claim_provenance
-                    .filter(|provenance| {
-                        provenance.observation.resource() == observation.resource()
-                            && provenance.tag == observed
-                    })
-                    .map(|provenance| provenance.observation.source())
-            }
-        });
+        let claim_source = select_claim_source(observation, evidence, disposition, tag);
         let configured_claim = TeamTagEvidenceState {
             disposition,
             tag,
@@ -466,7 +454,7 @@ impl OwnershipPolicy {
             application,
             dedicated,
             naming,
-        ] = evidence.entries;
+        ] = &evidence.entries;
         let ordered_evidence = [
             ordered_claim(explicit),
             ordered_claim(directory),
@@ -512,7 +500,7 @@ impl OwnershipPolicy {
         evidence: OwnershipEvidence<'o>,
     ) -> Result<TeamTagEvidence<'o>, PolicyEvaluationError<'c>> {
         Self::validate(configured, team_key)?;
-        Ok(Self::select(team_key, observation, evidence))
+        Ok(Self::select(team_key, observation, &evidence))
     }
 
     #[must_use]
@@ -521,7 +509,28 @@ impl OwnershipPolicy {
     }
 }
 
-fn ordered_claim<'a>(entry: StrategyEvidence<'a>) -> OrderedTagEvidence<'a> {
+fn select_claim_source<'a>(
+    observation: &'a TagObservation,
+    evidence: &OwnershipEvidence<'a>,
+    disposition: decision::EvidenceDisposition,
+    tag: Option<&'a Tag>,
+) -> Option<TagSource> {
+    tag.and_then(|observed| {
+        if disposition == decision::EvidenceDisposition::Fresh {
+            Some(observation.source())
+        } else {
+            evidence
+                .tag_claim_provenance
+                .filter(|provenance| {
+                    provenance.observation.resource() == observation.resource()
+                        && provenance.tag == observed
+                })
+                .map(|provenance| provenance.observation.source())
+        }
+    })
+}
+
+fn ordered_claim<'a>(entry: &StrategyEvidence<'a>) -> OrderedTagEvidence<'a> {
     let rank = StrategyPriority(entry.strategy.fixed_rank());
     match entry.claim {
         StrategyClaim::NotProvided => OrderedTagEvidence::NotProvided {

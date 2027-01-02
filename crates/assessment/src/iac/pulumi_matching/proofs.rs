@@ -2,7 +2,9 @@ use super::decision::{aws_resource_type_matches_kind, exact_id_matches, is_aws_r
 use super::{PulumiProviderReference, PulumiProviderScope, PulumiUnresolvedReason};
 use crate::iac::pulumi_export::parse_pulumi_export;
 use crate::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use crate::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use crate::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 
@@ -181,9 +183,11 @@ fn unverified_edge<'a>(
     let from = endpoint(owner)?;
     let to = endpoint(target)?;
     let reference = Reference::new(
-        target.account.as_str(),
-        target.region.as_str(),
-        target.kind.as_str(),
+        &ReferenceScope::new(
+            target.account.as_str(),
+            target.region.as_str(),
+            target.kind.as_str(),
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         target.id.as_str(),
@@ -192,8 +196,7 @@ fn unverified_edge<'a>(
     .ok()?;
     ReferenceOutcome::resolved(
         from,
-        "owns",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("owns", EdgeSource::ReviewedRule),
         reference,
         to,
         &["captured-edge", "physical-id"],

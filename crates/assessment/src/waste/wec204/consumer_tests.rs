@@ -105,28 +105,28 @@ fn finding(
     check: CheckId,
     subject: &[u8],
     period: u64,
-    reference: EvidenceReference,
+    reference: &EvidenceReference,
     scope: &[u8],
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 4_000_000,
         },
-    )?;
-    Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject,
-        source(check),
-        reference,
+    })?;
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject,
+        evidence_source: source(check),
+        evidence_reference: *reference,
         period,
         envelope,
-    )?)
+    })?)
 }
 
 fn view<'a>(
@@ -175,44 +175,93 @@ fn current_finding(
     check: CheckId,
     subject: &[u8],
     period: u64,
-    evidence: Wec204Evidence,
+    evidence: &Wec204Evidence,
 ) -> Result<(Finding, ResourceKey), Box<dyn Error>> {
     let reference = evidence.evidence_reference(check);
-    let fact = finding(check, subject, period, reference, b"aws/123456789012")?;
+    let fact = finding(check, subject, period, &reference, b"aws/123456789012")?;
     let resource = key(check, subject)?;
     Ok((fact, resource))
 }
 
+struct FindingIdentity<'a> {
+    check: CheckId,
+    subject: &'a [u8],
+    period: u64,
+}
+
 fn assert_unpriced_bound(
     batch: &ConsumedBatch<'_>,
-    check: CheckId,
-    subject: &[u8],
-    period: u64,
-    reference: EvidenceReference,
-    evidence: Wec204Evidence,
+    identity: &FindingIdentity<'_>,
+    evidence: &Wec204Evidence,
     reason: UnpricedReason,
 ) -> Result<(), Box<dyn Error>> {
+    let reference = evidence.evidence_reference(identity.check);
     let [Publication::Unpriced(row)] = batch.publications() else {
         return Err(
             std::io::Error::other("consumer must retain an explicit unpriced outcome").into(),
         );
     };
-    if row.check() != check
-        || row.subject() != subject
-        || row.period() != period
+    if row.check() != identity.check
+        || row.subject() != identity.subject
+        || row.period() != identity.period
         || row.evidence_reference() != reference
-        || row.evidence() != evidence
+        || row.evidence() != *evidence
         || row.reason() != reason
         || row
             .resource()
             .map(|resource| resource.id.as_str().as_bytes())
-            != Some(subject)
+            != Some(identity.subject)
         || batch.savings_csv() != SAVINGS_CSV_HEADER
     {
         return Err(std::io::Error::other(
             "public consumer projection differs from expected evidence",
         )
         .into());
+    }
+    Ok(())
+}
+
+fn finding_reason(check: CheckId) -> FindingReason {
+    match check {
+        CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
+        CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
+    }
+}
+
+fn classify_resource<'a>(
+    resource: &'a ResourceKey,
+    period: u64,
+    check: CheckId,
+    evidence: &Wec204Evidence,
+) -> ClassifiedResource<'a> {
+    let reference = evidence.evidence_reference(check);
+    classify_resource_with_reference(resource, period, check, evidence, &reference)
+}
+
+fn classify_resource_with_reference<'a>(
+    resource: &'a ResourceKey,
+    period: u64,
+    check: CheckId,
+    evidence: &Wec204Evidence,
+    reference: &EvidenceReference,
+) -> ClassifiedResource<'a> {
+    ClassifiedResource::new_for_resource(resource, period, check, *evidence, *reference, cfg())
+}
+
+fn empty_batch(batch: &ConsumedBatch<'_>, message: &'static str) -> Result<(), Box<dyn Error>> {
+    if !batch.publications().is_empty() || batch.savings_csv() != SAVINGS_CSV_HEADER {
+        return Err(std::io::Error::other(message).into());
+    }
+    Ok(())
+}
+
+fn assert_finding(
+    classified: &ClassifiedResource<'_>,
+    check: CheckId,
+    message: &'static str,
+) -> Result<(), Box<dyn Error>> {
+    if classified.classification() != Classification::Finding(finding_reason(check)) {
+        return Err(std::io::Error::other(message).into());
     }
     Ok(())
 }
@@ -235,40 +284,25 @@ fn synthetic_report_binding_retains_explicit_unpriced_policy_result() -> Result<
         ),
     ];
     for (check, subject, period, evidence) in cases {
-        let reference = evidence.evidence_reference(check);
-        let (fact, resource) = current_finding(check, subject, period, evidence)?;
+        let (fact, resource) = current_finding(check, subject, period, &evidence)?;
         let report = view(&fact, &resource)?;
         let safe_report = safe(&report)?;
-        let classified = ClassifiedResource::new_for_resource(
-            &resource,
-            period,
+        let classified = classify_resource(&resource, period, check, &evidence);
+        assert_finding(
+            &classified,
             check,
-            evidence,
-            reference,
-            cfg(),
-        );
-        if classified.classification()
-            != Classification::Finding(match check {
-                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
-                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
-            })
-        {
-            return Err(
-                std::io::Error::other("matching evidence must remain explicitly unpriced").into(),
-            );
-        }
+            "matching evidence must remain explicitly unpriced",
+        )?;
         let batch = consume_batch(&report, &safe_report, &[classified])?;
         assert_unpriced_bound(
             &batch,
-            check,
-            subject,
-            period,
-            reference,
-            evidence,
-            UnpricedReason::Finding(match check {
-                CheckId::ExpiringReservedCapacity => FindingReason::ExpiringReservedCapacity,
-                CheckId::IdleDedicatedHost => FindingReason::IdleDedicatedHost,
-            }),
+            &FindingIdentity {
+                check,
+                subject,
+                period,
+            },
+            &evidence,
+            UnpricedReason::Finding(finding_reason(check)),
         )?;
     }
     Ok(())
@@ -306,16 +340,13 @@ proptest! {
             ),
         ] {
             let period = 111;
-            let reference = evidence.evidence_reference(check);
-            let (fact, resource) = current_finding(check, subject, period, evidence)
+            let (fact, resource) = current_finding(check, subject, period, &evidence)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let report = view(&fact, &resource)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let safe_report = safe(&report)
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let classified = ClassifiedResource::new_for_resource(
-                &resource, period, check, evidence, reference, cfg(),
-            );
+            let classified = classify_resource(&resource, period, check, &evidence);
             let batch = consume_batch(&report, &safe_report, &[classified])
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let expected_reason = match check {
@@ -340,7 +371,7 @@ fn matching_finding_reference_rejects_caller_supplied_metrics() -> Result<(), Bo
     let period = 79;
     let source_evidence = reserved();
     let reference = source_evidence.evidence_reference(check);
-    let (fact, resource) = current_finding(check, subject, period, source_evidence)?;
+    let (fact, resource) = current_finding(check, subject, period, &source_evidence)?;
     let report = view(&fact, &resource)?;
     let safe_report = safe(&report)?;
     let forged_evidence = Wec204Evidence {
@@ -352,14 +383,8 @@ fn matching_finding_reference_rejects_caller_supplied_metrics() -> Result<(), Bo
         },
         ..reserved()
     };
-    let forged = ClassifiedResource::new_for_resource(
-        &resource,
-        period,
-        check,
-        forged_evidence,
-        reference,
-        cfg(),
-    );
+    let forged =
+        classify_resource_with_reference(&resource, period, check, &forged_evidence, &reference);
     if forged.classification() != Classification::Finding(FindingReason::ExpiringReservedCapacity)
         || !matches!(
             consume_batch(&report, &safe_report, &[forged]),
@@ -392,7 +417,7 @@ fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
     ];
     for (check, subject, period, evidence, monthly_savings) in cases {
         let reference = evidence.evidence_reference(check);
-        let (fact, resource) = current_finding(check, subject, period, evidence)?;
+        let (fact, resource) = current_finding(check, subject, period, &evidence)?;
         let report = view(&fact, &resource)?;
         let safe_report = safe(&report)?;
         let publication = Publication::Priced(Wec204SavingsRow {
@@ -412,6 +437,30 @@ fn scalar_priced_publications_without_currency_date_and_offer_are_rejected()
         }
     }
     Ok(())
+}
+
+fn missing_signal_case(
+    check: CheckId,
+    subject: &[u8],
+    period: u64,
+    evidence: &Wec204Evidence,
+    reason: NotAssessedReason,
+) -> Result<(), Box<dyn Error>> {
+    let (fact, resource) = current_finding(check, subject, period, evidence)?;
+    let report = view(&fact, &resource)?;
+    let safe_report = safe(&report)?;
+    let missing = classify_resource(&resource, period, check, evidence);
+    let batch = consume_batch(&report, &safe_report, &[missing])?;
+    assert_unpriced_bound(
+        &batch,
+        &FindingIdentity {
+            check,
+            subject,
+            period,
+        },
+        evidence,
+        UnpricedReason::NotAssessed(reason),
+    )
 }
 
 #[test]
@@ -476,28 +525,7 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
         ),
     ];
     for (check, subject, period, evidence, reason) in cases {
-        let reference = evidence.evidence_reference(check);
-        let (fact, resource) = current_finding(check, subject, period, evidence)?;
-        let report = view(&fact, &resource)?;
-        let safe_report = safe(&report)?;
-        let missing = ClassifiedResource::new_for_resource(
-            &resource,
-            period,
-            check,
-            evidence,
-            reference,
-            cfg(),
-        );
-        let batch = consume_batch(&report, &safe_report, &[missing])?;
-        assert_unpriced_bound(
-            &batch,
-            check,
-            subject,
-            period,
-            reference,
-            evidence,
-            UnpricedReason::NotAssessed(reason),
-        )?;
+        missing_signal_case(check, subject, period, &evidence, reason)?;
     }
     Ok(())
 }
@@ -507,12 +535,11 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
     let check = CheckId::ExpiringReservedCapacity;
     let subject = b"ri-0a1b2c3d";
     let reference = reserved().evidence_reference(check);
-    let wrong_scope_fact = finding(check, subject, 87, reference, b"service/global")?;
+    let wrong_scope_fact = finding(check, subject, 87, &reference, b"service/global")?;
     let resource = key(check, subject)?;
     let wrong_scope_view = view(&wrong_scope_fact, &resource)?;
     let safe_wrong_scope_view = safe(&wrong_scope_view)?;
-    let classified =
-        ClassifiedResource::new_for_resource(&resource, 87, check, reserved(), reference, cfg());
+    let classified = classify_resource(&resource, 87, check, &reserved());
     if !matches!(
         consume_batch(&wrong_scope_view, &safe_wrong_scope_view, &[classified]),
         Err(ConsumerError::UnboundFinding),
@@ -520,24 +547,24 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
         return Err(std::io::Error::other("wrong account scope must be rejected").into());
     }
 
-    let wrong_source_fact = Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject,
-        b"ec2://DescribeInstances",
-        reference,
-        87,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross {
+    let wrong_source_fact = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject,
+        evidence_source: b"ec2://DescribeInstances",
+        evidence_reference: reference,
+        period: 87,
+        envelope: Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross {
                 usd_micros: 4_000_000,
             },
-        )?,
-    )?;
+        })?,
+    })?;
     let wrong_source_view = view(&wrong_source_fact, &resource)?;
     let safe_report = safe(&wrong_source_view)?;
     if !matches!(
@@ -555,20 +582,13 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
         CheckId::IdleDedicatedHost,
         host_subject,
         88,
-        host_reference,
+        &host_reference,
         b"aws/123456789012",
     )?;
     let west_view = view(&host_finding, &west_host)?;
     let safe_west_view = safe(&west_view)?;
     let east_host = key(CheckId::IdleDedicatedHost, host_subject)?;
-    let east_classified = ClassifiedResource::new_for_resource(
-        &east_host,
-        88,
-        CheckId::IdleDedicatedHost,
-        host(),
-        host_reference,
-        cfg(),
-    );
+    let east_classified = classify_resource(&east_host, 88, CheckId::IdleDedicatedHost, &host());
     if !matches!(
         consume_batch(&west_view, &safe_west_view, &[east_classified]),
         Err(ConsumerError::UnboundFinding),
@@ -578,33 +598,25 @@ fn report_scope_and_source_must_bind_to_account_and_policy_id() -> Result<(), Bo
     Ok(())
 }
 
-#[test]
-fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
--> Result<(), Box<dyn Error>> {
+fn duplicate_case() -> Result<(), Box<dyn Error>> {
     let check = CheckId::ExpiringReservedCapacity;
     let subject = b"ri-0def4321";
     let period = 94;
     let evidence = reserved();
     let reference = evidence.evidence_reference(check);
-    let (fact, resource) = current_finding(check, subject, period, evidence)?;
+    let (fact, resource) = current_finding(check, subject, period, &evidence)?;
     let report = view(&fact, &resource)?;
     let safe_report = safe(&report)?;
-    let valid = ClassifiedResource::new_for_resource(
-        &resource,
-        period,
-        check,
-        reserved(),
-        reference,
-        cfg(),
-    );
+    let valid = classify_resource(&resource, period, check, &reserved());
     let retry = consume_batch(&report, &safe_report, &[valid, valid])?;
     assert_unpriced_bound(
         &retry,
-        check,
-        subject,
-        period,
-        reference,
-        reserved(),
+        &FindingIdentity {
+            check,
+            subject,
+            period,
+        },
+        &reserved(),
         UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
     )?;
 
@@ -612,14 +624,8 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         end_days_away: Some(31),
         ..reserved()
     };
-    let contradictory = ClassifiedResource::new_for_resource(
-        &resource,
-        period,
-        check,
-        adverse_evidence,
-        reference,
-        cfg(),
-    );
+    let contradictory =
+        classify_resource_with_reference(&resource, period, check, &adverse_evidence, &reference);
     if !matches!(
         consume_batch(&report, &safe_report, &[valid, contradictory]),
         Err(ConsumerError::Intake(IntakeError::ConflictingPublication)),
@@ -629,39 +635,48 @@ fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
         )
         .into());
     }
-    let adverse = ClassifiedResource::new_for_resource(
-        &resource,
-        period,
-        check,
-        adverse_evidence,
-        adverse_evidence.evidence_reference(check),
-        cfg(),
-    );
-    let accepted = consume_batch(&report, &safe_report, &[valid])?;
-    let mixed = consume_batch(&report, &safe_report, &[valid, adverse])?;
+    duplicate_mixed_batch_case(&report, &safe_report, &resource, &valid, &adverse_evidence)?;
+    let resolved_accepted = consume_batch(&report, &safe_report, &[valid])?;
+    assert_unpriced_bound(
+        &resolved_accepted,
+        &FindingIdentity {
+            check,
+            subject,
+            period,
+        },
+        &reserved(),
+        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
+    )
+}
+
+fn duplicate_mixed_batch_case(
+    report: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    resource: &ResourceKey,
+    valid: &ClassifiedResource<'_>,
+    adverse_evidence: &Wec204Evidence,
+) -> Result<(), Box<dyn Error>> {
+    let check = CheckId::ExpiringReservedCapacity;
+    let period = valid.period();
+    let adverse = classify_resource(resource, period, check, adverse_evidence);
+    let accepted = consume_batch(report, safe_report, &[*valid])?;
+    let mixed = consume_batch(report, safe_report, &[*valid, adverse])?;
     if mixed.publications() != accepted.publications() {
         return Err(
             std::io::Error::other("valid evidence must survive an adverse mixed batch").into(),
         );
     }
+    let active = consume_batch(report, safe_report, &[adverse])?;
+    empty_batch(
+        &active,
+        "active evidence must not publish a result or savings",
+    )
+}
 
-    let active = consume_batch(&report, &safe_report, &[adverse])?;
-    if !active.publications().is_empty() || active.savings_csv() != SAVINGS_CSV_HEADER {
-        return Err(
-            std::io::Error::other("active evidence must not publish a result or savings").into(),
-        );
-    }
-    let resolved_accepted = consume_batch(&report, &safe_report, &[valid])?;
-    assert_unpriced_bound(
-        &resolved_accepted,
-        check,
-        subject,
-        period,
-        reference,
-        reserved(),
-        UnpricedReason::Finding(FindingReason::ExpiringReservedCapacity),
-    )?;
-    Ok(())
+#[test]
+fn duplicate_retry_is_idempotent_and_valid_then_adverse_batch_is_atomic()
+-> Result<(), Box<dyn Error>> {
+    duplicate_case()
 }
 
 #[test]
@@ -689,20 +704,21 @@ fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
         ),
     ];
     for (check, subject, period, evidence, reason) in cases {
-        let reference = evidence.evidence_reference(check);
-        let (fact, resource) = current_finding(check, subject, period, evidence)?;
+        let (fact, resource) = current_finding(check, subject, period, &evidence)?;
         let report = view(&fact, &resource)?;
         let safe_report = safe(&report)?;
-        let classified = ClassifiedResource::new_for_resource(
-            &resource,
-            period,
-            check,
-            evidence,
-            reference,
-            cfg(),
-        );
+        let classified = classify_resource(&resource, period, check, &evidence);
         let batch = consume_batch(&report, &safe_report, &[classified])?;
-        assert_unpriced_bound(&batch, check, subject, period, reference, evidence, reason)?;
+        assert_unpriced_bound(
+            &batch,
+            &FindingIdentity {
+                check,
+                subject,
+                period,
+            },
+            &evidence,
+            reason,
+        )?;
     }
 
     Ok(())
@@ -719,17 +735,16 @@ fn excluded_publication_for_resource_absent_from_view_is_unbound() -> Result<(),
         ..reserved()
     };
     let reference = evidence.evidence_reference(check);
-    let (fact, view_resource) = current_finding(check, view_subject, period, evidence)?;
+    let (fact, view_resource) = current_finding(check, view_subject, period, &evidence)?;
     let report = view(&fact, &view_resource)?;
     let safe_report = safe(&report)?;
     let classified_resource = key(check, classified_subject)?;
-    let classified = ClassifiedResource::new_for_resource(
+    let classified = classify_resource_with_reference(
         &classified_resource,
         period,
         check,
-        evidence,
-        reference,
-        cfg(),
+        &evidence,
+        &reference,
     );
     match consume_batch(&report, &safe_report, &[classified]) {
         Err(ConsumerError::UnboundFinding) => Ok(()),
@@ -740,42 +755,33 @@ fn excluded_publication_for_resource_absent_from_view_is_unbound() -> Result<(),
     }
 }
 
-#[test]
-fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
--> Result<(), Box<dyn Error>> {
-    let check = CheckId::IdleDedicatedHost;
-    let subject = b"h-0123456789abcdef5";
-    let period = 103;
-    let evidence = host();
-    let reference = evidence.evidence_reference(check);
-    let (fact, resource) = current_finding(check, subject, period, evidence)?;
-    let report = view(&fact, &resource)?;
-    let safe_report = safe(&report)?;
-    let valid =
-        ClassifiedResource::new_for_resource(&resource, period, check, host(), reference, cfg());
-    if valid.classification() != Classification::Finding(FindingReason::IdleDedicatedHost) {
-        return Err(std::io::Error::other("host evidence must remain explicitly unpriced").into());
-    }
-    let accepted = consume_batch(&report, &safe_report, &[valid])?;
+struct HostCounterexample<'a, 'data> {
+    check: CheckId,
+    subject: &'a [u8],
+    period: u64,
+    report: &'a AssessmentView<'data>,
+    safe_report: &'a ShareSafeReport<'data>,
+    resource: &'data ResourceKey,
+    valid: ClassifiedResource<'data>,
+}
+
+fn assert_host_unpriced(
+    case: &HostCounterexample<'_, '_>,
+    batch: &ConsumedBatch<'_>,
+) -> Result<(), Box<dyn Error>> {
     assert_unpriced_bound(
-        &accepted,
-        check,
-        subject,
-        period,
-        reference,
-        host(),
+        batch,
+        &FindingIdentity {
+            check: case.check,
+            subject: case.subject,
+            period: case.period,
+        },
+        &host(),
         UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
-    )?;
-    let retry = consume_batch(&report, &safe_report, &[valid, valid])?;
-    assert_unpriced_bound(
-        &retry,
-        check,
-        subject,
-        period,
-        reference,
-        host(),
-        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
-    )?;
+    )
+}
+
+fn host_missing_observation_case(case: &HostCounterexample<'_, '_>) -> Result<(), Box<dyn Error>> {
     let missing_observation = Wec204Evidence {
         observation: ObservationEvidence {
             lookback_days: None,
@@ -783,20 +789,19 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         },
         ..host()
     };
-    let missing = ClassifiedResource::new_for_resource(
-        &resource,
-        period,
-        check,
-        missing_observation,
-        reference,
-        cfg(),
+    let reference = case.valid.evidence_reference();
+    let missing = classify_resource_with_reference(
+        case.resource,
+        case.period,
+        case.check,
+        &missing_observation,
+        &reference,
     );
-    if valid.classification() != Classification::Finding(FindingReason::IdleDedicatedHost) {
-        return Err(std::io::Error::other(
-            "valid result must remain stable before missing observation",
-        )
-        .into());
-    }
+    assert_finding(
+        &case.valid,
+        case.check,
+        "valid result must remain stable before missing observation",
+    )?;
     if missing.classification()
         != Classification::NotAssessed(NotAssessedReason::MissingObservation)
     {
@@ -804,57 +809,64 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
             std::io::Error::other("missing observation must stay explicitly unknown").into(),
         );
     }
-    let missing_batch = consume_batch(&report, &safe_report, &[missing])?;
-    if !missing_batch.publications().is_empty() || missing_batch.savings_csv() != SAVINGS_CSV_HEADER
-    {
-        return Err(std::io::Error::other(
-            "missing observations must not publish results or savings",
-        )
-        .into());
-    }
-    let accepted_after_missing = consume_batch(&report, &safe_report, &[valid])?;
-    assert_unpriced_bound(
-        &accepted_after_missing,
-        check,
-        subject,
-        period,
-        reference,
-        host(),
-        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
+    let missing_batch = consume_batch(case.report, case.safe_report, &[missing])?;
+    empty_batch(
+        &missing_batch,
+        "missing observations must not publish results or savings",
     )?;
+    let accepted_after_missing = consume_batch(case.report, case.safe_report, &[case.valid])?;
+    assert_host_unpriced(case, &accepted_after_missing)
+}
+
+fn host_active_case(case: &HostCounterexample<'_, '_>) -> Result<(), Box<dyn Error>> {
     let active_evidence = Wec204Evidence {
         running_instances: Some(1),
         ..host()
     };
-    let active_reference = active_evidence.evidence_reference(check);
-    let active = ClassifiedResource::new_for_resource(
-        &resource,
-        period,
+    let active = classify_resource(case.resource, case.period, case.check, &active_evidence);
+    let rejected = consume_batch(case.report, case.safe_report, &[active])?;
+    empty_batch(
+        &rejected,
+        "active evidence must not publish a result or savings",
+    )?;
+    assert_finding(
+        &case.valid,
+        case.check,
+        "later active evidence must not alter classification",
+    )?;
+    let accepted_after_active = consume_batch(case.report, case.safe_report, &[case.valid])?;
+    assert_host_unpriced(case, &accepted_after_active)
+}
+
+#[test]
+fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
+-> Result<(), Box<dyn Error>> {
+    let check = CheckId::IdleDedicatedHost;
+    let subject = b"h-0123456789abcdef5";
+    let period = 103;
+    let evidence = host();
+    let (fact, resource) = current_finding(check, subject, period, &evidence)?;
+    let report = view(&fact, &resource)?;
+    let safe_report = safe(&report)?;
+    let valid = classify_resource(&resource, period, check, &host());
+    assert_finding(
+        &valid,
         check,
-        active_evidence,
-        active_reference,
-        cfg(),
-    );
-    let rejected = consume_batch(&report, &safe_report, &[active])?;
-    if !rejected.publications().is_empty() || rejected.savings_csv() != SAVINGS_CSV_HEADER {
-        return Err(
-            std::io::Error::other("active evidence must not publish a result or savings").into(),
-        );
-    }
-    if valid.classification() != Classification::Finding(FindingReason::IdleDedicatedHost) {
-        return Err(
-            std::io::Error::other("later active evidence must not alter classification").into(),
-        );
-    }
-    let accepted_after_active = consume_batch(&report, &safe_report, &[valid])?;
-    assert_unpriced_bound(
-        &accepted_after_active,
+        "host evidence must remain explicitly unpriced",
+    )?;
+    let case = HostCounterexample {
         check,
         subject,
         period,
-        reference,
-        host(),
-        UnpricedReason::Finding(FindingReason::IdleDedicatedHost),
-    )?;
-    Ok(())
+        report: &report,
+        safe_report: &safe_report,
+        resource: &resource,
+        valid,
+    };
+    let accepted = consume_batch(case.report, case.safe_report, &[case.valid])?;
+    assert_host_unpriced(&case, &accepted)?;
+    let retry = consume_batch(case.report, case.safe_report, &[case.valid, case.valid])?;
+    assert_host_unpriced(&case, &retry)?;
+    host_missing_observation_case(&case)?;
+    host_active_case(&case)
 }

@@ -13,7 +13,7 @@ use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
 use inventory_sweep::CredentialSource;
 use inventory_sweep::{BootstrapCatalog, PreparedSweep, StandaloneTransport, SweepConfig};
 use inventory_writer::{Writer, WriterOptions};
-use std::{sync::Arc, time::Duration};
+use std::{io::Write, sync::Arc, time::Duration};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 enum SweepCredentials {
@@ -119,7 +119,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         match full_catalog.selected_services(&options.services) {
             Ok(catalog) => Some(catalog),
             Err(error) => {
-                eprintln!("invalid --service: {error}");
+                writeln!(&mut std::io::stderr().lock(), "invalid --service: {error}")?;
                 return Ok(std::process::ExitCode::from(2));
             }
         }
@@ -176,11 +176,15 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         let inner_prepared = if options.details {
             prepared
         } else {
-            eprintln!("Using listed identities and retaining child discovery. Use --details to refresh redundant per-resource details.");
+            writeln!(
+                &mut std::io::stderr().lock(),
+                "Using listed identities and retaining child discovery. Use --details to refresh redundant per-resource details."
+            )?;
             prepared.with_listed_identities(&options.services)?
         };
         let inner_store_2 = Arc::new(inner_store);
-        let result = collect(&inner_store_2, options, inner_prepared, &cancel, cli_started).await;
+        let result =
+            Box::pin(collect(&inner_store_2, options, inner_prepared, &cancel, cli_started)).await;
         let (resolved_store, resolved_result) = release_store(inner_store_2, result)?;
         resolved_store.close().await;
         resolved_result
@@ -397,7 +401,10 @@ async fn collect_memory_shadow(
         .outcomes
         .is_collection_complete(summary.work_remaining)
     {
-        eprintln!("memory_shadow_collection=incomplete durable_publication=not_started");
+        writeln!(
+            &mut std::io::stderr().lock(),
+            "memory_shadow_collection=incomplete durable_publication=not_started"
+        )?;
         return super::report(
             options,
             summary,
@@ -414,11 +421,12 @@ async fn collect_memory_shadow(
         .metrics
         .phase_timing
         .and_then(|timing| timing.final_commit_ms);
-    eprintln!(
+    writeln!(
+        &mut std::io::stderr().lock(),
         "memory_shadow_collection=volatile_complete volatile_final_commit_ms={} durable_publication=pending",
         volatile_final_commit_ms
             .map_or_else(|| "unavailable".to_owned(), |value| value.to_string())
-    );
+    )?;
     let trace = memory.freeze()?;
     let rows = trace.summary().resources_observed;
     let publish_started = std::time::Instant::now();
@@ -437,9 +445,10 @@ async fn collect_memory_shadow(
         timing.final_commit_ms = Some(final_commit_ms);
         timing.exit_ms = elapsed_millis(phase_origin);
     }
-    eprintln!(
+    writeln!(
+        &mut std::io::stderr().lock(),
         "memory_shadow_publication=durable_complete publish_ms={publish_ms} interrupt_pending_at_ack={interrupt_pending_at_ack}"
-    );
+    )?;
     summary.rows = rows;
     summary.resource_writes = resource_writes;
     finish(store, options, summary, Some("on"), cancel).await

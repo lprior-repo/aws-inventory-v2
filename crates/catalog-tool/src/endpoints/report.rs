@@ -257,30 +257,68 @@ fn read_traits(file: &Path) -> Result<(Traits, BTreeMap<String, Operation>), Err
         .filter(|(_, shape)| shape.kind == "operation" && shape.traits.static_context.is_some())
         .filter_map(|(id, shape)| Some((id.clone(), host_label(&model, shape)?)))
         .collect::<BTreeMap<_, _>>();
-    let mut service = None;
-    let mut operations = BTreeMap::new();
+    let mut reader = ShapeReader {
+        file,
+        service: None,
+        operations: BTreeMap::new(),
+        labels: &mut labels,
+    };
     for (id, shape) in model.shapes {
-        if shape.kind == "service" {
-            if service.replace(shape.traits).is_some() {
-                return Err(malformed(file, "several services"));
-            }
-        } else if shape.kind == "operation"
-            && let Some(context) = shape.traits.static_context
-        {
-            let (_, name) = id
-                .rsplit_once('#')
-                .ok_or_else(|| malformed(file, "invalid operation shape identifier"))?;
-            let operation = Operation {
-                context,
-                label: labels.remove(&id),
-            };
-            if operations.insert(name.to_owned(), operation).is_some() {
-                return Err(malformed(file, "duplicate operation endpoint context"));
-            }
-        }
+        read_shape(&mut reader, id, shape)?;
     }
-    let traits = service.ok_or_else(|| malformed(file, "no service"))?;
-    Ok((traits, operations))
+    let traits = reader
+        .service
+        .take()
+        .ok_or_else(|| malformed(file, "no service"))?;
+    Ok((traits, reader.operations))
+}
+
+struct ShapeReader<'a> {
+    file: &'a Path,
+    service: Option<Traits>,
+    operations: BTreeMap<String, Operation>,
+    labels: &'a mut BTreeMap<String, HostLabel>,
+}
+
+fn read_shape(reader: &mut ShapeReader, id: String, shape: Shape) -> Result<(), Error> {
+    if shape.kind == "service" {
+        if reader.service.replace(shape.traits).is_some() {
+            return Err(malformed(reader.file, "several services"));
+        }
+        return Ok(());
+    }
+    if shape.kind != "operation" {
+        return Ok(());
+    }
+    let Some(context) = shape.traits.static_context else {
+        return Ok(());
+    };
+    insert_operation(reader, id, context)
+}
+
+fn insert_operation(
+    reader: &mut ShapeReader,
+    id: String,
+    context: super::static_context::Context,
+) -> Result<(), Error> {
+    let (_, name) = id
+        .rsplit_once('#')
+        .ok_or_else(|| malformed(reader.file, "invalid operation shape identifier"))?;
+    let operation = Operation {
+        context,
+        label: reader.labels.remove(&id),
+    };
+    if reader
+        .operations
+        .insert(name.to_owned(), operation)
+        .is_some()
+    {
+        return Err(malformed(
+            reader.file,
+            "duplicate operation endpoint context",
+        ));
+    }
+    Ok(())
 }
 
 fn host_label(model: &Model, operation: &Shape) -> Option<HostLabel> {

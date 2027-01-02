@@ -100,13 +100,13 @@ pub(in crate::execution::page::child::binding_tests) async fn unbranched_source(
         .first()
         .ok_or("source projection absent")?;
     assert!(matches!(
-        ancestry.value_from_branch(
-            "bindings",
-            "ListParents0",
-            "producer-stage",
-            inventory_core::catalog::runtime::ContextSource::SelectedItem,
-            source_path
-        )?,
+        ancestry.value(&inventory_core::inventory::DiscoveryValueQuery {
+            service: "bindings",
+            operation: "ListParents0",
+            branch: Some("producer-stage"),
+            source: inventory_core::catalog::runtime::ContextSource::SelectedItem,
+            path: source_path,
+        })?,
         Some(ValueRef::Text("owner"))
     ));
     let child = catalog

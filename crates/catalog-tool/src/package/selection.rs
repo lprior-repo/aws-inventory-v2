@@ -53,16 +53,16 @@ const GENERATED_PACKAGE_FILES: [&str; 16] = [
     "catalog/read-only-role.yaml",
 ];
 
-pub(super) fn walk(root: &Path, limits: Limits) -> io::Result<Vec<PathBuf>> {
+pub(super) fn walk(root: &Path, limits: &Limits) -> io::Result<Vec<PathBuf>> {
     if let Some(paths) = tracked_sources(root, limits)? {
         return Ok(paths);
     }
-    if let Some(paths) = manifest_sources(root, &limits)? {
+    if let Some(paths) = manifest_sources(root, limits)? {
         return Ok(paths);
     }
     let mut scanner = Scanner {
         root,
-        limits,
+        limits: *limits,
         paths: Vec::new(),
         entries: 0,
     };
@@ -97,15 +97,15 @@ fn checkout_root(root: &Path) -> io::Result<Option<PathBuf>> {
         }
         return Ok(None);
     }
-    let stdout = inner_top
-        .stdout
-        .strip_suffix(b"\n")
-        .unwrap_or(&inner_top.stdout);
+    let stdout = match inner_top.stdout.strip_suffix(b"\n") {
+        Some(stdout) => stdout,
+        None => &inner_top.stdout,
+    };
     let resolved_top = git_path(stdout)?;
     fs::canonicalize(resolved_top).map(Some)
 }
 
-fn tracked_sources(root: &Path, limits: Limits) -> io::Result<Option<Vec<PathBuf>>> {
+fn tracked_sources(root: &Path, limits: &Limits) -> io::Result<Option<Vec<PathBuf>>> {
     let Some(top) = checkout_root(root)? else {
         return Ok(None);
     };
@@ -219,7 +219,8 @@ fn read_manifest(root: &Path, limits: &Limits) -> io::Result<Option<String>> {
             let mut manifest = String::new();
             file.take(limits.file_bytes.saturating_add(1))
                 .read_to_string(&mut manifest)?;
-            if u64::try_from(manifest.len()).unwrap_or(u64::MAX) > limits.file_bytes {
+            let manifest_len = u64::try_from(manifest.len()).unwrap_or(u64::MAX);
+            if manifest_len > limits.file_bytes {
                 return Err(exceeded(
                     &manifest_path,
                     "per-file bytes",
@@ -245,46 +246,41 @@ fn manifest_sources(root: &Path, limits: &Limits) -> io::Result<Option<Vec<PathB
     let mut paths = Vec::new();
     let mut entries = 0usize;
     for (index, line) in manifest.lines().filter(|line| !line.is_empty()).enumerate() {
-        let Some((digest, name)) = line.split_once("  ") else {
-            if index == 0 {
-                return Ok(None);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid package manifest line",
-            ));
+        let Some(name) = parse_manifest_line(index, line)? else {
+            return Ok(None);
         };
-        if !valid_manifest_digest(digest) {
-            if index == 0 {
-                return Ok(None);
-            }
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "invalid package manifest digest",
-            ));
-        }
         let relative = Path::new(name);
         if !valid_manifest_path(relative) {
             return Err(invalid_manifest_path());
-        }
-        if relative.components().count() > limits.depth.saturating_add(1) {
-            return Err(exceeded(
-                &root.join(relative),
-                "directory depth",
-                limits.depth,
-            ));
         }
         add_checkout_file(
             (root, &canonical_root, relative),
             &mut paths,
             &mut entries,
-            *limits,
+            limits,
             true,
         )?;
     }
     paths.sort();
     paths.dedup();
     Ok(Some(paths))
+}
+
+fn parse_manifest_line<'a>(index: usize, line: &'a str) -> io::Result<Option<&'a str>> {
+    let malformed = |message: &str| -> io::Result<Option<&'a str>> {
+        if index == 0 {
+            Ok(None)
+        } else {
+            Err(io::Error::new(io::ErrorKind::InvalidData, message))
+        }
+    };
+    let Some((digest, name)) = line.split_once("  ") else {
+        return malformed("invalid package manifest line");
+    };
+    if !valid_manifest_digest(digest) {
+        return malformed("invalid package manifest digest");
+    }
+    Ok(Some(name))
 }
 
 fn valid_manifest_digest(digest: &str) -> bool {
@@ -306,7 +302,7 @@ fn add_checkout_file(
     (root, canonical_root, relative): (&Path, &Path, &Path),
     paths: &mut Vec<PathBuf>,
     entries: &mut usize,
-    limits: Limits,
+    limits: &Limits,
     required: bool,
 ) -> io::Result<()> {
     if relative.components().count() > limits.depth.saturating_add(1) {
@@ -476,22 +472,27 @@ pub(super) fn slash_path(path: &Path) -> io::Result<String> {
     let mut out = String::new();
     for component in path.components() {
         if let std::path::Component::Normal(part) = component {
-            let text = part.to_str().ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!(
-                        "package path component is not valid UTF-8: {}",
-                        part.display()
-                    ),
-                )
-            })?;
-            if !out.is_empty() {
-                out.push('/');
-            }
-            out.push_str(text);
+            push_component(&mut out, part)?;
         }
     }
     Ok(out)
+}
+
+fn push_component(out: &mut String, part: &OsStr) -> io::Result<()> {
+    let text = part.to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "package path component is not valid UTF-8: {}",
+                part.display()
+            ),
+        )
+    })?;
+    if !out.is_empty() {
+        out.push('/');
+    }
+    out.push_str(text);
+    Ok(())
 }
 
 #[cfg(test)]

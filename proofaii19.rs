@@ -11,6 +11,7 @@ verus! {
 
 use import_decision::{
     ImportDecision,
+    ImportEvidence,
     ImportEvidenceFreshness,
     ImportIdentityEvidence,
     ImportOwnership,
@@ -26,12 +27,14 @@ fn unique_exact_supported_identity_returns_stable_identity(stable_identity: u64)
 {
     decide_import_suggestion(
         stable_identity,
-        true,
-        ImportProviderEvidence::Supported,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Current,
-        true,
-        ImportOwnership::Unmanaged,
+        ImportEvidence {
+            format_supported: true,
+            provider: ImportProviderEvidence::Supported,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Current,
+            relationship_verified: true,
+            ownership: ImportOwnership::Unmanaged,
+        },
     )
 }
 
@@ -48,12 +51,14 @@ fn ambiguous_identity_is_always_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        provider,
-        ImportIdentityEvidence::Ambiguous,
-        freshness,
-        relationship_verified,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider,
+            identity: ImportIdentityEvidence::Ambiguous,
+            freshness,
+            relationship_verified,
+            ownership,
+        },
     )
 }
 
@@ -70,12 +75,14 @@ fn unsupported_identity_is_always_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        provider,
-        ImportIdentityEvidence::Unsupported,
-        freshness,
-        relationship_verified,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider,
+            identity: ImportIdentityEvidence::Unsupported,
+            freshness,
+            relationship_verified,
+            ownership,
+        },
     )
 }
 
@@ -92,12 +99,14 @@ fn unverified_identity_is_always_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        provider,
-        ImportIdentityEvidence::Unverified,
-        freshness,
-        relationship_verified,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider,
+            identity: ImportIdentityEvidence::Unverified,
+            freshness,
+            relationship_verified,
+            ownership,
+        },
     )
 }
 
@@ -114,12 +123,14 @@ fn missing_identity_is_always_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        provider,
-        ImportIdentityEvidence::Missing,
-        freshness,
-        relationship_verified,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider,
+            identity: ImportIdentityEvidence::Missing,
+            freshness,
+            relationship_verified,
+            ownership,
+        },
     )
 }
 
@@ -135,12 +146,14 @@ fn stale_evidence_is_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        provider,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Stale,
-        relationship_verified,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Stale,
+            relationship_verified,
+            ownership,
+        },
     )
 }
 
@@ -155,12 +168,14 @@ fn unverified_relationship_is_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        provider,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Current,
-        false,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Current,
+            relationship_verified: false,
+            ownership,
+        },
     )
 }
 
@@ -171,12 +186,14 @@ fn unsupported_format_is_rejected(stable_identity: u64, ownership: ImportOwnersh
 {
     decide_import_suggestion(
         stable_identity,
-        false,
-        ImportProviderEvidence::Supported,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Current,
-        true,
-        ownership,
+        ImportEvidence {
+            format_supported: false,
+            provider: ImportProviderEvidence::Supported,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Current,
+            relationship_verified: true,
+            ownership,
+        },
     )
 }
 
@@ -192,12 +209,14 @@ fn unsupported_provider_is_rejected(
 {
     decide_import_suggestion(
         stable_identity,
-        format_supported,
-        ImportProviderEvidence::Unsupported,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Current,
-        true,
-        ownership,
+        ImportEvidence {
+            format_supported,
+            provider: ImportProviderEvidence::Unsupported,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Current,
+            relationship_verified: true,
+            ownership,
+        },
     )
 }
 
@@ -207,12 +226,14 @@ fn adopted_resource_is_rejected(stable_identity: u64) -> (result: ImportDecision
 {
     decide_import_suggestion(
         stable_identity,
-        true,
-        ImportProviderEvidence::Supported,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Current,
-        true,
-        ImportOwnership::Adopted,
+        ImportEvidence {
+            format_supported: true,
+            provider: ImportProviderEvidence::Supported,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Current,
+            relationship_verified: true,
+            ownership: ImportOwnership::Adopted,
+        },
     )
 }
 
@@ -222,12 +243,14 @@ fn unknown_ownership_is_rejected(stable_identity: u64) -> (result: ImportDecisio
 {
     decide_import_suggestion(
         stable_identity,
-        true,
-        ImportProviderEvidence::Supported,
-        ImportIdentityEvidence::UniqueExact,
-        ImportEvidenceFreshness::Current,
-        true,
-        ImportOwnership::Unknown,
+        ImportEvidence {
+            format_supported: true,
+            provider: ImportProviderEvidence::Supported,
+            identity: ImportIdentityEvidence::UniqueExact,
+            freshness: ImportEvidenceFreshness::Current,
+            relationship_verified: true,
+            ownership: ImportOwnership::Unknown,
+        },
     )
 }
 

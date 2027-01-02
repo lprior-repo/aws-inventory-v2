@@ -34,20 +34,7 @@ pub(super) fn validate(
     let mut incoming = BTreeMap::new();
     let mut children: BTreeMap<Stage<'_>, Vec<Stage<'_>>> = BTreeMap::new();
     for (&stage, (plan, branch)) in &stages {
-        let mut count = 0_usize;
-        for binding in stage_bindings(plan, *branch) {
-            for parent in binding_parents(binding)? {
-                for (&source, _) in stages
-                    .range(parent..)
-                    .take_while(|(key, _)| matches_parent(key, &parent))
-                {
-                    children.entry(source).or_default().push(stage);
-                    count = count
-                        .checked_add(1)
-                        .ok_or_else(|| invalid("bind", "too many dependencies"))?;
-                }
-            }
-        }
+        let count = stage_dependencies(&stage, plan, *branch, &stages, &mut children)?;
         incoming.insert(stage, count);
     }
     let mut ready = incoming
@@ -55,23 +42,26 @@ pub(super) fn validate(
         .filter_map(|(&stage, &count)| (count == 0).then_some(stage))
         .collect::<Vec<_>>();
     while let Some(stage) = ready.pop() {
-        incoming.remove(&stage);
-        for child in children.get(&stage).into_iter().flatten() {
-            let count = incoming
-                .get_mut(child)
-                .ok_or_else(|| invalid("bind", "cycle"))?;
-            *count = count
-                .checked_sub(1)
-                .ok_or_else(|| invalid("bind", "cycle"))?;
-            if *count == 0 {
-                ready.push(*child);
-            }
-        }
+        relax_ready(&stage, &children, &mut incoming, &mut ready)?;
     }
     if !incoming.is_empty() {
         return Err(invalid("bind", "cycle"));
     }
     Ok(())
+}
+
+fn relax_ready<'a>(
+    stage: &Stage<'a>,
+    children: &BTreeMap<Stage<'a>, Vec<Stage<'a>>>,
+    incoming: &mut BTreeMap<Stage<'a>, usize>,
+    ready: &mut Vec<Stage<'a>>,
+) -> Result<(), NameError> {
+    incoming.remove(stage);
+    children
+        .get(stage)
+        .into_iter()
+        .flatten()
+        .try_for_each(|child| relax_child(child, incoming, ready))
 }
 
 pub(in crate::overlay) fn effective_bindings(
@@ -81,6 +71,58 @@ pub(in crate::overlay) fn effective_bindings(
 }
 
 type Stage<'a> = (&'a OperationName, Option<&'a str>);
+
+fn relax_child<'a>(
+    child: &Stage<'a>,
+    incoming: &mut BTreeMap<Stage<'a>, usize>,
+    ready: &mut Vec<Stage<'a>>,
+) -> Result<(), NameError> {
+    let count = incoming
+        .get_mut(child)
+        .ok_or_else(|| invalid("bind", "cycle"))?;
+    *count = count
+        .checked_sub(1)
+        .ok_or_else(|| invalid("bind", "cycle"))?;
+    if *count == 0 {
+        ready.push(*child);
+    }
+    Ok(())
+}
+
+fn stage_dependencies<'a>(
+    stage: &Stage<'a>,
+    plan: &'a OperationOverlay,
+    branch: Option<&'a super::ExecutionBranch>,
+    stages: &BTreeMap<Stage<'a>, (&OperationOverlay, Option<&super::ExecutionBranch>)>,
+    children: &mut BTreeMap<Stage<'a>, Vec<Stage<'a>>>,
+) -> Result<usize, NameError> {
+    let mut count = 0_usize;
+    for binding in stage_bindings(plan, branch) {
+        binding_dependencies(stage, binding, stages, children, &mut count)?;
+    }
+    Ok(count)
+}
+
+fn binding_dependencies<'a>(
+    stage: &Stage<'a>,
+    binding: &'a Binding,
+    stages: &BTreeMap<Stage<'a>, (&OperationOverlay, Option<&super::ExecutionBranch>)>,
+    children: &mut BTreeMap<Stage<'a>, Vec<Stage<'a>>>,
+    count: &mut usize,
+) -> Result<(), NameError> {
+    for parent in binding_parents(binding)? {
+        for (&source, _) in stages
+            .range(parent..)
+            .take_while(|(key, _)| matches_parent(key, &parent))
+        {
+            children.entry(source).or_default().push(*stage);
+            *count = count
+                .checked_add(1)
+                .ok_or_else(|| invalid("bind", "too many dependencies"))?;
+        }
+    }
+    Ok(())
+}
 
 fn matches_parent(stage: &Stage<'_>, parent: &Stage<'_>) -> bool {
     stage.0 == parent.0 && parent.1.is_none_or(|branch| stage.1 == Some(branch))

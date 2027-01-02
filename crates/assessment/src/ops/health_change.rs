@@ -87,16 +87,28 @@ record! {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HealthEventRecordInput {
+    pub event_arn: String,
+    pub source_id: String,
+    pub category: HealthEventCategory,
+    pub status: HealthEventStatus,
+    pub region: Region,
+    pub start: String,
+    pub end: Option<String>,
+}
+
 impl HealthEventRecord {
-    pub fn new(
-        event_arn: String,
-        source_id: String,
-        category: HealthEventCategory,
-        status: HealthEventStatus,
-        region: Region,
-        start: String,
-        end: Option<String>,
-    ) -> Result<Self, HealthEvidenceError> {
+    pub fn new(input: HealthEventRecordInput) -> Result<Self, HealthEvidenceError> {
+        let HealthEventRecordInput {
+            event_arn,
+            source_id,
+            category,
+            status,
+            region,
+            start,
+            end,
+        } = input;
         if category == HealthEventCategory::ScheduledChange {
             validate_event_arn(&event_arn)?;
             validate_source(&source_id)?;
@@ -157,24 +169,38 @@ impl HealthEventRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScheduledChangeInput {
+    pub event_arn: String,
+    pub source_id: String,
+    pub status: HealthEventStatus,
+    pub affected_resources: Option<Vec<ResourceKey>>,
+    pub region: Region,
+    pub start: EpochMillis,
+    pub end: Option<EpochMillis>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScheduledChange(admission::RetainedChange);
 
 impl ScheduledChange {
-    pub fn new(
-        event_arn: String,
-        source_id: String,
-        status: HealthEventStatus,
-        affected_resources: Option<Vec<ResourceKey>>,
-        region: Region,
-        start: EpochMillis,
-        end: Option<EpochMillis>,
-    ) -> Result<Self, HealthEvidenceError> {
-        let change = timestamp::retain_typed_timestamps(
+    pub fn new(input: ScheduledChangeInput) -> Result<Self, HealthEvidenceError> {
+        let ScheduledChangeInput {
             event_arn,
             source_id,
-            (status, HealthEventDelivery::default()),
-            region,
+            status,
             affected_resources,
+            region,
+            start,
+            end,
+        } = input;
+        let change = timestamp::retain_typed_timestamps(
+            timestamp::ChangeMetadata {
+                arn: event_arn,
+                source: source_id,
+                status: (status, HealthEventDelivery::default()),
+                region,
+                targets: affected_resources,
+            },
             start,
             end,
         )
@@ -187,14 +213,7 @@ impl ScheduledChange {
     ) -> Result<Self, HealthEvidenceError> {
         validate_event_arn(&change.arn)?;
         validate_source(&change.source)?;
-        admission::validate_scheduled_change(
-            &change.arn,
-            &change.source,
-            &change.region,
-            change.start.value(),
-            change.end.map(EpochMillis::value),
-            change.targets.as_deref(),
-        )?;
+        admission::validate_scheduled_change(&change)?;
         change.targets = change.targets.map(compact_targets).transpose()?;
         change.arn = compact_text(change.arn)?;
         change.source = compact_text(change.source)?;
@@ -331,14 +350,7 @@ pub fn parse_health_change(
     }
     validate_event_arn(&input.event_arn)?;
     validate_source(&input.source_id)?;
-    admission::validate_record(
-        &input.event_arn,
-        &input.source_id,
-        &input.region,
-        &input.start,
-        input.end.as_deref(),
-        input.affected_resources.as_deref(),
-    )?;
+    admission::validate_record(&input)?;
     parse_health_change_after_admission(input).map(Some)
 }
 
@@ -346,11 +358,13 @@ fn parse_health_change_after_admission(
     input: HealthEventRecord,
 ) -> Result<ScheduledChange, HealthEvidenceError> {
     let change = timestamp::retain_wire_timestamps(
-        input.event_arn,
-        input.source_id,
-        (input.status, input.delivery),
-        input.region,
-        input.affected_resources,
+        timestamp::ChangeMetadata {
+            arn: input.event_arn,
+            source: input.source_id,
+            status: (input.status, input.delivery),
+            region: input.region,
+            targets: input.affected_resources,
+        },
         &input.start,
         input.end.as_deref(),
     )
@@ -386,8 +400,8 @@ mod parser_verification {
     use inventory_core::inventory::{EpochMillis, Region};
 
     use super::{
-        HealthEventCategory, HealthEventRecord, HealthEventStatus, HealthEvidenceError,
-        TimestampField, parse_health_change,
+        HealthEventCategory, HealthEventRecord, HealthEventRecordInput, HealthEventStatus,
+        HealthEvidenceError, TimestampField, parse_health_change,
     };
 
     #[kani::proof]
@@ -408,15 +422,15 @@ mod parser_verification {
                 "2031-04-05T12:00:00.126Z".to_owned()
             }
         });
-        let record = HealthEventRecord::new(
-            ARN.to_owned(),
-            "health:parser-bridge".to_owned(),
-            HealthEventCategory::ScheduledChange,
-            HealthEventStatus::Scheduled,
-            Region::Global,
-            start.to_owned(),
+        let record = HealthEventRecord::new(HealthEventRecordInput {
+            event_arn: ARN.to_owned(),
+            source_id: "health:parser-bridge".to_owned(),
+            category: HealthEventCategory::ScheduledChange,
+            status: HealthEventStatus::Scheduled,
+            region: Region::Global,
+            start: start.to_owned(),
             end,
-        );
+        });
         let observed = record.and_then(parse_health_change).map(|outcome| {
             outcome.map(|change| {
                 assert_eq!(change.event_arn().as_bytes(), ARN.as_bytes());

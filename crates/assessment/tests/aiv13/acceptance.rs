@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceScope;
 
 #[test]
 fn published_scene_exposes_canonical_nodes_and_only_verified_route_destinations()
@@ -189,9 +190,7 @@ fn public_graph_and_layout_outputs_are_canonical_across_permutations_and_clear_o
     assert_eq!(
         first_edge.target(),
         &Reference::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
+            &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
             RelationTargetMode::CanonicalId,
             &[],
             "r-b",
@@ -206,9 +205,7 @@ fn public_graph_and_layout_outputs_are_canonical_across_permutations_and_clear_o
     assert_eq!(
         second_edge.target(),
         &Reference::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
+            &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
             RelationTargetMode::CanonicalId,
             &[],
             "r-c",

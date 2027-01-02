@@ -254,22 +254,24 @@ fn finding_with_rule_and_scope(
     period: u64,
     scope: &[u8],
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 10 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 10 },
+    })?;
     Ok(Finding::new(
-        rule_id,
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([17; 32]),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id,
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            period,
+            envelope,
+        },
     )?)
 }
 
@@ -2528,22 +2530,24 @@ fn finding_other_reference(
     let mut scope = Vec::new();
     scope.try_reserve_exact(b"aws/123456789012".len())?;
     scope.extend_from_slice(b"aws/123456789012");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 10 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 10 },
+    })?;
     Ok(Finding::new(
-        b"aws.ec2.cost",
-        b"2",
-        subject,
-        source,
-        EvidenceReference::from_bytes([18; 32]),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: subject,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([18; 32]),
+            period,
+            envelope,
+        },
     )?)
 }
 

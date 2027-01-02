@@ -590,22 +590,22 @@ fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
     let first = zero_connection_input("db-0abc1234", 1);
     let mut second_key = first.binding.resource.clone();
     second_key.account = AccountId::parse("210987654321")?;
-    let second_finding = Finding::new(
-        CheckId::ZeroConnectionInstance.as_str().as_bytes(),
-        b"1",
-        b"db-0abc1234",
-        b"cur://rds",
-        EvidenceReference::from_bytes([23; 32]),
-        17,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/210987654321")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            rds_test_basis(CheckId::ZeroConnectionInstance),
-        )?,
-    )?;
+    let second_finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: b"db-0abc1234",
+        evidence_source: b"cur://rds",
+        evidence_reference: EvidenceReference::from_bytes([23; 32]),
+        period: 17,
+        envelope: Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/210987654321")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: rds_test_basis(CheckId::ZeroConnectionInstance),
+        })?,
+    })?;
     let first_finding = rds_finding_for_input(&first)?;
     let keys = [first.binding.resource.clone(), second_key.clone()];
     let findings = [&first_finding, &second_finding];
@@ -652,135 +652,280 @@ fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
     Ok(())
 }
 
+fn security_rates_for(check: CheckId) -> RdsRates {
+    match check {
+        CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
+        CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DuplicateChange {
+    Period,
+    EvidenceReference,
+}
+
+fn forged_duplicate_input(authentic_input: &RdsInput, change: DuplicateChange) -> RdsInput {
+    let mut forged = authentic_input.clone();
+    match change {
+        DuplicateChange::Period => forged.binding.period += 1,
+        DuplicateChange::EvidenceReference => {
+            forged.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);
+        }
+    }
+    forged
+}
+
+fn assert_invalid_duplicate_cannot_suppress(check: CheckId) {
+    let (authentic_input, expected_total) = match check {
+        CheckId::ZeroConnectionInstance => (zero_connection_input("db-0abc1234", 1), 1),
+        CheckId::LowCpuMemoryHeadroom => (low_cpu_input("db-0abc5678", 1), 1),
+    };
+    let authoritative = [authentic_input.clone()];
+    for change in [DuplicateChange::Period, DuplicateChange::EvidenceReference] {
+        let forged = forged_duplicate_input(&authentic_input, change);
+        assert_eq!(forged.binding.stable_id, authentic_input.binding.stable_id);
+        let forged_first = assess_against(
+            &request(
+                vec![forged.clone(), authentic_input.clone()],
+                security_rates_for(check),
+            ),
+            &authoritative,
+        );
+        let authentic_first = assess_against(
+            &request(
+                vec![authentic_input.clone(), forged],
+                security_rates_for(check),
+            ),
+            &authoritative,
+        );
+        assert_eq!(forged_first, authentic_first);
+        let expected = RdsResult {
+            binding: authentic_input.binding.clone(),
+            check,
+            evidence: authentic_input.evidence,
+            classification: Classification::Priced {
+                monthly_savings: expected_total,
+            },
+        };
+        assert_eq!(forged_first.items(), std::slice::from_ref(&expected));
+        assert_eq!(forged_first.publication(), std::slice::from_ref(&expected));
+        assert_eq!(forged_first.priced_total_monthly_savings(), expected_total);
+    }
+}
+
 #[test]
 fn invalid_duplicate_cannot_suppress_authentic_publication() {
     for check in [
         CheckId::ZeroConnectionInstance,
         CheckId::LowCpuMemoryHeadroom,
     ] {
-        let (authentic_input, expected_total) = match check {
-            CheckId::ZeroConnectionInstance => (zero_connection_input("db-0abc1234", 1), 1),
-            CheckId::LowCpuMemoryHeadroom => (low_cpu_input("db-0abc5678", 1), 1),
-        };
-        let authoritative = [authentic_input.clone()];
-        for change in 0..2 {
-            let mut forged = authentic_input.clone();
-            match change {
-                0 => forged.binding.period += 1,
-                1 => {
-                    forged.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);
-                }
-                _ => unreachable!(),
-            }
-            assert_eq!(forged.binding.stable_id, authentic_input.binding.stable_id);
-            let forged_first = assess_against(
-                &request(
-                    vec![forged.clone(), authentic_input.clone()],
-                    match check {
-                        CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
-                        CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
-                    },
-                ),
-                &authoritative,
-            );
-            let authentic_first = assess_against(
-                &request(
-                    vec![authentic_input.clone(), forged],
-                    match check {
-                        CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
-                        CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
-                    },
-                ),
-                &authoritative,
-            );
-            assert_eq!(forged_first, authentic_first);
-            let expected = RdsResult {
-                binding: authentic_input.binding.clone(),
-                check,
-                evidence: authentic_input.evidence,
-                classification: Classification::Priced {
-                    monthly_savings: expected_total,
-                },
-            };
-            assert_eq!(forged_first.items(), std::slice::from_ref(&expected));
-            assert_eq!(forged_first.publication(), std::slice::from_ref(&expected));
-            assert_eq!(forged_first.priced_total_monthly_savings(), expected_total);
-        }
+        assert_invalid_duplicate_cannot_suppress(check);
     }
 }
 
+struct IdentityCase {
+    check: CheckId,
+    subject: &'static str,
+    evidence_byte: u8,
+    period: u64,
+}
+
+fn identity_case(check: CheckId) -> (IdentityCase, &'static str, i128) {
+    let case = match check {
+        CheckId::ZeroConnectionInstance => IdentityCase {
+            check,
+            subject: "db-0abc1234",
+            evidence_byte: 23,
+            period: 17,
+        },
+        CheckId::LowCpuMemoryHeadroom => IdentityCase {
+            check,
+            subject: "db-0abc5678",
+            evidence_byte: 24,
+            period: 18,
+        },
+    };
+    let kind = "AWS::RDS::DBInstance";
+    (case, kind, 1)
+}
+
+#[derive(Clone, Copy)]
+enum IdentityChange {
+    StableId,
+    Period,
+    EvidenceReference,
+}
+
+fn change_identity(
+    input: &mut RdsInput,
+    case: &IdentityCase,
+    change: IdentityChange,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match change {
+        IdentityChange::StableId => {
+            input.binding.stable_id = rds_finding_version(
+                case.check.as_str().as_bytes(),
+                b"2",
+                case.subject,
+                b"cur://rds",
+                rds_test_basis(case.check),
+                case.evidence_byte,
+                case.period,
+            )?
+            .stable_id();
+        }
+        IdentityChange::Period => input.binding.period = case.period + 1,
+        IdentityChange::EvidenceReference => {
+            input.binding.evidence_reference =
+                EvidenceReference::from_bytes([case.evidence_byte + 1; 32]);
+        }
+    }
+    Ok(())
+}
+
+fn assert_changed_identity_never_reaches_publication(
+    check: CheckId,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (case, kind, expected_total) = identity_case(check);
+    let key = rds_resource(kind, case.subject)?;
+    let finding = rds_finding(
+        check.as_str().as_bytes(),
+        case.subject,
+        b"cur://rds",
+        rds_test_basis(check),
+        case.evidence_byte,
+        case.period,
+    )?;
+    let keys = [key];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys)?;
+    let authentic_input = match check {
+        CheckId::ZeroConnectionInstance => zero_connection_input(case.subject, 1),
+        CheckId::LowCpuMemoryHeadroom => low_cpu_input(case.subject, 1),
+    };
+    let authentic = assess_rds(
+        &view,
+        &request(vec![authentic_input.clone()], security_rates_for(check)),
+    );
+    assert_eq!(authentic.publication().len(), 1);
+    assert_eq!(authentic.priced_total_monthly_savings(), expected_total);
+
+    for change in [
+        IdentityChange::StableId,
+        IdentityChange::Period,
+        IdentityChange::EvidenceReference,
+    ] {
+        let mut input = authentic_input.clone();
+        change_identity(&mut input, &case, change)?;
+        let assessment = assess_rds(&view, &request(vec![input], RdsRates::resolved(1)));
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(
+            assessment.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert!(current_recommendations(&view, &assessment).is_empty());
+    }
+    Ok(())
+}
+
 #[test]
-fn changed_stable_period_and_evidence_never_reach_publication() {
+fn changed_stable_period_and_evidence_never_reach_publication()
+-> Result<(), Box<dyn std::error::Error>> {
     for check in [
         CheckId::ZeroConnectionInstance,
         CheckId::LowCpuMemoryHeadroom,
     ] {
-        let (kind, subject, evidence_byte, period, expected_total) = match check {
-            CheckId::ZeroConnectionInstance => ("AWS::RDS::DBInstance", "db-0abc1234", 23, 17, 1),
-            CheckId::LowCpuMemoryHeadroom => ("AWS::RDS::DBInstance", "db-0abc5678", 24, 18, 1),
-        };
-        let key = rds_resource(kind, subject).expect("resource key");
-        let finding = rds_finding(
-            check.as_str().as_bytes(),
-            subject,
-            b"cur://rds",
-            rds_test_basis(check),
-            evidence_byte,
-            period,
-        )
-        .expect("authoritative finding");
-        let keys = [key];
-        let findings = [&finding];
-        let view = view_for(&findings, &keys).expect("view");
-        let authentic_input = match check {
-            CheckId::ZeroConnectionInstance => zero_connection_input(subject, 1),
-            CheckId::LowCpuMemoryHeadroom => low_cpu_input(subject, 1),
-        };
-        let authentic = assess_rds(
-            &view,
-            &request(
-                vec![authentic_input.clone()],
-                match check {
-                    CheckId::ZeroConnectionInstance => RdsRates::resolved(1),
-                    CheckId::LowCpuMemoryHeadroom => RdsRates::resolved_with_alternative(2, 1),
-                },
-            ),
-        );
-        assert_eq!(authentic.publication().len(), 1);
-        assert_eq!(authentic.priced_total_monthly_savings(), expected_total);
-
-        for change in 0..3 {
-            let mut input = authentic_input.clone();
-            match change {
-                0 => {
-                    input.binding.stable_id = rds_finding_version(
-                        check.as_str().as_bytes(),
-                        b"2",
-                        subject,
-                        b"cur://rds",
-                        rds_test_basis(check),
-                        evidence_byte,
-                        period,
-                    )
-                    .expect("changed stable identity")
-                    .stable_id();
-                }
-                1 => input.binding.period = period + 1,
-                2 => {
-                    input.binding.evidence_reference =
-                        EvidenceReference::from_bytes([evidence_byte + 1; 32]);
-                }
-                _ => unreachable!(),
-            }
-            let assessment = assess_rds(&view, &request(vec![input], RdsRates::resolved(1)));
-            assert_eq!(assessment.items().len(), 1);
-            assert_eq!(
-                assessment.items()[0].classification,
-                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
-            );
-            assert!(assessment.publication().is_empty());
-            assert_eq!(assessment.priced_total_monthly_savings(), 0);
-            assert!(current_recommendations(&view, &assessment).is_empty());
-        }
+        assert_changed_identity_never_reaches_publication(check)?;
     }
+    Ok(())
+}
+
+#[test]
+fn priced_savings_require_usd_monthly_metadata() -> Result<(), Box<dyn std::error::Error>> {
+    let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
+    let finding = rds_finding(
+        CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+        "db-0abc1234",
+        b"cur://rds",
+        rds_test_basis(CheckId::ZeroConnectionInstance),
+        23,
+        17,
+    )?;
+    let keys = [key];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys)?;
+    let input = zero_connection_input("db-0abc1234", 1);
+    let assessment = assess_rds(&view, &request(vec![input.clone()], RdsRates::resolved(1)));
+    let current = current_recommendations(&view, &assessment);
+    assert_eq!(current.len(), 1);
+    let amount = priced_amount_text(&current[0]);
+    assert_eq!(amount.as_deref(), Some("0.000001"));
+    assert!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_some()
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidCurrency)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &current[0],
+            Some("999.00"),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    let unpriced_assessment = assess_rds(&view, &request(vec![input], RdsRates::unresolved()));
+    let unpriced = current_recommendations(&view, &unpriced_assessment);
+    assert_eq!(unpriced.len(), 1);
+    assert_eq!(
+        unpriced[0].outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingRate,
+        }
+    );
+    assert!(
+        savings_input(
+            &view,
+            &unpriced_assessment,
+            &unpriced[0],
+            None,
+            "EUR",
+            BillingPeriod::Annual,
+        )?
+        .is_none()
+    );
+    Ok(())
 }

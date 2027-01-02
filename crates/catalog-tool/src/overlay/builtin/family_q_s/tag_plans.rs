@@ -2,7 +2,8 @@
 mod parents;
 use super::super::{member_tag_endpoint, name, path};
 use crate::overlay::{
-    Binding, NameError, Paginator, RequestRouting, Scope, ServiceOverlay, TokenPair,
+    Binding, NameError, OperationOverlay, Paginator, RequestRouting, Scope, ServiceOverlay,
+    TokenPair,
 };
 
 type Parent = (&'static str, &'static str);
@@ -305,39 +306,52 @@ const TAGS: &[Tags] = &[
 
 pub(super) fn apply(mut service: ServiceOverlay) -> Result<ServiceOverlay, NameError> {
     for spec in TAGS.iter().filter(|spec| spec.service == service.service) {
-        let endpoint = member_tag_endpoint(spec.input, spec.output, &spec.fields, spec.parents)?;
-        let paginator = match spec.token {
-            Some(field) => Paginator::Token(TokenPair {
-                input: path(field)?,
-                output: path(field)?,
-                optional: false,
-            }),
-            None => Paginator::None,
-        };
-        let scope = match spec.service {
-            "route-53-domains"
-            | "route53-recovery-readiness"
-            | "route53-recovery-control-config"
-            | "savingsplans"
-            | "shield"
-            | "synthetics" => Scope::Account,
-            _ => Scope::Region,
-        };
-        let mut operation = endpoint.operation(scope, paginator)?;
-        if spec.service == "s3-control" {
-            operation.bind.insert(path("AccountId")?, Binding::Account);
-            operation.routing = RequestRouting::S3Control;
-        }
-        if let Some(region) = match spec.service {
-            "route-53-domains" => Some("us-east-1"),
-            "route53-recovery-readiness" => Some("us-west-2"),
-            _ => None,
-        } {
-            operation.routing = RequestRouting::FixedRegion {
-                region: region.to_owned(),
-            };
-        }
+        let operation = build_operation(spec)?;
         service.operations.insert(name(spec.operation)?, operation);
     }
     Ok(service)
+}
+
+fn build_operation(spec: &Tags) -> Result<OperationOverlay, NameError> {
+    let endpoint = member_tag_endpoint(spec.input, spec.output, &spec.fields, spec.parents)?;
+    let paginator = match spec.token {
+        Some(field) => Paginator::Token(TokenPair {
+            input: path(field)?,
+            output: path(field)?,
+            optional: false,
+        }),
+        None => Paginator::None,
+    };
+    let scope = tag_scope(spec.service);
+    let mut operation = endpoint.operation(scope, paginator)?;
+    if spec.service == "s3-control" {
+        operation.bind.insert(path("AccountId")?, Binding::Account);
+        operation.routing = RequestRouting::S3Control;
+    }
+    if let Some(region) = fixed_region(spec.service) {
+        operation.routing = RequestRouting::FixedRegion {
+            region: region.to_owned(),
+        };
+    }
+    Ok(operation)
+}
+
+fn tag_scope(service: &str) -> Scope {
+    match service {
+        "route-53-domains"
+        | "route53-recovery-readiness"
+        | "route53-recovery-control-config"
+        | "savingsplans"
+        | "shield"
+        | "synthetics" => Scope::Account,
+        _ => Scope::Region,
+    }
+}
+
+fn fixed_region(service: &str) -> Option<&'static str> {
+    match service {
+        "route-53-domains" => Some("us-east-1"),
+        "route53-recovery-readiness" => Some("us-west-2"),
+        _ => None,
+    }
 }

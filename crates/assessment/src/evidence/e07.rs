@@ -443,7 +443,7 @@ fn rule_skip_explanations(
             },
             source_evidence: joined_identity(
                 "intake-scope/",
-                [
+                &[
                     finding.source_scope.account().as_str(),
                     finding.source_scope.region().as_str(),
                     finding.source_scope.service().as_str(),
@@ -455,7 +455,7 @@ fn rule_skip_explanations(
     Ok(explanations.into_boxed_slice())
 }
 
-fn joined_identity(prefix: &str, segments: [&str; 4]) -> Result<String, Error> {
+fn joined_identity(prefix: &str, segments: &[&str]) -> Result<String, Error> {
     let capacity = segments
         .iter()
         .try_fold(prefix.len(), |total, segment| {
@@ -468,7 +468,7 @@ fn joined_identity(prefix: &str, segments: [&str; 4]) -> Result<String, Error> {
         .try_reserve_exact(capacity)
         .map_err(|_| Error::Allocation)?;
     identity.push_str(prefix);
-    for (index, segment) in segments.into_iter().enumerate() {
+    for (index, segment) in segments.iter().enumerate() {
         if index != 0 {
             identity.push('/');
         }
@@ -534,7 +534,7 @@ fn eligible_unknown_opportunity_scopes(
 fn resource_identity(finding_key: &ResourceKey) -> Result<String, Error> {
     joined_identity(
         "",
-        [
+        &[
             finding_key.account.as_str(),
             finding_key.region.as_str(),
             finding_key.kind.as_str(),
@@ -546,7 +546,7 @@ fn resource_identity(finding_key: &ResourceKey) -> Result<String, Error> {
 fn scope_identity(scope: &ScopeKey) -> Result<String, Error> {
     joined_identity(
         "",
-        [
+        &[
             scope.account().as_str(),
             scope.region().as_str(),
             scope.service().as_str(),
@@ -558,7 +558,7 @@ fn scope_identity(scope: &ScopeKey) -> Result<String, Error> {
 fn scope_identity_with_prefix(prefix: &str, scope: &ScopeKey) -> Result<String, Error> {
     joined_identity(
         prefix,
-        [
+        &[
             scope.account().as_str(),
             scope.region().as_str(),
             scope.service().as_str(),

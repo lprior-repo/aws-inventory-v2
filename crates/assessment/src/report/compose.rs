@@ -235,21 +235,23 @@ impl PresentationSection {
     }
 
     fn has_finding(&self, reference: &FindingRef) -> bool {
-        self.findings.iter().any(|row| {
-            row.reference == *reference
-                && (self
-                    .resources
-                    .iter()
-                    .any(|resource| resource.reference == row.resource)
-                    || self
-                        .evidence_links
-                        .iter()
-                        .any(|link| link.resource == row.resource)
-                    || self
-                        .scopes
-                        .iter()
-                        .any(|scope| scope.parent.as_ref() == Some(&row.resource)))
-        })
+        self.findings
+            .iter()
+            .any(|row| row.reference == *reference && self.finding_resource_resolves(row))
+    }
+
+    fn finding_resource_resolves(&self, row: &FindingRow) -> bool {
+        self.resources
+            .iter()
+            .any(|resource| resource.reference == row.resource)
+            || self
+                .evidence_links
+                .iter()
+                .any(|link| link.resource == row.resource)
+            || self
+                .scopes
+                .iter()
+                .any(|scope| scope.parent.as_ref() == Some(&row.resource))
     }
 
     fn has_evidence(&self, reference: &EvidenceRef) -> bool {
@@ -464,20 +466,26 @@ impl ReportPresentation {
     #[must_use]
     pub fn resolves_finding(&self, value: &FindingRef) -> bool {
         self.resolves(&value.0, self.finding_count)
-            && self.sections.iter().any(|section| {
-                section.identity_matches(&self.identity)
-                    && section.has_finding(value)
-                    && section
-                        .findings
-                        .iter()
-                        .find(|row| row.reference == *value)
-                        .is_some_and(|row| {
-                            self.sections.iter().any(|owner| {
-                                owner.identity_matches(&self.identity)
-                                    && owner.has_resource(&row.resource)
-                            })
-                        })
-            })
+            && self
+                .sections
+                .iter()
+                .any(|section| self.section_resolves_finding(section, value))
+    }
+
+    fn section_resolves_finding(&self, section: &PresentationSection, value: &FindingRef) -> bool {
+        section.identity_matches(&self.identity)
+            && section.has_finding(value)
+            && section
+                .findings
+                .iter()
+                .find(|row| row.reference == *value)
+                .is_some_and(|row| self.has_owning_resource(&row.resource))
+    }
+
+    fn has_owning_resource(&self, resource: &ResourceRef) -> bool {
+        self.sections
+            .iter()
+            .any(|owner| owner.identity_matches(&self.identity) && owner.has_resource(resource))
     }
     #[must_use]
     pub fn resolves_evidence(&self, value: &EvidenceRef) -> bool {
@@ -527,6 +535,23 @@ impl ReportPresentation {
         self.sections
             .iter()
             .find_map(|section| section.safe_evidence_value(value, kind))
+    }
+    #[must_use]
+    pub fn resolve_evidence_for<'a>(
+        &self,
+        section: &'a PresentationSection,
+        row: &FindingRow,
+        value: &EvidenceRef,
+    ) -> Option<&'a Value> {
+        if !section.identity_matches(&self.identity)
+            || !self.resolves(&value.0, self.evidence_kinds.len())
+            || !self.resolves(&row.reference.0, self.finding_count)
+            || !row.evidence.contains(value)
+            || !section.finding_resource_resolves(row)
+        {
+            return None;
+        }
+        section.safe_finding(row)
     }
     #[must_use]
     pub fn resolves_resource_in(&self, section: &PresentationSection, value: &ResourceRef) -> bool {
@@ -817,58 +842,72 @@ fn collect_evidence<'data>(
         .iter()
         .try_fold(0usize, |count, source| {
             let section = filtered_section(filtered, source.id())?;
-            let provenance = section.findings().iter().try_fold(0usize, |total, row| {
-                total
-                    .checked_add(row.finding().provenance().len())
-                    .ok_or(ComposeError::ReferenceLimit)
-            })?;
             count
-                .checked_add(section.resource_coverage().len())
-                .and_then(|n| n.checked_add(section.scope_outcomes().len()))
-                .and_then(|n| n.checked_add(section.scope_explanations().len()))
-                .and_then(|n| n.checked_add(section.source_links().len()))
-                .and_then(|n| provenance.checked_mul(2).and_then(|p| n.checked_add(p)))
+                .checked_add(section_evidence_count(section)?)
                 .ok_or(ComposeError::ReferenceLimit)
         })?;
     bounded_vec(count, |output| {
         for source in selected.sections() {
             let section = filtered_section(filtered, source.id())?;
-            output.extend(
-                section
-                    .resource_coverage()
-                    .iter()
-                    .map(|row| EvidenceKey::Source(row.evidence_source())),
-            );
-            output.extend(
-                section
-                    .scope_outcomes()
-                    .iter()
-                    .map(|row| EvidenceKey::Source(row.evidence_source())),
-            );
-            output.extend(
-                section
-                    .scope_explanations()
-                    .iter()
-                    .map(|row| EvidenceKey::Source(row.evidence_source())),
-            );
-            output.extend(
-                section
-                    .source_links()
-                    .iter()
-                    .map(|row| EvidenceKey::Source(row.evidence_source())),
-            );
-            for row in section.findings() {
-                for provenance in row.finding().provenance() {
-                    output.push(EvidenceKey::Source(provenance.source()));
-                    let reference = provenance.evidence_reference();
-                    output.push(EvidenceKey::Provenance(*reference.as_bytes()));
-                }
-            }
+            append_section_evidence(output, section);
         }
         output.sort_unstable_by(|left, right| evidence_order(left, right));
         output.dedup_by(|left, right| evidence_order(left, right).is_eq());
         Ok(())
     })
+}
+
+fn section_evidence_count(section: &FilteredSection<'_, '_>) -> Result<usize, ComposeError> {
+    let provenance = section.findings().iter().try_fold(0usize, |total, row| {
+        total
+            .checked_add(row.finding().provenance().len())
+            .ok_or(ComposeError::ReferenceLimit)
+    })?;
+    section
+        .resource_coverage()
+        .len()
+        .checked_add(section.scope_outcomes().len())
+        .and_then(|n| n.checked_add(section.scope_explanations().len()))
+        .and_then(|n| n.checked_add(section.source_links().len()))
+        .and_then(|n| provenance.checked_mul(2).and_then(|p| n.checked_add(p)))
+        .ok_or(ComposeError::ReferenceLimit)
+}
+
+fn append_section_evidence<'data>(
+    output: &mut Vec<EvidenceKey<'data>>,
+    section: &FilteredSection<'_, 'data>,
+) {
+    output.extend(
+        section
+            .resource_coverage()
+            .iter()
+            .map(|row| EvidenceKey::Source(row.evidence_source())),
+    );
+    output.extend(
+        section
+            .scope_outcomes()
+            .iter()
+            .map(|row| EvidenceKey::Source(row.evidence_source())),
+    );
+    output.extend(
+        section
+            .scope_explanations()
+            .iter()
+            .map(|row| EvidenceKey::Source(row.evidence_source())),
+    );
+    output.extend(
+        section
+            .source_links()
+            .iter()
+            .map(|row| EvidenceKey::Source(row.evidence_source())),
+    );
+    for row in section.findings() {
+        for provenance in row.finding().provenance() {
+            output.push(EvidenceKey::Source(provenance.source()));
+            let reference = provenance.evidence_reference();
+            output.push(EvidenceKey::Provenance(*reference.as_bytes()));
+        }
+    }
 }
 
 fn selected_safe_json(

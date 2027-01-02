@@ -114,16 +114,12 @@ pub(crate) fn owner_length_valid(length: usize) -> bool {
     code == resolution_code_spec(known, resolved, verified, visible),
 ))]
 pub(crate) fn resolution_code(known: bool, resolved: bool, verified: bool, visible: bool) -> u8 {
-    if !known {
-        RESOLUTION_UNKNOWN
-    } else if !resolved {
-        RESOLUTION_UNRESOLVED
-    } else if !verified {
-        RESOLUTION_UNVERIFIED
-    } else if visible {
-        RESOLUTION_RESOLVED
-    } else {
-        RESOLUTION_WITHHELD
+    match (known, resolved, verified, visible) {
+        (false, ..) => RESOLUTION_UNKNOWN,
+        (_, false, ..) => RESOLUTION_UNRESOLVED,
+        (_, _, false, _) => RESOLUTION_UNVERIFIED,
+        (_, _, _, true) => RESOLUTION_RESOLVED,
+        _ => RESOLUTION_WITHHELD,
     }
 }
 

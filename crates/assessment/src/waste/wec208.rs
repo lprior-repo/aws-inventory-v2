@@ -222,6 +222,49 @@ pub fn publish_batch<'a>(
     Ok(output)
 }
 
+fn publication_fields(
+    outcome: Outcome,
+    confidence_permille: u16,
+) -> Option<(
+    CoverageClass,
+    ReasonCode,
+    crate::evidence::fact::AmountBasis,
+    u16,
+    Eligibility,
+)> {
+    match outcome {
+        Outcome::Finding(EconomicEffect::IncurredCost { usd_micros }) => Some((
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            crate::evidence::fact::AmountBasis::Gross { usd_micros },
+            confidence_permille,
+            Eligibility::Eligible,
+        )),
+        Outcome::Finding(EconomicEffect::NoEconomicClaim(_)) => Some((
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            crate::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
+            0,
+            Eligibility::Eligible,
+        )),
+        Outcome::NoFinding(_) => Some((
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            crate::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
+            confidence_permille,
+            Eligibility::Eligible,
+        )),
+        Outcome::NotAssessed(_) => Some((
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            crate::evidence::fact::AmountBasis::Absent,
+            0,
+            Eligibility::Unknown,
+        )),
+        Outcome::NotEligible => None,
+    }
+}
+
 pub fn publish<'a>(
     id: CheckId,
     evidence: &'a Evidence<'a>,
@@ -244,36 +287,10 @@ pub fn publish<'a>(
     if outcome == Outcome::NotEligible {
         return Ok(None);
     }
-    let (coverage, reason, basis, confidence, eligibility) = match outcome {
-        Outcome::Finding(EconomicEffect::IncurredCost { usd_micros }) => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            crate::evidence::fact::AmountBasis::Gross { usd_micros },
-            observation.confidence_permille,
-            Eligibility::Eligible,
-        ),
-        Outcome::Finding(EconomicEffect::NoEconomicClaim(_)) => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            crate::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
-            0,
-            Eligibility::Eligible,
-        ),
-        Outcome::NoFinding(_) => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            crate::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
-            observation.confidence_permille,
-            Eligibility::Eligible,
-        ),
-        Outcome::NotAssessed(_) => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            crate::evidence::fact::AmountBasis::Absent,
-            0,
-            Eligibility::Unknown,
-        ),
-        Outcome::NotEligible => return Ok(None),
+    let Some((coverage, reason, basis, confidence, eligibility)) =
+        publication_fields(outcome, observation.confidence_permille)
+    else {
+        return Ok(None);
     };
     let resource_scope = evidence.resource.digest();
     let subject_key = hex(resource_scope.as_bytes());
@@ -283,23 +300,23 @@ pub fn publish<'a>(
             EvidenceContext::known(eligibility, resource_scope.as_bytes())?
         }
     };
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        coverage,
-        reason,
-        observation.observed_at_ms,
-        confidence,
-        basis,
-    )?;
-    let finding = Finding::new(
-        id.finding_rule_id(),
-        b"1",
-        subject_key.as_bytes(),
-        b"wec208.cur2",
-        observation.evidence_reference,
-        observation.period,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: confidence,
+        amount_basis: basis,
+    })?;
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: id.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: subject_key.as_bytes(),
+        evidence_source: b"wec208.cur2",
+        evidence_reference: observation.evidence_reference,
+        period: observation.period,
         envelope,
-    )?;
+    })?;
     match log.record(&finding)? {
         DedupOutcome::Added | DedupOutcome::Replaced { .. } => {
             let key = finding.observation_key();

@@ -124,8 +124,29 @@ impl SnapshotStackListPublication {
     }
 }
 
+fn fetch_failure<E>(error: StackListSourceError<E>) -> StackListCaptureFailure<E> {
+    match error {
+        StackListSourceError::Request(cause) => StackListCaptureFailure::Request(cause),
+        StackListSourceError::Interrupted => StackListCaptureFailure::Interrupted,
+    }
+}
+
 fn bounded_summary_count(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+impl StagedListing {
+    fn exhausted<'a>(&self, region: &'a Region, page_count: u32) -> Option<StackCoverage<'a>> {
+        if self.cursor.is_some() {
+            return None;
+        }
+        Some(classify_stack_list_summary(
+            region,
+            PaginationOutcome::Exhausted,
+            page_count,
+            self.record_count,
+        ))
+    }
 }
 
 pub fn capture_stack_list<'a, E, F>(region: &'a Region, mut fetch: F) -> StackListPublication<'a, E>
@@ -140,38 +161,38 @@ where
         let response = match fetch(staged.cursor.as_deref()) {
             Ok(response) => response,
             Err(error) => {
-                let failure = match error {
-                    StackListSourceError::Request(cause) => StackListCaptureFailure::Request(cause),
-                    StackListSourceError::Interrupted => StackListCaptureFailure::Interrupted,
-                };
-                return failed(region, page_count.saturating_sub(1), failure);
+                return failed(region, page_count.saturating_sub(1), fetch_failure(error));
             }
         };
         if let Err(failure) = staged.accept(region, &response) {
             return failed(region, page_count, failure);
         }
-        if staged.cursor.is_none() {
-            let coverage = classify_stack_list_summary(
-                region,
-                PaginationOutcome::Exhausted,
-                page_count,
-                staged.record_count,
-            );
-            if coverage.state() != CoverageState::Complete {
-                return failed(region, page_count, StackListCaptureFailure::InvalidEvidence);
-            }
-            return StackListPublication {
-                coverage,
-                pages: staged.pages,
-                failure: None,
-            };
-        }
+        let Some(coverage) = staged.exhausted(region, page_count) else {
+            continue;
+        };
+        return finish_stack_list(region, page_count, coverage, staged.pages);
     }
     failed(
         region,
         MAX_STACK_LIST_PAGES,
         StackListCaptureFailure::PageLimit,
     )
+}
+
+fn finish_stack_list<'a, E>(
+    region: &'a Region,
+    page_count: u32,
+    coverage: StackCoverage<'a>,
+    pages: Vec<Vec<StackRecord>>,
+) -> StackListPublication<'a, E> {
+    if coverage.state() != CoverageState::Complete {
+        return failed(region, page_count, StackListCaptureFailure::InvalidEvidence);
+    }
+    StackListPublication {
+        coverage,
+        pages,
+        failure: None,
+    }
 }
 
 #[derive(Default)]

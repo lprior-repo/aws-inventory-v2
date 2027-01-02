@@ -38,7 +38,10 @@ impl AuthToken {
     }
 
     pub fn parse(value: &str) -> Result<Self> {
-        let inner_value = value.strip_suffix('\n').unwrap_or(value);
+        let inner_value = match value.strip_suffix('\n') {
+            Some(stripped) => stripped,
+            None => value,
+        };
         if inner_value.len() != 64 {
             return Err(Error::Invalid(
                 "control token must be 64 lowercase hexadecimal characters",
@@ -51,7 +54,10 @@ impl AuthToken {
         {
             *out = nibble(*high)?
                 .checked_mul(16)
-                .and_then(|v| v.checked_add(nibble(*low).ok()?))
+                .and_then(|v| match nibble(*low) {
+                    Ok(low) => v.checked_add(low),
+                    Err(_) => None,
+                })
                 .ok_or(Error::Invalid("control token"))?;
         }
         if bool::from(token.ct_eq(&[0_u8; 32])) {
@@ -124,10 +130,10 @@ impl AuthToken {
             file.write_all(crate::model::hex(secret.0.as_ref()).as_bytes())?;
             file.write_all(b"\n")?;
             file.sync_all()?;
-            let parent = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or_else(|| Path::new("."));
+            let parent = match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                Some(parent) => parent,
+                None => Path::new("."),
+            };
             sync_parent(parent)
         })();
         if let Err(error) = written {
@@ -188,7 +194,6 @@ fn nibble(value: u8) -> Result<u8> {
 }
 
 #[cfg(test)]
-#[allow(clippy::panic_in_result_fn)]
 mod tests {
     use super::*;
     use tokio::io::duplex;

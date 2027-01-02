@@ -468,128 +468,136 @@ pub(crate) fn low_peak_cpu_delta(ev: &Ec2Evidence) -> Result<i128, NotAssessedRe
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == stopped_charge_status_for_evidence_spec(ev)))]
+fn stopped_charge_status(ev: &Ec2Evidence) -> i32 {
+    let stopped = match ev.state {
+        InstanceState::Stopped => true,
+        InstanceState::Running => false,
+    };
+    let duration_present = ev.stopped_duration_hours.is_some();
+    let duration = ev.stopped_duration_hours.unwrap_or_default();
+    let inventory_complete = ev.attachment_inventory_complete;
+    let ebs_present = ev.attached_ebs_gib.is_some();
+    let gib = ev.attached_ebs_gib.unwrap_or_default();
+    let rate_present = ev.attached_ebs_rate_per_gib_month.is_some();
+    let rate = ev.attached_ebs_rate_per_gib_month.unwrap_or_default();
+    let eip_present = ev.attached_eip_monthly.is_some();
+    let eip = ev.attached_eip_monthly.unwrap_or_default();
+    let inputs = flux_core::StoppedChargeInputs {
+        stopped,
+        duration_present,
+        duration,
+        inventory_complete,
+        ebs_present,
+        gib,
+        rate_present,
+        rate,
+        eip_present,
+        eip,
+    };
+    let result = flux_core::stopped_charge_status(inputs);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(stopped == (ev.state == InstanceState::Stopped));
+        assert(duration_present == ev.stopped_duration_hours.is_some());
+        assert(duration == match ev.stopped_duration_hours { Some(value) => value, None => 0 });
+        assert(inventory_complete == ev.attachment_inventory_complete);
+        assert(ebs_present == match ev.attached_ebs_gib { Some(_) => true, None => false });
+        assert(gib == match ev.attached_ebs_gib { Some(value) => value, None => 0 });
+        assert(rate_present == match ev.attached_ebs_rate_per_gib_month { Some(_) => true, None => false });
+        assert(rate == match ev.attached_ebs_rate_per_gib_month { Some(value) => value, None => 0 });
+        assert(eip_present == match ev.attached_eip_monthly { Some(_) => true, None => false });
+        assert(eip == match ev.attached_eip_monthly { Some(value) => value, None => 0 });
+        assert(result == flux_core::stopped_charge_status_spec(
+            inputs,
+        )) by {
+            reveal(flux_core::stopped_charge_status_spec);
+        }
+        assert(result == stopped_charge_status_for_evidence_spec(ev)) by {
+            reveal(stopped_charge_status_for_evidence_spec);
+            reveal(flux_core::stopped_charge_status_spec);
+        }
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == low_peak_cpu_status_for_evidence_spec(ev, t)))]
+fn low_peak_cpu_status(ev: &Ec2Evidence, t: &Thresholds) -> i32 {
+    let running = match ev.state {
+        InstanceState::Running => true,
+        InstanceState::Stopped => false,
+    };
+    let target_type_present = proven_target_type(ev).is_some();
+    let cpu_present = ev.cpu_p95_tenths_percent.is_some();
+    let cpu = ev.cpu_p95_tenths_percent.unwrap_or_default();
+    let memory_present = ev.memory_p95_tenths_percent.is_some();
+    let memory = ev.memory_p95_tenths_percent.unwrap_or_default();
+    let window_present = ev.observation_window_hours.is_some();
+    let window = ev.observation_window_hours.unwrap_or_default();
+    let current_present = ev.current_instance_monthly.is_some();
+    let current = ev.current_instance_monthly.unwrap_or_default();
+    let target_present = ev.target_instance_monthly.is_some();
+    let target = ev.target_instance_monthly.unwrap_or_default();
+    let cpu_limit = t.cpu_p95_max_tenths_percent;
+    let memory_limit = t.memory_p95_max_tenths_percent;
+    let inputs = flux_core::LowPeakCpuInputs {
+        running,
+        cpu_present,
+        cpu,
+        memory_present,
+        memory,
+        window_present,
+        window,
+        current_present,
+        current,
+        target_present,
+        target,
+        target_type_present,
+        cpu_limit,
+        memory_limit,
+    };
+    let result = flux_core::low_peak_cpu_status(inputs);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(running == (ev.state == InstanceState::Running));
+        assert(cpu_present == match ev.cpu_p95_tenths_percent { Some(_) => true, None => false });
+        assert(cpu == match ev.cpu_p95_tenths_percent { Some(value) => value, None => 0 });
+        assert(memory_present == match ev.memory_p95_tenths_percent { Some(_) => true, None => false });
+        assert(memory == match ev.memory_p95_tenths_percent { Some(value) => value, None => 0 });
+        assert(window_present == match ev.observation_window_hours { Some(_) => true, None => false });
+        assert(window == match ev.observation_window_hours { Some(value) => value, None => 0 });
+        assert(current_present == match ev.current_instance_monthly { Some(_) => true, None => false });
+        assert(current == match ev.current_instance_monthly { Some(value) => value, None => 0 });
+        assert(target_present == match ev.target_instance_monthly { Some(_) => true, None => false });
+        assert(target == match ev.target_instance_monthly { Some(value) => value, None => 0 });
+        assert(target_type_present == match proven_target_type_spec(ev) {
+            Some(_) => true,
+            None => false,
+        }) by {
+            reveal(proven_target_type_spec);
+        }
+        assert(cpu_limit == t.cpu_p95_max_tenths_percent);
+        assert(memory_limit == t.memory_p95_max_tenths_percent);
+        assert(result == flux_core::low_peak_cpu_status_spec(inputs)) by {
+            reveal(flux_core::low_peak_cpu_status_spec);
+        }
+        assert(result == low_peak_cpu_status_for_evidence_spec(ev, t)) by {
+            reveal(low_peak_cpu_status_for_evidence_spec);
+            reveal(flux_core::low_peak_cpu_status_spec);
+        }
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, ev, t)))]
 #[must_use]
 pub fn classify(check: CheckId, ev: &Ec2Evidence, t: &Thresholds) -> Classification {
     let status = match check {
-        CheckId::StoppedWithAttachedCharges => {
-            let stopped = match ev.state {
-                InstanceState::Stopped => true,
-                InstanceState::Running => false,
-            };
-            let duration_present = ev.stopped_duration_hours.is_some();
-            let duration = ev.stopped_duration_hours.unwrap_or_default();
-            let inventory_complete = ev.attachment_inventory_complete;
-            let ebs_present = ev.attached_ebs_gib.is_some();
-            let gib = ev.attached_ebs_gib.unwrap_or_default();
-            let rate_present = ev.attached_ebs_rate_per_gib_month.is_some();
-            let rate = ev.attached_ebs_rate_per_gib_month.unwrap_or_default();
-            let eip_present = ev.attached_eip_monthly.is_some();
-            let eip = ev.attached_eip_monthly.unwrap_or_default();
-            let inputs = flux_core::StoppedChargeInputs {
-                stopped,
-                duration_present,
-                duration,
-                inventory_complete,
-                ebs_present,
-                gib,
-                rate_present,
-                rate,
-                eip_present,
-                eip,
-            };
-            let result = flux_core::stopped_charge_status(inputs);
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(stopped == (ev.state == InstanceState::Stopped));
-                assert(duration_present == ev.stopped_duration_hours.is_some());
-                assert(duration == match ev.stopped_duration_hours { Some(value) => value, None => 0 });
-                assert(inventory_complete == ev.attachment_inventory_complete);
-                assert(ebs_present == match ev.attached_ebs_gib { Some(_) => true, None => false });
-                assert(gib == match ev.attached_ebs_gib { Some(value) => value, None => 0 });
-                assert(rate_present == match ev.attached_ebs_rate_per_gib_month { Some(_) => true, None => false });
-                assert(rate == match ev.attached_ebs_rate_per_gib_month { Some(value) => value, None => 0 });
-                assert(eip_present == match ev.attached_eip_monthly { Some(_) => true, None => false });
-                assert(eip == match ev.attached_eip_monthly { Some(value) => value, None => 0 });
-                assert(result == flux_core::stopped_charge_status_spec(
-                    inputs,
-                )) by {
-                    reveal(flux_core::stopped_charge_status_spec);
-                }
-                assert(result == stopped_charge_status_for_evidence_spec(ev)) by {
-                    reveal(stopped_charge_status_for_evidence_spec);
-                    reveal(flux_core::stopped_charge_status_spec);
-                }
-            }
-            result
-        }
-        CheckId::LowPeakCpuMemoryHeadroom => {
-            let running = match ev.state {
-                InstanceState::Running => true,
-                InstanceState::Stopped => false,
-            };
-            let target_type_present = proven_target_type(ev).is_some();
-            let cpu_present = ev.cpu_p95_tenths_percent.is_some();
-            let cpu = ev.cpu_p95_tenths_percent.unwrap_or_default();
-            let memory_present = ev.memory_p95_tenths_percent.is_some();
-            let memory = ev.memory_p95_tenths_percent.unwrap_or_default();
-            let window_present = ev.observation_window_hours.is_some();
-            let window = ev.observation_window_hours.unwrap_or_default();
-            let current_present = ev.current_instance_monthly.is_some();
-            let current = ev.current_instance_monthly.unwrap_or_default();
-            let target_present = ev.target_instance_monthly.is_some();
-            let target = ev.target_instance_monthly.unwrap_or_default();
-            let cpu_limit = t.cpu_p95_max_tenths_percent;
-            let memory_limit = t.memory_p95_max_tenths_percent;
-            let inputs = flux_core::LowPeakCpuInputs {
-                running,
-                cpu_present,
-                cpu,
-                memory_present,
-                memory,
-                window_present,
-                window,
-                current_present,
-                current,
-                target_present,
-                target,
-                target_type_present,
-                cpu_limit,
-                memory_limit,
-            };
-            let result = flux_core::low_peak_cpu_status(inputs);
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(running == (ev.state == InstanceState::Running));
-                assert(cpu_present == match ev.cpu_p95_tenths_percent { Some(_) => true, None => false });
-                assert(cpu == match ev.cpu_p95_tenths_percent { Some(value) => value, None => 0 });
-                assert(memory_present == match ev.memory_p95_tenths_percent { Some(_) => true, None => false });
-                assert(memory == match ev.memory_p95_tenths_percent { Some(value) => value, None => 0 });
-                assert(window_present == match ev.observation_window_hours { Some(_) => true, None => false });
-                assert(window == match ev.observation_window_hours { Some(value) => value, None => 0 });
-                assert(current_present == match ev.current_instance_monthly { Some(_) => true, None => false });
-                assert(current == match ev.current_instance_monthly { Some(value) => value, None => 0 });
-                assert(target_present == match ev.target_instance_monthly { Some(_) => true, None => false });
-                assert(target == match ev.target_instance_monthly { Some(value) => value, None => 0 });
-                assert(target_type_present == match proven_target_type_spec(ev) {
-                    Some(_) => true,
-                    None => false,
-                }) by {
-                    reveal(proven_target_type_spec);
-                }
-                assert(cpu_limit == t.cpu_p95_max_tenths_percent);
-                assert(memory_limit == t.memory_p95_max_tenths_percent);
-                assert(result == flux_core::low_peak_cpu_status_spec(inputs)) by {
-                    reveal(flux_core::low_peak_cpu_status_spec);
-                }
-                assert(result == low_peak_cpu_status_for_evidence_spec(ev, t)) by {
-                    reveal(low_peak_cpu_status_for_evidence_spec);
-                    reveal(flux_core::low_peak_cpu_status_spec);
-                }
-            }
-            result
-        }
+        CheckId::StoppedWithAttachedCharges => stopped_charge_status(ev),
+        CheckId::LowPeakCpuMemoryHeadroom => low_peak_cpu_status(ev, t),
     };
     let result = classification_from_status(status);
     #[cfg(inventory_verus)]
@@ -860,7 +868,7 @@ fn has_partial_identity(identity: &Ec2ResourceIdentity<'_>) -> bool {
 
 #[cfg(not(inventory_verus))]
 fn partial_identities<'a>(
-    complete: Ec2ResourceIdentity<'a>,
+    complete: &Ec2ResourceIdentity<'a>,
 ) -> impl Iterator<Item = Ec2ResourceIdentity<'a>> {
     [
         (false, false, true),
@@ -911,7 +919,7 @@ impl<'a> PartialScopes<'a> {
             for partial in subjects
                 .iter()
                 .filter(|subject| has_dependency_scope(subject))
-                .flat_map(|subject| partial_identities(subject.identity))
+                .flat_map(|subject| partial_identities(&subject.identity))
                 .filter(|partial| observed.contains(partial))
             {
                 resolved.insert(partial);
@@ -920,7 +928,7 @@ impl<'a> PartialScopes<'a> {
         Ok(Self { observed, resolved })
     }
 
-    fn make_ambiguous(&self, complete: Ec2ResourceIdentity<'a>) -> bool {
+    fn make_ambiguous(&self, complete: &Ec2ResourceIdentity<'a>) -> bool {
         !self.observed.is_empty()
             && partial_identities(complete).any(|partial| self.observed.contains(&partial))
     }
@@ -994,7 +1002,7 @@ fn handle_duplicate<'a>(
 fn classified_item<'a>(
     subject: &SubjectEvidence<'a>,
     check: CheckId,
-    classification: Classification,
+    classification: &Classification,
 ) -> WasteItem<'a> {
     let is_priced = matches!(classification, Classification::Priced { .. });
     let component = if is_priced {
@@ -1013,9 +1021,9 @@ fn classified_item<'a>(
         evidence_id: subject.evidence_id,
         billing_period: subject.billing_period,
         evidence: subject.evidence,
-        classification,
+        classification: *classification,
         reason: match classification {
-            Classification::NotAssessed(reason) => Some(reason),
+            Classification::NotAssessed(reason) => Some(*reason),
             Classification::Priced { .. }
             | Classification::FindingUnpriced
             | Classification::NotEligible
@@ -1048,7 +1056,7 @@ pub fn try_run_slice<'a>(
         if partial_scopes.resolved.contains(&subject.identity) {
             continue;
         }
-        let scope_ambiguous = !scope_missing && partial_scopes.make_ambiguous(subject.identity);
+        let scope_ambiguous = !scope_missing && partial_scopes.make_ambiguous(&subject.identity);
         if let Some(entry) = seen.get_mut(&subject.identity) {
             handle_duplicate(entry, subject, scope_missing, scope_ambiguous, &mut items);
             continue;
@@ -1070,7 +1078,7 @@ pub fn try_run_slice<'a>(
         if !emits_item {
             continue;
         }
-        items.push(classified_item(subject, check, classification));
+        items.push(classified_item(subject, check, &classification));
     }
     Ok(items)
 }

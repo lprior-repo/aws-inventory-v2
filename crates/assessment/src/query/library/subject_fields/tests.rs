@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::query::library::{
-    InventoryLibrary, Question, inventory_snapshot_schema,
+    InventoryLibrary, InventoryRunOptions, Question, inventory_snapshot_schema,
     projection::{
         CapturedCoverage, CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
         CapturedScope, DetailMissingReason,
@@ -214,10 +214,12 @@ async fn state_rows_with(
             subject,
             Question::ByState,
             &projection,
-            None,
-            None,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                None,
+                None,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await?
     {

@@ -1,5 +1,6 @@
 use std::{
-    env, fs, io,
+    env, fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -353,9 +354,10 @@ fn main() -> io::Result<()> {
         ],
         "widened tier matrix",
     )?;
-    println!(
+    writeln!(
+        io::stdout().lock(),
         "Flux: {POSITIVE_SUMMARY}; undivided instance scaling rejected; tier matrix widened to unsupported deployments rejected"
-    );
+    )?;
     Ok(())
 }
 

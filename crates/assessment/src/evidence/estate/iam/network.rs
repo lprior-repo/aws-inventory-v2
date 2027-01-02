@@ -12,6 +12,7 @@ const RULE: &str = "AWS::ApiOnly::Ec2SecurityGroupRule";
 const DB_GROUP: &str = "AWS::RDS::DBSubnetGroup";
 
 type Records<'a, 'c> = BTreeMap<Key<'a>, Option<Fields<'a, 'c>>>;
+type Assigned<'a> = BTreeMap<Key<'a>, Option<Key<'a>>>;
 
 pub(super) fn relevant(kind: &str) -> bool {
     matches!(
@@ -157,105 +158,186 @@ fn db_subnets<'a>(
     Some(targets)
 }
 
+fn association_target<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    association: &Fields<'a, '_>,
+    vpc: &str,
+) -> Option<Key<'a>> {
+    let [_, _, _, id] = *key;
+    if association.text("RouteTableId") != Some(id)
+        || association
+            .child("AssociationState")
+            .and_then(|state| state.text("State"))
+            != Some("associated")
+        || !matches!(association.field("Main"), Some(ValueRef::Bool(false)))
+    {
+        return None;
+    }
+    association
+        .text("SubnetId")
+        .and_then(|name| subnet(records, *key, name, vpc))
+}
+
+fn association_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    vpc: &str,
+    assigned: &mut Assigned<'a>,
+) {
+    if let Some(entries) = maps(fields, "Associations") {
+        for association in entries {
+            if let Some(subnet) = association_target(records, key, &association, vpc) {
+                assigned
+                    .entry(subnet)
+                    .and_modify(|entry| *entry = None)
+                    .or_insert(Some(*key));
+            }
+        }
+    }
+}
+
+fn route_target<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    route: &Fields<'a, '_>,
+    vpc: &str,
+) -> Option<Key<'a>> {
+    let [account, region, _, _] = *key;
+    if route.text("State") != Some("active") {
+        return None;
+    }
+    let gateway = route.text("GatewayId")?;
+    let target = [account, region, GATEWAY, gateway];
+    (ec2(records, &target).and_then(attachment) == Some(vpc)).then_some(target)
+}
+
+fn route_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    vpc: &str,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let mut gateways = BTreeSet::new();
+    if let Some(routes) = maps(fields, "Routes") {
+        for route in routes {
+            if let Some(target) = route_target(records, key, &route, vpc)
+                && gateways.insert(target)
+            {
+                edges.push(edge(
+                    key,
+                    &target,
+                    "ROUTES_VIA",
+                    "record:Routes[].GatewayId",
+                ));
+            }
+        }
+    }
+}
+
+fn table_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    assigned: &mut Assigned<'a>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let Some(vpc) = ec2(records, key).and_then(|fields| fields.text("VpcId")) else {
+        return;
+    };
+    association_edges(records, key, fields, vpc, assigned);
+    route_edges(records, key, fields, vpc, edges);
+}
+
+fn vpc_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    let [account, region, kind, id] = *key;
+    let (vpc, label, source) = if kind == GATEWAY {
+        (
+            ec2(records, key).and_then(attachment),
+            "ATTACHED_TO_VPC",
+            "record:Attachments[].VpcId",
+        )
+    } else if fields.text("FlowLogId") == Some(id) && fields.text("FlowLogStatus") == Some("ACTIVE")
+    {
+        (
+            fields.text("ResourceId"),
+            "MONITORS_VPC",
+            "record:ResourceId",
+        )
+    } else {
+        return;
+    };
+    if let Some(present_vpc) = vpc {
+        let target = [account, region, VPC, present_vpc];
+        if ec2(records, &target).and_then(|fields| fields.text("State")) == Some("available") {
+            edges.push(edge(key, &target, label, source));
+        }
+    }
+}
+
+fn db_group_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    if let Some(subnets) = db_subnets(records, key, fields) {
+        for target in subnets {
+            edges.push(edge(
+                key,
+                &target,
+                "USES_SUBNET",
+                "record:Subnets[].SubnetIdentifier",
+            ));
+        }
+    }
+}
+
+fn append_record_edges<'a>(
+    records: &Records<'a, '_>,
+    key: &Key<'a>,
+    fields: &Fields<'a, '_>,
+    assigned: &mut Assigned<'a>,
+    edges: &mut Vec<GraphEdge>,
+) {
+    match key[2] {
+        TABLE => table_edges(records, key, fields, assigned, edges),
+        GATEWAY | FLOW_LOG => vpc_edges(records, key, fields, edges),
+        RULE => {
+            rule(records, key, edges);
+        }
+        DB_GROUP => db_group_edges(records, key, fields, edges),
+        _ => {}
+    }
+}
+
+fn assigned_edges<'a>(assigned: &Assigned<'a>, edges: &mut Vec<GraphEdge>) {
+    for (subnet, table) in assigned {
+        if let Some(present_table) = table {
+            edges.push(edge(
+                subnet,
+                present_table,
+                "USES_ROUTE_TABLE",
+                "record:RouteTable.Associations[].SubnetId",
+            ));
+        }
+    }
+}
+
 pub(super) fn append<'a>(records: &Records<'a, '_>, edges: &mut Vec<GraphEdge>) {
     let mut assigned = BTreeMap::new();
     for (key, row) in records {
         let Some(fields) = row else {
             continue;
         };
-        let [account, region, kind, id] = *key;
-        match kind {
-            TABLE => {
-                let Some(vpc) = ec2(records, key).and_then(|f| f.text("VpcId")) else {
-                    continue;
-                };
-                if let Some(entries) = maps(fields, "Associations") {
-                    for a in entries {
-                        if a.text("RouteTableId") == Some(id)
-                            && a.child("AssociationState").and_then(|s| s.text("State"))
-                                == Some("associated")
-                            && matches!(a.field("Main"), Some(ValueRef::Bool(false)))
-                            && let Some(sub) = a
-                                .text("SubnetId")
-                                .and_then(|name| subnet(records, *key, name, vpc))
-                        {
-                            assigned
-                                .entry(sub)
-                                .and_modify(|e| *e = None)
-                                .or_insert(Some(*key));
-                        }
-                    }
-                }
-                let mut gateways = BTreeSet::new();
-                if let Some(routes) = maps(fields, "Routes") {
-                    for route in routes {
-                        if route.text("State") == Some("active")
-                            && let Some(gateway) = route.text("GatewayId")
-                            && let target = [account, region, GATEWAY, gateway]
-                            && ec2(records, &target).and_then(attachment) == Some(vpc)
-                            && gateways.insert(target)
-                        {
-                            edges.push(edge(
-                                key,
-                                &target,
-                                "ROUTES_VIA",
-                                "record:Routes[].GatewayId",
-                            ));
-                        }
-                    }
-                }
-            }
-            GATEWAY | FLOW_LOG => {
-                let (vpc, label, source) = if kind == GATEWAY {
-                    (
-                        ec2(records, key).and_then(attachment),
-                        "ATTACHED_TO_VPC",
-                        "record:Attachments[].VpcId",
-                    )
-                } else if fields.text("FlowLogId") == Some(id)
-                    && fields.text("FlowLogStatus") == Some("ACTIVE")
-                {
-                    (
-                        fields.text("ResourceId"),
-                        "MONITORS_VPC",
-                        "record:ResourceId",
-                    )
-                } else {
-                    continue;
-                };
-                if let Some(present_vpc) = vpc {
-                    let target = [account, region, VPC, present_vpc];
-                    if ec2(records, &target).and_then(|v| v.text("State")) == Some("available") {
-                        edges.push(edge(key, &target, label, source));
-                    }
-                }
-            }
-            RULE => {
-                rule(records, key, edges);
-            }
-            DB_GROUP => {
-                if let Some(subnets) = db_subnets(records, key, fields) {
-                    for target in subnets {
-                        edges.push(edge(
-                            key,
-                            &target,
-                            "USES_SUBNET",
-                            "record:Subnets[].SubnetIdentifier",
-                        ));
-                    }
-                }
-            }
-            _ => {}
-        }
+        append_record_edges(records, key, fields, &mut assigned, edges);
     }
-    for (subnet, table) in assigned {
-        if let Some(present_table) = table {
-            edges.push(edge(
-                &subnet,
-                &present_table,
-                "USES_ROUTE_TABLE",
-                "record:RouteTable.Associations[].SubnetId",
-            ));
-        }
-    }
+    assigned_edges(&assigned, edges);
 }

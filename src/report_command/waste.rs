@@ -70,6 +70,12 @@ struct ScopedLog<'a> {
     subjects: BTreeMap<(&'static [u8], &'a [u8]), &'a ResourceKey>,
 }
 
+struct SnapshotRun<'r, 'a> {
+    context: &'r Context<'a>,
+    account: Option<&'r AccountId>,
+    observed_at_ms: u64,
+}
+
 #[derive(Debug)]
 pub(crate) struct Waste<'a> {
     rows: Vec<ResultRow<'a>>,
@@ -80,8 +86,16 @@ pub(crate) struct Waste<'a> {
 struct Claims<'a>(BTreeSet<(&'a ResourceKey, &'static str, (u16, u8))>);
 
 impl<'a> Claims<'a> {
-    fn admit(&mut self, resource: &'a ResourceKey, claim: SavingsClaim) -> bool {
+    fn admit(&mut self, resource: &'a ResourceKey, claim: &SavingsClaim) -> bool {
         self.0.insert((resource, claim.dimension, claim.month()))
+    }
+
+    fn admit_finding(&mut self, resource: &'a ResourceKey, savings: &mut Option<SavingsClaim>) {
+        if let Some(claim) = savings
+            && !self.admit(resource, claim)
+        {
+            *savings = None;
+        }
     }
 }
 
@@ -97,58 +111,96 @@ impl<'a> Waste<'a> {
         account: Option<&AccountId>,
         observed_at_ms: u64,
     ) -> anyhow::Result<Result<Self, Refusal>> {
+        let run = SnapshotRun {
+            context,
+            account,
+            observed_at_ms,
+        };
         let mut waste = Self {
             rows: Vec::new(),
             logs: BTreeMap::new(),
         };
         let mut claims = Claims::default();
         for check in CHECKS {
-            match check.runner {
-                Runner::Unavailable(reason) => waste.rows.push(ResultRow {
-                    check,
-                    resource: None,
-                    disposition: Disposition::NotAssessed(reason),
-                }),
-                Runner::Snapshot(evaluate) => {
-                    let before = waste.rows.len();
-                    let matching = context.records.iter().filter(|(key, _)| {
-                        account.is_none_or(|item_account| *item_account == key.account)
-                            && check.kinds.contains(&key.kind.as_str())
-                    });
-                    for item in matching {
-                        let (resource, record) = item;
-                        let mut disposition = evaluate(context, resource, record);
-                        if let Disposition::Finding { savings, .. } = &mut disposition {
-                            if let Some(claim) = savings
-                                && !claims.admit(resource, *claim)
-                            {
-                                *savings = None;
-                            }
-                            if let Err(refusal) =
-                                waste.publish(check, item, observed_at_ms, *savings)?
-                            {
-                                return Ok(Err(refusal));
-                            }
-                        }
-                        waste.rows.push(ResultRow {
-                            check,
-                            resource: Some(resource),
-                            disposition,
-                        });
-                    }
-                    if waste.rows.len() == before {
-                        waste.rows.push(ResultRow {
-                            check,
-                            resource: None,
-                            disposition: Disposition::NotAssessed(
-                                "no matching resource record in the report selection",
-                            ),
-                        });
-                    }
-                }
+            if let Some(refusal) = waste.assess_check(&run, check, &mut claims)? {
+                return Ok(Err(refusal));
             }
         }
         Ok(Ok(waste))
+    }
+
+    fn assess_check(
+        &mut self,
+        run: &SnapshotRun<'_, 'a>,
+        check: &'static Check,
+        claims: &mut Claims<'a>,
+    ) -> anyhow::Result<Option<Refusal>> {
+        match check.runner {
+            Runner::Unavailable(reason) => {
+                self.rows.push(ResultRow {
+                    check,
+                    resource: None,
+                    disposition: Disposition::NotAssessed(reason),
+                });
+                Ok(None)
+            }
+            Runner::Snapshot(evaluate) => self.assess_snapshot(run, check, evaluate, claims),
+        }
+    }
+
+    fn assess_snapshot(
+        &mut self,
+        run: &SnapshotRun<'_, 'a>,
+        check: &'static Check,
+        evaluate: for<'b> fn(&Context<'b>, &ResourceKey, &Record) -> Disposition,
+        claims: &mut Claims<'a>,
+    ) -> anyhow::Result<Option<Refusal>> {
+        let context = run.context;
+        let account = run.account;
+        let before = self.rows.len();
+        let matching = context.records.iter().filter(|(key, _)| {
+            account.is_none_or(|item_account| *item_account == key.account)
+                && check.kinds.contains(&key.kind.as_str())
+        });
+        for item in matching {
+            if let Some(refusal) = self.assess_record(run, check, evaluate, claims, item)? {
+                return Ok(Some(refusal));
+            }
+        }
+        if self.rows.len() == before {
+            self.rows.push(ResultRow {
+                check,
+                resource: None,
+                disposition: Disposition::NotAssessed(
+                    "no matching resource record in the report selection",
+                ),
+            });
+        }
+        Ok(None)
+    }
+
+    fn assess_record(
+        &mut self,
+        run: &SnapshotRun<'_, 'a>,
+        check: &'static Check,
+        evaluate: for<'b> fn(&Context<'b>, &ResourceKey, &Record) -> Disposition,
+        claims: &mut Claims<'a>,
+        item: &'a (ResourceKey, Record),
+    ) -> anyhow::Result<Option<Refusal>> {
+        let (resource, record) = item;
+        let mut disposition = evaluate(run.context, resource, record);
+        if let Disposition::Finding { savings, .. } = &mut disposition {
+            claims.admit_finding(resource, savings);
+            if let Err(refusal) = self.publish(check, item, run.observed_at_ms, savings.as_ref())? {
+                return Ok(Some(refusal));
+            }
+        }
+        self.rows.push(ResultRow {
+            check,
+            resource: Some(resource),
+            disposition,
+        });
+        Ok(None)
     }
 
     fn publish(
@@ -156,7 +208,7 @@ impl<'a> Waste<'a> {
         check: &'static Check,
         (resource, record): &'a (ResourceKey, Record),
         observed_at_ms: u64,
-        savings: Option<SavingsClaim>,
+        savings: Option<&SavingsClaim>,
     ) -> anyhow::Result<Result<(), Refusal>> {
         let entry = self
             .logs
@@ -311,7 +363,10 @@ impl<'a> Waste<'a> {
             values.extend(fields.map(str::to_owned));
             values.extend([
                 disposition.to_owned(),
-                reason.unwrap_or_default().to_owned(),
+                match reason {
+                    Some(reason) => reason.to_owned(),
+                    None => String::new(),
+                },
                 age.map_or_else(String::new, |item_age| item_age.to_string()),
             ]);
             values.extend(row.savings().map_or_else(
@@ -358,15 +413,15 @@ impl<'a> Waste<'a> {
     }
 }
 
-fn month_text(claim: SavingsClaim) -> String {
+fn month_text(claim: &SavingsClaim) -> String {
     let (year, month) = claim.month();
     format!("{year:04}-{month:02}")
 }
 
 impl ResultRow<'_> {
-    fn savings(&self) -> Option<SavingsClaim> {
-        match self.disposition {
-            Disposition::Finding { savings, .. } => savings,
+    fn savings(&self) -> Option<&SavingsClaim> {
+        match &self.disposition {
+            Disposition::Finding { savings, .. } => savings.as_ref(),
             Disposition::NoFinding | Disposition::NotAssessed(_) => None,
         }
     }
@@ -442,16 +497,16 @@ mod tests {
         let jan = BillingPeriod::parse("2026-01")?;
         let feb = BillingPeriod::parse("2026-02")?;
         let storage = SavingsClaim::for_billing_month("ebs.storage", jan, NonZeroU64::MIN);
-        assert!(claims.admit(&resource, storage));
-        assert!(!claims.admit(&resource, storage));
-        assert!(claims.admit(&other, storage));
+        assert!(claims.admit(&resource, &storage));
+        assert!(!claims.admit(&resource, &storage));
+        assert!(claims.admit(&other, &storage));
         assert!(claims.admit(
             &resource,
-            SavingsClaim::for_billing_month("ebs.storage", feb, NonZeroU64::MIN)
+            &SavingsClaim::for_billing_month("ebs.storage", feb, NonZeroU64::MIN)
         ));
         assert!(claims.admit(
             &resource,
-            SavingsClaim::for_billing_month("ebs.iops", jan, NonZeroU64::MIN)
+            &SavingsClaim::for_billing_month("ebs.iops", jan, NonZeroU64::MIN)
         ));
         Ok(())
     }

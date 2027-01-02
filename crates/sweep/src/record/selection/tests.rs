@@ -18,7 +18,7 @@ fn map(owner: Option<&str>) -> TestResult<Record> {
 fn nested_item_adds_missing_owner_without_changing_canonical_field_order() -> TestResult {
     let source = map(None)?;
     let owner_id = FieldId::new(1)?;
-    let actual = nested_item(ValueRef::Map(source.root()), owner_id, "123456789012")?;
+    let actual = nested_item(&ValueRef::Map(source.root()), owner_id, "123456789012")?;
     let expected = map(Some("123456789012"))?;
     assert_eq!(actual.as_bytes(), expected.as_bytes());
     Ok(())
@@ -28,7 +28,7 @@ fn nested_item_adds_missing_owner_without_changing_canonical_field_order() -> Te
 fn nested_item_keeps_a_matching_owner_and_rejects_a_conflict() -> TestResult {
     let matching = map(Some("123456789012"))?;
     let actual = nested_item(
-        ValueRef::Map(matching.root()),
+        &ValueRef::Map(matching.root()),
         FieldId::new(1)?,
         "123456789012",
     )?;
@@ -38,7 +38,7 @@ fn nested_item_keeps_a_matching_owner_and_rejects_a_conflict() -> TestResult {
     let conflicting = map(Some("210987654321"))?;
     assert!(matches!(
         nested_item(
-            ValueRef::Map(conflicting.root()),
+            &ValueRef::Map(conflicting.root()),
             FieldId::new(1)?,
             "123456789012"
         ),

@@ -349,14 +349,15 @@ pub(crate) fn trigger_state(
     uncertain: bool,
 ) -> TriggerState {
     if verified_observed {
-        TriggerState::Observed
-    } else if uncertain {
-        TriggerState::Unknown
-    } else if coverage_complete {
-        TriggerState::CompleteNone
-    } else {
-        TriggerState::Unknown
+        return TriggerState::Observed;
     }
+    if uncertain {
+        return TriggerState::Unknown;
+    }
+    if coverage_complete {
+        return TriggerState::CompleteNone;
+    }
+    TriggerState::Unknown
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

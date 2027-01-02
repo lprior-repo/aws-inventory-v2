@@ -99,11 +99,11 @@ impl<'a> Extension<'a> {
         let fields = FieldPositions::read(extension)?;
         let version = integer_value(&fields.value(extension, 1)?)?;
         validate_version(version)?;
-        let section = |id| list_value(fields.value(extension, id)?);
+        let section = |id| list_value(&fields.value(extension, id)?);
         Ok(Self {
             map: extension,
             version,
-            provenance: provenance::read(map(fields.value(extension, 7)?)?)?,
+            provenance: provenance::read(map(&fields.value(extension, 7)?)?)?,
             plans: section(2)?,
             schemas: section(3)?,
             relations: section(4)?,
@@ -227,20 +227,20 @@ fn extension_workers_preserve_pinned_catalog_order() -> Result<(), Box<dyn std::
     Ok(())
 }
 
-pub(super) fn map(value: ValueRef<'_>) -> Result<MapRef<'_>, RuntimeCatalogError> {
-    value.as_map().ok_or(RuntimeCatalogError::Capability)
+pub(super) fn map<'a>(value: &ValueRef<'a>) -> Result<MapRef<'a>, RuntimeCatalogError> {
+    (*value).as_map().ok_or(RuntimeCatalogError::Capability)
 }
 
-pub(super) fn list_value(value: ValueRef<'_>) -> Result<ListRef<'_>, RuntimeCatalogError> {
-    value.as_list().ok_or(RuntimeCatalogError::Capability)
+pub(super) fn list_value<'a>(value: &ValueRef<'a>) -> Result<ListRef<'a>, RuntimeCatalogError> {
+    (*value).as_list().ok_or(RuntimeCatalogError::Capability)
 }
 
 pub(super) fn integer_value(value: &ValueRef<'_>) -> Result<i64, RuntimeCatalogError> {
     value.as_int().ok_or(RuntimeCatalogError::Capability)
 }
 
-pub(super) fn text_value(value: ValueRef<'_>) -> Result<String, RuntimeCatalogError> {
-    match value {
+pub(super) fn text_value(value: &ValueRef<'_>) -> Result<String, RuntimeCatalogError> {
+    match *value {
         ValueRef::Text(text_value_2)
             if !text_value_2.is_empty() && text_value_2.len() <= 16_384 =>
         {

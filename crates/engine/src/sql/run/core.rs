@@ -9,7 +9,7 @@ pub(super) struct TransactionPlan<'a> {
 impl<'a> TransactionPlan<'a> {
     pub(super) const BEGIN: &'static str = "BEGIN TRANSACTION READ ONLY";
 
-    pub(super) fn new(bounds: Bounds, server_millis: u64, schema: &'a str) -> Self {
+    pub(super) fn new(bounds: &Bounds, server_millis: u64, schema: &'a str) -> Self {
         Self {
             watchdog: Duration::from_millis(bounds.millis.saturating_add(1_000)),
             statement_timeout: format!("{server_millis}ms"),
@@ -26,10 +26,10 @@ pub(super) struct Accumulator {
 
 impl Accumulator {
     pub(super) fn new<'a>(
-        bounds: Bounds,
+        bounds: &Bounds,
         names: impl ExactSizeIterator<Item = &'a str> + Clone,
     ) -> Result<Self, SqlError> {
-        let mut budget = Budget::new(bounds)?;
+        let mut budget = Budget::new(*bounds)?;
         budget.charge_columns(names.clone())?;
         let mut columns = Vec::new();
         columns
@@ -79,7 +79,7 @@ mod tests {
 
     #[test]
     fn disabled_server_timeout_keeps_read_only_and_client_watchdog() {
-        let plan = TransactionPlan::new(Bounds::default(), 0, "inventory");
+        let plan = TransactionPlan::new(&Bounds::default(), 0, "inventory");
         assert_eq!(TransactionPlan::BEGIN, "BEGIN TRANSACTION READ ONLY");
         assert_eq!(plan.statement_timeout, "0ms");
         assert_eq!(plan.watchdog, Duration::from_secs(6));
@@ -93,7 +93,7 @@ mod tests {
             ..Bounds::default()
         };
         assert!(matches!(
-            Accumulator::new(bounds, ["a", "b"].into_iter()),
+            Accumulator::new(&bounds, ["a", "b"].into_iter()),
             Err(SqlError::ResultTooLarge { bound: "columns" })
         ));
     }
@@ -106,7 +106,7 @@ mod tests {
             bytes: 4,
             ..Bounds::default()
         };
-        let result = Accumulator::new(bounds, ["é", "é"].into_iter())
+        let result = Accumulator::new(&bounds, ["é", "é"].into_iter())
             .and_then(|a| a.push(2, |i, _| Ok(SqlValue::Bool(i == 0))))
             .map(Accumulator::finish);
         assert!(
@@ -117,7 +117,7 @@ mod tests {
     proptest! {
         #[test]
         fn timeout_units_are_independent(millis in 1u64..=5000, server in 0u64..=5000) {
-            let plan = TransactionPlan::new(Bounds { millis, ..Bounds::default() }, server, "s");
+            let plan = TransactionPlan::new(&Bounds { millis, ..Bounds::default() }, server, "s");
             prop_assert_eq!(plan.watchdog, Duration::from_millis(millis).saturating_add(Duration::from_secs(1)));
             prop_assert_eq!(plan.statement_timeout, format!("{server}ms"));
         }
@@ -125,7 +125,7 @@ mod tests {
         #[test]
         fn first_exceeded_limit_rejects_the_entire_result(rows in 1usize..10, cells in 1usize..20, bytes in 1usize..24, count in 0usize..12) {
             let bounds = Bounds { rows, cells, bytes, ..Bounds::default() };
-            let mut result = Accumulator::new(bounds, ["é", "x"].into_iter());
+            let mut result = Accumulator::new(&bounds, ["é", "x"].into_iter());
             if let Ok(ref a) = result {
                 prop_assert_eq!(a.fetch_limit(), rows.saturating_add(1));
             }

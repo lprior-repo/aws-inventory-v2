@@ -32,7 +32,7 @@ pub(super) async fn read(
             Ok::<_, StoreError>(groups)
         },
     )?;
-    let details: Vec<Option<PgRow>> = std::iter::repeat_with(|| None).take(rows.len()).collect();
+    let details: Vec<Option<PgRow>> = (0..rows.len()).map(|_| None).collect();
     stream::iter(groups.into_iter().map(Ok))
         .try_fold(
             (snapshot, details),

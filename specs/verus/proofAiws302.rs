@@ -1015,7 +1015,7 @@ fn witness_marker_classifier_uses_supplied_evidence_only() {
 fn witness_stale_price_requires_catalog_resolution() {
     let mut gib: i128 = 1;
     let mut age: i128 = 91;
-    while gib < 2
+    while let Some(next) = if gib < 2 { Some(gib + 1) } else { None }
             invariant
             gib >= 1 && gib <= 2 && age == gib + 90,
         decreases 2 - gib,
@@ -1036,14 +1036,14 @@ fn witness_stale_price_requires_catalog_resolution() {
                 reveal(classify_spec);
             }
         }
-        gib = gib + 1;
+        gib = next;
         age = age + 1;
     }
 }
 
 fn witness_marker_quantity_requires_catalog_resolution() {
     let mut count: i128 = 1;
-    while count < 3
+    while let Some(next) = if count < 3 { Some(count + 1) } else { None }
         invariant
             count >= 1 && count <= 3,
         decreases 3 - count,
@@ -1068,7 +1068,7 @@ fn witness_marker_quantity_requires_catalog_resolution() {
                 reveal(classify_spec);
             }
         }
-        count = count + 1;
+        count = next;
     }
 }
 

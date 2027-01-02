@@ -41,12 +41,14 @@ impl Scope {
         rows.iter()
             .map(|row| {
                 observation(
-                    catalog,
-                    self.identity(),
-                    plan,
-                    &Region::Regional(self.home.clone()),
+                    IdentityScope {
+                        catalog,
+                        identity_context: self.identity(),
+                        plan,
+                        region: &Region::Regional(self.home.clone()),
+                        request: &self.request,
+                    },
                     row.clone(),
-                    &self.request,
                     &DiscoveryContext::empty(),
                 )
             })
@@ -60,12 +62,14 @@ impl Scope {
         rows: &[impl RecordRead],
     ) -> Result<Vec<RowIdentity>, SweepError> {
         identities(
-            catalog,
-            self.identity(),
-            plan,
-            &Region::Regional(self.home.clone()),
+            IdentityScope {
+                catalog,
+                identity_context: self.identity(),
+                plan,
+                region: &Region::Regional(self.home.clone()),
+                request: &self.request,
+            },
             rows,
-            &self.request,
             &vec![DiscoveryContext::empty(); rows.len()],
         )
     }
@@ -77,14 +81,16 @@ impl Scope {
         rows: &[Record],
         identities: &[impl AsRef<ResourceKey>],
     ) -> Result<Vec<UnresolvedReference>, SweepError> {
-        references(
-            catalog,
-            plan,
-            &self.home,
+        super::references(
+            &ReferenceScope {
+                catalog,
+                plan,
+                home: &self.home,
+                request: &self.request,
+                parent: None,
+            },
             rows,
             identities,
-            &self.request,
-            None,
         )
     }
 }

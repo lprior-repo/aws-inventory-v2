@@ -114,26 +114,23 @@ impl<'frame> IdlePublication<'frame> {
         if watermark_ms < frame.window.end_ms() {
             rows.clear();
         }
-        if let Some(period) = &self.period {
-            let committed_ms = period.watermark_ms;
-            if watermark_ms < committed_ms {
-                return Err(PublicationError::WatermarkRegression {
-                    committed_ms,
-                    attempted_ms: watermark_ms,
-                });
-            }
-            if watermark_ms == committed_ms {
-                return if frame.window == period.window
-                    && frame.lag_bound_ms == period.lag_bound_ms
-                    && idle_rows_match(&rows, &self.committed_rows)
-                {
-                    Ok(None)
-                } else {
-                    Err(PublicationError::WatermarkConflict { watermark_ms })
-                };
-            }
+        let Some(period) = &self.period else {
+            return Ok(Some(rows));
+        };
+        let committed_ms = period.watermark_ms;
+        if watermark_ms < committed_ms {
+            return Err(PublicationError::WatermarkRegression {
+                committed_ms,
+                attempted_ms: watermark_ms,
+            });
         }
-        Ok(Some(rows))
+        if watermark_ms > committed_ms {
+            return Ok(Some(rows));
+        }
+        if committed_period_matches(frame, period, &rows, &self.committed_rows) {
+            return Ok(None);
+        }
+        Err(PublicationError::WatermarkConflict { watermark_ms })
     }
 
     fn commit(
@@ -179,6 +176,17 @@ impl<'frame> IdlePublication<'frame> {
 
 fn is_idle(row: &FrameSeriesEvidence<'_>) -> bool {
     row.evidence.status == SeriesStatus::IdleZero
+}
+
+fn committed_period_matches(
+    frame: &MeterFrame,
+    period: &PublicationPeriod,
+    classified: &[FrameSeriesEvidence<'_>],
+    committed: &[PublishedIdleRow<'_>],
+) -> bool {
+    frame.window == period.window
+        && frame.lag_bound_ms == period.lag_bound_ms
+        && idle_rows_match(classified, committed)
 }
 
 fn idle_rows_match(

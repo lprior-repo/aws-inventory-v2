@@ -11,6 +11,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{PgRunner, RunnerOptions};
 
+struct ServiceContext<'a> {
+    store: &'a ControlStore,
+    lease: &'a Lease,
+    signals: &'a ServerSignals,
+    abort: &'a CancellationToken,
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct ServiceSummary {
     pub jobs_finished: u64,
@@ -64,14 +71,20 @@ async fn run_open(
     let lease = monitor::bounded(control, control.acquire()).await?;
     let signals = ServerSignals::default();
     let server = bind_server(endpoint, control, &lease, &signals).await?;
+    let context = ServiceContext {
+        store: control,
+        lease: &lease,
+        signals: &signals,
+        abort: &abort,
+    };
     let mut tasks = JoinSet::new();
-    spawn_service_tasks(&mut tasks, server, control, &lease, &signals, &abort);
+    spawn_service_tasks(&mut tasks, server, &context);
     tracing::info!(
         service = control.name().as_str(),
         epoch = lease.epoch(),
         "warm fleet worker ready"
     );
-    let result = execution::jobs(plan, shard, &runner, control, &lease, &signals, &abort).await;
+    let result = execution::jobs(plan, shard, &runner, &context).await;
     signals.draining.cancel();
     signals.stop.cancel();
     let stopped = monitor::join_all(&mut tasks).await;
@@ -102,11 +115,14 @@ async fn bind_server(
 fn spawn_service_tasks(
     tasks: &mut JoinSet<Result<()>>,
     server: Server,
-    control: &ControlStore,
-    lease: &Lease,
-    signals: &ServerSignals,
-    abort: &CancellationToken,
+    context: &ServiceContext<'_>,
 ) {
+    let ServiceContext {
+        store: control,
+        lease,
+        signals,
+        abort,
+    } = *context;
     tasks.spawn(monitor::guarded(
         abort.clone(),
         signals.draining.clone(),

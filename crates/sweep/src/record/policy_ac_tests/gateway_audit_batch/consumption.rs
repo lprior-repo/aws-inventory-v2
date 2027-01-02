@@ -75,24 +75,16 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
     let mut expected_edges = BTreeSet::new();
     for suffix in ["a", "b"] {
         let owner = parent_id(family, suffix);
-        for case in family.children {
-            for resumed in [false, true] {
-                let native = child_body(family, case, &owner, resumed)?;
-                for key in page_keys(case, &owner, &native, &account, &region)? {
-                    expected_edges.insert((
-                        key.kind.to_string(),
-                        key.id.to_string(),
-                        root_kind.to_owned(),
-                        owner.clone(),
-                        relation.to_owned(),
-                    ));
-                    assert!(
-                        expected_resources.insert(key),
-                        "duplicate native fixture identity"
-                    );
-                }
-            }
-        }
+        collect_expected_children(
+            family,
+            &owner,
+            root_kind,
+            relation,
+            &account,
+            &region,
+            &mut expected_resources,
+            &mut expected_edges,
+        )?;
     }
     assert_eq!(
         children.len(),
@@ -135,121 +127,18 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
         let Some(present_lease) = store.claim(&sweep, at, 10_000).await? else {
             break;
         };
-        let plan = catalog
-            .lookup(family.service, present_lease.scope().operation().as_str())
-            .ok_or("child plan absent")?;
-        let case = family
-            .children
-            .iter()
-            .find(|case| case.operation == plan.operation_name())
-            .ok_or("unexpected child scheduled")?;
-        assert_eq!(plan.kind().as_str(), case.kind);
-        let base = Record::from_bytes(present_lease.bindings().to_vec())?;
-        let parent_value = text(&base, &compiled.fields, family.input_key)?;
-        assert!([parent_id(family, "a"), parent_id(family, "b")].contains(&parent_value));
-        assert_eq!(
-            present_lease
-                .scope()
-                .parent()
-                .ok_or("child lost durable parent")?
-                .id
-                .as_str(),
-            parent_value
-        );
-        let cursor = Cursor::decode(present_lease.token())?;
-        let fields = cursor.request_fields(plan.pagination())?;
-        let actual = input::merge_input(&base, &fields)?;
-        let resumed = present_lease.token().is_some();
-        let native = child_body(family, case, &parent_value, resumed)?;
-        let wire = super::super::sdk_request(&catalog, plan, &actual, &native).await?;
-        assert_wire(family, case, &wire, &parent_value, resumed)?;
-        if resumed {
-            assert_eq!(
-                text(
-                    &actual,
-                    &compiled.fields,
-                    if family.token == "position" {
-                        "position"
-                    } else if family.service == "apigatewayv2" {
-                        "NextToken"
-                    } else {
-                        "nextToken"
-                    }
-                )?,
-                "later"
-            );
-        }
-        let expected_page = page_keys(case, &parent_value, &native, &account, &region)?;
-        let ancestry = DiscoveryContext::decode(present_lease.context())?;
-        let response_ref = &wire.record;
-        let next_context = child::Context::new(plan, &sweep, &account, &home, &consumers);
-        let (next_observations, next_children) = child::policy_dfgk_tests::project_children(
-            &catalog,
-            &next_context,
-            present_lease.scope(),
-            &actual,
-            &response_ref,
-            &ancestry,
-        )?;
-        assert!(next_children.is_empty());
-        assert_eq!(next_observations.len(), expected_page.len());
-        assert_eq!(
-            next_observations
-                .iter()
-                .map(|row| row.key().clone())
-                .collect::<BTreeSet<_>>(),
-            expected_page
-        );
-        for observation in &next_observations {
-            assert!(
-                seen.insert(observation.key().clone()),
-                "duplicate projected native key"
-            );
-        }
-        let unresolved = child::policy_dfgk_tests::projected_references(
-            &catalog,
-            &next_context,
-            present_lease.scope(),
-            &actual,
-            &response_ref,
-            &next_observations,
-        )?;
-        assert_eq!(unresolved.len(), next_observations.len());
-        assert!(
-            unresolved
-                .iter()
-                .all(|reference| reference.target.value().as_str() == parent_value)
-        );
-        let next = cursor.next(
-            plan.pagination(),
-            &response_ref,
-            &http::HeaderMap::new(),
-            10,
-        )?;
-        assert_eq!(next.is_some(), !resumed);
-        let done = next.is_none();
-        let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
-            (
-                Some(inner_next.cursor.into_bytes()),
-                inner_next.continuation_digest,
-            )
-        });
-        store
-            .commit_page(PageCommit {
-                lease: present_lease,
-                observations: next_observations,
-                children: next_children,
-                unresolved,
-                edges: Vec::new(),
-                tags: Vec::new(),
-                next_token,
-                continuation_digest,
-                done,
-                observed_at_ms: at,
-            })
-            .await?;
-        store.close().await;
-        store = crate::test_store::open(&database).await?;
+        let context = ChildContext {
+            family,
+            catalog: &catalog,
+            fields: &compiled.fields,
+            consumers: &consumers,
+            sweep: &sweep,
+            account: &account,
+            home: &home,
+            region: &region,
+        };
+        store =
+            consume_child_page(&context, store, &database, &mut seen, present_lease, at).await?;
     }
     assert!(store.claim(&sweep, 33, 10_000).await?.is_none());
     let resources = crate::test_store::projection_resources(&store, None, 100).await?;
@@ -285,5 +174,214 @@ pub(super) async fn consume_family(family: &Family) -> TestResult {
     assert_eq!(actual_edges, expected_edges);
     store.close().await;
     database.finish().await?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct ChildContext<'a, 'catalog> {
+    family: &'a Family,
+    catalog: &'a RuntimeCatalog<'catalog>,
+    fields: &'a catalog_tool::smithy::Registry,
+    consumers: &'a ConsumerIndex<'a, 'catalog>,
+    sweep: &'a SweepId,
+    account: &'a AccountId,
+    home: &'a RegionId,
+    region: &'a Region,
+}
+
+async fn consume_child_page(
+    context: &ChildContext<'_, '_>,
+    store: inventory_engine::inventory::PgStore,
+    database: &inventory_harness::postgres::TestDatabase,
+    seen: &mut BTreeSet<inventory_core::inventory::ResourceKey>,
+    present_lease: inventory_engine::inventory::WorkLease,
+    at: i64,
+) -> TestResult<inventory_engine::inventory::PgStore> {
+    let ChildContext {
+        family,
+        catalog,
+        fields,
+        consumers,
+        sweep,
+        account,
+        home,
+        region,
+    } = *context;
+    let plan = catalog
+        .lookup(family.service, present_lease.scope().operation().as_str())
+        .ok_or("child plan absent")?;
+    let case = family
+        .children
+        .iter()
+        .find(|case| case.operation == plan.operation_name())
+        .ok_or("unexpected child scheduled")?;
+    assert_eq!(plan.kind().as_str(), case.kind);
+    let base = Record::from_bytes(present_lease.bindings().to_vec())?;
+    let parent_value = text(&base, fields, family.input_key)?;
+    assert!([parent_id(family, "a"), parent_id(family, "b")].contains(&parent_value));
+    assert_eq!(
+        present_lease
+            .scope()
+            .parent()
+            .ok_or("child lost durable parent")?
+            .id
+            .as_str(),
+        parent_value
+    );
+    let cursor = Cursor::decode(present_lease.token())?;
+    let cursor_fields = cursor.request_fields(plan.pagination())?;
+    let actual = input::merge_input(&base, &cursor_fields)?;
+    let resumed = present_lease.token().is_some();
+    let native = child_body(family, case, &parent_value, resumed)?;
+    let wire = super::super::sdk_request(catalog, plan, &actual, &native).await?;
+    assert_wire(family, case, &wire, &parent_value, resumed)?;
+    assert_resumed_token(family, fields, &actual, resumed)?;
+    let expected_page = page_keys(case, &parent_value, &native, account, region)?;
+    let ancestry = DiscoveryContext::decode(present_lease.context())?;
+    let response_ref = &wire.record;
+    let next_context = child::Context::new(plan, sweep, account, home, consumers);
+    let (next_observations, next_children) = child::policy_dfgk_tests::project_children(
+        catalog,
+        &next_context,
+        present_lease.scope(),
+        &actual,
+        response_ref,
+        &ancestry,
+    )?;
+    assert!(next_children.is_empty());
+    assert_eq!(next_observations.len(), expected_page.len());
+    assert_eq!(
+        next_observations
+            .iter()
+            .map(|row| row.key().clone())
+            .collect::<BTreeSet<_>>(),
+        expected_page
+    );
+    for observation in &next_observations {
+        assert!(
+            seen.insert(observation.key().clone()),
+            "duplicate projected native key"
+        );
+    }
+    let unresolved = child::policy_dfgk_tests::projected_references(
+        catalog,
+        &next_context,
+        present_lease.scope(),
+        &actual,
+        response_ref,
+        &next_observations,
+    )?;
+    assert_eq!(unresolved.len(), next_observations.len());
+    assert!(
+        unresolved
+            .iter()
+            .all(|reference| reference.target.value().as_str() == parent_value)
+    );
+    let next = cursor.next(plan.pagination(), response_ref, &http::HeaderMap::new(), 10)?;
+    assert_eq!(next.is_some(), !resumed);
+    let done = next.is_none();
+    let (next_token, continuation_digest) = next.map_or((None, None), |inner_next| {
+        (
+            Some(inner_next.cursor.into_bytes()),
+            inner_next.continuation_digest,
+        )
+    });
+    store
+        .commit_page(PageCommit {
+            lease: present_lease,
+            observations: next_observations,
+            children: next_children,
+            unresolved,
+            edges: Vec::new(),
+            tags: Vec::new(),
+            next_token,
+            continuation_digest,
+            done,
+            observed_at_ms: at,
+        })
+        .await?;
+    store.close().await;
+    crate::test_store::open(database).await
+}
+
+fn assert_resumed_token(
+    family: &Family,
+    fields: &catalog_tool::smithy::Registry,
+    actual: &Record,
+    resumed: bool,
+) -> TestResult {
+    if !resumed {
+        return Ok(());
+    }
+    assert_eq!(
+        text(
+            actual,
+            fields,
+            if family.token == "position" {
+                "position"
+            } else if family.service == "apigatewayv2" {
+                "NextToken"
+            } else {
+                "nextToken"
+            }
+        )?,
+        "later"
+    );
+    Ok(())
+}
+
+fn collect_expected_children(
+    family: &Family,
+    owner: &str,
+    root_kind: &str,
+    relation: &str,
+    account: &AccountId,
+    region: &Region,
+    expected_resources: &mut BTreeSet<inventory_core::inventory::ResourceKey>,
+    expected_edges: &mut BTreeSet<(String, String, String, String, String)>,
+) -> TestResult {
+    for case in family.children {
+        collect_case_children(
+            family,
+            case,
+            owner,
+            root_kind,
+            relation,
+            account,
+            region,
+            expected_resources,
+            expected_edges,
+        )?;
+    }
+    Ok(())
+}
+
+fn collect_case_children(
+    family: &Family,
+    case: &ChildCase,
+    owner: &str,
+    root_kind: &str,
+    relation: &str,
+    account: &AccountId,
+    region: &Region,
+    expected_resources: &mut BTreeSet<inventory_core::inventory::ResourceKey>,
+    expected_edges: &mut BTreeSet<(String, String, String, String, String)>,
+) -> TestResult {
+    for resumed in [false, true] {
+        let native = child_body(family, case, owner, resumed)?;
+        for key in page_keys(case, owner, &native, account, region)? {
+            expected_edges.insert((
+                key.kind.to_string(),
+                key.id.to_string(),
+                root_kind.to_owned(),
+                owner.to_owned(),
+                relation.to_owned(),
+            ));
+            assert!(
+                expected_resources.insert(key),
+                "duplicate native fixture identity"
+            );
+        }
+    }
     Ok(())
 }

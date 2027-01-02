@@ -19,13 +19,14 @@ use inventory_assessment::maps::application::{
 };
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use inventory_assessment::ownership::app::{
-    ApplicationEvidenceSource, ApplicationId, ApplicationMembershipInput, ApplicationProvenance,
-    ApplicationRejection, ApprovedMapping, CatalogCoverage, CatalogEntry, EvidenceCoverage,
-    ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef,
+    ApplicationEvidenceSource, ApplicationId, ApplicationMembershipEvidence,
+    ApplicationMembershipInput, ApplicationProvenance, ApplicationRejection, ApplicationTarget,
+    ApprovedMapping, CatalogCoverage, CatalogEntry, EvidenceCoverage, ServiceCatalogId,
+    ServiceCatalogRef, ServiceId, SourceRef,
 };
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -99,11 +100,13 @@ fn membership_input(
     ApplicationMembershipInput::new(
         resource,
         "payments".to_owned(),
-        entries,
-        Vec::new(),
-        Vec::new(),
-        mapping_coverage,
-        stack_coverage,
+        ApplicationMembershipEvidence::new(
+            entries,
+            Vec::new(),
+            Vec::new(),
+            mapping_coverage,
+            stack_coverage,
+        ),
     )
 }
 
@@ -121,9 +124,7 @@ fn verified_edge<'a>(
     relation: &'a str,
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -147,12 +148,10 @@ fn verified_edge<'a>(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         to,
-        &evidence,
-        EDGE_KEYS,
+        &(&evidence, EDGE_KEYS),
     )?)
 }
 
@@ -161,9 +160,7 @@ fn unverified_claim_edge<'a>(
     to: Endpoint<'a>,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -171,8 +168,7 @@ fn unverified_claim_edge<'a>(
     )?;
     ReferenceOutcome::resolved(
         from,
-        "calls",
-        EdgeSource::Model,
+        &ReferenceRelation::new("calls", EdgeSource::Model),
         target,
         to,
         &["unverified-claim"],
@@ -184,9 +180,7 @@ fn unresolved_edge<'a>(
     to: Endpoint<'a>,
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -194,8 +188,7 @@ fn unresolved_edge<'a>(
     )?;
     ReferenceOutcome::unresolved(
         from,
-        "calls",
-        EdgeSource::Model,
+        &ReferenceRelation::new("calls", EdgeSource::Model),
         target,
         &["unresolved-evidence"],
     )
@@ -246,9 +239,11 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
     assert_eq!(membership.len(), 2);
     let mapping = ApprovedMapping::new(
         "mapping:appview".to_owned(),
-        ApplicationId::parse("application:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("application:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("mapping://payments")?,
         true,
     )?;
@@ -257,11 +252,13 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
         ApplicationMembershipInput::new(
             mixed_nodes[0].clone(),
             "payments".to_owned(),
-            Vec::new(),
-            vec![mapping.clone()],
-            Vec::new(),
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                Vec::new(),
+                vec![mapping.clone()],
+                Vec::new(),
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
         membership_input(
             mixed_nodes[1].clone(),
@@ -312,9 +309,11 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
     );
     let unverified_mapping = ApprovedMapping::new(
         "mapping:appview".to_owned(),
-        ApplicationId::parse("application:payments")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("application:payments")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("mapping://payments")?,
         false,
     )?;
@@ -322,11 +321,13 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
         ApplicationMembershipInput::new(
             mixed_nodes[0].clone(),
             "payments".to_owned(),
-            Vec::new(),
-            vec![unverified_mapping.clone()],
-            Vec::new(),
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                Vec::new(),
+                vec![unverified_mapping.clone()],
+                Vec::new(),
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
         mixed_inputs[1].clone(),
     ];
@@ -809,17 +810,21 @@ fn complete_empty_membership_is_distinct_from_omitted_input() -> TestResult {
 fn conflicting_service_membership_is_indeterminate_not_nonmembership() -> TestResult {
     let first_mapping = ApprovedMapping::new(
         "mapping:left".to_owned(),
-        ApplicationId::parse("application:left")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("application:left")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("mapping://left")?,
         true,
     )?;
     let second_mapping = ApprovedMapping::new(
         "mapping:right".to_owned(),
-        ApplicationId::parse("application:right")?,
-        ServiceId::parse("payments")?,
-        None,
+        ApplicationTarget::new(
+            ApplicationId::parse("application:right")?,
+            ServiceId::parse("payments")?,
+            None,
+        ),
         SourceRef::parse("mapping://right")?,
         true,
     )?;
@@ -829,20 +834,24 @@ fn conflicting_service_membership_is_indeterminate_not_nonmembership() -> TestRe
         ApplicationMembershipInput::new(
             nodes[0].clone(),
             "payments".to_owned(),
-            Vec::new(),
-            vec![first_mapping],
-            Vec::new(),
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                Vec::new(),
+                vec![first_mapping],
+                Vec::new(),
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
         ApplicationMembershipInput::new(
             nodes[1].clone(),
             "payments".to_owned(),
-            Vec::new(),
-            vec![second_mapping],
-            Vec::new(),
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                Vec::new(),
+                vec![second_mapping],
+                Vec::new(),
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
         membership_input(
             nodes[2].clone(),

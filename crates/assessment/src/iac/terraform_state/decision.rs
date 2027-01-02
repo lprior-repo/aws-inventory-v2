@@ -429,7 +429,7 @@ pub(super) fn base_address_parts<'a>(
 
 #[cfg_attr(inventory_verus, verus_spec(parts => ensures
     parts.base == base,
-    match selector {
+    match *selector {
         InstanceSelector::None => parts.opening == "" && parts.key == None && parts.closing == "",
         InstanceSelector::Index(index) => parts.opening == "["
             && parts.key == Some(InstanceKey::Index(index)) && parts.closing == "]",
@@ -439,9 +439,9 @@ pub(super) fn base_address_parts<'a>(
 ))]
 pub(super) fn instance_address_parts<'a>(
     base: &'a str,
-    selector: InstanceSelector<&'a str>,
+    selector: &InstanceSelector<&'a str>,
 ) -> InstanceAddressParts<'a> {
-    let (opening, key, closing) = match selector {
+    let (opening, key, closing) = match *selector {
         InstanceSelector::None => ("", None, ""),
         InstanceSelector::Index(index) => ("[", Some(InstanceKey::Index(index)), "]"),
         InstanceSelector::Key(key) => ("[\"", Some(InstanceKey::Key(key)), "\"]"),
@@ -472,35 +472,6 @@ pub(super) fn decimal_step(index: u64) -> (u64, u8) {
         _ => b'9',
     };
     (index / 10, digit)
-}
-
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.address == address,
-    result.provider == provider,
-    result.resource_type == resource_type,
-    result.mode == mode,
-    result.id == id,
-    result.deposed == deposed,
-    result.instance_key == instance_key,
-))]
-pub(super) fn assemble_identity<S, D>(
-    address: S,
-    provider: S,
-    resource_type: S,
-    mode: TfMode,
-    instance_key: Option<InstanceKey<S>>,
-    id: Option<S>,
-    deposed: Option<D>,
-) -> ResourceIdentity<S, D> {
-    ResourceIdentity {
-        address,
-        provider,
-        resource_type,
-        mode,
-        instance_key,
-        id,
-        deposed,
-    }
 }
 
 #[cfg_attr(flux, flux::sig(fn(nonempty: bool, bounded: bool, clean: bool) -> bool[nonempty && bounded && clean]))]

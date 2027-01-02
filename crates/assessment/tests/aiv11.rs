@@ -17,7 +17,9 @@ use inventory_assessment::maps::graph::{SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::ownership::{
     OwnershipError, OwnershipEvidence, OwnershipPublication, OwnershipStatus, OwnershipView,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, ResourceKey};
 #[allow(dead_code, unused_imports)]
@@ -37,9 +39,7 @@ fn ownership_edge()
     let from = Endpoint::new("111111111111", "us-east-1", "aws::ec2::instance", "i-a")?;
     let to = Endpoint::new("222222222222", "us-east-1", "aws::ec2::instance", "i-b")?;
     let target = Reference::new(
-        "222222222222",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("222222222222", "us-east-1", "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         "i-b",
@@ -47,8 +47,7 @@ fn ownership_edge()
     )?;
     ReferenceOutcome::resolved(
         from,
-        "REFERENCES",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("REFERENCES", EdgeSource::ReviewedRule),
         target,
         to,
         &["owner-edge-fixture"],

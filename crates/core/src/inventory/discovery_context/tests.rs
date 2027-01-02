@@ -73,9 +73,12 @@ fn legacy_tree_encode(context: &DiscoveryContext) -> TestResult<Vec<u8>> {
 fn direct_context_encoder_matches_the_previous_canonical_value_tree() -> TestResult {
     let row = record("row", "secret")?;
     let first = DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListServers")?,
-        23,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListServers")?,
+            ordinal: 23,
+            branch: None,
+        },
         &projection()?,
         &row,
         &record("response", "secret")?,
@@ -101,9 +104,12 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
         .iter()
         .map(|(ordinal, row)| {
             DiscoveryFrame::project(
-                service.clone(),
-                operation.clone(),
-                *ordinal,
+                &DiscoveryFrameIdentity {
+                    service: service.clone(),
+                    operation: operation.clone(),
+                    ordinal: *ordinal,
+                    branch: None,
+                },
                 &plan,
                 *row,
                 &response,
@@ -112,15 +118,28 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let (first, cache) = DiscoveryFrame::project_first(
-        (service.clone(), operation.clone(), None),
-        0,
+        &DiscoveryFrameIdentity {
+            service: service.clone(),
+            operation: operation.clone(),
+            ordinal: 0,
+            branch: None,
+        },
         &plan,
         &first_row,
         &response,
         &request,
     )?;
-    let second =
-        DiscoveryFrame::project_with((service, operation, None), 1, &plan, &second_row, &cache)?;
+    let second = DiscoveryFrame::project_with(
+        &DiscoveryFrameIdentity {
+            service,
+            operation,
+            ordinal: 1,
+            branch: None,
+        },
+        &plan,
+        &second_row,
+        &cache,
+    )?;
     assert!(Arc::ptr_eq(&first.response, &cache.response));
     assert!(Arc::ptr_eq(&first.request, &cache.request));
     assert!(Arc::ptr_eq(&second.response, &cache.response));
@@ -133,9 +152,12 @@ fn cached_page_projection_matches_individual_frames() -> TestResult {
 #[test]
 fn durable_restart_preserves_correlated_namespaces_and_all_ancestors() -> TestResult {
     let first = DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListServers")?,
-        0,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListServers")?,
+            ordinal: 0,
+            branch: None,
+        },
         &projection()?,
         &record("server", "SECRET_SELECTED")?,
         &record("response-server", "SECRET_RESPONSE")?,
@@ -143,9 +165,12 @@ fn durable_restart_preserves_correlated_namespaces_and_all_ancestors() -> TestRe
     )?;
     let context = DiscoveryContext::empty().push(first)?;
     let second = DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListUsers")?,
-        3,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListUsers")?,
+            ordinal: 3,
+            branch: None,
+        },
         &projection()?,
         &record("user", "SECRET_USER")?,
         &record("response-user", "SECRET_USER_RESPONSE")?,
@@ -158,30 +183,44 @@ fn durable_restart_preserves_correlated_namespaces_and_all_ancestors() -> TestRe
     assert!(!bytes.windows(6).any(|window| window == b"SECRET"));
     let path = [FieldId::new(1)?];
     assert!(matches!(
-        reopened.value(
-            "transfer",
-            "ListServers",
-            ContextSource::SelectedItem,
-            &path
-        )?,
+        reopened.value(&DiscoveryValueQuery {
+            service: "transfer",
+            operation: "ListServers",
+            branch: None,
+            source: ContextSource::SelectedItem,
+            path: &path,
+        })?,
         Some(ValueRef::Text("server"))
     ));
     assert!(matches!(
-        reopened.value("transfer", "ListUsers", ContextSource::Response, &path)?,
+        reopened.value(&DiscoveryValueQuery {
+            service: "transfer",
+            operation: "ListUsers",
+            branch: None,
+            source: ContextSource::Response,
+            path: &path,
+        })?,
         Some(ValueRef::Text("response-user"))
     ));
     assert!(matches!(
-        reopened.value("transfer", "ListUsers", ContextSource::Request, &path)?,
+        reopened.value(&DiscoveryValueQuery {
+            service: "transfer",
+            operation: "ListUsers",
+            branch: None,
+            source: ContextSource::Request,
+            path: &path,
+        })?,
         Some(ValueRef::Text("request-user"))
     ));
     assert!(
         reopened
-            .value(
-                "transfer",
-                "ListUsers",
-                ContextSource::SelectedItem,
-                &[FieldId::new(2)?]
-            )?
+            .value(&DiscoveryValueQuery {
+                service: "transfer",
+                operation: "ListUsers",
+                branch: None,
+                source: ContextSource::SelectedItem,
+                path: &[FieldId::new(2)?],
+            })?
             .is_none()
     );
     Ok(())
@@ -193,9 +232,12 @@ fn sibling_contexts_share_their_immutable_ancestor_prefix() -> TestResult {
     let request = record("request", "")?;
     let response = record("response", "")?;
     let ancestor = DiscoveryContext::empty().push(DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListServers")?,
-        0,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListServers")?,
+            ordinal: 0,
+            branch: None,
+        },
         &plan,
         &record("server", "")?,
         &response,
@@ -203,9 +245,12 @@ fn sibling_contexts_share_their_immutable_ancestor_prefix() -> TestResult {
     )?)?;
     let make_sibling = |ordinal, name| -> Result<DiscoveryContext, ContextError> {
         let frame = DiscoveryFrame::project(
-            ServiceId::parse("transfer")?,
-            OperationId::parse("ListUsers")?,
-            ordinal,
+            &DiscoveryFrameIdentity {
+                service: ServiceId::parse("transfer")?,
+                operation: OperationId::parse("ListUsers")?,
+                ordinal,
+                branch: None,
+            },
             &plan,
             &record(name, "")?,
             &response,
@@ -231,9 +276,12 @@ fn sibling_contexts_share_their_immutable_ancestor_prefix() -> TestResult {
 fn branch_discriminator_distinguishes_equal_selected_rows_by_parent_and_ordinal() -> TestResult {
     let make = |ordinal, parent| -> Result<DiscoveryContext, ContextError> {
         DiscoveryContext::empty().push(DiscoveryFrame::project(
-            ServiceId::parse("transfer")?,
-            OperationId::parse("ListUsers")?,
-            ordinal,
+            &DiscoveryFrameIdentity {
+                service: ServiceId::parse("transfer")?,
+                operation: OperationId::parse("ListUsers")?,
+                ordinal,
+                branch: None,
+            },
             &projection()?,
             &record("same-user", "")?,
             &record(parent, "")?,
@@ -260,9 +308,12 @@ fn branch_discriminator_distinguishes_equal_selected_rows_by_parent_and_ordinal(
 fn context_rejects_depth_and_encoded_byte_overflow() -> TestResult {
     let row = record("a", "")?;
     let frame = DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListUsers")?,
-        0,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListUsers")?,
+            ordinal: 0,
+            branch: None,
+        },
         &projection()?,
         &row,
         &row,
@@ -289,9 +340,12 @@ fn nonallocating_wire_size_matches_canonical_encoding_across_header_boundaries()
         let row = record(&"x".repeat(length), "")?;
         for ordinal in [0, 23, 24, 255, 256, 65_535, 65_536, u32::MAX] {
             let frame = DiscoveryFrame::project(
-                ServiceId::parse("transfer")?,
-                OperationId::parse("ListUsers")?,
-                ordinal,
+                &DiscoveryFrameIdentity {
+                    service: ServiceId::parse("transfer")?,
+                    operation: OperationId::parse("ListUsers")?,
+                    ordinal,
+                    branch: None,
+                },
                 &projection()?,
                 &row,
                 &row,
@@ -306,9 +360,12 @@ fn nonallocating_wire_size_matches_canonical_encoding_across_header_boundaries()
     }
     let row = record("small", "")?;
     let frame = DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListUsers")?,
-        0,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListUsers")?,
+            ordinal: 0,
+            branch: None,
+        },
         &projection()?,
         &row,
         &row,
@@ -328,15 +385,17 @@ fn given_same_operation_stages_when_context_reopens_then_stage_lookup_never_uses
 -> TestResult {
     let frame = |branch, selected, response, request| -> Result<DiscoveryFrame, ContextError> {
         DiscoveryFrame::project(
-            ServiceId::parse("proton")?,
-            OperationId::parse("ListTemplateVersions")?,
-            0,
+            &DiscoveryFrameIdentity {
+                service: ServiceId::parse("proton")?,
+                operation: OperationId::parse("ListTemplateVersions")?,
+                ordinal: 0,
+                branch: Some(branch),
+            },
             &projection()?,
             &record(selected, "SECRET")?,
             &record(response, "SECRET")?,
             &record(request, "SECRET")?,
-        )?
-        .with_branch(Some(branch))
+        )
     };
     let major = frame("majors", "major", "major-response", "major-request")?;
     let minor = frame("minors", "minor", "minor-response", "minor-request")?;
@@ -351,28 +410,44 @@ fn given_same_operation_stages_when_context_reopens_then_stage_lookup_never_uses
         (ContextSource::Response, "major-response"),
         (ContextSource::Request, "major-request"),
     ] {
-        assert!(
-            matches!(reopened.value_from_branch("proton", "ListTemplateVersions", "majors", source, &path)?,
-            Some(ValueRef::Text(value)) if value == expected)
-        );
+        assert!(matches!(reopened.value(&DiscoveryValueQuery {
+                service: "proton",
+                operation: "ListTemplateVersions",
+                branch: Some("majors"),
+                source,
+                path: &path,
+            })?, Some(ValueRef::Text(value)) if value == expected));
         assert!(
             reopened
-                .value_from_branch("proton", "ListTemplateVersions", "unknown", source, &path)?
+                .value(&DiscoveryValueQuery {
+                    service: "proton",
+                    operation: "ListTemplateVersions",
+                    branch: Some("unknown"),
+                    source,
+                    path: &path,
+                })?
                 .is_none()
         );
         assert!(
             reopened
-                .value_from_branch("foreign", "ListTemplateVersions", "majors", source, &path)?
+                .value(&DiscoveryValueQuery {
+                    service: "foreign",
+                    operation: "ListTemplateVersions",
+                    branch: Some("majors"),
+                    source,
+                    path: &path,
+                })?
                 .is_none()
         );
     }
     assert!(matches!(
-        reopened.value(
-            "proton",
-            "ListTemplateVersions",
-            ContextSource::SelectedItem,
-            &path
-        )?,
+        reopened.value(&DiscoveryValueQuery {
+            service: "proton",
+            operation: "ListTemplateVersions",
+            branch: None,
+            source: ContextSource::SelectedItem,
+            path: &path,
+        })?,
         Some(ValueRef::Text("minor"))
     ));
     assert_ne!(
@@ -391,9 +466,12 @@ fn given_bounded_stage_names_when_frames_encode_then_exact_sizes_hold_and_invali
 -> TestResult {
     let row = record("value", "")?;
     let frame = DiscoveryFrame::project(
-        ServiceId::parse("proton")?,
-        OperationId::parse("ListTemplateVersions")?,
-        u32::MAX,
+        &DiscoveryFrameIdentity {
+            service: ServiceId::parse("proton")?,
+            operation: OperationId::parse("ListTemplateVersions")?,
+            ordinal: u32::MAX,
+            branch: None,
+        },
         &projection()?,
         &row,
         &row,

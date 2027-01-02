@@ -212,7 +212,7 @@ fn statement_matches(
 mod tests {
     use super::*;
     use inventory_core::catalog::runtime::RelationTargetMode;
-    use inventory_core::inventory::{ReferenceTarget, Relation, ResourceId};
+    use inventory_core::inventory::{ReferenceTarget, ReferenceTargetInput, Relation, ResourceId};
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -245,14 +245,14 @@ mod tests {
                 from: role.clone(),
                 relation: Relation::parse("DECLARES_TRUST")?,
                 source,
-                target: ReferenceTarget::typed(
-                    account.clone(),
-                    Region::Global,
-                    user.kind.clone(),
-                    vec![field],
-                    user.id.clone(),
-                    RelationTargetMode::SelectedFields,
-                )?,
+                target: ReferenceTarget::typed(ReferenceTargetInput {
+                    account: account.clone(),
+                    region: Region::Global,
+                    kind: user.kind.clone(),
+                    path: vec![field],
+                    value: user.id.clone(),
+                    mode: RelationTargetMode::SelectedFields,
+                })?,
             })
         };
         let edge = |source| -> TestResult<Edge> {

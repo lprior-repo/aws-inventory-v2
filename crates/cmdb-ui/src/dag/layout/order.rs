@@ -23,13 +23,24 @@ pub(super) fn break_cycles(out: &[Vec<(usize, usize)>], edge_count: usize) -> Cy
         finished: Vec::with_capacity(out.len()),
     };
     for start in 0..out.len() {
-        if let Some(visit @ Visit::New) = states.get_mut(start) {
-            *visit = Visit::OnPath;
-            stack.push((start, 0));
-            finish_branch(out, &mut states, &mut stack, &mut broken);
-        }
+        begin_branch(start, out, &mut states, &mut stack, &mut broken);
     }
     broken
+}
+
+fn begin_branch(
+    start: usize,
+    out: &[Vec<(usize, usize)>],
+    states: &mut [Visit],
+    stack: &mut Vec<(usize, usize)>,
+    broken: &mut CycleBreak,
+) {
+    let Some(visit @ Visit::New) = states.get_mut(start) else {
+        return;
+    };
+    *visit = Visit::OnPath;
+    stack.push((start, 0));
+    finish_branch(out, states, stack, broken);
 }
 
 fn finish_branch(
@@ -39,47 +50,73 @@ fn finish_branch(
     broken: &mut CycleBreak,
 ) {
     while let Some((node, next)) = stack.last_mut() {
-        let Some(&(target, edge)) = out.get(*node).and_then(|edges| edges.get(*next)) else {
-            if let Some(visit) = states.get_mut(*node) {
-                *visit = Visit::Done;
-            }
-            broken.finished.push(*node);
+        let node = *node;
+        let Some(&(target, edge)) = out.get(node).and_then(|edges| edges.get(*next)) else {
+            finish_node(node, states, broken);
             stack.pop();
             continue;
         };
         *next = next.saturating_add(1);
-        match states.get_mut(target) {
-            Some(visit @ Visit::New) => {
-                *visit = Visit::OnPath;
-                stack.push((target, 0));
-            }
-            Some(Visit::OnPath) => {
-                if let Some(flag) = broken.kept.get_mut(edge) {
-                    *flag = false;
-                }
-                broken.back = broken.back.saturating_add(1);
-            }
-            _ => {}
-        }
+        visit_target(target, edge, states, stack, broken);
     }
+}
+
+fn finish_node(node: usize, states: &mut [Visit], broken: &mut CycleBreak) {
+    if let Some(visit) = states.get_mut(node) {
+        *visit = Visit::Done;
+    }
+    broken.finished.push(node);
+}
+
+fn visit_target(
+    target: usize,
+    edge: usize,
+    states: &mut [Visit],
+    stack: &mut Vec<(usize, usize)>,
+    broken: &mut CycleBreak,
+) {
+    match states.get_mut(target) {
+        Some(visit @ Visit::New) => {
+            *visit = Visit::OnPath;
+            stack.push((target, 0));
+        }
+        Some(Visit::OnPath) => break_back_edge(edge, broken),
+        _ => {}
+    }
+}
+
+fn break_back_edge(edge: usize, broken: &mut CycleBreak) {
+    if let Some(flag) = broken.kept.get_mut(edge) {
+        *flag = false;
+    }
+    broken.back = broken.back.saturating_add(1);
 }
 
 pub(super) fn assign_layers(out: &[Vec<(usize, usize)>], broken: &CycleBreak) -> Vec<usize> {
     let mut layers = vec![0_usize; out.len()];
     for &node in broken.finished.iter().rev() {
-        let Some((&layer, edges)) = layers.get(node).zip(out.get(node)) else {
-            continue;
-        };
-        let next = layer.saturating_add(1).min(MAX_LAYERS.saturating_sub(1));
-        for &(target, edge) in edges {
-            if broken.kept.get(edge) == Some(&true)
-                && let Some(slot) = layers.get_mut(target)
-            {
-                *slot = (*slot).max(next);
-            }
-        }
+        assign_layer_from(node, out, broken, &mut layers);
     }
     layers
+}
+
+fn assign_layer_from(
+    node: usize,
+    out: &[Vec<(usize, usize)>],
+    broken: &CycleBreak,
+    layers: &mut [usize],
+) {
+    let Some((&layer, edges)) = layers.get(node).zip(out.get(node)) else {
+        return;
+    };
+    let next = layer.saturating_add(1).min(MAX_LAYERS.saturating_sub(1));
+    for &(target, edge) in edges {
+        if broken.kept.get(edge) == Some(&true)
+            && let Some(slot) = layers.get_mut(target)
+        {
+            *slot = (*slot).max(next);
+        }
+    }
 }
 
 pub(super) fn order_layers(

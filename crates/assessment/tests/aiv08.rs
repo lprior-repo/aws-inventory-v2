@@ -20,7 +20,8 @@ use inventory_assessment::maps::serverless::{
     TriggerCoverageEvidence, TriggerState, VERSION_KIND,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution, ResolutionStatus,
+    Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    Resolution, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -101,9 +102,7 @@ fn verified_relationship<'a>(
     evidence: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -146,12 +145,10 @@ fn verified_relationship<'a>(
     let facts = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         to,
-        &facts,
-        evidence,
+        &(&facts, evidence),
     )?)
 }
 
@@ -179,7 +176,12 @@ fn unresolved_relationship<'a>(
     relation: &'a str,
     evidence: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    ReferenceOutcome::unresolved(from, relation, EdgeSource::Model, target, evidence)
+    ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(relation, EdgeSource::Model),
+        target,
+        evidence,
+    )
 }
 
 fn ambiguous_relationship<'a>(
@@ -190,9 +192,7 @@ fn ambiguous_relationship<'a>(
     evidence: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     let target = Reference::new(
-        first.account(),
-        first.region(),
-        first.kind(),
+        &ReferenceScope::new(first.account(), first.region(), first.kind()),
         RelationTargetMode::SelectedRootText,
         &[],
         "ambiguous-function",
@@ -218,12 +218,10 @@ fn ambiguous_relationship<'a>(
     let facts = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::ambiguous_with_evidence(
         from,
-        relation,
-        EdgeSource::Model,
+        &ReferenceRelation::new(relation, EdgeSource::Model),
         target,
         &[first, second],
-        &facts,
-        evidence,
+        &(&facts, evidence),
     )?)
 }
 

@@ -297,9 +297,7 @@ fn collect_item_tiers<'index>(
         }
         let requested_currency = rate.amount().currency() == first.amount().currency();
         if !item_rate_unit_matches(rate.unit(), unit) {
-            if requested_currency {
-                schedule.skipped_foreign_unit = true;
-            }
+            schedule.skipped_foreign_unit |= requested_currency;
             continue;
         }
         let tier = ItemTier {
@@ -353,36 +351,13 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
     let mut missing_depth = reason_depth(missing_reason);
     let mut has_resolved_candidate = false;
     for (position, candidate) in query.candidates.iter().enumerate() {
-        if query
-            .candidates
-            .iter()
-            .take(position)
-            .any(|previous| same_candidate(previous, candidate))
-        {
+        if candidate_was_seen(&query, position, candidate) {
             continue;
         }
-        match resolve_candidate(index, &query, candidate) {
+        let selection = match resolve_candidate(index, &query, candidate) {
             Ok(resolved) => {
                 has_resolved_candidate = true;
-                let unit_matches = item_rate_unit_matches(resolved.rate().unit(), quantity_unit);
-                let decision = item_unit_candidate_selection(
-                    selected.is_some(),
-                    true,
-                    unit_matches,
-                    selected.is_some_and(|previous: ResolvedItemRate<'index, 'query>| {
-                        previous.candidate.sku == candidate.sku
-                    }),
-                );
-                match decision {
-                    CandidateSelection::NoMatch => continue,
-                    CandidateSelection::FirstMatch => selected = Some(resolved),
-                    CandidateSelection::AmbiguousSku => {
-                        return Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousSku));
-                    }
-                    CandidateSelection::AmbiguousDimension => {
-                        return Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousDimension));
-                    }
-                }
+                apply_unit_candidate(&mut selected, candidate, resolved, quantity_unit)?
             }
             Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousRate)) => {
                 return Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousRate));
@@ -390,22 +365,67 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
             Err(ItemRateError::Unpriced(reason)) => {
                 (missing_reason, missing_depth) =
                     remember_missing(missing_reason, missing_depth, reason);
+                CandidateSelection::NoMatch
             }
             Err(error) => return Err(error),
+        };
+        if selection == CandidateSelection::NoMatch {
+            continue;
         }
     }
     if let Some(resolved) = selected {
         return Ok(resolved);
     }
     if has_resolved_candidate {
-        Err(ItemRateError::UnitMismatch)
-    } else {
-        Err(ItemRateError::Unpriced(missing_reason))
+        return Err(ItemRateError::UnitMismatch);
     }
+    Err(ItemRateError::Unpriced(missing_reason))
+}
+
+fn candidate_was_seen(
+    query: &ItemRateQuery<'_>,
+    position: usize,
+    candidate: &RateCandidate<'_>,
+) -> bool {
+    query
+        .candidates
+        .iter()
+        .take(position)
+        .any(|previous| same_candidate(previous, candidate))
 }
 
 fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
     indexed_unit(rate_unit) == Some(quantity_unit)
+}
+
+fn apply_unit_candidate<'index, 'query>(
+    selected: &mut Option<ResolvedItemRate<'index, 'query>>,
+    candidate: &RateCandidate<'query>,
+    resolved: ResolvedItemRate<'index, 'query>,
+    quantity_unit: Unit,
+) -> Result<CandidateSelection, ItemRateError> {
+    let unit_matches = item_rate_unit_matches(resolved.rate().unit(), quantity_unit);
+    let decision = item_unit_candidate_selection(
+        selected.is_some(),
+        true,
+        unit_matches,
+        selected.is_some_and(|previous: ResolvedItemRate<'index, 'query>| {
+            previous.candidate.sku == candidate.sku
+        }),
+    );
+    match decision {
+        CandidateSelection::NoMatch => Ok(CandidateSelection::NoMatch),
+        CandidateSelection::FirstMatch => {
+            *selected = Some(resolved);
+            Ok(CandidateSelection::FirstMatch)
+        }
+        CandidateSelection::AmbiguousSku => {
+            Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousSku))
+        }
+        CandidateSelection::AmbiguousDimension => {
+            Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousDimension))
+        }
+    }
 }
 
 pub fn resolve_item_rate<'index, 'query>(
@@ -457,27 +477,52 @@ fn resolve_candidates<'index, 'query>(
             matches,
             selected.is_some_and(|previous| previous.candidate.sku == candidate.sku),
         );
-        match (decision, outcome) {
-            (CandidateSelection::NoMatch, Err(ItemRateError::Unpriced(reason))) => {
-                if selected.is_none() {
-                    (missing_reason, missing_depth) =
-                        remember_missing(missing_reason, missing_depth, reason);
-                }
-            }
-            (CandidateSelection::FirstMatch, Ok(resolved)) => selected = Some(resolved),
-            (CandidateSelection::AmbiguousSku, Ok(_)) => {
-                return Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousSku));
-            }
-            (CandidateSelection::AmbiguousDimension, Ok(_)) => {
-                return Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousDimension));
-            }
-            (_, Err(error)) => return Err(error),
-            _ => return Err(ItemRateError::Unpriced(UnpricedReason::UnmatchedDimensions)),
-        }
+        let mut missing = MissingRate {
+            reason: missing_reason,
+            depth: missing_depth,
+        };
+        apply_candidate_decision(&mut selected, &mut missing, decision, outcome)?;
+        missing_reason = missing.reason;
+        missing_depth = missing.depth;
     }
     match selected {
         Some(resolved) => Ok(resolved),
         None => Err(ItemRateError::Unpriced(missing_reason)),
+    }
+}
+
+struct MissingRate {
+    reason: UnpricedReason,
+    depth: u8,
+}
+
+fn apply_candidate_decision<'index, 'query>(
+    selected: &mut Option<ResolvedItemRate<'index, 'query>>,
+    missing: &mut MissingRate,
+    decision: CandidateSelection,
+    outcome: Result<ResolvedItemRate<'index, 'query>, ItemRateError>,
+) -> Result<(), ItemRateError> {
+    match (decision, outcome) {
+        (CandidateSelection::NoMatch, Err(ItemRateError::Unpriced(reason))) => {
+            if selected.is_none() {
+                let (reason, depth) = remember_missing(missing.reason, missing.depth, reason);
+                missing.reason = reason;
+                missing.depth = depth;
+            }
+            Ok(())
+        }
+        (CandidateSelection::FirstMatch, Ok(resolved)) => {
+            *selected = Some(resolved);
+            Ok(())
+        }
+        (CandidateSelection::AmbiguousSku, Ok(_)) => {
+            Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousSku))
+        }
+        (CandidateSelection::AmbiguousDimension, Ok(_)) => {
+            Err(ItemRateError::Unpriced(UnpricedReason::AmbiguousDimension))
+        }
+        (_, Err(error)) => Err(error),
+        _ => Err(ItemRateError::Unpriced(UnpricedReason::UnmatchedDimensions)),
     }
 }
 

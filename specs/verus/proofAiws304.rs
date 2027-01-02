@@ -210,10 +210,16 @@ fn witness_real_core_pricing_contract(check: CheckId, evidence: ObjectEvidence) 
             if !evidence.scope_complete
                 || evidence.object_age_days.is_none()
                 || evidence.access_log_days_complete.is_none()
-                || evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+                || match evidence.access_log_days_complete {
+                    Some(days) => days < 90u8,
+                    None => false,
+                }
                 || evidence.accesses_in_window.is_none()
                 || evidence.retrieval_log_days_complete.is_none()
-                || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+                || match evidence.retrieval_log_days_complete {
+                    Some(days) => days < 90u8,
+                    None => false,
+                }
                 || evidence.retrieval_volume_milligi_b.is_none()
                 || evidence.billed_gib_month_milli.is_none()
                 || evidence.current_rate_micros_per_gib_month.is_none()

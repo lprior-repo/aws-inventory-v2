@@ -1,5 +1,7 @@
 use super::*;
 
+type BoxError = Box<dyn std::error::Error>;
+
 fn node(id: &str) -> GraphNode {
     GraphNode {
         account: "111111111111".into(),
@@ -10,7 +12,7 @@ fn node(id: &str) -> GraphNode {
 }
 
 #[test]
-fn isolated_graph_root_is_preserved_without_fabricated_sql_metadata() -> Result<(), String> {
+fn isolated_graph_root_is_preserved_without_fabricated_sql_metadata() -> Result<(), BoxError> {
     let root = node("isolated");
     let graph = graph_from_edges(&root, Vec::new())?;
     let key = graph_node_key(&root)?;
@@ -38,7 +40,7 @@ fn isolated_graph_root_is_preserved_without_fabricated_sql_metadata() -> Result<
 }
 
 #[test]
-fn connected_graph_root_is_first_and_unique_for_incoming_and_self_edges() -> Result<(), String> {
+fn connected_graph_root_is_first_and_unique_for_incoming_and_self_edges() -> Result<(), BoxError> {
     let root = node("root");
     let neighbor = node("neighbor");
     let edges: Vec<_> = [neighbor.clone(), root.clone()]
@@ -79,7 +81,7 @@ fn connected_graph_root_is_first_and_unique_for_incoming_and_self_edges() -> Res
 }
 
 #[test]
-fn consuming_graph_edges_keeps_first_seen_node_order_and_edge_metadata() -> Result<(), String> {
+fn consuming_graph_edges_keeps_first_seen_node_order_and_edge_metadata() -> Result<(), BoxError> {
     let root = node("root");
     let first = node("first");
     let second = node("second");

@@ -41,14 +41,14 @@ async fn persist_groups(
             staged(tx, schema, &rows, &statements).await?;
             statements.clear();
             bind_count = 0;
-        } else {
-            if bind_count.saturating_add(kind_bind_count) > MAX_BIND_PARAMETERS {
-                flush(tx, &mut statements).await?;
-                bind_count = 0;
-            }
-            bind_count = bind_count.saturating_add(kind_bind_count);
-            statements.push((schema, rows));
+            continue;
         }
+        if bind_count.saturating_add(kind_bind_count) > MAX_BIND_PARAMETERS {
+            flush(tx, &mut statements).await?;
+            bind_count = 0;
+        }
+        bind_count = bind_count.saturating_add(kind_bind_count);
+        statements.push((schema, rows));
     }
     flush(tx, &mut statements).await
 }
@@ -95,8 +95,10 @@ fn groups<'a>(
         groups.entry(&state.key.kind).or_default().push(row);
     }
     let schemas = registry.schemas();
-    let search_depth =
-        usize::try_from(schemas.len().ilog2().saturating_add(1)).unwrap_or(usize::MAX);
+    let search_depth = match usize::try_from(schemas.len().ilog2().saturating_add(1)) {
+        Ok(depth) => depth,
+        Err(_) => usize::MAX,
+    };
     let scan = groups.len().saturating_mul(search_depth) >= schemas.len();
     let mut ordered = schemas.iter();
     groups

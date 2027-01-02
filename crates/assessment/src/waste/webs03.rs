@@ -379,48 +379,46 @@ pub fn guidance_for(protection: ProtectionState) -> Guidance {
 }
 
 #[cfg(not(inventory_verus))]
-fn classify_metric(
+struct MetricInput {
     provisioned: Option<i128>,
     observed: Option<UtilizationObservation>,
     floor: i128,
     rate: Option<i128>,
     quote: Option<i128>,
     protection: ProtectionState,
-) -> Disposition {
-    let obs = match observed {
-        Some(obs) => obs,
-        None => return Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence),
+}
+
+#[cfg(not(inventory_verus))]
+fn classify_metric(input: &MetricInput) -> Disposition {
+    let Some(obs) = input.observed else {
+        return Disposition::NotAssessed(NotAssessedReason::MissingUtilizationEvidence);
     };
     if !obs.window_complete_30d {
         return Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete);
     }
-    let inner_provisioned = match provisioned {
-        Some(prov) => prov,
-        None => return Disposition::NotAssessed(NotAssessedReason::MissingProvisionedQuantity),
+    let Some(provisioned) = input.provisioned else {
+        return Disposition::NotAssessed(NotAssessedReason::MissingProvisionedQuantity);
     };
-    if inner_provisioned < 0 || obs.p95 < 0 {
+    if provisioned < 0 || obs.p95 < 0 {
         return Disposition::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if rate.is_some_and(|item_rate| item_rate < 0) {
+    if input.rate.is_some_and(|rate| rate < 0) {
         return Disposition::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    let removable = match flux_core::removable_units(inner_provisioned, obs.p95, floor) {
-        Some(removable) => removable,
-        None => return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    let Some(removable) = flux_core::removable_units(provisioned, obs.p95, input.floor) else {
+        return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     if removable == 0 {
         return Disposition::NoFinding(NoFindingReason::NoRemovableCapacity);
     }
-    let inner_rate = match rate {
-        Some(present_rate) => present_rate,
-        None => return Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote),
+    let Some(rate) = input.rate else {
+        return Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote);
     };
-    if quote != Some(removable) {
+    if input.quote != Some(removable) {
         return Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote);
     }
-    let savings = match flux_core::monthly_savings(removable, inner_rate) {
-        Some(savings) => savings,
-        None => return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    let Some(savings) = flux_core::monthly_savings(removable, rate) else {
+        return Disposition::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     if savings == 0 {
         return Disposition::NoEconomicClaim(NoEconomicReason::NoPositiveSavings);
@@ -428,7 +426,7 @@ fn classify_metric(
     Disposition::Finding {
         removable_quantity: removable,
         monthly_savings: savings,
-        guidance: guidance_for(protection),
+        guidance: guidance_for(input.protection),
     }
 }
 
@@ -439,29 +437,29 @@ pub fn classify(check: CheckId, ev: &Gp3VolumeEvidence) -> Disposition {
         return Disposition::NotEligible;
     }
     match check {
-        CheckId::ExcessGp3Throughput => classify_metric(
-            ev.provisioned_throughput_mbps,
-            ev.observed_throughput_p95,
-            GP3_INCLUDED_THROUGHPUT_MBPS,
-            ev.throughput_rate_per_excess_mbps,
-            ev.throughput_quote_quantity_mbps,
-            ev.protection,
-        ),
-        CheckId::ExcessGp3Iops => classify_metric(
-            ev.provisioned_iops,
-            ev.observed_iops_p95,
-            GP3_INCLUDED_IOPS,
-            ev.iops_rate_per_excess_unit,
-            ev.iops_quote_quantity_units,
-            ev.protection,
-        ),
+        CheckId::ExcessGp3Throughput => classify_metric(&MetricInput {
+            provisioned: ev.provisioned_throughput_mbps,
+            observed: ev.observed_throughput_p95,
+            floor: GP3_INCLUDED_THROUGHPUT_MBPS,
+            rate: ev.throughput_rate_per_excess_mbps,
+            quote: ev.throughput_quote_quantity_mbps,
+            protection: ev.protection,
+        }),
+        CheckId::ExcessGp3Iops => classify_metric(&MetricInput {
+            provisioned: ev.provisioned_iops,
+            observed: ev.observed_iops_p95,
+            floor: GP3_INCLUDED_IOPS,
+            rate: ev.iops_rate_per_excess_unit,
+            quote: ev.iops_quote_quantity_units,
+            protection: ev.protection,
+        }),
     }
 }
 
 #[cfg(not(inventory_verus))]
 fn economic_effect_for(
     check: CheckId,
-    disposition: Disposition,
+    disposition: &Disposition,
     source: QuoteSource,
 ) -> EconomicEffect {
     match disposition {
@@ -470,15 +468,15 @@ fn economic_effect_for(
             monthly_savings,
             ..
         } => EconomicEffect::AvoidableSavings {
-            quantity: removable_quantity,
+            quantity: *removable_quantity,
             unit: match check {
                 CheckId::ExcessGp3Throughput => EconomicUnit::MibPerSecond,
                 CheckId::ExcessGp3Iops => EconomicUnit::Iops,
             },
-            monthly_savings,
+            monthly_savings: *monthly_savings,
             source,
         },
-        Disposition::NoEconomicClaim(reason) => EconomicEffect::NoEconomicClaim(reason),
+        Disposition::NoEconomicClaim(reason) => EconomicEffect::NoEconomicClaim(*reason),
         Disposition::NoFinding(_) | Disposition::NotAssessed(_) | Disposition::NotEligible => {
             EconomicEffect::NoEconomicClaim(NoEconomicReason::NoVerifiedOpportunity)
         }
@@ -499,35 +497,54 @@ pub fn try_evaluate_webs03(
     let mut first: BTreeMap<VolumeId, Gp3VolumeEvidence> = BTreeMap::new();
     let mut conflicted: BTreeSet<VolumeId> = BTreeSet::new();
     for ev in volumes {
-        match first.entry(ev.volume_id) {
-            Entry::Vacant(slot) => {
-                slot.insert(*ev);
-            }
-            Entry::Occupied(slot) => {
-                if slot.get() != ev {
-                    conflicted.insert(ev.volume_id);
-                }
-            }
-        }
+        record_volume(&mut first, &mut conflicted, ev);
     }
     let mut items: Vec<Finding> = super::batch::output(first.len(), 2)?;
     for (volume_id, ev) in &first {
-        for check in [CheckId::ExcessGp3Throughput, CheckId::ExcessGp3Iops] {
-            let disposition = if conflicted.contains(volume_id) {
-                Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
-            } else {
-                classify(check, ev)
-            };
-            let economic_effect = economic_effect_for(check, disposition, ev.quote_source);
-            items.push(Finding {
-                volume_id: *volume_id,
-                check,
-                disposition,
-                economic_effect,
-            });
-        }
+        push_volume_findings(&mut items, *volume_id, ev, &conflicted);
     }
     Ok(items)
+}
+
+#[cfg(not(inventory_verus))]
+fn record_volume(
+    first: &mut BTreeMap<VolumeId, Gp3VolumeEvidence>,
+    conflicted: &mut BTreeSet<VolumeId>,
+    ev: &Gp3VolumeEvidence,
+) {
+    match first.entry(ev.volume_id) {
+        Entry::Vacant(slot) => {
+            slot.insert(*ev);
+        }
+        Entry::Occupied(slot) => {
+            if slot.get() != ev {
+                conflicted.insert(ev.volume_id);
+            }
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn push_volume_findings(
+    items: &mut Vec<Finding>,
+    volume_id: VolumeId,
+    ev: &Gp3VolumeEvidence,
+    conflicted: &BTreeSet<VolumeId>,
+) {
+    for check in [CheckId::ExcessGp3Throughput, CheckId::ExcessGp3Iops] {
+        let disposition = if conflicted.contains(&volume_id) {
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        } else {
+            classify(check, ev)
+        };
+        let economic_effect = economic_effect_for(check, &disposition, ev.quote_source);
+        items.push(Finding {
+            volume_id,
+            check,
+            disposition,
+            economic_effect,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -596,23 +613,23 @@ mod tests {
         }
     }
 
-    fn quote_throughput(ev: Gp3VolumeEvidence, quantity: i128) -> Gp3VolumeEvidence {
+    fn quote_throughput(ev: &Gp3VolumeEvidence, quantity: i128) -> Gp3VolumeEvidence {
         Gp3VolumeEvidence {
             throughput_quote_quantity_mbps: Some(quantity),
-            ..ev
+            ..*ev
         }
     }
 
-    fn quote_iops(ev: Gp3VolumeEvidence, quantity: i128) -> Gp3VolumeEvidence {
+    fn quote_iops(ev: &Gp3VolumeEvidence, quantity: i128) -> Gp3VolumeEvidence {
         Gp3VolumeEvidence {
             iops_quote_quantity_units: Some(quantity),
-            ..ev
+            ..*ev
         }
     }
 
     #[test]
     fn contract_vector_throughput_priced() {
-        let ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::Finding {
@@ -634,7 +651,7 @@ mod tests {
 
     #[test]
     fn contract_vector_throughput_boundary_exact_one() {
-        let ev = quote_throughput(throughput_evidence(Some(500), Some(obs(399))), 1);
+        let ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(399))), 1);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::Finding {
@@ -652,7 +669,7 @@ mod tests {
 
     #[test]
     fn contract_vector_iops_priced() {
-        let ev = quote_iops(iops_evidence(Some(16_000), Some(obs(4_000))), 11_000);
+        let ev = quote_iops(&iops_evidence(Some(16_000), Some(obs(4_000))), 11_000);
         assert_eq!(
             classify(CheckId::ExcessGp3Iops, &ev),
             Disposition::Finding {
@@ -674,7 +691,7 @@ mod tests {
 
     #[test]
     fn contract_vector_iops_boundary_exact_one() {
-        let ev = quote_iops(iops_evidence(Some(16_000), Some(obs(12_799))), 1);
+        let ev = quote_iops(&iops_evidence(Some(16_000), Some(obs(12_799))), 1);
         assert_eq!(
             classify(CheckId::ExcessGp3Iops, &ev),
             Disposition::Finding {
@@ -687,7 +704,7 @@ mod tests {
 
     #[test]
     fn gp3_1000_mbps_volume_is_priced_not_rejected() {
-        let ev = quote_throughput(throughput_evidence(Some(1_000), Some(obs(125))), 843);
+        let ev = quote_throughput(&throughput_evidence(Some(1_000), Some(obs(125))), 843);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::Finding {
@@ -700,7 +717,7 @@ mod tests {
 
     #[test]
     fn observed_p95_above_500_on_1000_mbps_volume_is_priced() {
-        let ev = quote_throughput(throughput_evidence(Some(1_000), Some(obs(600))), 250);
+        let ev = quote_throughput(&throughput_evidence(Some(1_000), Some(obs(600))), 250);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::Finding {
@@ -758,7 +775,7 @@ mod tests {
 
     #[test]
     fn positive_removable_without_rate_has_no_economic_claim() {
-        let mut ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let mut ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         ev.throughput_rate_per_excess_mbps = None;
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
@@ -777,7 +794,7 @@ mod tests {
 
     #[test]
     fn quote_quantity_mismatch_has_no_economic_claim() {
-        let ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 300);
+        let ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 300);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote)
@@ -786,7 +803,7 @@ mod tests {
 
     #[test]
     fn iops_quote_quantity_mismatch_has_no_economic_claim() {
-        let ev = quote_iops(iops_evidence(Some(16_000), Some(obs(4_000))), 10_000);
+        let ev = quote_iops(&iops_evidence(Some(16_000), Some(obs(4_000))), 10_000);
         assert_eq!(
             classify(CheckId::ExcessGp3Iops, &ev),
             Disposition::NoEconomicClaim(NoEconomicReason::MissingPriceQuote)
@@ -795,7 +812,7 @@ mod tests {
 
     #[test]
     fn zero_rate_with_matching_quote_has_no_positive_savings() {
-        let mut ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let mut ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         ev.throughput_rate_per_excess_mbps = Some(0);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
@@ -876,7 +893,7 @@ mod tests {
 
     #[test]
     fn negative_rate_is_invalid() {
-        let mut ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let mut ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         ev.throughput_rate_per_excess_mbps = Some(-3);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
@@ -886,7 +903,7 @@ mod tests {
 
     #[test]
     fn protection_annotates_guidance_without_excluding_the_finding() {
-        let mut ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let mut ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         ev.protection = ProtectionState::Protected;
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
@@ -909,7 +926,7 @@ mod tests {
 
     #[test]
     fn identical_duplicate_evidence_yields_one_item_per_subject_and_id() {
-        let ev = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let ev = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         let items = evaluate_webs03(&[ev, ev]);
         assert_eq!(items.len(), 2);
         let throughput_items: Vec<_> = items
@@ -930,8 +947,8 @@ mod tests {
 
     #[test]
     fn conflicting_duplicate_evidence_is_not_assessed_for_both_ids() {
-        let first = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
-        let second = quote_throughput(throughput_evidence(Some(600), Some(obs(125))), 343);
+        let first = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
+        let second = quote_throughput(&throughput_evidence(Some(600), Some(obs(125))), 343);
         let items = evaluate_webs03(&[first, second]);
         assert_eq!(items.len(), 2);
         assert!(items.iter().all(|item| item.disposition
@@ -963,8 +980,8 @@ mod tests {
 
     #[test]
     fn conflict_on_one_volume_does_not_taint_another_and_output_is_ordered() {
-        let first = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
-        let second = quote_throughput(throughput_evidence(Some(600), Some(obs(125))), 343);
+        let first = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
+        let second = quote_throughput(&throughput_evidence(Some(600), Some(obs(125))), 343);
         let clean = Gp3VolumeEvidence {
             volume_id: VolumeId(2),
             provisioned_iops: Some(16_000),
@@ -1024,7 +1041,7 @@ mod tests {
 
     #[test]
     fn p95_zero_leaves_only_floor_headroom_removable() {
-        let ev = quote_throughput(throughput_evidence(Some(200), Some(obs(0))), 75);
+        let ev = quote_throughput(&throughput_evidence(Some(200), Some(obs(0))), 75);
         assert_eq!(
             classify(CheckId::ExcessGp3Throughput, &ev),
             Disposition::Finding {
@@ -1056,7 +1073,7 @@ mod tests {
     #[test]
     fn savings_overflow_is_not_assessed() {
         let mut ev = quote_throughput(
-            throughput_evidence(Some(1_000_000_000), Some(obs(0))),
+            &throughput_evidence(Some(1_000_000_000), Some(obs(0))),
             999_999_875,
         );
         ev.throughput_rate_per_excess_mbps = Some(i128::MAX);
@@ -1087,15 +1104,15 @@ mod tests {
         assert_eq!(flux_core::monthly_savings(2, i128::MAX), None);
     }
 
-    fn effect_for(ev: Gp3VolumeEvidence, check: CheckId) -> EconomicEffect {
-        economic_effect_for(check, classify(check, &ev), ev.quote_source)
+    fn effect_for(ev: &Gp3VolumeEvidence, check: CheckId) -> EconomicEffect {
+        economic_effect_for(check, &classify(check, ev), ev.quote_source)
     }
 
     #[test]
     fn priced_findings_carry_avoidable_savings_with_quote_source() {
-        let tp = quote_throughput(throughput_evidence(Some(500), Some(obs(125))), 343);
+        let tp = quote_throughput(&throughput_evidence(Some(500), Some(obs(125))), 343);
         assert_eq!(
-            effect_for(tp, CheckId::ExcessGp3Throughput),
+            effect_for(&tp, CheckId::ExcessGp3Throughput),
             EconomicEffect::AvoidableSavings {
                 quantity: 343,
                 unit: EconomicUnit::MibPerSecond,
@@ -1103,9 +1120,9 @@ mod tests {
                 source: QuoteSource::SyntheticFixture,
             }
         );
-        let iops = quote_iops(iops_evidence(Some(16_000), Some(obs(4_000))), 11_000);
+        let iops = quote_iops(&iops_evidence(Some(16_000), Some(obs(4_000))), 11_000);
         assert_eq!(
-            effect_for(iops, CheckId::ExcessGp3Iops),
+            effect_for(&iops, CheckId::ExcessGp3Iops),
             EconomicEffect::AvoidableSavings {
                 quantity: 11_000,
                 unit: EconomicUnit::Iops,
@@ -1137,7 +1154,7 @@ mod tests {
         ];
         for (ev, check) in cases {
             assert_eq!(
-                effect_for(ev, check),
+                effect_for(&ev, check),
                 EconomicEffect::NoEconomicClaim(NoEconomicReason::NoVerifiedOpportunity)
             );
         }
@@ -1147,7 +1164,7 @@ mod tests {
     fn positive_removable_without_matching_quote_is_missing_price_quote() {
         let ev = throughput_evidence(Some(500), Some(obs(125)));
         assert_eq!(
-            effect_for(ev, CheckId::ExcessGp3Throughput),
+            effect_for(&ev, CheckId::ExcessGp3Throughput),
             EconomicEffect::NoEconomicClaim(NoEconomicReason::MissingPriceQuote)
         );
     }

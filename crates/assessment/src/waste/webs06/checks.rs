@@ -826,43 +826,16 @@ fn resolve_gib_month_rate_scaled(
         "gp3" => "EBS:VolumeUsage.gp3",
         _ => return None,
     };
+    let query = OfferQuery {
+        region,
+        at,
+        currency,
+        usage_type,
+        volume_api_name,
+    };
     let mut selected: Option<(&crate::prices::p02::SkuOffer, &str)> = None;
     for offer in index.products() {
-        let attributes = offer.dimensions();
-        let matches = [
-            ("regionCode", region.as_str()),
-            ("servicecode", "AmazonEC2"),
-            ("usagetype", usage_type),
-            ("volumeApiName", volume_api_name),
-        ]
-        .iter()
-        .all(|(key, value)| attributes.iter().any(|(k, v)| k == key && v == value));
-        if !matches {
-            continue;
-        }
-        let mut rate_code = None;
-        for rate in offer.rates() {
-            let Some(typed) = rate.as_rate() else {
-                continue;
-            };
-            if rate.term_type() != "OnDemand"
-                || typed.unit() != Unit::GBMonth
-                || typed.amount().currency() != currency
-                || !rate.effective_interval().contains_instant(at)
-            {
-                continue;
-            }
-            if rate.begin_range() != "0" || rate.end_range() != "Inf" {
-                continue;
-            }
-            if rate_code.replace(rate.dimension_code()).is_some() {
-                return None;
-            }
-        }
-        let Some(present_rate_code) = rate_code else {
-            continue;
-        };
-        if selected.replace((offer, present_rate_code)).is_some() {
+        if !select_offer_rate(&mut selected, offer, &query) {
             return None;
         }
     }
@@ -898,6 +871,77 @@ fn resolve_gib_month_rate_scaled(
         .amount()
         .scaled_units();
     (amount >= 0).then_some(amount)
+}
+
+#[cfg(not(inventory_verus))]
+struct OfferQuery<'a> {
+    region: &'a Region,
+    at: PriceInstant,
+    currency: Currency,
+    usage_type: &'a str,
+    volume_api_name: &'a str,
+}
+
+#[cfg(not(inventory_verus))]
+fn select_offer_rate<'a>(
+    selected: &mut Option<(&'a crate::prices::p02::SkuOffer, &'a str)>,
+    offer: &'a crate::prices::p02::SkuOffer,
+    query: &OfferQuery<'_>,
+) -> bool {
+    match first_gb_month_rate_code(offer, query) {
+        OfferRate::Skip => true,
+        OfferRate::Abort => false,
+        OfferRate::Found(rate_code) => selected.replace((offer, rate_code)).is_none(),
+    }
+}
+
+#[cfg(not(inventory_verus))]
+enum OfferRate<'a> {
+    Skip,
+    Abort,
+    Found(&'a str),
+}
+
+#[cfg(not(inventory_verus))]
+fn first_gb_month_rate_code<'a>(
+    offer: &'a crate::prices::p02::SkuOffer,
+    query: &OfferQuery<'_>,
+) -> OfferRate<'a> {
+    let attributes = offer.dimensions();
+    let matches = [
+        ("regionCode", query.region.as_str()),
+        ("servicecode", "AmazonEC2"),
+        ("usagetype", query.usage_type),
+        ("volumeApiName", query.volume_api_name),
+    ]
+    .iter()
+    .all(|(key, value)| attributes.iter().any(|(k, v)| k == key && v == value));
+    if !matches {
+        return OfferRate::Skip;
+    }
+    let mut rate_code = None;
+    for rate in offer.rates() {
+        let Some(typed) = rate.as_rate() else {
+            continue;
+        };
+        if rate.term_type() != "OnDemand"
+            || typed.unit() != Unit::GBMonth
+            || typed.amount().currency() != query.currency
+            || !rate.effective_interval().contains_instant(query.at)
+        {
+            continue;
+        }
+        if rate.begin_range() != "0" || rate.end_range() != "Inf" {
+            continue;
+        }
+        if rate_code.replace(rate.dimension_code()).is_some() {
+            return OfferRate::Abort;
+        }
+    }
+    match rate_code {
+        Some(code) => OfferRate::Found(code),
+        None => OfferRate::Skip,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1251,25 +1295,40 @@ pub fn evaluate_webs06(
     let mut items: Vec<Finding> = Vec::new();
     let mut seen: Vec<(i128, CheckId)> = Vec::new();
     for vol in volumes {
-        if volumes
-            .iter()
-            .any(|candidate| candidate.volume_id == vol.volume_id && candidate != vol)
-        {
+        if has_conflicting_duplicate(volumes, vol) {
             continue;
         }
-        for check in [CheckId::LegacyMagneticRateGap, CheckId::OversizedFilesystem] {
-            let key = (vol.volume_id.0, check);
-            if seen.contains(&key) {
-                continue;
-            }
-            seen.push(key);
-            let finding = finding_for(check, *vol, rates, threshold);
-            if finding.classification != Classification::NotEligible {
-                items.push(finding);
-            }
-        }
+        push_volume_findings(&mut items, &mut seen, vol, &rates, threshold);
     }
     items
+}
+
+#[cfg(not(inventory_verus))]
+fn has_conflicting_duplicate(volumes: &[VolumeEvidence], vol: &VolumeEvidence) -> bool {
+    volumes
+        .iter()
+        .any(|candidate| candidate.volume_id == vol.volume_id && candidate != vol)
+}
+
+#[cfg(not(inventory_verus))]
+fn push_volume_findings(
+    items: &mut Vec<Finding>,
+    seen: &mut Vec<(i128, CheckId)>,
+    vol: &VolumeEvidence,
+    rates: &EbsRates,
+    threshold: i128,
+) {
+    for check in [CheckId::LegacyMagneticRateGap, CheckId::OversizedFilesystem] {
+        let key = (vol.volume_id.0, check);
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let finding = finding_for(check, *vol, *rates, threshold);
+        if finding.classification != Classification::NotEligible {
+            items.push(finding);
+        }
+    }
 }
 
 #[cfg(all(test, not(inventory_verus)))]

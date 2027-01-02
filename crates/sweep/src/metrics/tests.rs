@@ -73,10 +73,10 @@ fn given_a_full_scope_shard_when_new_scopes_report_then_they_share_one_other_ent
     let known: Vec<String> = operations.by_ref().take(SCOPES_PER_SHARD).collect();
     let late: Vec<String> = operations.take(3).collect();
     for operation in known.iter().chain(&late) {
-        counters.record_scope_call("svc", operation, "us-east-1", 1, 1, 0);
+        counters.record_scope_call(Key("svc", operation, "us-east-1"), 1, 1, 0);
     }
     let first = known.first().ok_or("no known scope")?;
-    counters.record_scope_call("svc", first, "us-east-1", 5, 1, 0);
+    counters.record_scope_call(Key("svc", first, "us-east-1"), 5, 1, 0);
     let entries: usize = counters
         .scope_calls
         .iter()
@@ -102,31 +102,23 @@ fn given_scope_phase_observations_when_snapshotted_then_histograms_are_bounded_a
     let counters = Accumulators::default();
     for elapsed in [1_u64, 10, 100, 1_000] {
         counters.record_scope_phase(
-            "ec2",
-            "DescribeInstances",
-            "us-east-1",
+            Key("ec2", "DescribeInstances", "us-east-1"),
             PhaseKind::AttemptSuccess,
             elapsed,
         );
     }
     counters.record_scope_phase(
-        "ec2",
-        "DescribeInstances",
-        "us-east-1",
+        Key("ec2", "DescribeInstances", "us-east-1"),
         PhaseKind::AttemptFailure,
         20,
     );
     counters.record_scope_phase(
-        "ec2",
-        "DescribeInstances",
-        "us-east-1",
+        Key("ec2", "DescribeInstances", "us-east-1"),
         PhaseKind::RetrySleep,
         30,
     );
     counters.record_scope_phase(
-        "ec2",
-        "DescribeInstances",
-        "us-east-1",
+        Key("ec2", "DescribeInstances", "us-east-1"),
         PhaseKind::StoreCommitFailure,
         40,
     );
@@ -355,7 +347,7 @@ fn tied_scope_timings_are_deterministic_across_workers() {
         for _ in 0..4 {
             scope.spawn(|| {
                 for operation in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"] {
-                    counters.record_scope_call("svc", operation, "region", 100, 1, 2);
+                    counters.record_scope_call(Key("svc", operation, "region"), 100, 1, 2);
                 }
             });
         }
@@ -400,7 +392,7 @@ fn scope_phase_histogram_rows_follow_identity_order() {
     let snapshot = |reverse: bool| {
         let counters = Accumulators::default();
         let record = |(service, operation, region, phase)| {
-            counters.record_scope_phase(service, operation, region, phase, 17);
+            counters.record_scope_phase(Key(service, operation, region), phase, 17);
         };
         if reverse {
             observations.iter().copied().rev().for_each(record);

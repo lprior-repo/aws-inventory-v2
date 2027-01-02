@@ -120,8 +120,8 @@ fn expected<'a>(input: &Input<'_, 'a>) -> Vec<Option<&'a str>> {
 }
 
 fn values(query: &mut QueryBuilder<Postgres>, input: &Input<'_, '_>, count: usize) {
-    let mut columns: Vec<Vec<&str>> = std::iter::repeat_with(|| Vec::with_capacity(input.len()))
-        .take(count)
+    let mut columns: Vec<Vec<&str>> = (0..count)
+        .map(|_| Vec::with_capacity(input.len()))
         .collect();
     for (_, request) in input {
         for (column, (_, _, value)) in columns

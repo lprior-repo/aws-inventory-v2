@@ -10,7 +10,7 @@ mod store;
 
 #[cfg(feature = "sweep")]
 pub async fn run(options: ServeArgs) -> anyhow::Result<ExitCode> {
-    enabled::run(options).await
+    Box::pin(enabled::run(options)).await
 }
 
 #[cfg(not(feature = "sweep"))]

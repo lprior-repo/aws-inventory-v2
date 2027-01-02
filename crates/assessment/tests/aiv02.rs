@@ -22,7 +22,7 @@ use inventory_assessment::snapshot::s01::{
     SectionCodec, SectionDirectory, SectionFrame, SectionKind,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceRelation,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::inventory::{EdgeSource, Observation, ResourceKey};
@@ -158,12 +158,10 @@ fn membership_with_evidence<'a>(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        ORGANIZATION_MEMBERSHIP_RELATION,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(ORGANIZATION_MEMBERSHIP_RELATION, EdgeSource::ReviewedRule),
         target,
         to,
-        &evidence,
-        evidence_keys,
+        &(&evidence, evidence_keys),
     )?)
 }
 
@@ -184,8 +182,7 @@ fn model_resolved_membership<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::resolved(
         endpoint(ORGANIZATION_ACCOUNT_KIND, account_id)?,
-        ORGANIZATION_MEMBERSHIP_RELATION,
-        EdgeSource::Model,
+        &ReferenceRelation::new(ORGANIZATION_MEMBERSHIP_RELATION, EdgeSource::Model),
         reference(ORGANIZATION_KIND, organization_id)?,
         endpoint(ORGANIZATION_KIND, organization_id)?,
         &[
@@ -201,8 +198,7 @@ fn unresolved_membership<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::unresolved(
         endpoint(ORGANIZATION_ACCOUNT_KIND, account_id)?,
-        ORGANIZATION_MEMBERSHIP_RELATION,
-        EdgeSource::Model,
+        &ReferenceRelation::new(ORGANIZATION_MEMBERSHIP_RELATION, EdgeSource::Model),
         reference(ORGANIZATION_KIND, organization_id)?,
         &["unresolved-organization-membership-fixture"],
     )

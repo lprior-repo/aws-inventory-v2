@@ -15,45 +15,7 @@ async fn replay(seed: u64) -> Result<Vec<Trace>, ApiError> {
     let executor = ApiExecutor::with_seed(config, seed)?;
     let mut traces = Vec::new();
     for failures in [2_usize, 3, 0, 1] {
-        let origin = Instant::now();
-        let mut starts = Vec::new();
-        let result = executor
-            .execute("replay", || {
-                let index = starts.len();
-                assert!(index < 3);
-                starts.push(origin.elapsed());
-                async move {
-                    sleep(Duration::from_millis(7)).await;
-                    if index < failures {
-                        Err(ApiError::Transient("unavailable".into()))
-                    } else {
-                        Ok(index)
-                    }
-                }
-            })
-            .await;
-        assert_eq!(starts.len(), failures.saturating_add(1).min(3));
-        assert!(
-            starts.windows(2).all(
-                |pair| matches!(pair, [a,b] if b.saturating_sub(*a) >= Duration::from_millis(7))
-            )
-        );
-        if failures == 3 {
-            assert!(matches!(
-                result,
-                Err(ApiError::RetryExhausted {
-                    kind: RetryKind::Transient,
-                    ..
-                })
-            ));
-        } else {
-            assert_eq!(result, Ok(failures));
-        }
-        traces.push(Trace {
-            starts,
-            result,
-            stats: executor.stats(),
-        });
+        traces.push(replay_failure(&executor, failures).await);
     }
     let stats = executor.stats();
     assert_eq!((stats.attempts, stats.retries), (9, 5));
@@ -62,6 +24,48 @@ async fn replay(seed: u64) -> Result<Vec<Trace>, ApiError> {
         (3, 1, 0)
     );
     Ok(traces)
+}
+
+async fn replay_failure(executor: &ApiExecutor, failures: usize) -> Trace {
+    let origin = Instant::now();
+    let mut starts = Vec::new();
+    let result = executor
+        .execute("replay", || {
+            let index = starts.len();
+            assert!(index < 3);
+            starts.push(origin.elapsed());
+            async move {
+                sleep(Duration::from_millis(7)).await;
+                if index < failures {
+                    Err(ApiError::Transient("unavailable".into()))
+                } else {
+                    Ok(index)
+                }
+            }
+        })
+        .await;
+    assert_eq!(starts.len(), failures.saturating_add(1).min(3));
+    assert!(
+        starts
+            .windows(2)
+            .all(|pair| matches!(pair, [a,b] if b.saturating_sub(*a) >= Duration::from_millis(7)))
+    );
+    if failures == 3 {
+        assert!(matches!(
+            result,
+            Err(ApiError::RetryExhausted {
+                kind: RetryKind::Transient,
+                ..
+            })
+        ));
+    } else {
+        assert_eq!(result, Ok(failures));
+    }
+    Trace {
+        starts,
+        result,
+        stats: executor.stats(),
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -213,7 +213,7 @@ fn price_date_matches(text: &[u8], date: PriceDate) -> bool {
     }
 }
 
-fn expected_monthly_savings(authority: &PricingAuthority<'_>, rates: EbsRates) -> Option<u64> {
+fn expected_monthly_savings(authority: &PricingAuthority<'_>, rates: &EbsRates) -> Option<u64> {
     if authority.index.region() != &authority.region
         || authority.index.partition() != inventory_fleet_core::Partition::Aws
     {
@@ -222,7 +222,7 @@ fn expected_monthly_savings(authority: &PricingAuthority<'_>, rates: EbsRates) -
     match classify(
         authority.check,
         authority.volume,
-        rates,
+        *rates,
         authority.threshold_micros,
     ) {
         Classification::Priced {
@@ -286,7 +286,7 @@ pub fn current_savings_recommendation<'view, 'identity>(
                 return Err(IntakeError::UnbackedSavings);
             }
             let expected =
-                expected_monthly_savings(&authority, rates).ok_or(IntakeError::UnbackedSavings)?;
+                expected_monthly_savings(&authority, &rates).ok_or(IntakeError::UnbackedSavings)?;
             if expected != usd_micros {
                 return Err(IntakeError::UnbackedSavings);
             }

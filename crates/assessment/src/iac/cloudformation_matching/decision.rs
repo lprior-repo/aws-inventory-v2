@@ -124,29 +124,33 @@ pub(crate) fn classify_declaration(
     exact_candidate_count: usize,
 ) -> Decision {
     if !physical_id_present {
-        Decision::Missing
-    } else if !kind_supported {
-        Decision::Unsupported
-    } else if mapping_ambiguous {
-        Decision::AmbiguousMapping
-    } else if incomplete_candidate(
+        return Decision::Missing;
+    }
+    if !kind_supported {
+        return Decision::Unsupported;
+    }
+    if mapping_ambiguous {
+        return Decision::AmbiguousMapping;
+    }
+    if incomplete_candidate(
         physical_id_present,
         kind_supported,
         mapping_ambiguous,
         inventory_complete,
         exact_candidate_count,
     ) {
-        Decision::Incomplete
-    } else if exact_candidate_count == 0 {
-        Decision::NoMatch
-    } else if linkable_candidate(
+        return Decision::Incomplete;
+    }
+    if exact_candidate_count == 0 {
+        return Decision::NoMatch;
+    }
+    if linkable_candidate(
         physical_id_present,
         kind_supported,
         mapping_ambiguous,
         exact_candidate_count,
     ) {
-        Decision::Linked
-    } else {
-        Decision::Ambiguous
+        return Decision::Linked;
     }
+    Decision::Ambiguous
 }

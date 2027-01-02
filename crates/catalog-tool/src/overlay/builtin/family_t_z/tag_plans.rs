@@ -163,23 +163,35 @@ const TAGS: &[(&str, Protocol, Parents)] = &[
 
 pub(super) fn apply(mut services: Vec<ServiceOverlay>) -> Result<Vec<ServiceOverlay>, NameError> {
     for service in &mut services {
-        for (key, spec, parents) in TAGS.iter().filter(|(key, ..)| *key == service.service) {
-            let endpoint = member_tag_endpoint(spec.input, spec.output, &spec.fields, parents)?;
-            let paginator = match spec.token {
-                Some((input, output)) => token(input, output)?,
-                None => Paginator::None,
-            };
-            let mut plan = endpoint.operation(Scope::Region, paginator)?;
-            if matches!(*key, "timestream-write" | "timestream-query") {
-                plan.routing = super::endpoint_plans::timestream_route()?;
+        for (key, spec, parents) in TAGS {
+            if *key == service.service {
+                add_tag_plan(service, key, spec, parents)?;
             }
-            if *key == "wafv2" {
-                plan.branches = super::endpoint_plans::branches(false)?;
-            }
-            service
-                .operations
-                .insert(name("ListTagsForResource")?, plan);
         }
     }
     Ok(services)
+}
+
+fn add_tag_plan(
+    service: &mut ServiceOverlay,
+    key: &str,
+    spec: &Protocol,
+    parents: &[(&str, &str)],
+) -> Result<(), NameError> {
+    let endpoint = member_tag_endpoint(spec.input, spec.output, &spec.fields, parents)?;
+    let paginator = match spec.token {
+        Some((input, output)) => token(input, output)?,
+        None => Paginator::None,
+    };
+    let mut plan = endpoint.operation(Scope::Region, paginator)?;
+    if matches!(key, "timestream-write" | "timestream-query") {
+        plan.routing = super::endpoint_plans::timestream_route()?;
+    }
+    if key == "wafv2" {
+        plan.branches = super::endpoint_plans::branches(false)?;
+    }
+    service
+        .operations
+        .insert(name("ListTagsForResource")?, plan);
+    Ok(())
 }

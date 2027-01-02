@@ -90,19 +90,32 @@ pub struct BucketEvidenceRecord<'a> {
     source_reference: EvidenceReference,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct BucketEvidenceInput<'a> {
+    pub source: BucketEvidenceSource,
+    pub resource: &'a ResourceKey,
+    pub period: u64,
+    pub observed_at_ms: u64,
+    pub evidence: BucketEvidence,
+    pub measurement: TransitionMeasurement,
+    pub expected_scopes: u32,
+    pub observed_scopes: u32,
+    pub source_record_id: &'a [u8],
+}
+
 impl<'a> BucketEvidenceRecord<'a> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        source: BucketEvidenceSource,
-        resource: &'a ResourceKey,
-        period: u64,
-        observed_at_ms: u64,
-        evidence: BucketEvidence,
-        measurement: TransitionMeasurement,
-        expected_scopes: u32,
-        observed_scopes: u32,
-        source_record_id: &[u8],
-    ) -> Result<Self, BucketIntakeError> {
+    pub fn new(input: &BucketEvidenceInput<'a>) -> Result<Self, BucketIntakeError> {
+        let BucketEvidenceInput {
+            source,
+            resource,
+            period,
+            observed_at_ms,
+            evidence,
+            measurement,
+            expected_scopes,
+            observed_scopes,
+            source_record_id,
+        } = *input;
         if period == 0 || observed_at_ms == 0 || i64::try_from(observed_at_ms).is_err() {
             return Err(BucketIntakeError::InvalidObservationWindow);
         }
@@ -204,7 +217,10 @@ pub struct BucketEvidenceProvenance<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "both quote variants stay inline to preserve Copy evidence records"
+)]
 pub enum BucketPriceQuote<'a> {
     DestinationStorage(RateQuery<'a>),
     Transition(TransitionPriceQuote<'a>),
@@ -833,7 +849,10 @@ impl ChargeFraction {
     }
 }
 
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "Euclid's algorithm only takes remainders with a nonzero divisor"
+)]
 fn gcd(mut left: u128, mut right: u128) -> u128 {
     while right != 0 {
         let remainder = left % right;
@@ -1070,25 +1089,31 @@ fn add_bucket_section<'s>(
     Ok(())
 }
 
+struct BucketSectionRetirement<'a> {
+    resource: &'a ResourceKey,
+    evidence_source: &'static [u8],
+    rejected_observed_at_ms: u64,
+    section_id: &'a str,
+}
+
 fn invalidate_bucket_section(
     log: &FindingLog,
     sections: &mut BucketSections,
-    resource: &ResourceKey,
-    evidence_source: &'static [u8],
-    rejected_observed_at_ms: u64,
-    section_id: &str,
+    retirement: &BucketSectionRetirement<'_>,
 ) -> Result<(), BucketIntakeError> {
     let observed_at_ms = sections
         .sections
         .iter()
-        .find(|section| section.id == section_id)
-        .map_or(rejected_observed_at_ms, |section| section.observed_at_ms);
+        .find(|section| section.id == retirement.section_id)
+        .map_or(retirement.rejected_observed_at_ms, |section| {
+            section.observed_at_ms
+        });
     sections.store(
         log,
         BucketSection {
-            id: section_id.to_owned(),
-            resource: resource.clone(),
-            evidence_source,
+            id: retirement.section_id.to_owned(),
+            resource: retirement.resource.clone(),
+            evidence_source: retirement.evidence_source,
             observed_at_ms,
             state: BucketSectionState::Unavailable,
         },
@@ -1307,19 +1332,31 @@ fn rule_for(check: CheckId) -> &'static [u8] {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Clone, Debug)]
+pub struct BucketClassificationInput<'a> {
+    pub check: CheckId,
+    pub evidence: BucketEvidence,
+    pub evidence_provenance: Option<BucketEvidenceProvenance<'a>>,
+    pub rate_provenance: Option<RateProvenance<'a>>,
+    pub resource: &'a ResourceKey,
+    pub period: u64,
+    pub observed_at_ms: u64,
+    pub section_id: &'a str,
+}
+
 pub fn classify_and_record_bucket(
     log: &mut FindingLog,
     builder: &mut BucketSections,
-    check: CheckId,
-    evidence: BucketEvidence,
-    evidence_provenance: Option<BucketEvidenceProvenance<'_>>,
-    rate_provenance: Option<RateProvenance<'_>>,
-    resource: &ResourceKey,
-    period: u64,
-    observed_at_ms: u64,
-    section_id: &str,
+    input: &BucketClassificationInput<'_>,
 ) -> Result<ClassifiedBucketOutcome, BucketIntakeError> {
+    let check = input.check;
+    let evidence = &input.evidence;
+    let evidence_provenance = input.evidence_provenance.as_ref();
+    let rate_provenance = input.rate_provenance.as_ref();
+    let resource = input.resource;
+    let period = input.period;
+    let observed_at_ms = input.observed_at_ms;
+    let section_id = input.section_id;
     let evidence_source = BucketEvidenceSource::for_check(check).as_bytes();
     let subject = BucketSubject {
         check,
@@ -1327,21 +1364,19 @@ pub fn classify_and_record_bucket(
         period,
         observed_at_ms,
     };
-    let published = classify_bound_evidence(
-        &subject,
-        &evidence,
-        evidence_provenance.as_ref(),
-        rate_provenance.as_ref(),
-    )
-    .and_then(|assessed| publish_assessment(log, builder, &subject, assessed, section_id));
+    let published =
+        classify_bound_evidence(&subject, evidence, evidence_provenance, rate_provenance)
+            .and_then(|assessed| publish_assessment(log, builder, &subject, assessed, section_id));
     if published.is_err() {
         invalidate_bucket_section(
             log,
             builder,
-            resource,
-            evidence_source,
-            observed_at_ms,
-            section_id,
+            &BucketSectionRetirement {
+                resource,
+                evidence_source,
+                rejected_observed_at_ms: observed_at_ms,
+                section_id,
+            },
         )?;
     }
     published

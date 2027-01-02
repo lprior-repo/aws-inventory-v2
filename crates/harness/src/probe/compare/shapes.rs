@@ -14,7 +14,7 @@ pub(super) fn missing(
     let service = parent.service();
     let list = item(parent)?;
     let describe = item(child)?;
-    if shape(service, describe)?.kind()? != "structure" {
+    if shape(&service, describe)?.kind()? != "structure" {
         return Err(ProbeError::Invalid(
             "comparison child must select one structure",
         ));
@@ -31,7 +31,13 @@ pub(super) fn missing(
             {
                 return None;
             }
-            match visit(service, present_list, present_describe, &path, &mut pending) {
+            match visit(
+                &service,
+                present_list,
+                present_describe,
+                &path,
+                &mut pending,
+            ) {
                 Ok(Some(present_path)) => Some(Ok(Some(present_path))),
                 Ok(None) => None,
                 Err(error) => Some(Err(error)),
@@ -43,7 +49,7 @@ pub(super) fn missing(
 }
 
 fn visit(
-    service: Service<'_>,
+    service: &Service<'_>,
     list: Target,
     describe: Target,
     path: &str,
@@ -137,7 +143,7 @@ fn push(tasks: &mut Vec<Task>, task: Task) -> Result<(), ProbeError> {
     Ok(())
 }
 
-fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, ProbeError> {
+fn shape<'a>(service: &Service<'a>, target: Target) -> Result<Shape<'a>, ProbeError> {
     let Target::Shape(index) = target else {
         return Err(ProbeError::Invalid("comparison requires a structure"));
     };
@@ -154,7 +160,7 @@ fn item(plan: &CallablePlan<'_>) -> Result<Target, ProbeError> {
         ItemPlan::Nested { parents, items, .. } => return nested_item(plan, parents, *items),
     };
     let target = path_target(plan, path)?;
-    let selected = shape(plan.service(), target)?;
+    let selected = shape(&plan.service(), target)?;
     match kind {
         Some(SelectionKind::MapValues | SelectionKind::MapEntries) => selected
             .map_value()?
@@ -177,7 +183,7 @@ fn path_target(
 ) -> Result<Target, ProbeError> {
     path.iter()
         .try_fold(plan.operation().output()?, |target, id| {
-            shape(plan.service(), target)?
+            shape(&plan.service(), target)?
                 .members()?
                 .find_map(|member| match member {
                     Ok(resolved_member) if resolved_member.id == *id => {
@@ -196,10 +202,10 @@ fn nested_item(
     items: inventory_core::record::FieldId,
 ) -> Result<Target, ProbeError> {
     let parent_list = path_target(plan, parents)?;
-    let parent_element = shape(plan.service(), parent_list)?
+    let parent_element = shape(&plan.service(), parent_list)?
         .element()?
         .ok_or(ProbeError::Invalid("nested parent element is missing"))?;
-    let parent = shape(plan.service(), parent_element)?;
+    let parent = shape(&plan.service(), parent_element)?;
     let item_list = parent
         .members()?
         .find_map(|member| match member {
@@ -208,7 +214,7 @@ fn nested_item(
             Err(error) => Some(Err(ProbeError::from(error))),
         })
         .ok_or(ProbeError::Invalid("nested item member is missing"))??;
-    shape(plan.service(), item_list)?
+    shape(&plan.service(), item_list)?
         .element()?
         .ok_or(ProbeError::Invalid("nested item element is missing"))
 }
@@ -248,7 +254,7 @@ mod tests {
         let mut pending = Vec::new();
         assert_eq!(
             visit(
-                service,
+                &service,
                 operation.input()?,
                 operation.output()?,
                 "$",

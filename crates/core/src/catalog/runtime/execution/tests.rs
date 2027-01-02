@@ -103,35 +103,43 @@ fn oracle(count: usize, edges: &[(usize, StageId)]) -> Option<Vec<u16>> {
     for _ in 0..count {
         let mut changed = false;
         for index in 0..count {
-            if depths.get(index).copied().flatten().is_some() {
-                continue;
-            }
-            let mut depth = Some(0_u16);
-            for (_, parent) in edges.iter().filter(|edge| edge.0 == index) {
-                let inner_parent = parent
-                    .index()
-                    .and_then(|item_parent| depths.get(item_parent))
-                    .copied()
-                    .flatten();
-                depth =
-                    depth
-                        .zip(inner_parent)
-                        .and_then(|(inner_depth, nested_parent): (u16, u16)| {
-                            nested_parent
-                                .checked_add(1)
-                                .map(|next| inner_depth.max(next))
-                        });
-            }
-            if let Some(present_depth) = depth {
-                *depths.get_mut(index)? = Some(present_depth);
-                changed = true;
-            }
+            changed |= oracle_index(&mut depths, edges, index)?;
         }
         if !changed {
             break;
         }
     }
     depths.into_iter().collect()
+}
+
+fn oracle_index(
+    depths: &mut [Option<u16>],
+    edges: &[(usize, StageId)],
+    index: usize,
+) -> Option<bool> {
+    if depths.get(index).copied().flatten().is_some() {
+        return Some(false);
+    }
+    let mut depth = Some(0_u16);
+    for (_, parent) in edges.iter().filter(|edge| edge.0 == index) {
+        let inner_parent = parent
+            .index()
+            .and_then(|item_parent| depths.get(item_parent))
+            .copied()
+            .flatten();
+        depth = depth
+            .zip(inner_parent)
+            .and_then(|(inner_depth, nested_parent): (u16, u16)| {
+                nested_parent
+                    .checked_add(1)
+                    .map(|next| inner_depth.max(next))
+            });
+    }
+    let Some(present_depth) = depth else {
+        return Some(false);
+    };
+    *depths.get_mut(index)? = Some(present_depth);
+    Some(true)
 }
 
 proptest! {

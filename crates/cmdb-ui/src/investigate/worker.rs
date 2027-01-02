@@ -176,8 +176,286 @@ async fn load_field_labels(database: &Database) -> Result<FieldLabels, FieldLabe
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Stop,
+    Break,
+    Continue,
+}
+
+fn changed_step(changed: Result<(), watch::error::RecvError>) -> Step {
+    if changed.is_err() {
+        Step::Stop
+    } else {
+        Step::Continue
+    }
+}
+
+struct Runner {
+    receiver: watch::Receiver<Option<Request>>,
+    events: Sender<ReaderEvent>,
+    signal: SignalToUI,
+    session: Option<Session>,
+}
+
+impl Runner {
+    async fn drive(mut self) {
+        loop {
+            if self.receiver.changed().await.is_err() {
+                return;
+            }
+            if self.answer().await == Step::Stop {
+                return;
+            }
+        }
+    }
+
+    async fn answer(&mut self) -> Step {
+        loop {
+            match self.handle_request().await {
+                Step::Continue => {}
+                step => return step,
+            }
+        }
+    }
+
+    async fn handle_request(&mut self) -> Step {
+        let Some(request) = self.receiver.borrow_and_update().clone() else {
+            return Step::Stop;
+        };
+        let Some(node) = request.node.clone() else {
+            publish(
+                &self.events,
+                &self.signal,
+                ReaderEvent::Cleared {
+                    generation: request.generation,
+                },
+            );
+            return Step::Break;
+        };
+        if let Some(config) = request.portable.clone() {
+            return self.serve_portable(&request, &node, config);
+        }
+        let Some(database_url) = request.database_url.clone() else {
+            publish(
+                &self.events,
+                &self.signal,
+                ReaderEvent::Failed {
+                    generation: request.generation,
+                    error: "PostgreSQL or a portable snapshot is not configured".to_owned(),
+                },
+            );
+            return Step::Break;
+        };
+        self.serve_database(&request, &node, &database_url).await
+    }
+
+    fn serve_portable(
+        &mut self,
+        request: &Request,
+        node: &GraphNode,
+        config: PortableConfig,
+    ) -> Step {
+        self.session = None;
+        if request.database_url.is_some() {
+            publish(
+                &self.events,
+                &self.signal,
+                ReaderEvent::Failed {
+                    generation: request.generation,
+                    error: "specify only one investigation source".to_owned(),
+                },
+            );
+            return Step::Break;
+        }
+        let open = match portable::read_for_inspection(&config) {
+            Ok(snapshot) => {
+                let fields = FieldNames::from_catalog(&snapshot.catalog).map_or_else(
+                    |error| {
+                        FieldLabels::Unavailable(Arc::from(format!(
+                            "reviewed catalog is unreadable: {error}"
+                        )))
+                    },
+                    |names| FieldLabels::Resolved(Arc::new(names)),
+                );
+                PortableSession {
+                    resources: snapshot.resources,
+                    fields,
+                }
+            }
+            Err(error) => {
+                publish(
+                    &self.events,
+                    &self.signal,
+                    ReaderEvent::Failed {
+                        generation: request.generation,
+                        error: error.to_string(),
+                    },
+                );
+                return Step::Break;
+            }
+        };
+        let key = match resource_key([&node.account, &node.region, &node.kind, &node.id]) {
+            Ok(key) => key,
+            Err(error) => {
+                publish(
+                    &self.events,
+                    &self.signal,
+                    ReaderEvent::Failed {
+                        generation: request.generation,
+                        error: error.to_string(),
+                    },
+                );
+                return Step::Break;
+            }
+        };
+        let stored = open
+            .resources
+            .iter()
+            .find(|stored| stored.key == key)
+            .cloned();
+        match stored {
+            Some(present_stored) => {
+                match InvestigationRecord::from_stored(present_stored, open.fields) {
+                    Ok(record) => publish(
+                        &self.events,
+                        &self.signal,
+                        ReaderEvent::Loaded {
+                            generation: request.generation,
+                            record,
+                        },
+                    ),
+                    Err(error) => publish(
+                        &self.events,
+                        &self.signal,
+                        ReaderEvent::Failed {
+                            generation: request.generation,
+                            error: error.to_string(),
+                        },
+                    ),
+                }
+            }
+            None => publish(
+                &self.events,
+                &self.signal,
+                ReaderEvent::Missing {
+                    generation: request.generation,
+                },
+            ),
+        }
+        Step::Break
+    }
+
+    async fn serve_database(
+        &mut self,
+        request: &Request,
+        node: &GraphNode,
+        database_url: &str,
+    ) -> Step {
+        let Self {
+            receiver,
+            events,
+            signal,
+            session,
+        } = self;
+        if session
+            .as_ref()
+            .is_none_or(|item_session| item_session.url != database_url)
+        {
+            *session = None;
+            let opened = tokio::select! {
+                result = Database::open(database_url) => result,
+                changed = receiver.changed() => return changed_step(changed),
+            };
+            match opened {
+                Ok(resolved_opened) => {
+                    *session = Some(Session::new(database_url.to_owned(), resolved_opened))
+                }
+                Err(error) => {
+                    publish(
+                        events,
+                        signal,
+                        ReaderEvent::Failed {
+                            generation: request.generation,
+                            error: error.to_string(),
+                        },
+                    );
+                    return Step::Break;
+                }
+            }
+        }
+
+        let Some(present_session) = session.as_mut() else {
+            return Step::Break;
+        };
+        if matches!(present_session.fields, FieldLoad::Retry) {
+            present_session.fields = FieldLoad::start(&present_session.database);
+        }
+        let result = tokio::select! {
+            result = present_session.database.detail(node) => result,
+            changed = receiver.changed() => return changed_step(changed),
+        };
+        let fields = match &mut present_session.fields {
+            FieldLoad::Ready(fields) => fields.clone(),
+            FieldLoad::Retry => FieldLabels::Unavailable(Arc::from("catalog load pending")),
+            FieldLoad::Pending(task) => {
+                let loaded = tokio::select! {
+                    loaded = task => loaded.unwrap_or_else(|error| Err(FieldLabels::Unavailable(Arc::from(format!("catalog load failed: {error}"))))),
+                    changed = receiver.changed() => return changed_step(changed),
+                };
+                match loaded {
+                    Ok(fields) => {
+                        present_session.fields = FieldLoad::Ready(fields.clone());
+                        fields
+                    }
+                    Err(fields) => {
+                        present_session.fields = FieldLoad::Retry;
+                        fields
+                    }
+                }
+            }
+        };
+        match result {
+            Ok(Some(stored)) => match InvestigationRecord::from_stored(stored, fields) {
+                Ok(record) => publish(
+                    events,
+                    signal,
+                    ReaderEvent::Loaded {
+                        generation: request.generation,
+                        record,
+                    },
+                ),
+                Err(error) => publish(
+                    events,
+                    signal,
+                    ReaderEvent::Failed {
+                        generation: request.generation,
+                        error: error.to_string(),
+                    },
+                ),
+            },
+            Ok(None) => publish(
+                events,
+                signal,
+                ReaderEvent::Missing {
+                    generation: request.generation,
+                },
+            ),
+            Err(error) => publish(
+                events,
+                signal,
+                ReaderEvent::Failed {
+                    generation: request.generation,
+                    error: error.to_string(),
+                },
+            ),
+        }
+        Step::Break
+    }
+}
+
 fn run(
-    mut receiver: watch::Receiver<Option<Request>>,
+    receiver: watch::Receiver<Option<Request>>,
     events: Sender<ReaderEvent>,
     signal: SignalToUI,
 ) {
@@ -191,199 +469,15 @@ fn run(
         );
         return;
     };
-    runtime.block_on(async move {
-        let mut session: Option<Session> = None;
-        'run: loop {
-            if receiver.changed().await.is_err() {
-                break;
-            }
-            'request: loop {
-                let Some(request) = receiver.borrow_and_update().clone() else {
-                    break 'run;
-                };
-                let Some(node) = request.node.clone() else {
-                    publish(
-                        &events,
-                        &signal,
-                        ReaderEvent::Cleared {
-                            generation: request.generation,
-                        },
-                    );
-                    break 'request;
-                };
-                if let Some(config) = request.portable.clone() {
-                    session = None;
-                    if request.database_url.is_some() {
-                        publish(&events, &signal, ReaderEvent::Failed {
-                            generation: request.generation,
-                            error: "specify only one investigation source".to_owned(),
-                        });
-                        break 'request;
-                    }
-                    let open = match portable::read_for_inspection(&config) {
-                        Ok(snapshot) => {
-                            let fields = FieldNames::from_catalog(&snapshot.catalog).map_or_else(
-                                |error| FieldLabels::Unavailable(Arc::from(format!("reviewed catalog is unreadable: {error}"))),
-                                |names| FieldLabels::Resolved(Arc::new(names)),
-                            );
-                            PortableSession {
-                                resources: snapshot.resources,
-                                fields,
-                            }
-                        }
-                        Err(error) => {
-                            publish(&events, &signal, ReaderEvent::Failed {
-                                generation: request.generation,
-                                error: error.to_string(),
-                            });
-                            break 'request;
-                        }
-                    };
-                    let key = match resource_key([&node.account, &node.region, &node.kind, &node.id]) {
-                        Ok(key) => key,
-                        Err(error) => {
-                            publish(&events, &signal, ReaderEvent::Failed {
-                                generation: request.generation,
-                                error: error.to_string(),
-                            });
-                            break 'request;
-                        }
-                    };
-                    let stored = open.resources.iter().find(|stored| stored.key == key).cloned();
-                    match stored {
-                        Some(present_stored) => match InvestigationRecord::from_stored(present_stored, open.fields) {
-                            Ok(record) => publish(&events, &signal, ReaderEvent::Loaded {
-                                generation: request.generation,
-                                record,
-                            }),
-                            Err(error) => publish(&events, &signal, ReaderEvent::Failed {
-                                generation: request.generation,
-                                error,
-                            }),
-                        },
-                        None => publish(&events, &signal, ReaderEvent::Missing {
-                            generation: request.generation,
-                        }),
-                    }
-                    break 'request;
-                }
-                let Some(database_url) = request.database_url.clone() else {
-                    publish(
-                        &events,
-                        &signal,
-                        ReaderEvent::Failed {
-                            generation: request.generation,
-                            error: "PostgreSQL or a portable snapshot is not configured".to_owned(),
-                        },
-                    );
-                    break 'request;
-                };
-
-                if session
-                    .as_ref()
-                    .is_none_or(|item_session| item_session.url != database_url)
-                {
-                    session = None;
-                    let opened = tokio::select! {
-                        result = Database::open(&database_url) => result,
-                        changed = receiver.changed() => {
-                            if changed.is_err() { break 'run; }
-                            continue 'request;
-                        }
-                    };
-                    match opened {
-                        Ok(resolved_opened) => session = Some(Session::new(database_url.clone(), resolved_opened)),
-                        Err(error) => {
-                            publish(
-                                &events,
-                                &signal,
-                                ReaderEvent::Failed {
-                                    generation: request.generation,
-                                    error: error.to_string(),
-                                },
-                            );
-                            break 'request;
-                        }
-                    }
-                }
-
-                let Some(present_session) = session.as_mut() else {
-                    break 'request;
-                };
-                if matches!(present_session.fields, FieldLoad::Retry) {
-                    present_session.fields = FieldLoad::start(&present_session.database);
-                }
-                let result = tokio::select! {
-                    result = present_session.database.detail(&node) => result,
-                    changed = receiver.changed() => {
-                        if changed.is_err() { break 'run; }
-                        continue 'request;
-                    }
-                };
-                let fields = match &mut present_session.fields {
-                    FieldLoad::Ready(fields) => fields.clone(),
-                    FieldLoad::Retry => FieldLabels::Unavailable(Arc::from("catalog load pending")),
-                    FieldLoad::Pending(task) => {
-                        let loaded = tokio::select! {
-                            loaded = task => loaded.unwrap_or_else(|error| {
-                                Err(FieldLabels::Unavailable(Arc::from(format!("catalog load failed: {error}"))))
-                            }),
-                            changed = receiver.changed() => {
-                                if changed.is_err() { break 'run; }
-                                continue 'request;
-                            }
-                        };
-                        match loaded {
-                            Ok(fields) => {
-                                present_session.fields = FieldLoad::Ready(fields.clone());
-                                fields
-                            }
-                            Err(fields) => {
-                                present_session.fields = FieldLoad::Retry;
-                                fields
-                            }
-                        }
-                    }
-                };
-                match result {
-                    Ok(Some(stored)) => match InvestigationRecord::from_stored(stored, fields) {
-                        Ok(record) => publish(
-                            &events,
-                            &signal,
-                            ReaderEvent::Loaded {
-                                generation: request.generation,
-                                record,
-                            },
-                        ),
-                        Err(error) => publish(
-                            &events,
-                            &signal,
-                            ReaderEvent::Failed {
-                                generation: request.generation,
-                                error,
-                            },
-                        ),
-                    },
-                    Ok(None) => publish(
-                        &events,
-                        &signal,
-                        ReaderEvent::Missing {
-                            generation: request.generation,
-                        },
-                    ),
-                    Err(error) => publish(
-                        &events,
-                        &signal,
-                        ReaderEvent::Failed {
-                            generation: request.generation,
-                            error: error.to_string(),
-                        },
-                    ),
-                }
-                break 'request;
-            }
+    runtime.block_on(
+        Runner {
+            receiver,
+            events,
+            signal,
+            session: None,
         }
-    });
+        .drive(),
+    );
 }
 
 fn publish(events: &Sender<ReaderEvent>, signal: &SignalToUI, event: ReaderEvent) {

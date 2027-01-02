@@ -922,7 +922,7 @@ pub fn build_report<'data>(
         let evidence = evidence_fields(&observation.evidence);
         append_wec206_csv_record(
             &mut output,
-            [
+            &[
                 observation.check.as_str(),
                 resource_type.as_str(),
                 resource_id.as_str(),
@@ -932,8 +932,8 @@ pub fn build_report<'data>(
                 evidence.peak_utilization_milli.as_str(),
                 evidence.proven_windows.as_str(),
                 evidence.protected,
-                classification_name(classification),
-                classification_reason(classification),
+                classification_name(&classification),
+                classification_reason(&classification),
                 "",
                 currency,
                 period.as_str(),
@@ -1094,7 +1094,7 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
         } => Wec206EvidenceFields {
             kind: "launch-template",
             total_versions: total_versions.to_string(),
-            version_in_use_age_days: option_i128(*version_in_use_age_days),
+            version_in_use_age_days: option_i128(version_in_use_age_days),
             peak_utilization_milli: String::new(),
             proven_windows: String::new(),
             protected: if *protected { "true" } else { "false" },
@@ -1108,19 +1108,19 @@ fn evidence_fields(evidence: &Wec206Evidence) -> Wec206EvidenceFields {
             total_versions: String::new(),
             version_in_use_age_days: String::new(),
             peak_utilization_milli: peak_utilization_milli.to_string(),
-            proven_windows: option_i128(*proven_windows),
+            proven_windows: option_i128(proven_windows),
             protected: if *protected { "true" } else { "false" },
         },
     }
 }
 
 #[cfg(not(inventory_verus))]
-fn option_i128(value: Option<i128>) -> String {
+fn option_i128(value: &Option<i128>) -> String {
     value.map_or_else(|| "missing".to_owned(), |item_value| item_value.to_string())
 }
 
 #[cfg(not(inventory_verus))]
-fn classification_name(classification: Wec206Classification) -> &'static str {
+fn classification_name(classification: &Wec206Classification) -> &'static str {
     match classification {
         Wec206Classification::Priced { .. } => "priced",
         Wec206Classification::Unpriced { .. } => "unpriced",
@@ -1130,7 +1130,7 @@ fn classification_name(classification: Wec206Classification) -> &'static str {
 }
 
 #[cfg(not(inventory_verus))]
-fn classification_reason(classification: Wec206Classification) -> &'static str {
+fn classification_reason(classification: &Wec206Classification) -> &'static str {
     let reason = match classification {
         Wec206Classification::Unpriced { reason } | Wec206Classification::NotAssessed(reason) => {
             Some(reason)
@@ -1142,7 +1142,7 @@ fn classification_reason(classification: Wec206Classification) -> &'static str {
         Some(Wec206NotAssessedReason::InvalidQuantity) => "invalid_quantity",
         Some(Wec206NotAssessedReason::MissingRate) => "missing_rate",
         Some(Wec206NotAssessedReason::Protected) => "protected",
-        None if classification == Wec206Classification::NotEligible => "ineligible_evidence",
+        None if *classification == Wec206Classification::NotEligible => "ineligible_evidence",
         None => "",
     }
 }
@@ -1150,13 +1150,13 @@ fn classification_reason(classification: Wec206Classification) -> &'static str {
 #[cfg(not(inventory_verus))]
 fn append_wec206_csv_record(
     output: &mut String,
-    fields: [&str; 14],
+    fields: &[&str],
     max_output_bytes: usize,
 ) -> Result<(), Wec206BatchError> {
     use crate::report::csv::field::{append_field, encoded_field_len};
 
     let mut required = 2usize;
-    for (index, field) in fields.into_iter().enumerate() {
+    for (index, field) in fields.iter().enumerate() {
         required = required
             .checked_add(encoded_field_len(field).map_err(|_| Wec206BatchError::OutputTooLarge)?)
             .and_then(|length| length.checked_add(usize::from(index > 0)))
@@ -1172,7 +1172,7 @@ fn append_wec206_csv_record(
     output
         .try_reserve(required)
         .map_err(|_| Wec206BatchError::Allocation)?;
-    for (index, field) in fields.into_iter().enumerate() {
+    for (index, field) in fields.iter().enumerate() {
         if index > 0 {
             output.push(',');
         }
@@ -1215,18 +1215,18 @@ pub enum Wec206BatchError {
 mod tests {
     use super::*;
 
-    fn lt(total: i128, age: Option<i128>, protected: bool) -> Wec206Evidence {
+    fn lt(total: i128, age: &Option<i128>, protected: bool) -> Wec206Evidence {
         Wec206Evidence::LaunchTemplate {
             total_versions: total,
-            version_in_use_age_days: age,
+            version_in_use_age_days: *age,
             protected,
         }
     }
 
-    fn is_(peak: i128, windows: Option<i128>, protected: bool) -> Wec206Evidence {
+    fn is_(peak: i128, windows: &Option<i128>, protected: bool) -> Wec206Evidence {
         Wec206Evidence::InstanceStorage {
             peak_utilization_milli: peak,
-            proven_windows: windows,
+            proven_windows: *windows,
             protected,
         }
     }
@@ -1242,7 +1242,7 @@ mod tests {
     fn stale_lt_hygiene_never_claims_savings() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(200), false),
+            lt(2, &Some(200), false),
             rates(),
         );
         assert_eq!(
@@ -1257,7 +1257,7 @@ mod tests {
     fn stale_lt_hygiene_never_uses_caller_supplied_rates() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(4, Some(365), false),
+            lt(4, &Some(365), false),
             rates(),
         );
         assert_eq!(
@@ -1272,7 +1272,7 @@ mod tests {
     fn underused_is_priced_only_with_a_supplied_rate() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(50, Some(30), false),
+            is_(50, &Some(30), false),
             rates(),
         );
         assert_eq!(
@@ -1287,7 +1287,7 @@ mod tests {
     fn stale_lt_boundary_age_exactly_90_does_not_flag() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(90), false),
+            lt(2, &Some(90), false),
             rates(),
         );
         assert_eq!(
@@ -1300,7 +1300,7 @@ mod tests {
     fn stale_lt_one_day_past_threshold_flags() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(91), false),
+            lt(2, &Some(91), false),
             rates(),
         );
         assert_eq!(
@@ -1315,7 +1315,7 @@ mod tests {
     fn stale_lt_fresh_version_never_flags() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(FRESH_VERSION_MAX_AGE_DAYS), false),
+            lt(2, &Some(FRESH_VERSION_MAX_AGE_DAYS), false),
             rates(),
         );
         assert_eq!(
@@ -1328,7 +1328,7 @@ mod tests {
     fn stale_lt_single_version_never_flags() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(1, Some(400), false),
+            lt(1, &Some(400), false),
             rates(),
         );
         assert_eq!(
@@ -1341,7 +1341,7 @@ mod tests {
     fn underused_is_boundary_peak_exactly_20pct_flags() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(200, Some(30), false),
+            is_(200, &Some(30), false),
             rates(),
         );
         assert_eq!(
@@ -1356,7 +1356,7 @@ mod tests {
     fn underused_is_one_milli_below_threshold_flags() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(199, Some(30), false),
+            is_(199, &Some(30), false),
             rates(),
         );
         assert_eq!(
@@ -1372,7 +1372,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::UnderusedInstanceStorage,
-                is_(201, Some(30), false),
+                is_(201, &Some(30), false),
                 rates(),
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
@@ -1383,7 +1383,7 @@ mod tests {
     fn underused_is_one_window_short_does_not_flag() {
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(50, Some(29), false),
+            is_(50, &Some(29), false),
             rates(),
         );
         assert_eq!(
@@ -1397,7 +1397,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::StaleLaunchTemplate,
-                is_(50, Some(6), false),
+                is_(50, &Some(6), false),
                 rates()
             ),
             Wec206Classification::NotEligible
@@ -1409,7 +1409,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::UnderusedInstanceStorage,
-                lt(2, Some(400), false),
+                lt(2, &Some(400), false),
                 rates()
             ),
             Wec206Classification::NotEligible
@@ -1427,7 +1427,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::StaleLaunchTemplate,
-                lt(2, None, false),
+                lt(2, &None, false),
                 rates()
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
@@ -1439,7 +1439,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::UnderusedInstanceStorage,
-                is_(50, None, false),
+                is_(50, &None, false),
                 rates()
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
@@ -1451,7 +1451,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::StaleLaunchTemplate,
-                lt(-2, Some(200), false),
+                lt(-2, &Some(200), false),
                 rates()
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity)
@@ -1459,7 +1459,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::UnderusedInstanceStorage,
-                is_(-1, Some(6), false),
+                is_(-1, &Some(6), false),
                 rates()
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity)
@@ -1473,7 +1473,11 @@ mod tests {
             underused_storage_monthly_micros: Some(1200),
         };
         assert_eq!(
-            classify(Wec206Check::StaleLaunchTemplate, lt(2, Some(200), false), r),
+            classify(
+                Wec206Check::StaleLaunchTemplate,
+                lt(2, &Some(200), false),
+                r
+            ),
             Wec206Classification::Unpriced {
                 reason: Wec206NotAssessedReason::MissingRate
             }
@@ -1485,7 +1489,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::UnderusedInstanceStorage,
-                is_(50, Some(6), false),
+                is_(50, &Some(6), false),
                 next_r
             ),
             Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
@@ -1499,7 +1503,11 @@ mod tests {
             underused_storage_monthly_micros: Some(1200),
         };
         assert_eq!(
-            classify(Wec206Check::StaleLaunchTemplate, lt(2, Some(200), false), r),
+            classify(
+                Wec206Check::StaleLaunchTemplate,
+                lt(2, &Some(200), false),
+                r
+            ),
             Wec206Classification::Unpriced {
                 reason: Wec206NotAssessedReason::MissingRate
             }
@@ -1515,7 +1523,7 @@ mod tests {
         assert_eq!(
             classify(
                 Wec206Check::StaleLaunchTemplate,
-                lt(i128::MAX, Some(200), false),
+                lt(i128::MAX, &Some(200), false),
                 r
             ),
             Wec206Classification::Unpriced {
@@ -1528,7 +1536,7 @@ mod tests {
     fn priced_amount_is_positive_and_otherwise_none() {
         let priced = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(200), false),
+            lt(2, &Some(200), false),
             rates(),
         );
         assert_eq!(priced_amount_decimal(priced), None);
@@ -1542,7 +1550,7 @@ mod tests {
         );
         let unpriced = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(200), false),
+            lt(2, &Some(200), false),
             Wec206Rates {
                 stale_version_monthly_micros: None,
                 ..rates()
@@ -1551,13 +1559,13 @@ mod tests {
         assert_eq!(priced_amount_decimal(unpriced), None);
         let not_assessed = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, None, false),
+            lt(2, &None, false),
             rates(),
         );
         assert_eq!(priced_amount_decimal(not_assessed), None);
         let not_eligible = classify(
             Wec206Check::StaleLaunchTemplate,
-            is_(50, Some(6), false),
+            is_(50, &Some(6), false),
             rates(),
         );
         assert_eq!(priced_amount_decimal(not_eligible), None);
@@ -1565,7 +1573,7 @@ mod tests {
 
     #[test]
     fn each_check_is_independent_and_single() {
-        let evidence = lt(2, Some(200), false);
+        let evidence = lt(2, &Some(200), false);
         let a = classify(Wec206Check::StaleLaunchTemplate, evidence.clone(), rates());
         let b = classify(Wec206Check::UnderusedInstanceStorage, evidence, rates());
         assert_eq!(
@@ -1581,7 +1589,7 @@ mod tests {
     fn protected_subjects_are_not_flagged() {
         let c = classify(
             Wec206Check::StaleLaunchTemplate,
-            lt(2, Some(200), true),
+            lt(2, &Some(200), true),
             rates(),
         );
         assert_eq!(
@@ -1590,7 +1598,7 @@ mod tests {
         );
         let next_c = classify(
             Wec206Check::UnderusedInstanceStorage,
-            is_(50, Some(6), true),
+            is_(50, &Some(6), true),
             rates(),
         );
         assert_eq!(

@@ -173,18 +173,8 @@ async fn enqueue(
     pending: &mut outbox::Pending,
 ) -> Result<(), StoreError> {
     let mut after: Option<ResourceKey> = None;
-    loop {
-        let rows = sqlx::query(ENDPOINTS)
-            .bind(after.as_ref().map(|key| key.account.as_str()))
-            .bind(after.as_ref().map(|key| key.region.as_str()))
-            .bind(after.as_ref().map(|key| key.kind.as_str()))
-            .bind(after.as_ref().map(|key| key.id.as_str()))
-            .bind(i64::from(ENDPOINT_PAGE))
-            .fetch_all(&mut **tx)
-            .await?;
-        if rows.is_empty() {
-            break;
-        }
+    let mut page = Some(endpoint_page(tx, after.as_ref()).await?);
+    while let Some(rows) = page.take().filter(|rows| !rows.is_empty()) {
         let keys = rows
             .iter()
             .map(keys::decode)
@@ -195,6 +185,21 @@ async fn enqueue(
             break;
         }
         after = keys.into_iter().last();
+        page = Some(endpoint_page(tx, after.as_ref()).await?);
     }
     Ok(())
+}
+
+async fn endpoint_page(
+    tx: &mut Transaction<'_, Postgres>,
+    after: Option<&ResourceKey>,
+) -> Result<Vec<sqlx::postgres::PgRow>, StoreError> {
+    Ok(sqlx::query(ENDPOINTS)
+        .bind(after.map(|key| key.account.as_str()))
+        .bind(after.map(|key| key.region.as_str()))
+        .bind(after.map(|key| key.kind.as_str()))
+        .bind(after.map(|key| key.id.as_str()))
+        .bind(i64::from(ENDPOINT_PAGE))
+        .fetch_all(&mut **tx)
+        .await?)
 }

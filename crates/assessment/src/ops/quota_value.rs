@@ -70,53 +70,11 @@ impl QuotaQuantity {
         if !decision::within_input_bound(text.len()) {
             return Err(QuotaInputError::InvalidQuantity);
         }
-        let mut coefficient = 0_u128;
-        let mut digits = 0_u32;
-        let mut scale = 0_u32;
-        let mut fractional = false;
-        let mut saw_point = false;
+        let mut state = QuantityParseState::default();
         for byte in text.bytes() {
-            if decision::is_ascii_digit(byte) {
-                if !decision::within_digit_limit(digits) {
-                    return Err(QuotaInputError::InvalidQuantity);
-                }
-                if fractional && !decision::within_scale_limit(scale) {
-                    return Err(QuotaInputError::InvalidQuantity);
-                }
-                let digit = u128::from(
-                    byte.checked_sub(b'0')
-                        .ok_or(QuotaInputError::InvalidQuantity)?,
-                );
-                coefficient = coefficient
-                    .checked_mul(10)
-                    .and_then(|shifted| shifted.checked_add(digit))
-                    .ok_or(QuotaInputError::InvalidQuantity)?;
-                digits = digits
-                    .checked_add(1)
-                    .ok_or(QuotaInputError::InvalidQuantity)?;
-                if fractional {
-                    scale = scale
-                        .checked_add(1)
-                        .ok_or(QuotaInputError::InvalidQuantity)?;
-                }
-            } else if decision::is_decimal_point(byte) {
-                if saw_point || digits == 0 {
-                    return Err(QuotaInputError::InvalidQuantity);
-                }
-                saw_point = true;
-                fractional = true;
-            } else {
-                return Err(QuotaInputError::InvalidQuantity);
-            }
+            state.push(byte)?;
         }
-        if digits == 0 || (saw_point && scale == 0) {
-            return Err(QuotaInputError::InvalidQuantity);
-        }
-        let converted_scale = u8::try_from(scale).map_err(|_| QuotaInputError::InvalidQuantity)?;
-        Ok(Self {
-            coefficient,
-            scale: converted_scale,
-        })
+        state.finish()
     }
 
     #[cfg(inventory_verus)]
@@ -158,6 +116,76 @@ impl QuotaQuantity {
             scale = reduced_scale;
         }
         (coefficient, scale)
+    }
+}
+
+#[derive(Default)]
+struct QuantityParseState {
+    coefficient: u128,
+    digits: u32,
+    scale: u32,
+    fractional: bool,
+    saw_point: bool,
+}
+
+impl QuantityParseState {
+    fn push(&mut self, byte: u8) -> Result<(), QuotaInputError> {
+        if decision::is_ascii_digit(byte) {
+            self.push_digit(byte)
+        } else if decision::is_decimal_point(byte) {
+            self.push_point()
+        } else {
+            Err(QuotaInputError::InvalidQuantity)
+        }
+    }
+
+    fn push_digit(&mut self, byte: u8) -> Result<(), QuotaInputError> {
+        if !decision::within_digit_limit(self.digits) {
+            return Err(QuotaInputError::InvalidQuantity);
+        }
+        if self.fractional && !decision::within_scale_limit(self.scale) {
+            return Err(QuotaInputError::InvalidQuantity);
+        }
+        let digit = u128::from(
+            byte.checked_sub(b'0')
+                .ok_or(QuotaInputError::InvalidQuantity)?,
+        );
+        self.coefficient = self
+            .coefficient
+            .checked_mul(10)
+            .and_then(|shifted| shifted.checked_add(digit))
+            .ok_or(QuotaInputError::InvalidQuantity)?;
+        self.digits = self
+            .digits
+            .checked_add(1)
+            .ok_or(QuotaInputError::InvalidQuantity)?;
+        if self.fractional {
+            self.scale = self
+                .scale
+                .checked_add(1)
+                .ok_or(QuotaInputError::InvalidQuantity)?;
+        }
+        Ok(())
+    }
+
+    fn push_point(&mut self) -> Result<(), QuotaInputError> {
+        if self.saw_point || self.digits == 0 {
+            return Err(QuotaInputError::InvalidQuantity);
+        }
+        self.saw_point = true;
+        self.fractional = true;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<QuotaQuantity, QuotaInputError> {
+        if self.digits == 0 || (self.saw_point && self.scale == 0) {
+            return Err(QuotaInputError::InvalidQuantity);
+        }
+        let scale = u8::try_from(self.scale).map_err(|_| QuotaInputError::InvalidQuantity)?;
+        Ok(QuotaQuantity {
+            coefficient: self.coefficient,
+            scale,
+        })
     }
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::execution::draining::append_plan_work;
+use crate::execution::draining::{RootScopeInput, append_plan_work};
 use std::collections::BTreeMap;
 
 type Query = BTreeMap<String, String>;
@@ -40,11 +40,13 @@ async fn given_local_scope_when_registries_paginate_then_token_resumes_and_schem
     let schemas = fixture::plan(&catalog, "schemas", "ListSchemas")?;
     let mut work = Vec::new();
     append_plan_work(
-        &scenario.account,
-        &scenario.home,
-        &scenario.sweep,
+        &RootScopeInput {
+            account: &scenario.account,
+            home: &scenario.home,
+            sweep: &scenario.sweep,
+            regions: &[Region::Regional(scenario.home.clone())],
+        },
         registries,
-        &[Region::Regional(scenario.home.clone())],
         &mut work,
     )?;
     assert_eq!(work.len(), 1, "one root for the single LOCAL scope");

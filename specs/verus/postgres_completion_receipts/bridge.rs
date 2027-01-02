@@ -58,9 +58,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let f = fields.next().ok_or("second time")?.parse()?;
         let g = fields.next().ok_or("prior flag")?.parse()?;
         let h = fields.next().ok_or("prior time")?.parse()?;
-        if fields.next().is_some() { return Err("extra fields".into()); }
-        let (completed, ended_at) = project((a,b),(c,d),(e,f),(g,h),7);
-        println!("{id},{completed},{ended_at}");
+        if fields.next().is_some() {
+            return Err("extra fields".into());
+        }
+        let (completed, ended_at) = project((a, b), (c, d), (e, f), (g, h), 7);
+        use std::io::Write as _;
+        if let Err(error) = writeln!(std::io::stdout().lock(), "{id},{completed},{ended_at}") {
+            panic!("failed printing to stdout: {error}");
+        }
     }
     Ok(())
 }

@@ -32,18 +32,19 @@ pub const COVERAGE_NOT_ASSIGNED: u8 = 5;
     },
 ))]
 pub fn coverage_class_code(status: u8, direct: bool) -> u8 {
-    if status == 0 {
-        if direct { 0 } else { 1 }
-    } else if status == 1 {
-        3
-    } else if status == 3 {
-        2
-    } else if status == 2 {
-        4
-    } else if status == 4 {
-        5
-    } else {
-        4
+    match status {
+        0 => {
+            if direct {
+                0
+            } else {
+                1
+            }
+        }
+        1 => 3,
+        3 => 2,
+        2 => 4,
+        4 => 5,
+        _ => 4,
     }
 }
 

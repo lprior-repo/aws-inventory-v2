@@ -106,19 +106,27 @@ fn reviewed_decision(
     effective: &str,
     callable: bool,
 ) -> ReviewedDecision {
-    let disposition = if callable {
-        ReviewDisposition::Callable
-    } else if effective == "deferred" {
-        deferred_disposition(context)
-    } else if effective == "denied" {
-        denied_disposition(context)
-    } else {
-        ReviewDisposition::Unclassified
-    };
     ReviewedDecision {
         operation: context.name.to_owned(),
-        disposition,
+        disposition: reviewed_disposition(context, effective, callable),
     }
+}
+
+fn reviewed_disposition(
+    context: &OperationContext<'_, '_, '_>,
+    effective: &str,
+    callable: bool,
+) -> ReviewDisposition {
+    if callable {
+        return ReviewDisposition::Callable;
+    }
+    if effective == "deferred" {
+        return deferred_disposition(context);
+    }
+    if effective == "denied" {
+        return denied_disposition(context);
+    }
+    ReviewDisposition::Unclassified
 }
 
 fn deferred_disposition(context: &OperationContext<'_, '_, '_>) -> ReviewDisposition {

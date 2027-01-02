@@ -23,7 +23,11 @@ impl<'a> TagPair<'a> {
     #[must_use]
     pub fn from_hub_id(id: &'a str) -> Option<Self> {
         let (size, pair) = id.strip_prefix(HUB_PREFIX)?.split_once(':')?;
-        let (key, value) = pair.split_at_checked(size.parse().ok()?)?;
+        let size = match size.parse() {
+            Ok(size) => size,
+            Err(_) => return None,
+        };
+        let (key, value) = pair.split_at_checked(size)?;
         Some(Self { key, value })
     }
 
@@ -205,12 +209,9 @@ pub fn project<'a, R: TaggedResource>(
                 coverage = Coverage::Partial;
                 break 'rows;
             }
-            if new_resource {
-                nodes.push(Node::Resource(resource));
-            }
-            if new_hub {
-                nodes.push(Node::Hub(tag));
-            }
+            let hub = new_hub.then_some(Node::Hub(tag));
+            nodes.extend(new_resource.then_some(Node::Resource(resource)));
+            nodes.extend(hub);
             memberships.push(Membership { resource, tag });
         }
     }

@@ -35,6 +35,17 @@ pub(crate) enum ImportOwnership {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ImportEvidence {
+    pub(crate) identity: ImportIdentityEvidence,
+    pub(crate) freshness: ImportEvidenceFreshness,
+    pub(crate) relationship_verified: bool,
+    pub(crate) provider: ImportProviderEvidence,
+    pub(crate) format_supported: bool,
+    pub(crate) ownership: ImportOwnership,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImportRejection {
     AmbiguousIdentity,
@@ -59,87 +70,108 @@ pub(crate) enum ImportDecision<I> {
 
 #[cfg(inventory_verus)]
 verus! {
+    pub(crate) open spec fn identity_rejection_spec(
+        identity: ImportIdentityEvidence,
+    ) -> Option<ImportRejection> {
+        match identity {
+            ImportIdentityEvidence::UniqueExact => None,
+            ImportIdentityEvidence::Ambiguous => Some(ImportRejection::AmbiguousIdentity),
+            ImportIdentityEvidence::Unsupported => Some(ImportRejection::UnsupportedIdentity),
+            ImportIdentityEvidence::Unverified => Some(ImportRejection::UnverifiedEvidence),
+            ImportIdentityEvidence::Missing => Some(ImportRejection::NoExactIdentity),
+        }
+    }
+
+    pub(crate) open spec fn admission_rejection_spec(
+        evidence: &ImportEvidence,
+    ) -> Option<ImportRejection> {
+        if evidence.freshness == ImportEvidenceFreshness::Stale {
+            Some(ImportRejection::StaleEvidence)
+        } else if !evidence.relationship_verified
+            || evidence.provider == ImportProviderEvidence::Unverified
+        {
+            Some(ImportRejection::UnverifiedEvidence)
+        } else if !evidence.format_supported {
+            Some(ImportRejection::UnsupportedFormat)
+        } else if evidence.provider == ImportProviderEvidence::Unsupported {
+            Some(ImportRejection::UnsupportedProvider)
+        } else {
+            match evidence.ownership {
+                ImportOwnership::Unmanaged => None,
+                ImportOwnership::Adopted => Some(ImportRejection::AlreadyAdopted),
+                ImportOwnership::Unknown => Some(ImportRejection::UnknownOwnership),
+            }
+        }
+    }
+
     pub(crate) open spec fn decide_import_suggestion_spec<I>(
         stable_identity: I,
-        format_supported: bool,
-        provider: ImportProviderEvidence,
-        identity: ImportIdentityEvidence,
-        freshness: ImportEvidenceFreshness,
-        relationship_verified: bool,
-        ownership: ImportOwnership,
+        evidence: ImportEvidence,
     ) -> ImportDecision<I> {
-        if identity == ImportIdentityEvidence::Ambiguous {
-            ImportDecision::Rejected(ImportRejection::AmbiguousIdentity)
-        } else if identity == ImportIdentityEvidence::Unsupported {
-            ImportDecision::Rejected(ImportRejection::UnsupportedIdentity)
-        } else if identity == ImportIdentityEvidence::Unverified {
-            ImportDecision::Rejected(ImportRejection::UnverifiedEvidence)
-        } else if identity == ImportIdentityEvidence::Missing {
-            ImportDecision::Rejected(ImportRejection::NoExactIdentity)
-        } else if freshness == ImportEvidenceFreshness::Stale {
-            ImportDecision::Rejected(ImportRejection::StaleEvidence)
-        } else if !relationship_verified || provider == ImportProviderEvidence::Unverified {
-            ImportDecision::Rejected(ImportRejection::UnverifiedEvidence)
-        } else if !format_supported {
-            ImportDecision::Rejected(ImportRejection::UnsupportedFormat)
-        } else if provider == ImportProviderEvidence::Unsupported {
-            ImportDecision::Rejected(ImportRejection::UnsupportedProvider)
-        } else if ownership == ImportOwnership::Adopted {
-            ImportDecision::Rejected(ImportRejection::AlreadyAdopted)
-        } else if ownership == ImportOwnership::Unknown {
-            ImportDecision::Rejected(ImportRejection::UnknownOwnership)
-        } else {
-            ImportDecision::Suggested(stable_identity)
+        match identity_rejection_spec(evidence.identity) {
+            Some(rejection) => ImportDecision::Rejected(rejection),
+            None => match admission_rejection_spec(&evidence) {
+                Some(rejection) => ImportDecision::Rejected(rejection),
+                None => ImportDecision::Suggested(stable_identity),
+            },
         }
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(
-    inventory_verus,
-    verus_spec(result => ensures
-        result == decide_import_suggestion_spec(
-            stable_identity,
-            format_supported,
-            provider,
-            identity,
-            freshness,
-            relationship_verified,
-            ownership,
-        ),
-    )
-)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == identity_rejection_spec(identity),
+))]
+fn identity_rejection(identity: ImportIdentityEvidence) -> Option<ImportRejection> {
+    match identity {
+        ImportIdentityEvidence::UniqueExact => None,
+        ImportIdentityEvidence::Ambiguous => Some(ImportRejection::AmbiguousIdentity),
+        ImportIdentityEvidence::Unsupported => Some(ImportRejection::UnsupportedIdentity),
+        ImportIdentityEvidence::Unverified => Some(ImportRejection::UnverifiedEvidence),
+        ImportIdentityEvidence::Missing => Some(ImportRejection::NoExactIdentity),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == admission_rejection_spec(evidence),
+))]
+fn admission_rejection(evidence: &ImportEvidence) -> Option<ImportRejection> {
+    if matches!(evidence.freshness, ImportEvidenceFreshness::Stale) {
+        return Some(ImportRejection::StaleEvidence);
+    }
+    if !evidence.relationship_verified
+        || matches!(evidence.provider, ImportProviderEvidence::Unverified)
+    {
+        return Some(ImportRejection::UnverifiedEvidence);
+    }
+    if !evidence.format_supported {
+        return Some(ImportRejection::UnsupportedFormat);
+    }
+    if matches!(evidence.provider, ImportProviderEvidence::Unsupported) {
+        return Some(ImportRejection::UnsupportedProvider);
+    }
+    match evidence.ownership {
+        ImportOwnership::Unmanaged => None,
+        ImportOwnership::Adopted => Some(ImportRejection::AlreadyAdopted),
+        ImportOwnership::Unknown => Some(ImportRejection::UnknownOwnership),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == decide_import_suggestion_spec(stable_identity, evidence),
+))]
 pub(crate) fn decide_import_suggestion<I>(
     stable_identity: I,
-    format_supported: bool,
-    provider: ImportProviderEvidence,
-    identity: ImportIdentityEvidence,
-    freshness: ImportEvidenceFreshness,
-    relationship_verified: bool,
-    ownership: ImportOwnership,
+    evidence: ImportEvidence,
 ) -> ImportDecision<I> {
-    if matches!(identity, ImportIdentityEvidence::Ambiguous) {
-        ImportDecision::Rejected(ImportRejection::AmbiguousIdentity)
-    } else if matches!(identity, ImportIdentityEvidence::Unsupported) {
-        ImportDecision::Rejected(ImportRejection::UnsupportedIdentity)
-    } else if matches!(identity, ImportIdentityEvidence::Unverified) {
-        ImportDecision::Rejected(ImportRejection::UnverifiedEvidence)
-    } else if matches!(identity, ImportIdentityEvidence::Missing) {
-        ImportDecision::Rejected(ImportRejection::NoExactIdentity)
-    } else if matches!(freshness, ImportEvidenceFreshness::Stale) {
-        ImportDecision::Rejected(ImportRejection::StaleEvidence)
-    } else if !relationship_verified || matches!(provider, ImportProviderEvidence::Unverified) {
-        ImportDecision::Rejected(ImportRejection::UnverifiedEvidence)
-    } else if !format_supported {
-        ImportDecision::Rejected(ImportRejection::UnsupportedFormat)
-    } else if matches!(provider, ImportProviderEvidence::Unsupported) {
-        ImportDecision::Rejected(ImportRejection::UnsupportedProvider)
-    } else if matches!(ownership, ImportOwnership::Adopted) {
-        ImportDecision::Rejected(ImportRejection::AlreadyAdopted)
-    } else if matches!(ownership, ImportOwnership::Unknown) {
-        ImportDecision::Rejected(ImportRejection::UnknownOwnership)
-    } else {
-        ImportDecision::Suggested(stable_identity)
+    if let Some(rejection) = identity_rejection(evidence.identity) {
+        return ImportDecision::Rejected(rejection);
+    }
+    match admission_rejection(&evidence) {
+        Some(rejection) => ImportDecision::Rejected(rejection),
+        None => ImportDecision::Suggested(stable_identity),
     }
 }
 
@@ -147,36 +179,21 @@ pub(crate) fn decide_import_suggestion<I>(
 mod tests {
     use super::*;
 
-    fn decide(
-        identity: ImportIdentityEvidence,
-        freshness: ImportEvidenceFreshness,
-        relationship_verified: bool,
-        provider: ImportProviderEvidence,
-        format_supported: bool,
-        ownership: ImportOwnership,
-    ) -> ImportDecision<u64> {
-        decide_import_suggestion(
-            7,
-            format_supported,
-            provider,
-            identity,
-            freshness,
-            relationship_verified,
-            ownership,
-        )
+    fn decide(evidence: ImportEvidence) -> ImportDecision<u64> {
+        decide_import_suggestion(7, evidence)
     }
 
     #[test]
     fn unverified_identity_precedes_stale_evidence() {
         assert_eq!(
-            decide(
-                ImportIdentityEvidence::Unverified,
-                ImportEvidenceFreshness::Stale,
-                false,
-                ImportProviderEvidence::Unverified,
-                false,
-                ImportOwnership::Unknown,
-            ),
+            decide(ImportEvidence {
+                identity: ImportIdentityEvidence::Unverified,
+                freshness: ImportEvidenceFreshness::Stale,
+                relationship_verified: false,
+                provider: ImportProviderEvidence::Unverified,
+                format_supported: false,
+                ownership: ImportOwnership::Unknown,
+            }),
             ImportDecision::Rejected(ImportRejection::UnverifiedEvidence)
         );
     }
@@ -184,14 +201,14 @@ mod tests {
     #[test]
     fn stale_evidence_precedes_all_later_adverse_conditions() {
         assert_eq!(
-            decide(
-                ImportIdentityEvidence::UniqueExact,
-                ImportEvidenceFreshness::Stale,
-                false,
-                ImportProviderEvidence::Unsupported,
-                false,
-                ImportOwnership::Adopted,
-            ),
+            decide(ImportEvidence {
+                identity: ImportIdentityEvidence::UniqueExact,
+                freshness: ImportEvidenceFreshness::Stale,
+                relationship_verified: false,
+                provider: ImportProviderEvidence::Unsupported,
+                format_supported: false,
+                ownership: ImportOwnership::Adopted,
+            }),
             ImportDecision::Rejected(ImportRejection::StaleEvidence)
         );
     }
@@ -199,14 +216,14 @@ mod tests {
     #[test]
     fn unverified_relationship_precedes_format_provider_and_ownership() {
         assert_eq!(
-            decide(
-                ImportIdentityEvidence::UniqueExact,
-                ImportEvidenceFreshness::Current,
-                false,
-                ImportProviderEvidence::Unsupported,
-                false,
-                ImportOwnership::Adopted,
-            ),
+            decide(ImportEvidence {
+                identity: ImportIdentityEvidence::UniqueExact,
+                freshness: ImportEvidenceFreshness::Current,
+                relationship_verified: false,
+                provider: ImportProviderEvidence::Unsupported,
+                format_supported: false,
+                ownership: ImportOwnership::Adopted,
+            }),
             ImportDecision::Rejected(ImportRejection::UnverifiedEvidence)
         );
     }
@@ -214,14 +231,14 @@ mod tests {
     #[test]
     fn unsupported_format_precedes_provider_and_ownership() {
         assert_eq!(
-            decide(
-                ImportIdentityEvidence::UniqueExact,
-                ImportEvidenceFreshness::Current,
-                true,
-                ImportProviderEvidence::Unsupported,
-                false,
-                ImportOwnership::Adopted,
-            ),
+            decide(ImportEvidence {
+                identity: ImportIdentityEvidence::UniqueExact,
+                freshness: ImportEvidenceFreshness::Current,
+                relationship_verified: true,
+                provider: ImportProviderEvidence::Unsupported,
+                format_supported: false,
+                ownership: ImportOwnership::Adopted,
+            }),
             ImportDecision::Rejected(ImportRejection::UnsupportedFormat)
         );
     }
@@ -229,14 +246,14 @@ mod tests {
     #[test]
     fn unsupported_provider_precedes_ownership() {
         assert_eq!(
-            decide(
-                ImportIdentityEvidence::UniqueExact,
-                ImportEvidenceFreshness::Current,
-                true,
-                ImportProviderEvidence::Unsupported,
-                true,
-                ImportOwnership::Adopted,
-            ),
+            decide(ImportEvidence {
+                identity: ImportIdentityEvidence::UniqueExact,
+                freshness: ImportEvidenceFreshness::Current,
+                relationship_verified: true,
+                provider: ImportProviderEvidence::Unsupported,
+                format_supported: true,
+                ownership: ImportOwnership::Adopted,
+            }),
             ImportDecision::Rejected(ImportRejection::UnsupportedProvider)
         );
     }

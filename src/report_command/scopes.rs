@@ -48,38 +48,65 @@ pub(crate) fn plans(catalog: &RuntimeCatalog<'_>) -> Result<Plans, Refusal> {
     let broken = || refuse(Reason::Catalog, "the catalog's execution index is invalid");
     let index = ExecutionIndex::build(catalog).map_err(|_| broken())?;
     let mut plans = Plans::default();
+    add_roots(&index, &mut plans)?;
+    add_fallbacks(catalog, &mut plans)?;
+    Ok(plans)
+}
+
+fn add_roots(index: &ExecutionIndex<'_, '_>, plans: &mut Plans) -> Result<(), Refusal> {
+    let broken = || refuse(Reason::Catalog, "the catalog's execution index is invalid");
     for stage in index.roots() {
         let resolved_stage = index.stage(*stage).ok_or_else(broken)?;
         let plan = index.plan(resolved_stage.plan_id()).ok_or_else(broken)?;
-        if matches!(plan.purpose(), PlanPurpose::Enumeration) {
-            let operation = operation(plan.service_name(), plan.operation_name())?;
-            for kind in emitted_kinds(plan) {
-                plans
-                    .roots
-                    .entry(kind.clone())
-                    .or_default()
-                    .insert(operation.clone());
-            }
-        }
+        add_root(plan, plans)?;
     }
+    Ok(())
+}
+
+fn add_root(plan: &CallablePlan<'_>, plans: &mut Plans) -> Result<(), Refusal> {
+    if !matches!(plan.purpose(), PlanPurpose::Enumeration) {
+        return Ok(());
+    }
+    let operation = operation(plan.service_name(), plan.operation_name())?;
+    for kind in emitted_kinds(plan) {
+        plans
+            .roots
+            .entry(kind.clone())
+            .or_default()
+            .insert(operation.clone());
+    }
+    Ok(())
+}
+
+fn add_fallbacks(catalog: &RuntimeCatalog<'_>, plans: &mut Plans) -> Result<(), Refusal> {
     for plan in catalog.plans() {
-        if matches!(plan.purpose(), PlanPurpose::Enumeration) {
-            let candidate = operation(plan.service_name(), plan.operation_name())?;
-            for kind in emitted_kinds(plan) {
-                if plans.roots.contains_key(kind) {
-                    continue;
-                }
-                let slot = plans
-                    .fallback
-                    .entry(kind.clone())
-                    .or_insert_with(|| candidate.clone());
-                if candidate < *slot {
-                    slot.clone_from(&candidate);
-                }
-            }
-        }
+        add_fallback(plan, plans)?;
     }
-    Ok(plans)
+    Ok(())
+}
+
+fn add_fallback(plan: &CallablePlan<'_>, plans: &mut Plans) -> Result<(), Refusal> {
+    if !matches!(plan.purpose(), PlanPurpose::Enumeration) {
+        return Ok(());
+    }
+    let candidate = operation(plan.service_name(), plan.operation_name())?;
+    for kind in emitted_kinds(plan) {
+        add_fallback_kind(&candidate, kind, plans);
+    }
+    Ok(())
+}
+
+fn add_fallback_kind(candidate: &Operation, kind: &Kind, plans: &mut Plans) {
+    if plans.roots.contains_key(kind) {
+        return;
+    }
+    let slot = plans
+        .fallback
+        .entry(kind.clone())
+        .or_insert_with(|| candidate.clone());
+    if candidate < slot {
+        slot.clone_from(candidate);
+    }
 }
 
 fn emitted_kinds<'p>(plan: &'p CallablePlan<'_>) -> impl Iterator<Item = &'p Kind> + 'p {

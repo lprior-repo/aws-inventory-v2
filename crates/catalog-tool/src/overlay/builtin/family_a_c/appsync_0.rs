@@ -1,14 +1,14 @@
 service_policy! { "appsync";
     calls plans [
-        ("GetApi", arn_expanded_tagged("api", "apiArn", &None, &["apiArn"], &("apiId", "ListApis", "apiId"), "tags")?),
-        ("GetDomainName", key_query_cursor("domainNameConfig", &["domainName"], Paginator::None, &["domainName"], Some("tags"), &Some(("domainName", "ListDomainNames", "domainName")))?),
+        ("GetApi", arn_expanded_tagged("api", "apiArn", &None, &["apiArn"], expanded_tagged(&("apiId", "ListApis", "apiId"), "tags"))?),
+        ("GetDomainName", key_query_cursor("domainNameConfig", &["domainName"], Paginator::None, &["domainName"], key_query_options(Some("tags"), &Some(("domainName", "ListDomainNames", "domainName"))))?),
         ("GetFunction", denied(DenyReason::Content)),
-        ("GetGraphqlApi", arn_expanded_tagged("graphqlApi", "arn", &None, &["arn"], &("apiId", "ListGraphqlApis", "apiId"), "tags")?),
+        ("GetGraphqlApi", arn_expanded_tagged("graphqlApi", "arn", &None, &["arn"], expanded_tagged(&("apiId", "ListGraphqlApis", "apiId"), "tags"))?),
         ("ListApiKeys", denied(DenyReason::Secret)),
         ("ListApis", arn_tagged("apis", "apiArn", &NEXT_TOKEN, &["apiArn"], "tags")?),
-        ("ListChannelNamespaces", arn_expanded_tagged("channelNamespaces", "channelNamespaceArn", &NEXT_TOKEN, &["channelNamespaceArn"], &("apiId", "ListApis", "apiId"), "tags")?),
+        ("ListChannelNamespaces", arn_expanded_tagged("channelNamespaces", "channelNamespaceArn", &NEXT_TOKEN, &["channelNamespaceArn"], expanded_tagged(&("apiId", "ListApis", "apiId"), "tags"))?),
         ("ListDataSources", arn_expanded("dataSources", "dataSourceArn", &NEXT_TOKEN, &[], ("apiId", "ListGraphqlApis", "apiId"))?),
-        ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], Some("tags"), &None)?),
+        ("ListDomainNames", key_query_cursor("domainNameConfigs", &["domainName"], same_token("nextToken")?, &["domainName"], key_query_options(Some("tags"), &None))?),
         ("ListFunctions", project!(
                 super::regional_arn("functions", "functionArn", &NEXT_TOKEN)?, [],
                 exclude: paths(&["functions.code", "functions.requestMappingTemplate", "functions.responseMappingTemplate"])?,

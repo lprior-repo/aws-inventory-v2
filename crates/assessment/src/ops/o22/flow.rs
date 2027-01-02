@@ -569,22 +569,9 @@ fn supersede_changes(
     }
     order.sort_unstable_by(|left, right| left.1.cmp(right.1).then_with(|| left.0.cmp(&right.0)));
     let mut kept = crate::try_vec_exact(changes.len(), OrganizationHealthError::Allocation)?;
-    let mut position = 0usize;
-    while position < order.len() {
-        let first = order
-            .get(position)
-            .ok_or(OrganizationHealthError::InvalidEventBatch)?;
-        let mut end = position
-            .checked_add(1)
-            .ok_or(OrganizationHealthError::InvalidEventBatch)?;
-        while order.get(end).is_some_and(|next| next.1 == first.1) {
-            end = end
-                .checked_add(1)
-                .ok_or(OrganizationHealthError::InvalidEventBatch)?;
-        }
-        let latest = order
-            .get(position..end)
-            .ok_or(OrganizationHealthError::InvalidEventBatch)?
+    for group in arn_groups(&order) {
+        let group = group?;
+        let latest = group
             .iter()
             .map(|(index, _)| *index)
             .reduce(later_event_index)
@@ -595,9 +582,45 @@ fn supersede_changes(
                 .ok_or(OrganizationHealthError::InvalidEventBatch)?
                 .clone(),
         );
-        position = end;
     }
     Ok(kept)
+}
+
+struct ArnGroups<'a> {
+    order: &'a [(usize, &'a str)],
+    position: usize,
+}
+
+impl<'a> Iterator for ArnGroups<'a> {
+    type Item = Result<&'a [(usize, &'a str)], OrganizationHealthError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let start = self.position;
+        let first = self.order.get(start)?;
+        let mut end = match start.checked_add(1) {
+            Some(end) => end,
+            None => return Some(Err(OrganizationHealthError::InvalidEventBatch)),
+        };
+        while let Some(next) = self.order.get(end) {
+            if next.1 != first.1 {
+                break;
+            }
+            end = match end.checked_add(1) {
+                Some(next) => next,
+                None => return Some(Err(OrganizationHealthError::InvalidEventBatch)),
+            };
+        }
+        self.position = end;
+        Some(
+            self.order
+                .get(start..end)
+                .ok_or(OrganizationHealthError::InvalidEventBatch),
+        )
+    }
+}
+
+fn arn_groups<'a>(order: &'a [(usize, &'a str)]) -> ArnGroups<'a> {
+    ArnGroups { order, position: 0 }
 }
 
 fn collect_entity_batch(

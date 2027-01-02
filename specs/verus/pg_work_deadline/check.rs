@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+use std::io::Write as _;
 #[path = "../../../crates/engine/src/inventory/work/continuation_deadline.rs"]
 mod decision;
 
@@ -8,6 +9,12 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
 
 const VERUS_SHA: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
 const RUST_VERIFY_SHA: &str = "b98bc7e0cc83d8e4586dd16698966779d66b8a8db39a72d9976b888477d25900";
@@ -61,7 +68,10 @@ impl WorkDir {
 impl Drop for WorkDir {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("proof temporary directory cleanup failed: {error}");
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "proof temporary directory cleanup failed: {error}"
+            );
         }
     }
 }
@@ -80,7 +90,9 @@ fn run(command: &mut Command) -> Fallible<Receipt> {
     let result = command.output()?;
     let mut output = String::from_utf8(result.stdout)?;
     output.push_str(&String::from_utf8(result.stderr)?);
-    print!("{output}");
+    if let Err(error) = write!(std::io::stdout().lock(), "{output}") {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(Receipt {
         code: result.status,
         output,
@@ -108,6 +120,30 @@ fn pinned(path: &Path, expected: &str) -> Fallible<()> {
     )
 }
 
+fn check_boundary(observed: i64, keep: i64, current: i64, checked: &mut u32) -> Fallible<()> {
+    let fresh = i128::from(observed) + i128::from(keep);
+    let old_edge = i128::from(current) + 1;
+    let expected = i64::try_from(fresh)
+        .ok()
+        .zip(i64::try_from(old_edge).ok())
+        .map(|(a, b)| a.max(b));
+    ensure(
+        decision::continuation_deadline(observed, keep, current) == expected,
+        &format!("native boundary mismatch at ({observed}, {keep}, {current})"),
+    )?;
+    *checked += 1;
+    Ok(())
+}
+
+fn check_keep_grid(grid: [i64; 11], observed: i64, checked: &mut u32) -> Fallible<()> {
+    for keep in grid {
+        for current in grid {
+            check_boundary(observed, keep, current, checked)?;
+        }
+    }
+    Ok(())
+}
+
 fn oracle() -> Fallible<()> {
     let grid = [
         i64::MIN,
@@ -124,24 +160,10 @@ fn oracle() -> Fallible<()> {
     ];
     let mut checked = 0_u32;
     for observed in grid {
-        for keep in grid {
-            for current in grid {
-                let fresh = i128::from(observed) + i128::from(keep);
-                let old_edge = i128::from(current) + 1;
-                let expected = i64::try_from(fresh)
-                    .ok()
-                    .zip(i64::try_from(old_edge).ok())
-                    .map(|(a, b)| a.max(b));
-                ensure(
-                    decision::continuation_deadline(observed, keep, current) == expected,
-                    &format!("native boundary mismatch at ({observed}, {keep}, {current})"),
-                )?;
-                checked += 1;
-            }
-        }
+        check_keep_grid(grid, observed, &mut checked)?;
     }
     ensure(checked == 1331, "native boundary grid changed")?;
-    println!("native_boundary_tuples={checked}");
+    emit(format_args!("native_boundary_tuples={checked}"));
     Ok(())
 }
 
@@ -237,7 +259,7 @@ fn main() -> Fallible<()> {
         code.len() < 16_384,
         "unexpected retained deadline source size",
     )?;
-    println!("actual_source={SOURCE} sha256={}", sha(&src)?);
+    emit(format_args!("actual_source={SOURCE} sha256={}", sha(&src)?));
     oracle()?;
     let module = where_.join("actual.rs");
     fixture(&module, &src)?;
@@ -259,7 +281,7 @@ fn main() -> Fallible<()> {
         let mutation = where_.join(format!("{name}.rs"));
         fs::write(&mutation, code.replacen(needle, replacement, 1))?;
         fixture(&module, &mutation)?;
-        println!("expected negative control: {name}");
+        emit(format_args!("expected negative control: {name}"));
         let vr = verus.prove(where_, &module, "verus-negative.rlib")?;
         ensure(
             vr.code.code() == Some(1)

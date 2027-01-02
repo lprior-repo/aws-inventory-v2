@@ -20,7 +20,7 @@ pub(super) fn read_indexed(
     let Some(value) = fields.get(26)? else {
         return Ok(Box::new([]));
     };
-    let list = super::list_value(value)?;
+    let list = super::list_value(&value)?;
     let count = list.count()?;
     if count > MAX_SKIPS {
         return Err(RuntimeCatalogError::Bounds);

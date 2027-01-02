@@ -130,7 +130,7 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                     };
                     input
                         .clone()
-                        .with_proxy_item_price(resolved_quote, finding)
+                        .with_proxy_item_price(&resolved_quote, &finding)
                         .unwrap_or_else(|_| input.clone())
                 }
                 CheckId::IdleAuroraCluster => {
@@ -160,7 +160,7 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                     };
                     input
                         .clone()
-                        .with_managed_db_price(resolved_quote, finding)
+                        .with_managed_db_price(&resolved_quote, &finding)
                         .unwrap_or_else(|_| input.clone())
                 }
             }
@@ -184,23 +184,23 @@ fn rds_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error:
 
 fn rds_finding_for_input(input: &RdsInput) -> Result<Finding, FactError> {
     let scope = b"aws/123456789012";
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    Finding::new(
-        input.check.finding_rule_id(),
-        b"1",
-        input.binding.resource.id.as_str().as_bytes(),
-        input.binding.source.as_bytes(),
-        input.binding.evidence_reference,
-        input.binding.period,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: input.check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: input.binding.resource.id.as_str().as_bytes(),
+        evidence_source: input.binding.source.as_bytes(),
+        evidence_reference: input.binding.evidence_reference,
+        period: input.binding.period,
         envelope,
-    )
+    })
 }
 
 fn rds_binding(
@@ -215,24 +215,24 @@ fn rds_binding(
     let reference = evidence.evidence_reference(check, &resource);
     let finding = {
         let scope = b"aws/123456789012";
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, scope).expect("known scope"),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, scope).expect("known scope"),
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })
         .expect("valid envelope");
-        Finding::new(
-            check.finding_rule_id(),
-            b"1",
-            subject.as_bytes(),
-            source.as_bytes(),
-            reference,
+        Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: source.as_bytes(),
+            evidence_reference: reference,
             period,
             envelope,
-        )
+        })
         .expect("valid finding")
     };
     RdsBinding {
@@ -509,23 +509,43 @@ fn safe_report_with_consent<'view, 'data>(
     Ok(share_view(view, &policy)?)
 }
 
+#[derive(Debug)]
+enum ProjectCsvError {
+    ExpectedOneRecommendation { found: usize },
+    MissingRecommendation,
+    MissingPricedSavingsRow,
+    Source(String),
+}
+
+impl std::fmt::Display for ProjectCsvError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ExpectedOneRecommendation { found } => {
+                write!(f, "expected one recommendation, got {found}")
+            }
+            Self::MissingRecommendation => write!(f, "expected one recommendation, got none"),
+            Self::MissingPricedSavingsRow => write!(f, "no priced savings row produced"),
+            Self::Source(message) => f.write_str(message),
+        }
+    }
+}
+
 fn project_csv_request(
     authoritative: &[RdsInput],
     requested: &[RdsInput],
     cost_consent: bool,
-) -> Result<String, String> {
+) -> Result<String, ProjectCsvError> {
     with_view(authoritative, |view| {
         let assessment = assess_rds(view, requested);
         let recommendations = current_recommendations(view, &assessment);
         if recommendations.len() != 1 {
-            return Err(format!(
-                "expected one recommendation, got {}",
-                recommendations.len()
-            ));
+            return Err(ProjectCsvError::ExpectedOneRecommendation {
+                found: recommendations.len(),
+            });
         }
         let recommendation = recommendations
             .first()
-            .ok_or_else(|| "expected one recommendation, got none".to_string())?;
+            .ok_or(ProjectCsvError::MissingRecommendation)?;
         let amount_text = priced_amount_text(recommendation);
         let savings = savings_input(
             view,
@@ -535,11 +555,12 @@ fn project_csv_request(
             "USD",
             BillingPeriod::Monthly,
         )
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "no priced savings row produced".to_string())?;
-        let safe =
-            safe_report_with_consent(view, cost_consent).map_err(|error| error.to_string())?;
-        encode_savings_csv(view, &safe, &[savings]).map_err(|error| error.to_string())
+        .map_err(|error| ProjectCsvError::Source(error.to_string()))?
+        .ok_or(ProjectCsvError::MissingPricedSavingsRow)?;
+        let safe = safe_report_with_consent(view, cost_consent)
+            .map_err(|error| ProjectCsvError::Source(error.to_string()))?;
+        encode_savings_csv(view, &safe, &[savings])
+            .map_err(|error| ProjectCsvError::Source(error.to_string()))
     })
 }
 
@@ -549,6 +570,7 @@ fn project_csv(input: RdsInput, cost_consent: bool) -> Result<String, String> {
         std::slice::from_ref(&input),
         cost_consent,
     )
+    .map_err(|error| error.to_string())
 }
 
 #[test]
@@ -1624,3 +1646,87 @@ fn out_of_scope_dependency_is_invalid_and_recovery_is_clean() {
 
 #[path = "consumer_price_recovery.rs"]
 mod consumer_price_recovery;
+
+#[test]
+fn priced_savings_require_usd_monthly_metadata() {
+    let input = valid_input(CheckId::OverprovisionedProxyCapacity, "proxy-metadata");
+    with_view(&[input.clone()], |view| {
+        let assessment = assess_rds(view, std::slice::from_ref(&input));
+        let recommendations = current_recommendations(view, &assessment);
+        assert_eq!(recommendations.len(), 1);
+        let recommendation = &recommendations[0];
+        let amount = priced_amount_text(recommendation);
+        assert_eq!(
+            amount.as_deref(),
+            Some(expected_savings_text(CheckId::OverprovisionedProxyCapacity))
+        );
+        assert!(
+            savings_input(
+                view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("USD/Monthly accepted")
+            .is_some()
+        );
+        assert_eq!(
+            savings_input(
+                view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "EUR",
+                BillingPeriod::Annual,
+            ),
+            Err(crate::report::csv::savings::SavingsInputError::InvalidCurrency)
+        );
+        assert_eq!(
+            savings_input(
+                view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Annual,
+            ),
+            Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
+        );
+        assert_eq!(
+            savings_input(
+                view,
+                &assessment,
+                recommendation,
+                Some("999.00"),
+                "EUR",
+                BillingPeriod::Annual,
+            ),
+            Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
+        );
+        let mut unpriced_input = input.clone();
+        unpriced_input.cost = ComponentCost::unpriced();
+        let unpriced_assessment = assess_rds(view, std::slice::from_ref(&unpriced_input));
+        let unpriced = current_recommendations(view, &unpriced_assessment);
+        assert_eq!(unpriced.len(), 1);
+        assert_eq!(
+            unpriced[0].outcome(),
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingComponentCost,
+            }
+        );
+        assert!(
+            savings_input(
+                view,
+                &unpriced_assessment,
+                &unpriced[0],
+                None,
+                "EUR",
+                BillingPeriod::Annual,
+            )
+            .expect("unpriced is not an error")
+            .is_none()
+        );
+    });
+}

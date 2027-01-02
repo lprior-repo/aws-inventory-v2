@@ -87,7 +87,7 @@ fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
     );
     let failure = super::EstateState::Failed("Disconnected\nRefresh\u{2028}to\u{0085}retry");
     assert_eq!(
-        super::estate_message(failure, &Estate::default()),
+        super::estate_message(&failure, &Estate::default()),
         "Disconnected Refresh to retry"
     );
     let failure = super::EstateState::FailedWithUnverified {
@@ -96,7 +96,7 @@ fn embedded_line_breaks_cannot_push_the_estate_tip_details_off_screen() {
         unreadable: 3,
     };
     assert_eq!(
-        super::estate_message(failure, &Estate::default()),
+        super::estate_message(&failure, &Estate::default()),
         "Disconnected Refresh to retry · 2 unknown · 3 unreadable"
     );
 }
@@ -116,26 +116,24 @@ fn partial_ready_estate_keeps_verified_nodes_visible() {
         unreadable: 2,
     };
 
-    // The painter draws the graph only when the canvas message is empty.
-    // Unknown and unreadable counts remain visible in the workspace status.
-    assert_eq!(estate_message(state, &partial), "");
-    assert_eq!(estate_message(EstateState::Ready, &partial), "");
+    assert_eq!(estate_message(&state, &partial), "");
+    assert_eq!(estate_message(&EstateState::Ready, &partial), "");
 
     let empty = Estate {
         nodes: Vec::new().into(),
         ..partial
     };
     assert_eq!(
-        estate_message(state, &empty),
+        estate_message(&state, &empty),
         "No deployed resources verified in this snapshot · 1 unknown · 2 unreadable"
     );
     assert_eq!(
-        estate_message(EstateState::Loading, &empty),
+        estate_message(&EstateState::Loading, &empty),
         "Loading estate…"
     );
     assert_eq!(
         estate_message(
-            EstateState::FailedWithUnverified {
+            &EstateState::FailedWithUnverified {
                 error: "Unavailable",
                 unknown: 1,
                 unreadable: 2,
@@ -143,6 +141,26 @@ fn partial_ready_estate_keeps_verified_nodes_visible() {
             &empty,
         ),
         "Unavailable · 1 unknown · 2 unreadable"
+    );
+}
+
+#[test]
+fn message_only_estate_states_keep_their_controls() {
+    use super::{EstateState, estate_message};
+
+    let partial = Estate {
+        nodes: vec![row("AWS::EC2::VPC", "vpc-a")].into(),
+        unclassified: 1,
+        unreadable: 2,
+        ..Estate::default()
+    };
+    assert_eq!(
+        estate_message(&EstateState::EmptyTags("Team"), &partial),
+        "No tags match this search"
+    );
+    assert_eq!(
+        estate_message(&EstateState::Failed("Unavailable"), &partial),
+        "Unavailable"
     );
 }
 
@@ -444,7 +462,7 @@ fn every_service_and_component_is_reachable_after_paging_fit_and_zoom() {
             pos: dvec2(30.0, 220.0),
             size,
         };
-        let floor = ViewTransform::zoom_floor(rect, layout.width(), layout.height());
+        let floor = ViewTransform::zoom_floor(&rect, layout.width(), layout.height());
         let fit = ViewTransform::fit_within(rect, layout.width(), layout.height(), floor);
         for (node, &[x, y]) in layout.points().iter().enumerate() {
             let anchor = fit.to_screen(rect, x, y);
@@ -728,7 +746,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
     );
     assert_eq!(
         super::estate_message(
-            super::EstateState::ReadyWithUnverified {
+            &super::EstateState::ReadyWithUnverified {
                 unknown: 1,
                 unreadable: 1
             },
@@ -740,7 +758,7 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
         "No deployed resources verified in this snapshot · 1 unknown · 1 unreadable · 1 metadata record"
     );
     assert_eq!(
-        super::estate_message(super::EstateState::Ready, &Estate::default()),
+        super::estate_message(&super::EstateState::Ready, &Estate::default()),
         "No deployed resources verified in this snapshot"
     );
     Ok(())
@@ -1102,7 +1120,7 @@ fn tag_search_distinguishes_missing_memberships_from_an_empty_account() {
         ("xyz", "No tags match this search"),
     ] {
         assert_eq!(
-            estate_message(EstateState::EmptyTags(query), &Estate::default()),
+            estate_message(&EstateState::EmptyTags(query), &Estate::default()),
             expected
         );
     }

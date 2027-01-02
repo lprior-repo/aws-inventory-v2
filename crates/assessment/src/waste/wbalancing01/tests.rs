@@ -1649,27 +1649,29 @@ fn policy_roles_are_excluded_from_cleanup_recommendation() {
         ),
     ] {
         for role in roles {
-            let mut observed = observation(id, SUBJECT);
-            observed.role_evidence = role;
-            let result = expected_assessment!(observed, Some(price(&observed)));
-            let expected = match role {
-                RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
-                RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
-                RoleEvidence::HealthCheckListener => {
-                    Decision::Excluded(Exclusion::HealthCheckListener)
-                }
-                RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
-                RoleEvidence::Applicable | RoleEvidence::Unknown => unreachable!(),
-            };
-            assert_eq!(result.decision, expected);
-            let unpriced = expected_assessment!(observed, None);
-            assert_eq!(unpriced.decision, expected);
-            assert_eq!(
-                unpriced.pricing,
-                Pricing::Unpriced(UnpricedReason::MissingPrice)
-            );
+            assert_policy_role_excluded(id, role);
         }
     }
+}
+
+fn assert_policy_role_excluded(id: CheckId, role: RoleEvidence) {
+    let mut observed = observation(id, SUBJECT);
+    observed.role_evidence = role;
+    let result = expected_assessment!(observed, Some(price(&observed)));
+    let expected = match role {
+        RoleEvidence::Failover => Decision::Excluded(Exclusion::Failover),
+        RoleEvidence::WarmTarget => Decision::Excluded(Exclusion::WarmTarget),
+        RoleEvidence::HealthCheckListener => Decision::Excluded(Exclusion::HealthCheckListener),
+        RoleEvidence::SharedListener => Decision::Excluded(Exclusion::SharedListener),
+        RoleEvidence::Applicable | RoleEvidence::Unknown => unreachable!(),
+    };
+    assert_eq!(result.decision, expected);
+    let unpriced = expected_assessment!(observed, None);
+    assert_eq!(unpriced.decision, expected);
+    assert_eq!(
+        unpriced.pricing,
+        Pricing::Unpriced(UnpricedReason::MissingPrice)
+    );
 }
 
 #[test]
@@ -1896,16 +1898,16 @@ fn report_finding_observed_at(
     evidence: u8,
     observed_at_ms: u64,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"scope")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"scope")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
         observed_at_ms,
-        1000,
-        AmountBasis::Gross {
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 6_000_000,
         },
-    )?;
+    })?;
     report_finding_with_envelope(id, resource, period, evidence, envelope)
 }
 
@@ -1916,15 +1918,15 @@ fn report_finding_with_envelope(
     evidence: u8,
     envelope: Envelope,
 ) -> Result<Finding, Box<dyn std::error::Error>> {
-    Ok(Finding::new(
-        id.as_str().as_bytes(),
-        b"1",
-        resource.id.as_str().as_bytes(),
-        SOURCE,
-        EvidenceReference::from_bytes([evidence; 32]),
+    Ok(Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: id.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: resource.id.as_str().as_bytes(),
+        evidence_source: SOURCE,
+        evidence_reference: EvidenceReference::from_bytes([evidence; 32]),
         period,
         envelope,
-    )?)
+    })?)
 }
 
 fn finding_log(finding: &Finding) -> Result<FindingLog, Box<dyn std::error::Error>> {
@@ -2185,7 +2187,7 @@ fn assert_real_report_valid_then_adverse(id: CheckId) -> Result<(), Box<dyn std:
         item_at(&valid_batch.items, 0)?.amount_minor(),
         Some(6 * core::MONEY_SCALE)
     );
-    let report_finding = super::identity::current_finding(&view, &log, finding.observation_key())?;
+    let report_finding = super::identity::current_finding(&view, &log, &finding.observation_key())?;
     assert_eq!(
         super::report::validated_amount_minor(report_finding.finding(), &scoped.price())?,
         6 * core::MONEY_SCALE,
@@ -3055,7 +3057,14 @@ fn report_rejects_forged_assessments_and_invalid_finding_envelopes()
             },
         ),
     ] {
-        let envelope = Envelope::new(context, coverage, reason, observed_at, 900, basis)?;
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context,
+            coverage_class: coverage,
+            reason_code: reason,
+            observed_at_ms: observed_at,
+            confidence_permille: 900,
+            amount_basis: basis,
+        })?;
         let invalid = report_finding_with_envelope(id, &fixture.resource, 17, 1, envelope)?;
         let invalid_view = report_view(&invalid, &fixture.resource)?;
         let invalid_log = finding_log(&invalid)?;

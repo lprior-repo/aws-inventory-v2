@@ -123,9 +123,15 @@ fn noun(operation: &str) -> Option<Cow<'_, str>> {
         .iter()
         .any(|suffix| noun.ends_with(suffix))
     {
-        return Some(Cow::Borrowed(noun.strip_suffix("es").unwrap_or(noun)));
+        return Some(Cow::Borrowed(match noun.strip_suffix("es") {
+            Some(stem) => stem,
+            None => noun,
+        }));
     }
-    Some(Cow::Borrowed(noun.strip_suffix('s').unwrap_or(noun)))
+    Some(Cow::Borrowed(match noun.strip_suffix('s') {
+        Some(stem) => stem,
+        None => noun,
+    }))
 }
 
 fn arn_name(name: &str, noun: &str, generic: bool) -> bool {

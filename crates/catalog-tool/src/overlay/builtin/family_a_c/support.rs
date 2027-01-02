@@ -171,17 +171,46 @@ pub(super) fn arn_tagged(
     Ok(plan)
 }
 
+pub(super) struct ExpandedTagged<'a> {
+    binding: &'a BindingSpec,
+    tag_member: &'a str,
+}
+
+pub(super) fn expanded_tagged<'a>(
+    binding: &'a BindingSpec,
+    tag_member: &'a str,
+) -> ExpandedTagged<'a> {
+    ExpandedTagged {
+        binding,
+        tag_member,
+    }
+}
+
 pub(super) fn arn_expanded_tagged(
     items: &str,
     member: &str,
     tokens: &Option<(&str, &str)>,
     query: &[&str],
-    binding: &BindingSpec,
-    tag_member: &str,
+    options: ExpandedTagged<'_>,
 ) -> Result<OperationOverlay, NameError> {
-    let mut plan = arn_expanded(items, member, tokens, query, *binding)?;
-    plan.tags = Some(path(tag_member)?);
+    let mut plan = arn_expanded(items, member, tokens, query, *options.binding)?;
+    plan.tags = Some(path(options.tag_member)?);
     Ok(plan)
+}
+
+pub(super) struct KeyQueryOptions<'a> {
+    tag_member: Option<&'a str>,
+    binding: &'a Option<BindingSpec>,
+}
+
+pub(super) fn key_query_options<'a>(
+    tag_member: Option<&'a str>,
+    binding: &'a Option<BindingSpec>,
+) -> KeyQueryOptions<'a> {
+    KeyQueryOptions {
+        tag_member,
+        binding,
+    }
 }
 
 pub(super) fn key_query_cursor(
@@ -189,17 +218,16 @@ pub(super) fn key_query_cursor(
     keys: &[&str],
     paginator: Paginator,
     query: &[&str],
-    tag_member: Option<&str>,
-    binding: &Option<BindingSpec>,
+    options: KeyQueryOptions<'_>,
 ) -> Result<OperationOverlay, NameError> {
     let mut plan = read(items, lowering::keys(keys)?, Scope::Region, paginator)?;
     plan.queryable = lowering::members(path, query)?;
-    if let Some(present_binding) = binding {
+    if let Some(present_binding) = options.binding {
         plan.class = Some(OverlayClass::Expand);
         plan.bind =
             lowering::from_binding(present_binding.0, present_binding.1, present_binding.2)?;
     }
-    if let Some(tag) = tag_member {
+    if let Some(tag) = options.tag_member {
         plan.tags = Some(path(tag)?);
     }
     Ok(plan)
@@ -244,20 +272,18 @@ pub(super) use super::super::lowering::{arn, from_binding, keys};
 
 pub(super) fn expanded_correlated(
     items: &str,
-    request: &str,
-    parent: &str,
-    bound: &str,
+    (input, operation, bound): BindingSpec,
     selected: &str,
     query: &[&str],
     paginator: Paginator,
 ) -> Result<OperationOverlay, NameError> {
     Ok(OperationOverlay {
         class: Some(OverlayClass::Expand),
-        bind: from_binding(request, parent, bound)?,
+        bind: from_binding(input, operation, bound)?,
         queryable: lowering::members(path, query)?,
         ..read(
             items,
-            correlated(&[request], &[selected])?,
+            correlated(&[input], &[selected])?,
             Scope::Region,
             paginator,
         )?

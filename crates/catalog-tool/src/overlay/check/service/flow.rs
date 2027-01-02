@@ -112,14 +112,17 @@ fn append_operation(
     name: &str,
     (callable, decisions, rows): &mut OperationRows,
 ) {
-    let class = inputs.classes.get(name).copied();
+    let class = match inputs.classes.get(name).copied() {
+        Some(class) => class,
+        None => Class::Unclassified,
+    };
     let result = operation::check_operation(
         inputs.overlay,
         inputs.model,
         inputs.deny,
         inputs.vocabulary,
         name,
-        class.unwrap_or(Class::Unclassified),
+        class,
         inputs.plan_map,
     );
     errors.extend(result.3);

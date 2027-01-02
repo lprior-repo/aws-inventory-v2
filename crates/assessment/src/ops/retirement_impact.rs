@@ -52,6 +52,14 @@ pub struct UncertainRelationship<'a> {
     pub reason: RelationshipUncertainty,
 }
 
+#[derive(Default)]
+struct RetirementImpactAccumulation<'data> {
+    candidate_endpoints: Vec<Endpoint<'data>>,
+    impacts: Vec<RetirementImpact<'data>>,
+    ambiguous: Vec<RetirementImpact<'data>>,
+    uncertain: Vec<UncertainRelationship<'data>>,
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(flux, flux::refined_by(absence: bool))]
 pub struct RetirementImpactReport<'a> {
@@ -151,11 +159,11 @@ fn outcome_matches_mapping(
 fn relevant_endpoint(
     mapping: &ServiceRelationKind<'_>,
     notice: &RetirementNotice,
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
 ) -> bool {
     mapping_applies(mapping, notice)
         && endpoint_matches(
-            &endpoint,
+            endpoint,
             mapping.kind,
             notice.resource().map(|resource| resource.as_str()),
         )
@@ -301,7 +309,7 @@ fn scope_coverage(
         )
         .map_err(|_| GraphError::InvalidEndpoint)?;
         if !mappings.iter().enumerate().any(|(mapping_index, mapping)| {
-            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, endpoint)
+            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, &endpoint)
         }) {
             continue;
         }
@@ -405,7 +413,7 @@ fn selector_candidates<'data>(
         )
         .map_err(|_| GraphError::InvalidEndpoint)?;
         let mapped_target = mappings.iter().enumerate().any(|(mapping_index, mapping)| {
-            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, endpoint)
+            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, &endpoint)
         });
         if mapped_target && !output.contains(&endpoint) {
             push_bounded(output, endpoint)?;
@@ -426,9 +434,7 @@ fn collect_relationship_results<'graph, 'data, 'scope>(
     mappings: &[ServiceRelationKind<'_>],
     graph: &CanonicalGraph<'data>,
     index: &crate::maps::graph::NeighborhoodAssessmentIndex<'graph, 'data, 'scope>,
-    impacts: &mut Vec<RetirementImpact<'data>>,
-    ambiguous: &mut Vec<RetirementImpact<'data>>,
-    uncertain: &mut Vec<UncertainRelationship<'data>>,
+    accumulated: &mut RetirementImpactAccumulation<'data>,
 ) -> Result<(), RetirementImpactError> {
     for node in graph.nodes() {
         let endpoint = Endpoint::new(
@@ -440,24 +446,22 @@ fn collect_relationship_results<'graph, 'data, 'scope>(
         .map_err(|_| GraphError::InvalidEndpoint)?;
         let assessment = index.assess(endpoint)?;
         let relevant_scope = mappings.iter().enumerate().any(|(mapping_index, mapping)| {
-            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, endpoint)
+            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, &endpoint)
         });
         if relevant_scope {
             for relationship in assessment.forward {
-                collect_scope_uncertainty(&endpoint, relationship, uncertain)?;
+                collect_scope_uncertainty(&endpoint, relationship, &mut accumulated.uncertain)?;
             }
             for reverse in assessment.reverse {
-                collect_scope_uncertainty(&endpoint, reverse.outcome(), uncertain)?;
+                collect_scope_uncertainty(
+                    &endpoint,
+                    reverse.outcome(),
+                    &mut accumulated.uncertain,
+                )?;
             }
         }
         for relationship in assessment.forward {
-            collect_relationship_mapping_results(
-                notice,
-                mappings,
-                relationship,
-                (impacts, ambiguous),
-                uncertain,
-            )?;
+            collect_relationship_mapping_results(notice, mappings, relationship, accumulated)?;
         }
     }
     Ok(())
@@ -486,12 +490,13 @@ fn uncertainty_scope_endpoint<'data>(
 
 fn record_uncertainty<'data>(
     relationship: &'data ReferenceOutcome<'data>,
-    scope_endpoint: Option<Endpoint<'data>>,
+    scope_endpoint: Option<&Endpoint<'data>>,
     reason: RelationshipUncertainty,
     uncertain: &mut Vec<UncertainRelationship<'data>>,
 ) -> Result<(), RetirementImpactError> {
     if uncertain.iter().any(|row| {
-        std::ptr::eq(row.relationship, relationship) && row.scope_endpoint == scope_endpoint
+        std::ptr::eq(row.relationship, relationship)
+            && row.scope_endpoint.as_ref() == scope_endpoint
     }) {
         return Ok(());
     }
@@ -500,14 +505,14 @@ fn record_uncertainty<'data>(
             std::ptr::eq(row.relationship, relationship) && row.scope_endpoint.is_none()
         })
     {
-        existing.scope_endpoint = Some(present_scope_endpoint);
+        existing.scope_endpoint = Some(*present_scope_endpoint);
         return Ok(());
     }
     push_bounded(
         uncertain,
         UncertainRelationship {
             relationship,
-            scope_endpoint,
+            scope_endpoint: scope_endpoint.copied(),
             reason,
         },
     )
@@ -519,7 +524,7 @@ fn collect_scope_uncertainty<'data>(
     uncertain: &mut Vec<UncertainRelationship<'data>>,
 ) -> Result<(), RetirementImpactError> {
     if let Some(reason) = outcome_uncertainty(relationship) {
-        record_uncertainty(relationship, Some(*scope_endpoint), reason, uncertain)?;
+        record_uncertainty(relationship, Some(scope_endpoint), reason, uncertain)?;
     }
     Ok(())
 }
@@ -528,11 +533,7 @@ fn collect_relationship_mapping_results<'data>(
     notice: &RetirementNotice,
     mappings: &[ServiceRelationKind<'_>],
     relationship: &'data ReferenceOutcome<'data>,
-    (impacts, ambiguous): (
-        &mut Vec<RetirementImpact<'data>>,
-        &mut Vec<RetirementImpact<'data>>,
-    ),
-    uncertain: &mut Vec<UncertainRelationship<'data>>,
+    accumulated: &mut RetirementImpactAccumulation<'data>,
 ) -> Result<(), RetirementImpactError> {
     for (mapping_index, mapping) in mappings.iter().enumerate() {
         if !first_mapping(mapping_index, mappings)
@@ -542,12 +543,22 @@ fn collect_relationship_mapping_results<'data>(
         }
         if let Some(reason) = outcome_uncertainty(relationship) {
             let scope_endpoint = uncertainty_scope_endpoint(mapping, notice, relationship);
-            record_uncertainty(relationship, scope_endpoint, reason, uncertain)?;
+            record_uncertainty(
+                relationship,
+                scope_endpoint.as_ref(),
+                reason,
+                &mut accumulated.uncertain,
+            )?;
             if reason == RelationshipUncertainty::AmbiguousClaim {
-                append_ambiguous_candidates(ambiguous, mapping, notice, relationship)?;
+                append_ambiguous_candidates(
+                    &mut accumulated.ambiguous,
+                    mapping,
+                    notice,
+                    relationship,
+                )?;
             }
         } else {
-            record_impact(impacts, mapping, relationship)?;
+            record_impact(&mut accumulated.impacts, mapping, relationship)?;
         }
     }
     Ok(())
@@ -588,12 +599,15 @@ fn add_ambiguous_endpoints<'data>(
 fn build_report<'data>(
     notice: &RetirementNotice,
     graph: &CanonicalGraph<'data>,
-    candidate_endpoints: Vec<Endpoint<'data>>,
-    impacts: &mut Vec<RetirementImpact<'data>>,
-    mut ambiguous: Vec<RetirementImpact<'data>>,
-    uncertain: Vec<UncertainRelationship<'data>>,
+    accumulated: &mut RetirementImpactAccumulation<'data>,
     scope_coverage: &RetirementImpactScopeCoverage,
 ) -> Result<RetirementImpactReport<'data>, RetirementImpactError> {
+    let RetirementImpactAccumulation {
+        candidate_endpoints,
+        impacts,
+        mut ambiguous,
+        uncertain,
+    } = std::mem::take(accumulated);
     let identity_ambiguity = notice.resource().is_some() && candidate_endpoints.len() > 1;
     let mut ambiguous_endpoints = if identity_ambiguity {
         candidate_endpoints
@@ -621,18 +635,21 @@ fn build_report<'data>(
         unresolved: unresolved_count,
         unverified: unverified_count,
     };
-    let (status, absence_asserted) = decision::retirement_impact_decision(coverage, counts);
-    if identity_ambiguity {
-        for impact in impacts.drain(..) {
+    let (status, absence_asserted) = decision::retirement_impact_decision(&coverage, &counts);
+    let reported_impacts = if identity_ambiguity {
+        for impact in impacts {
             push_unique_impact(&mut ambiguous, &impact)?;
         }
-    }
+        Vec::new()
+    } else {
+        impacts
+    };
     Ok(RetirementImpactReport {
         status,
         snapshot_coverage: graph.coverage(),
         relevant_scopes: scope_coverage.relevant_scopes,
         complete_scopes: scope_coverage.complete_scopes,
-        impacts: std::mem::take(impacts),
+        impacts: reported_impacts,
         ambiguous,
         ambiguous_endpoints,
         uncertain,
@@ -653,28 +670,14 @@ pub fn resolve_retirement_impact<'data>(
         });
     }
     let index = graph.neighborhood_index(scopes)?;
-    let mut impacts = Vec::new();
-    let mut ambiguous = Vec::new();
-    let mut uncertain = Vec::new();
-    let mut candidate_endpoints = Vec::new();
-    selector_candidates(notice, mappings, graph, &mut candidate_endpoints)?;
-    collect_relationship_results(
+    let mut accumulated = RetirementImpactAccumulation::default();
+    selector_candidates(
         notice,
         mappings,
         graph,
-        &index,
-        &mut impacts,
-        &mut ambiguous,
-        &mut uncertain,
+        &mut accumulated.candidate_endpoints,
     )?;
+    collect_relationship_results(notice, mappings, graph, &index, &mut accumulated)?;
     let scope_coverage = scope_coverage(notice, mappings, graph, &index)?;
-    build_report(
-        notice,
-        graph,
-        candidate_endpoints,
-        &mut impacts,
-        ambiguous,
-        uncertain,
-        &scope_coverage,
-    )
+    build_report(notice, graph, &mut accumulated, &scope_coverage)
 }

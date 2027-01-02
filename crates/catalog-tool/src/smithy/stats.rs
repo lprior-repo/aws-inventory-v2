@@ -46,21 +46,35 @@ pub(super) fn compute_stats(model: &ModelFile) -> Result<ModelStats, Error> {
         stats.arn_templates = stats
             .arn_templates
             .saturating_add(usize::from(shape.traits.contains_key("aws.api#arn")));
-        if let ShapeKind::Operation { input, .. } = &shape.kind {
-            let (name, has_required) = operation_input(
-                model,
-                id,
-                input.as_ref().map(|item_input| item_input.target.as_str()),
-            )
-            .map_err(Error::InputResolution)?;
-            count_metrics(&mut stats, name, shape, has_required);
-        } else if matches!(shape.kind, ShapeKind::Resource { .. }) {
-            stats.resources = stats.resources.saturating_add(1);
-        } else if let Some(members) = shape.aggregate_members() {
-            stats.members = stats.members.saturating_add(members.len());
-        }
+        accumulate_shape(&mut stats, model, id, shape)?;
     }
     Ok(stats)
+}
+
+fn accumulate_shape(
+    stats: &mut ModelStats,
+    model: &ModelFile,
+    id: &str,
+    shape: &Shape,
+) -> Result<(), Error> {
+    if let ShapeKind::Operation { input, .. } = &shape.kind {
+        let (name, has_required) = operation_input(
+            model,
+            id,
+            input.as_ref().map(|item_input| item_input.target.as_str()),
+        )
+        .map_err(Error::InputResolution)?;
+        count_metrics(stats, name, shape, has_required);
+        return Ok(());
+    }
+    if matches!(shape.kind, ShapeKind::Resource { .. }) {
+        stats.resources = stats.resources.saturating_add(1);
+        return Ok(());
+    }
+    if let Some(members) = shape.aggregate_members() {
+        stats.members = stats.members.saturating_add(members.len());
+    }
+    Ok(())
 }
 
 pub(super) fn service<'a>(model: &'a ModelFile, file: &Path) -> Result<&'a Shape, Error> {
@@ -82,7 +96,10 @@ fn operation_input<'a>(
     id: &'a str,
     target: Option<&str>,
 ) -> Result<(&'a str, bool), crate::model_source::InputError> {
-    let (service, operation) = id.split_once('#').unwrap_or(("", id));
+    let (service, operation) = match id.split_once('#') {
+        Some((service, operation)) => (service, operation),
+        None => ("", id),
+    };
     crate::model_source::resolve_input(
         model,
         crate::model_source::InputSpec {

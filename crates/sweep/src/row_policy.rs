@@ -96,16 +96,13 @@ fn ancestry_value<'a>(
     source: ContextSource,
     path: &[FieldId],
 ) -> Result<Option<ValueRef<'a>>, SweepError> {
-    let value = match branch {
-        Some(present_branch) => ancestry.value_from_branch(
-            parent.service_name(),
-            parent.operation_name(),
-            present_branch,
-            source,
-            path,
-        ),
-        None => ancestry.value(parent.service_name(), parent.operation_name(), source, path),
-    };
+    let value = ancestry.value(&inventory_core::inventory::DiscoveryValueQuery {
+        service: parent.service_name(),
+        operation: parent.operation_name(),
+        branch,
+        source,
+        path,
+    });
     value.map_err(|_| SweepError::Operation("child eligibility context is invalid"))
 }
 

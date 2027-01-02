@@ -26,7 +26,7 @@ pub(super) fn place_with_spacing(
         .iter()
         .map(|layer| layer.len().min(WRAP_ROWS))
         .max()
-        .unwrap_or_default();
+        .unwrap_or(0);
     let total_h = f32_index(max_rows) * (NODE_H + v_gap) - v_gap;
     let mut rects = vec![None; node_count];
     let mut order = Vec::with_capacity(node_count);

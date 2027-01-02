@@ -7,19 +7,28 @@ use super::{
 #[cfg(test)]
 use super::{ExecutorConfig, ExecutorStats, RetryAfter};
 
+pub(super) struct AttemptContext<'a> {
+    pub(super) bucket: &'a Bucket,
+    pub(super) policy: &'a AdmissionPolicy,
+    pub(super) observer: Option<&'a dyn ExecutionTimingObserver>,
+}
+
 impl ApiExecutor {
     pub(super) async fn attempt<T, F, Fut>(
         &self,
-        bucket: &Bucket,
-        policy: AdmissionPolicy,
+        context: AttemptContext<'_>,
         attempt: u32,
         operation: &mut F,
-        observer: Option<&dyn ExecutionTimingObserver>,
     ) -> Result<T, ApiError>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<T, ApiError>>,
     {
+        let AttemptContext {
+            bucket,
+            policy,
+            observer,
+        } = context;
         let started =
             tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE).then(Instant::now);
         let admission = TimingSample::new(observer, TimingPhase::Admission);
@@ -34,12 +43,12 @@ impl ApiExecutor {
             increment(&self.counters.retries);
         }
         let attempt_timing = TimingSample::new(observer, TimingPhase::Attempt);
-        let outcome = self.run_attempt(bucket, &policy, operation).await;
+        let outcome = self.run_attempt(bucket, policy, operation).await;
         if let Some(timing) = attempt_timing {
             timing.finish(outcome.result.is_ok());
         }
 
-        self.finish_attempt(bucket, outcome, &policy, &permit)
+        self.finish_attempt(bucket, outcome, policy, &permit)
     }
 
     async fn run_attempt<'a, T, F, Fut>(
@@ -57,7 +66,6 @@ impl ApiExecutor {
             tokio::select! {
                 biased;
                 () = self.cancellation.cancelled() => Hedged::alone(Err(ApiError::Cancelled)),
-                () = bucket.rejected.cancelled() => Hedged::alone(Err(bucket.rejection_error())),
                 outcome = timeout(limit, self.raced(bucket, policy, operation)) => match outcome {
                     Ok(result) => result,
                     Err(_) => Hedged::alone(Err(ApiError::Timeout)),
@@ -67,7 +75,6 @@ impl ApiExecutor {
             let result = tokio::select! {
                 biased;
                 () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
-                () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
                 outcome = timeout(limit, async { operation().await }) => match outcome {
                     Ok(result) => result,
                     Err(_) => Err(ApiError::Timeout),
@@ -84,19 +91,17 @@ impl ApiExecutor {
         policy: &AdmissionPolicy,
         permit: &admission::AttemptPermit<'_>,
     ) -> Result<T, ApiError> {
-        let epoch = permit.epoch();
-        let service_epoch = permit.service_epoch();
         let Hedged {
             result,
             hedge,
             primary_error,
         } = outcome;
-        self.feedback(bucket, &result, *policy, epoch, service_epoch)?;
+        self.feedback(bucket, &result, policy, permit)?;
         if let Some(present_primary_error) = primary_error
             && carries_pressure(&present_primary_error)
         {
             let primary_result: Result<(), ApiError> = Err(present_primary_error);
-            self.feedback(bucket, &primary_result, *policy, epoch, service_epoch)?;
+            self.feedback(bucket, &primary_result, policy, permit)?;
         }
         // A throttled hedge, or one carrying a server retry directive, still
         // tells the send gate that AWS pushed back, so its pressure is not
@@ -104,13 +109,7 @@ impl ApiExecutor {
         if let Some((hedge_result, hedge_permit)) = hedge
             && hedge_result.as_ref().err().is_some_and(carries_pressure)
         {
-            self.feedback(
-                bucket,
-                &hedge_result,
-                *policy,
-                hedge_permit.epoch(),
-                hedge_permit.service_epoch(),
-            )?;
+            self.feedback(bucket, &hedge_result, policy, &hedge_permit)?;
         }
         result
     }
@@ -151,7 +150,7 @@ impl ApiExecutor {
                 self.observe_attempt(started.elapsed(), &result);
                 return Hedged::alone(result);
             }
-            admitted = self.admit(bucket, *policy) => match admitted {
+                admitted = self.admit(bucket, policy) => match admitted {
                 Ok(permit) => permit,
                 Err(_) => {
                     // The send gate refused a duplicate; the primary still owns
@@ -189,7 +188,7 @@ impl ApiExecutor {
 
     fn hedge_delay_ms(&self) -> u64 {
         let p99 = self.p99_ms.load(Ordering::Relaxed);
-        p99.saturating_add(p99.checked_div(2).unwrap_or_default())
+        p99.saturating_add(p99 / 2)
     }
 
     /// Tracks a rough p99 of successful attempt latency: each slower success
@@ -209,10 +208,11 @@ impl ApiExecutor {
         &self,
         bucket: &Bucket,
         result: &Result<T, ApiError>,
-        policy: AdmissionPolicy,
-        epoch: u64,
-        service_epoch: Option<u64>,
+        policy: &AdmissionPolicy,
+        permit: &admission::AttemptPermit<'_>,
     ) -> Result<(), ApiError> {
+        let epoch = permit.epoch();
+        let service_epoch = permit.service_epoch();
         let kind = result.as_ref().err().and_then(retry_kind);
         match kind {
             Some(RetryKind::Throttled) => {
@@ -245,23 +245,32 @@ impl ApiExecutor {
         &self,
         key: &str,
         bucket: &Bucket,
-        nonce: u64,
-        attempt: u32,
-        backoff_ceiling_ms: u64,
-        observer: Option<&dyn ExecutionTimingObserver>,
+        backoff: BackoffContext<'_>,
     ) -> Result<(), ApiError> {
-        let milliseconds = jitter_ms(self.jitter_seed, nonce, attempt, backoff_ceiling_ms)?;
+        let BackoffContext {
+            nonce,
+            attempt,
+            ceiling_ms,
+            observer,
+        } = backoff;
+        let milliseconds = jitter_ms(self.jitter_seed, nonce, attempt, ceiling_ms)?;
         trace_backoff(key, bucket, milliseconds);
         let retry_sleep = TimingSample::new(observer, TimingPhase::RetrySleep);
         let result = tokio::select! {
             biased;
             () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
-            () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
             () = sleep(Duration::from_millis(milliseconds)) => Ok(()),
         };
         drop(retry_sleep);
         result
     }
+}
+
+pub(super) struct BackoffContext<'a> {
+    pub(super) nonce: u64,
+    pub(super) attempt: u32,
+    pub(super) ceiling_ms: u64,
+    pub(super) observer: Option<&'a dyn ExecutionTimingObserver>,
 }
 
 fn trace_backoff(key: &str, bucket: &Bucket, milliseconds: u64) {
@@ -286,19 +295,9 @@ fn next_p99(current: u64, elapsed: Duration, timeout_ms: u64) -> u64 {
     let observed = millis(elapsed);
 
     let updated = if observed > current {
-        current.saturating_add(
-            current
-                .saturating_mul(99)
-                .checked_div(HEDGE_P99_SCALE)
-                .unwrap_or_default(),
-        )
+        current.saturating_add(current.saturating_mul(99) / HEDGE_P99_SCALE)
     } else {
-        current.saturating_sub(
-            current
-                .checked_div(HEDGE_P99_SCALE)
-                .unwrap_or_default()
-                .max(1),
-        )
+        current.saturating_sub((current / HEDGE_P99_SCALE).max(1))
     };
     let ceiling = timeout_ms.max(HEDGE_P99_FLOOR_MS);
     updated.clamp(HEDGE_P99_FLOOR_MS, ceiling)
@@ -392,24 +391,33 @@ impl Drop for HedgeReservation<'_> {
 fn reserve_hedge_slot(counters: &Counters) -> Option<HedgeReservation<'_>> {
     let attempts = counters.attempts.load(Ordering::Relaxed);
     let mut hedges = counters.hedges.load(Ordering::Relaxed);
-    loop {
-        if hedges.saturating_mul(100) >= attempts {
+    if hedges.saturating_mul(100) >= attempts {
+        return None;
+    }
+    let mut exchanged = counters.hedges.compare_exchange_weak(
+        hedges,
+        hedges.saturating_add(1),
+        Ordering::AcqRel,
+        Ordering::Relaxed,
+    );
+    while let Err(actual) = exchanged {
+        if actual.saturating_mul(100) >= attempts {
             return None;
         }
-        match counters.hedges.compare_exchange_weak(
+        hedges = actual;
+        exchanged = counters.hedges.compare_exchange_weak(
             hedges,
             hedges.saturating_add(1),
             Ordering::AcqRel,
             Ordering::Relaxed,
-        ) {
-            Ok(_) => {
-                return Some(HedgeReservation {
-                    hedges: &counters.hedges,
-                    committed: false,
-                });
-            }
-            Err(actual) => hedges = actual,
-        }
+        );
+    }
+    match exchanged {
+        Ok(_) => Some(HedgeReservation {
+            hedges: &counters.hedges,
+            committed: false,
+        }),
+        Err(_) => None,
     }
 }
 
@@ -528,6 +536,224 @@ mod tests {
                 .first()
                 .is_some_and(|limit| limit.cooldown_remaining_ms > 0)
         );
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sibling_throttle_between_primary_and_hedge_keeps_stale_epoch_pressure_off()
+    -> Result<(), ApiError> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 1,
+            attempt_timeout_ms: 5_000,
+            max_backoff_ms: 1,
+        })?
+        .with_hedging();
+        let calls = AtomicUsize::new(0);
+        let policy = AdmissionPolicy::default();
+        let sibling_bucket = executor.bucket("acct/us-east-1/svc/group-b")?;
+        let third_bucket = executor.bucket("acct/us-east-1/svc/group-c")?;
+        let fourth_bucket = executor.bucket("acct/us-east-1/svc/group-d")?;
+        let mut sibling_operation = || async {
+            sleep(Duration::from_millis(500)).await;
+            Err::<(), _>(ApiError::Throttled("sibling".into()))
+        };
+        let mut third_operation = || async {
+            sleep(Duration::from_millis(600)).await;
+            Ok::<(), _>(())
+        };
+        let mut fourth_operation = || async {
+            sleep(Duration::from_millis(700)).await;
+            Err::<(), _>(ApiError::Transient("fourth".into()))
+        };
+        let sibling = executor.attempt(
+            AttemptContext {
+                bucket: &sibling_bucket,
+                policy: &policy,
+                observer: None,
+            },
+            0,
+            &mut sibling_operation,
+        );
+        let third = executor.attempt(
+            AttemptContext {
+                bucket: &third_bucket,
+                policy: &policy,
+                observer: None,
+            },
+            0,
+            &mut third_operation,
+        );
+        let fourth = executor.attempt(
+            AttemptContext {
+                bucket: &fourth_bucket,
+                policy: &policy,
+                observer: None,
+            },
+            0,
+            &mut fourth_operation,
+        );
+        let primary = executor.execute("acct/us-east-1/svc/group-a", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    sleep(Duration::from_millis(3_050)).await;
+                    Err::<u64, _>(ApiError::Throttled("stale primary".into()))
+                } else {
+                    sleep(Duration::from_millis(100)).await;
+                    Ok(7_u64)
+                }
+            }
+        });
+        let (sibling_result, third_result, fourth_result, result) =
+            tokio::join!(sibling, third, fourth, primary);
+        assert!(matches!(sibling_result, Err(ApiError::Throttled(_))));
+        assert_eq!(third_result, Ok(()));
+        assert!(matches!(fourth_result, Err(ApiError::Transient(_))));
+        assert_eq!(result?, 7);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        let service = executor
+            .service_window("acct/us-east-1/svc")
+            .ok_or_else(|| ApiError::Permanent("service window missing".into()))?;
+        assert_eq!(service.concurrency_target, 2);
+        assert_eq!(service.in_flight, 0);
+        let limits = executor.bucket_limits();
+        let primary_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-a")
+            .ok_or_else(|| ApiError::Permanent("primary bucket observation missing".into()))?;
+        assert_eq!(primary_limit.throttles, 1);
+        assert_eq!(primary_limit.concurrency_target, Some(1));
+        let sibling_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-b")
+            .ok_or_else(|| ApiError::Permanent("sibling bucket observation missing".into()))?;
+        assert_eq!(sibling_limit.throttles, 1);
+        assert_eq!(sibling_limit.concurrency_target, Some(1));
+        let third_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-c")
+            .ok_or_else(|| ApiError::Permanent("third bucket observation missing".into()))?;
+        assert_eq!(third_limit.throttles, 0);
+        assert_eq!(third_limit.concurrency_target, None);
+        let fourth_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-d")
+            .ok_or_else(|| ApiError::Permanent("fourth bucket observation missing".into()))?;
+        assert_eq!(fourth_limit.throttles, 0);
+        assert_eq!(fourth_limit.concurrency_target, None);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn current_hedge_pressure_cuts_the_newer_service_epoch() -> Result<(), ApiError> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 1,
+            attempt_timeout_ms: 5_000,
+            max_backoff_ms: 1,
+        })?
+        .with_hedging();
+        let calls = AtomicUsize::new(0);
+        let policy = AdmissionPolicy::default();
+        let sibling_bucket = executor.bucket("acct/us-east-1/svc/group-b")?;
+        let third_bucket = executor.bucket("acct/us-east-1/svc/group-c")?;
+        let fourth_bucket = executor.bucket("acct/us-east-1/svc/group-d")?;
+        let mut sibling_operation = || async {
+            sleep(Duration::from_millis(500)).await;
+            Err::<(), _>(ApiError::Throttled("sibling".into()))
+        };
+        let mut third_operation = || async {
+            sleep(Duration::from_millis(600)).await;
+            Ok::<(), _>(())
+        };
+        let mut fourth_operation = || async {
+            sleep(Duration::from_millis(700)).await;
+            Err::<(), _>(ApiError::Transient("fourth".into()))
+        };
+        let sibling = executor.attempt(
+            AttemptContext {
+                bucket: &sibling_bucket,
+                policy: &policy,
+                observer: None,
+            },
+            0,
+            &mut sibling_operation,
+        );
+        let third = executor.attempt(
+            AttemptContext {
+                bucket: &third_bucket,
+                policy: &policy,
+                observer: None,
+            },
+            0,
+            &mut third_operation,
+        );
+        let fourth = executor.attempt(
+            AttemptContext {
+                bucket: &fourth_bucket,
+                policy: &policy,
+                observer: None,
+            },
+            0,
+            &mut fourth_operation,
+        );
+        let primary = executor.execute("acct/us-east-1/svc/group-a", || {
+            let call = calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                if call == 0 {
+                    sleep(Duration::from_millis(3_050)).await;
+                    Err::<u64, _>(ApiError::Transient("primary".into()))
+                } else {
+                    Err(ApiError::Throttled("current hedge".into()))
+                }
+            }
+        });
+        let (sibling_result, third_result, fourth_result, result) =
+            tokio::join!(sibling, third, fourth, primary);
+        assert!(matches!(sibling_result, Err(ApiError::Throttled(_))));
+        assert_eq!(third_result, Ok(()));
+        assert!(matches!(fourth_result, Err(ApiError::Transient(_))));
+        assert!(matches!(
+            result,
+            Err(ApiError::RetryExhausted {
+                kind: RetryKind::Transient,
+                ..
+            })
+        ));
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        let service = executor
+            .service_window("acct/us-east-1/svc")
+            .ok_or_else(|| ApiError::Permanent("service window missing".into()))?;
+        assert_eq!(service.concurrency_target, 1);
+        assert_eq!(service.in_flight, 0);
+        let limits = executor.bucket_limits();
+        let primary_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-a")
+            .ok_or_else(|| ApiError::Permanent("primary bucket observation missing".into()))?;
+        assert_eq!(primary_limit.throttles, 1);
+        assert_eq!(primary_limit.concurrency_target, Some(1));
+        let sibling_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-b")
+            .ok_or_else(|| ApiError::Permanent("sibling bucket observation missing".into()))?;
+        assert_eq!(sibling_limit.throttles, 1);
+        assert_eq!(sibling_limit.concurrency_target, Some(1));
+        let third_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-c")
+            .ok_or_else(|| ApiError::Permanent("third bucket observation missing".into()))?;
+        assert_eq!(third_limit.throttles, 0);
+        assert_eq!(third_limit.concurrency_target, None);
+        let fourth_limit = limits
+            .iter()
+            .find(|limit| limit.bucket == "acct/us-east-1/svc/group-d")
+            .ok_or_else(|| ApiError::Permanent("fourth bucket observation missing".into()))?;
+        assert_eq!(fourth_limit.throttles, 0);
+        assert_eq!(fourth_limit.concurrency_target, None);
         Ok(())
     }
 

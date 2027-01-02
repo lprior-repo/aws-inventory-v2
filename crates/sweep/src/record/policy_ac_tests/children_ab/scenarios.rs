@@ -8,6 +8,44 @@ fn scoped(parent: &str, child: &str) -> String {
     format!("{}:{parent}|{}:{child}", parent.len(), child.len())
 }
 
+fn workspace_child_pages(workspace: &str, parent: &str) -> TestResult<Vec<Page>> {
+    let mut pages = Vec::new();
+    for (operation, items, suffix) in [
+        (
+            "ListAnomalyDetectors",
+            "anomalyDetectors",
+            "anomalydetectors",
+        ),
+        (
+            "ListRuleGroupsNamespaces",
+            "ruleGroupsNamespaces",
+            "rulegroupsnamespaces",
+        ),
+    ] {
+        let id = arn("aps", &format!("workspace/{workspace}/{suffix}/same"));
+        let mut item = json!({"arn":id,"status":{"statusCode":"ACTIVE"},"createdAt":0,"modifiedAt":0,"tags":{"owner":"inventory"}});
+        let fields = item
+            .as_object_mut()
+            .ok_or("fixture item is not an object")?;
+        if operation == "ListAnomalyDetectors" {
+            fields.insert("anomalyDetectorId".to_owned(), json!("same"));
+            fields.insert("alias".to_owned(), json!("same"));
+        } else {
+            fields.insert("name".to_owned(), json!("same"));
+        }
+        pages.extend(later_pages(
+            (operation, json!({"workspaceId":workspace})),
+            parent,
+            (items, "nextToken"),
+            (item, id),
+            &format!("/workspaces/{workspace}/{suffix}"),
+            Some("nextToken"),
+            &[],
+        ));
+    }
+    Ok(pages)
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_workspaces_when_empty_first_child_pages_resume_then_both_amp_child_kinds_persist()
@@ -27,39 +65,7 @@ async fn given_two_workspaces_when_empty_first_child_pages_resume_then_both_amp_
     ];
     for workspace in ["a", "b"] {
         let parent = arn("aps", &format!("workspace/{workspace}"));
-        for (operation, items, suffix) in [
-            (
-                "ListAnomalyDetectors",
-                "anomalyDetectors",
-                "anomalydetectors",
-            ),
-            (
-                "ListRuleGroupsNamespaces",
-                "ruleGroupsNamespaces",
-                "rulegroupsnamespaces",
-            ),
-        ] {
-            let id = arn("aps", &format!("workspace/{workspace}/{suffix}/same"));
-            let mut item = json!({"arn":id,"status":{"statusCode":"ACTIVE"},"createdAt":0,"modifiedAt":0,"tags":{"owner":"inventory"}});
-            let fields = item
-                .as_object_mut()
-                .ok_or("fixture item is not an object")?;
-            if operation == "ListAnomalyDetectors" {
-                fields.insert("anomalyDetectorId".to_owned(), json!("same"));
-                fields.insert("alias".to_owned(), json!("same"));
-            } else {
-                fields.insert("name".to_owned(), json!("same"));
-            }
-            pages.extend(later_pages(
-                (operation, json!({"workspaceId":workspace})),
-                &parent,
-                (items, "nextToken"),
-                (item, id),
-                &format!("/workspaces/{workspace}/{suffix}"),
-                Some("nextToken"),
-                &[],
-            ));
-        }
+        pages.extend(workspace_child_pages(workspace, &parent)?);
     }
     consume(
         "amp",

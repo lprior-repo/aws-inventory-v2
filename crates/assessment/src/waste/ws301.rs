@@ -344,7 +344,7 @@ impl MultipartRates {
         }
     }
 
-    fn from_resolved(price: ResolvedS3Price<'_>) -> Self {
+    fn from_resolved(price: &ResolvedS3Price<'_>) -> Self {
         Self {
             standard_per_gib_month: authorized_monthly_rate(
                 price.authorization,
@@ -910,7 +910,7 @@ pub struct ReportFinding<'a> {
 }
 
 #[cfg(not(inventory_verus))]
-fn report_finding<'a>(output: PolicyOutput<'a>) -> Result<ReportFinding<'a>, IntakeError> {
+fn report_finding<'a>(output: &PolicyOutput<'a>) -> Result<ReportFinding<'a>, IntakeError> {
     let billing = match output.classification {
         Classification::Priced { monthly_savings } => {
             let price = output.price.ok_or(IntakeError::MissingPriceForSavings)?;
@@ -957,13 +957,19 @@ pub enum IntakeError {
 }
 
 #[cfg(not(inventory_verus))]
-const fn policy_output<'a>(
-    input: PolicyInput<'a>,
-    spec: &'static PolicySpec,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Outcome<'a> {
     classification: Classification,
     cleanup_guidance: CleanupGuidance,
     price: Option<ResolvedS3Price<'a>>,
     period_key: u64,
+}
+
+#[cfg(not(inventory_verus))]
+const fn policy_output<'a>(
+    input: &PolicyInput<'a>,
+    spec: &'static PolicySpec,
+    outcome: &Outcome<'a>,
 ) -> PolicyOutput<'a> {
     PolicyOutput {
         check_id: spec.check_id,
@@ -974,11 +980,11 @@ const fn policy_output<'a>(
         evidence_reference: input.evidence_reference,
         observed_at_ms: input.observed_at_ms,
         period: input.period,
-        period_key,
-        classification,
-        cleanup_guidance,
+        period_key: outcome.period_key,
+        classification: outcome.classification,
+        cleanup_guidance: outcome.cleanup_guidance,
         observation: input.observation,
-        price,
+        price: outcome.price,
     }
 }
 
@@ -1113,7 +1119,7 @@ pub fn assess<'a>(
             None,
             Some(price_absence_reason(false)),
         ),
-        Some(Ok(price)) => (MultipartRates::from_resolved(price), Some(price), None),
+        Some(Ok(price)) => (MultipartRates::from_resolved(&price), Some(price), None),
         Some(Err(reason)) => (MultipartRates::unpriced(), None, Some(reason)),
     };
     let mut abandoned_result = classify(
@@ -1137,26 +1143,30 @@ pub fn assess<'a>(
     };
     Ok([
         policy_output(
-            input,
+            &input,
             abandoned,
-            abandoned_result,
-            guidance,
-            price,
-            period_key,
+            &Outcome {
+                classification: abandoned_result,
+                cleanup_guidance: guidance,
+                price,
+                period_key,
+            },
         ),
         policy_output(
-            input,
+            &input,
             policy_gap,
-            classify(
-                policy_gap.check_id,
-                input.observation,
-                MultipartRates::unpriced(),
-                lookback_days,
-                threshold,
-            ),
-            guidance,
-            None,
-            period_key,
+            &Outcome {
+                classification: classify(
+                    policy_gap.check_id,
+                    input.observation,
+                    MultipartRates::unpriced(),
+                    lookback_days,
+                    threshold,
+                ),
+                cleanup_guidance: guidance,
+                price: None,
+                period_key,
+            },
         ),
     ])
 }
@@ -1606,7 +1616,7 @@ fn resolve_s3_price<'a>(
 #[cfg(not(inventory_verus))]
 fn push_report_finding<'a>(
     findings: &mut Vec<ReportFinding<'a>>,
-    finding: ReportFinding<'a>,
+    finding: &ReportFinding<'a>,
 ) -> Result<(), IntakeError> {
     if let Some(existing) = findings.iter().find(|existing| {
         existing.resource == finding.resource
@@ -1614,12 +1624,12 @@ fn push_report_finding<'a>(
             && existing.check_id == finding.check_id
             && existing.period_key == finding.period_key
     }) {
-        if existing == &finding {
+        if existing == finding {
             return Ok(());
         }
         return Err(IntakeError::ConflictingRecords);
     }
-    findings.push(finding);
+    findings.push(finding.clone());
     Ok(())
 }
 
@@ -1693,7 +1703,8 @@ pub fn assess_report<'a>(
     for input in inputs {
         for output in assess(*input, current_period, lookback_days, threshold)? {
             if publishable(output.classification) {
-                push_report_finding(&mut findings, report_finding(output)?)?;
+                let finding = report_finding(&output)?;
+                push_report_finding(&mut findings, &finding)?;
             }
         }
     }

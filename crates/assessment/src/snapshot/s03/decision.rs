@@ -340,27 +340,29 @@ mod proofs {
         assert!(identity.is_ok());
         let original_hash = [0x31; 32];
         let changed_hash = [0x32; 32];
-        if let Ok(identity) = identity {
-            let history = ObservationHistory::new(identity, &original_hash, 10, 20, "source");
-            assert!(history.is_ok());
-            if let Ok(history) = history {
-                let duplicate = history.observe(&original_hash, 3, "duplicate-source");
-                assert!(duplicate.is_ok());
-                if let Ok(duplicate) = duplicate {
-                    assert_eq!(duplicate.first_seen(), 10);
-                    assert_eq!(duplicate.last_changed(), 20);
-                }
-                assert_eq!(
-                    history.observe(&changed_hash, 19, "stale-change"),
-                    Err(CodecError::InvalidHistory)
-                );
-                let changed = history.observe(&changed_hash, 21, "changed-source");
-                assert!(changed.is_ok());
-                if let Ok(changed) = changed {
-                    assert_eq!(changed.first_seen(), 10);
-                    assert_eq!(changed.last_changed(), 21);
-                }
-            }
+        let Ok(identity) = identity else {
+            return;
+        };
+        let history = ObservationHistory::new(identity, &original_hash, 10, 20, "source");
+        assert!(history.is_ok());
+        let Ok(history) = history else {
+            return;
+        };
+        let duplicate = history.observe(&original_hash, 3, "duplicate-source");
+        assert!(duplicate.is_ok());
+        if let Ok(duplicate) = duplicate {
+            assert_eq!(duplicate.first_seen(), 10);
+            assert_eq!(duplicate.last_changed(), 20);
+        }
+        assert_eq!(
+            history.observe(&changed_hash, 19, "stale-change"),
+            Err(CodecError::InvalidHistory)
+        );
+        let changed = history.observe(&changed_hash, 21, "changed-source");
+        assert!(changed.is_ok());
+        if let Ok(changed) = changed {
+            assert_eq!(changed.first_seen(), 10);
+            assert_eq!(changed.last_changed(), 21);
         }
     }
 

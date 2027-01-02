@@ -162,7 +162,7 @@ record! {
 
 fn section_for<'a>(
     view: &'a AssessmentView<'a>,
-    finding: FindingView<'a>,
+    finding: &FindingView<'a>,
 ) -> Option<&'a SectionView<'a>> {
     view.sections().iter().find(|section| {
         section.findings().iter().any(|candidate| {
@@ -173,30 +173,40 @@ fn section_for<'a>(
     })
 }
 
-fn current_finding<'a>(
-    view: &'a AssessmentView<'a>,
-    safe: &ShareSafeReport<'a>,
-    publication: &Publication<'_>,
-) -> Option<FindingView<'a>> {
-    let (check, subject, period, evidence, evidence_reference, resource_key) = match publication {
-        Publication::Priced(row) => (
-            row.check(),
-            row.subject(),
-            row.period(),
-            row.evidence(),
-            row.evidence_reference(),
-            row.resource(),
-        ),
-        Publication::Unpriced(row) => (
-            row.check(),
-            row.subject(),
-            row.period(),
-            row.evidence(),
-            row.evidence_reference(),
-            row.resource(),
-        ),
-    };
-    let (expected_kind, expected_source): (&str, &[u8]) = match check {
+struct CurrentPublication<'a> {
+    check: CheckId,
+    subject: &'a [u8],
+    period: u64,
+    evidence: Wec204Evidence,
+    evidence_reference: EvidenceReference,
+    resource: Option<&'a inventory_core::inventory::ResourceKey>,
+}
+
+impl<'a> From<&'a Publication<'a>> for CurrentPublication<'a> {
+    fn from(publication: &'a Publication<'a>) -> Self {
+        match publication {
+            Publication::Priced(row) => Self {
+                check: row.check(),
+                subject: row.subject(),
+                period: row.period(),
+                evidence: row.evidence(),
+                evidence_reference: row.evidence_reference(),
+                resource: row.resource(),
+            },
+            Publication::Unpriced(row) => Self {
+                check: row.check(),
+                subject: row.subject(),
+                period: row.period(),
+                evidence: row.evidence(),
+                evidence_reference: row.evidence_reference(),
+                resource: row.resource(),
+            },
+        }
+    }
+}
+
+fn publication_expectations(check: CheckId) -> (&'static str, &'static [u8]) {
+    match check {
         CheckId::ExpiringReservedCapacity => (
             "AWS::ApiOnly::Ec2ReservedInstance",
             super::RESERVED_CAPACITY_EVIDENCE_SOURCE.as_bytes(),
@@ -205,28 +215,71 @@ fn current_finding<'a>(
             "AWS::EC2::Host",
             super::IDLE_DEDICATED_HOST_EVIDENCE_SOURCE.as_bytes(),
         ),
+    }
+}
+
+fn finding_matches_publication(
+    finding: &FindingView<'_>,
+    publication: &CurrentPublication<'_>,
+    expected_kind: &str,
+    expected_source: &[u8],
+) -> bool {
+    let Some(resource) = publication.resource else {
+        return false;
     };
-    let resolved_resource_key = resource_key?;
+    if resource != finding.resource() {
+        return false;
+    }
+    let fact = finding.finding();
+    fact.period() == publication.period
+        && fact.selected_provenance().evidence_reference() == publication.evidence_reference
+        && publication.evidence.evidence_reference(publication.check)
+            == publication.evidence_reference
+        && fact.subject_key() == publication.subject
+        && fact.rule_id() == publication.check.as_str().as_bytes()
+        && fact.evidence_source() == expected_source
+        && !fact.rule_version().is_empty()
+        && finding.resource().id.as_str().as_bytes() == publication.subject
+        && finding.resource().kind.as_str() == expected_kind
+        && fact.envelope().coverage_class() == CoverageClass::Fresh
+        && fact.envelope().reason_code() == ReasonCode::None
+        && fact.selected_context().eligibility() == Eligibility::Eligible
+        && matches!(fact.selected_context().scope(), ResourceScope::Known(scope)
+            if scope.as_bytes().strip_prefix(b"aws/")
+                == Some(finding.resource().account.as_str().as_bytes()))
+}
+
+fn finding_has_green_coverage<'a>(view: &'a AssessmentView<'a>, finding: &FindingView<'a>) -> bool {
+    let Some(section) = section_for(view, finding) else {
+        return false;
+    };
+    if !section.is_green() {
+        return false;
+    }
+    let source = finding.finding().evidence_source();
+    let resource = finding.resource();
+    let linked = section
+        .source_links()
+        .iter()
+        .any(|link| link.resource() == resource && link.evidence_source() == source);
+    let covered = section.resource_coverage().iter().any(|coverage| {
+        coverage.resource() == resource
+            && coverage.eligibility() == Eligibility::Eligible
+            && coverage.observed()
+            && coverage.evidence_source() == source
+    });
+    linked && covered
+}
+
+fn current_finding<'a>(
+    view: &'a AssessmentView<'a>,
+    safe: &ShareSafeReport<'a>,
+    publication: &Publication<'_>,
+) -> Option<FindingView<'a>> {
+    let publication = CurrentPublication::from(publication);
+    let (expected_kind, expected_source) = publication_expectations(publication.check);
     let mut matches = view.findings().enumerate().filter(|(_, finding)| {
-        if resolved_resource_key != finding.resource() {
-            return false;
-        }
-        let fact = finding.finding();
-        fact.period() == period
-            && fact.selected_provenance().evidence_reference() == evidence_reference
-            && evidence.evidence_reference(check) == evidence_reference
-            && fact.subject_key() == subject
-            && fact.rule_id() == check.as_str().as_bytes()
-            && fact.evidence_source() == expected_source
-            && !fact.rule_version().is_empty()
-            && finding.resource().id.as_str().as_bytes() == subject
-            && finding.resource().kind.as_str() == expected_kind
-            && fact.envelope().coverage_class() == CoverageClass::Fresh
-            && fact.envelope().reason_code() == ReasonCode::None
-            && fact.selected_context().eligibility() == Eligibility::Eligible
-            && matches!(fact.selected_context().scope(), ResourceScope::Known(scope)
-                if scope.as_bytes().strip_prefix(b"aws/")
-                    == Some(finding.resource().account.as_str().as_bytes()))
+        finding_matches_publication(finding, &publication, expected_kind, expected_source)
     });
     let (ordinal, finding) = matches.next()?;
     if matches.next().is_some() {
@@ -241,23 +294,7 @@ fn current_finding<'a>(
     ) {
         return None;
     }
-    let section = section_for(view, finding)?;
-    if !section.is_green() {
-        return None;
-    }
-    let source = finding.finding().evidence_source();
-    let resource = finding.resource();
-    let linked = section
-        .source_links()
-        .iter()
-        .any(|link| link.resource() == resource && link.evidence_source() == source);
-    let covered = section.resource_coverage().iter().any(|coverage| {
-        coverage.resource() == resource
-            && coverage.eligibility() == Eligibility::Eligible
-            && coverage.observed()
-            && coverage.evidence_source() == source
-    });
-    (linked && covered).then_some(finding)
+    finding_has_green_coverage(view, &finding).then_some(finding)
 }
 
 pub fn consume_batch<'a>(

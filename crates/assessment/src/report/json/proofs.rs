@@ -70,26 +70,26 @@ mod source_contracts {
         .unwrap();
         let source = b"cur://account/period";
         let context = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a").unwrap();
-        let envelope = Envelope::new(
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
             context,
-            CoverageClass::Partial,
-            ReasonCode::PartialCoverage,
-            1_735_689_600_000,
-            900,
-            AmountBasis::Gross {
+            coverage_class: CoverageClass::Partial,
+            reason_code: ReasonCode::PartialCoverage,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 900,
+            amount_basis: AmountBasis::Gross {
                 usd_micros: 125_000_000,
             },
-        )
+        })
         .unwrap();
-        let finding = Finding::new(
-            b"aws.ec2.cost",
-            b"2",
-            b"i-0abc1234",
-            source,
-            EvidenceReference::from_bytes([17; 32]),
-            17,
+        let finding = Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: b"aws.ec2.cost",
+            rule_version: b"2",
+            subject_key: b"i-0abc1234",
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            period: 17,
             envelope,
-        )
+        })
         .unwrap();
         let coverage = [ResourceCoverageEvidence::new(
             &key,

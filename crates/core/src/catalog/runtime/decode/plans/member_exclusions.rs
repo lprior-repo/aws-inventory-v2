@@ -19,7 +19,7 @@ pub(super) fn read(
     let members = metadata::bounded(
         list,
         |item_value| {
-            let path = metadata::id_path(super::super::list_value(*item_value)?)?;
+            let path = metadata::id_path(super::super::list_value(item_value)?)?;
             validate(service, operation.output()?, &path)?;
             path.last().copied().ok_or(RuntimeCatalogError::Capability)
         },

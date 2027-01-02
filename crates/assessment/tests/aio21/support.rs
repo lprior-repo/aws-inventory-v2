@@ -5,7 +5,7 @@ use inventory_assessment::snapshot::s02::{
     ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceSection,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceScope, ReferenceSection,
 };
 use inventory_assessment::snapshot::s06::{
     AuthorityScope, AuthoritySnapshot, RecordOutcome, ResourceScope, SweepEvidence, SweepOutcome,
@@ -301,9 +301,7 @@ pub(super) fn target_reference<'a>(
     value: &'a str,
 ) -> Result<Reference<'a>, Box<dyn Error>> {
     Ok(Reference::new(
-        target.account(),
-        target.region(),
-        target.kind(),
+        &ReferenceScope::new(target.account(), target.region(), target.kind()),
         RelationTargetMode::SelectedFields,
         TARGET_FIELDS,
         value,
@@ -316,9 +314,7 @@ pub(super) fn ambiguous_target_reference<'a>(
     value: &'a str,
 ) -> Result<Reference<'a>, Box<dyn Error>> {
     Ok(Reference::new(
-        target.account(),
-        target.region(),
-        target.kind(),
+        &ReferenceScope::new(target.account(), target.region(), target.kind()),
         RelationTargetMode::SelectedFields,
         &[102],
         value,

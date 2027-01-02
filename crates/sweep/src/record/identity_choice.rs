@@ -4,7 +4,7 @@ mod typed_operand;
 use super::identity_validation::{IdentityTextOperandValidation, IdentityTextValidation};
 use super::trusted_arn::{validate_arn, validate_owned_arn, validate_resource_arn};
 use super::{
-    IdentityContext, SweepError, key_text, path_value, required_text, template_text, value_text,
+    IdentityContext, SweepError, key_text, path_value, required_text, template_text, value_text_ref,
 };
 use inventory_core::{
     catalog::runtime::{
@@ -17,6 +17,13 @@ use inventory_core::{
 use std::{borrow::Cow, fmt::Write};
 
 const SUBSCRIPTION_OWNER_KEY: &str = "Owner";
+
+pub(super) struct RequestContext<'a, 'ctx, 'catalog> {
+    pub(super) trusted: Option<&'ctx IdentityContext<'ctx>>,
+    pub(super) context: Option<&'a DiscoveryContext>,
+    pub(super) request: Option<&'a Record>,
+    pub(super) validation: &'ctx IdentityTextValidation<'ctx, 'catalog>,
+}
 
 pub(crate) fn is_identity_member(
     row: &dyn RecordRead,
@@ -102,22 +109,15 @@ pub(crate) fn foreign_owned(
 pub(super) fn resource_id(
     row: &dyn RecordRead,
     identity: &IdentityPlan,
-    trusted: Option<&IdentityContext<'_>>,
-    context: Option<&DiscoveryContext>,
-    request: Option<&Record>,
-    validation: &IdentityTextValidation<'_, '_>,
+    input: &RequestContext<'_, '_, '_>,
 ) -> Result<ResourceId, SweepError> {
     let value = match identity {
-        IdentityPlan::Choice(choice) => {
-            choose(row, choice, trusted, (context, request), validation)?
-        }
-        IdentityPlan::CorrelatedKey(fields) => {
-            fields_text((row, fields), trusted, context, request, validation)?
-        }
+        IdentityPlan::Choice(choice) => choose(row, choice, input)?,
+        IdentityPlan::CorrelatedKey(fields) => fields_text(row, fields, input)?,
         IdentityPlan::Arn(_)
         | IdentityPlan::Template(_)
         | IdentityPlan::Key(_)
-        | IdentityPlan::MapArn { .. } => map_identity(row, identity, trusted, request)?,
+        | IdentityPlan::MapArn { .. } => map_identity(row, identity, input.trusted, input.request)?,
     };
     parse_identity(&value)
 }
@@ -130,24 +130,22 @@ pub(super) fn parse_identity(text: &str) -> Result<ResourceId, SweepError> {
 fn choose<'a>(
     row: &'a dyn RecordRead,
     choice: &IdentityChoicePlan,
-    trusted: Option<&IdentityContext<'_>>,
-    (context, request): (Option<&'a DiscoveryContext>, Option<&'a Record>),
-    validation: &IdentityTextValidation<'_, '_>,
+    input: &RequestContext<'a, '_, '_>,
 ) -> Result<Cow<'a, str>, SweepError> {
     match choice {
         IdentityChoicePlan::PreferArn { path, fallback, .. } => {
             match path_value(row.root(), path)? {
-                None => leaf(row, fallback, trusted, context, request, validation),
+                None => leaf(row, fallback, input),
                 Some(value) => {
-                    let text = value_text(value)?;
-                    validate_arn(&text, trusted)?;
+                    let text = value_text_ref(&value)?;
+                    validate_arn(&text, input.trusted)?;
                     Ok(text)
                 }
             }
         }
         IdentityChoicePlan::Discriminated(branches) => {
-            let branch = matching_branch(row, branches, request)?;
-            leaf(row, &branch.identity, trusted, context, request, validation)
+            let branch = matching_branch(row, branches, input.request)?;
+            leaf(row, &branch.identity, input)
         }
     }
 }
@@ -183,15 +181,12 @@ fn matches_predicate(
 fn leaf<'a>(
     row: &'a dyn RecordRead,
     leaf: &IdentityLeafPlan,
-    trusted: Option<&IdentityContext<'_>>,
-    context: Option<&'a DiscoveryContext>,
-    request: Option<&'a Record>,
-    validation: &IdentityTextValidation<'_, '_>,
+    input: &RequestContext<'a, '_, '_>,
 ) -> Result<Cow<'a, str>, SweepError> {
     match leaf {
         IdentityLeafPlan::Arn(path) => {
             let text = required_text(row, path)?;
-            validate_arn(&text, trusted)?;
+            validate_arn(&text, input.trusted)?;
             Ok(text)
         }
         IdentityLeafPlan::OwnedArn {
@@ -200,30 +195,33 @@ fn leaf<'a>(
             resource_kind,
         } => {
             let text = required_text(row, path)?;
-            validate_owned_arn(&text, resource_kind, &required_text(row, owner)?, trusted)?;
+            validate_owned_arn(
+                &text,
+                resource_kind,
+                &required_text(row, owner)?,
+                input.trusted,
+            )?;
             Ok(text)
         }
-        IdentityLeafPlan::Template(parts) => Ok(Cow::Owned(template_text(row, parts, trusted)?)),
-        IdentityLeafPlan::Key(paths) => key_text(row, paths),
-        IdentityLeafPlan::Fields(fields) => {
-            fields_text((row, fields), trusted, context, request, validation)
+        IdentityLeafPlan::Template(parts) => {
+            Ok(Cow::Owned(template_text(row, parts, input.trusted)?))
         }
+        IdentityLeafPlan::Key(paths) => key_text(row, paths),
+        IdentityLeafPlan::Fields(fields) => fields_text(row, fields, input),
     }
 }
 
 fn fields_text<'a>(
-    (row, fields): (&'a dyn RecordRead, &[IdentityFieldPlan]),
-    trusted: Option<&IdentityContext<'_>>,
-    context: Option<&'a DiscoveryContext>,
-    request: Option<&'a Record>,
-    validation: &IdentityTextValidation<'_, '_>,
+    row: &'a dyn RecordRead,
+    fields: &[IdentityFieldPlan],
+    input: &RequestContext<'a, '_, '_>,
 ) -> Result<Cow<'a, str>, SweepError> {
     fields::Fields {
         row,
-        trusted,
-        context,
-        request,
-        validation,
+        trusted: input.trusted,
+        context: input.context,
+        request: input.request,
+        validation: input.validation,
     }
     .texts(fields)
 }

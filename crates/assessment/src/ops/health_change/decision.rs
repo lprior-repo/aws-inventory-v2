@@ -33,6 +33,15 @@ pub struct ParsedChange<A, S, R, T, I> {
     pub end: Option<I>,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) struct ChangeMetadata<A, S, R, T> {
+    pub arn: A,
+    pub source: A,
+    pub status: S,
+    pub region: R,
+    pub targets: T,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(kind: int))]
@@ -151,11 +160,11 @@ verus! {
             (Ok(_), Some(bytes)) => Some(wire::decoded(bytes@)),
             _ => None,
         };
-        result == retained_timestamps(arn, source, status, region, targets, start, end)
+        result == retained_timestamps(metadata.arn, metadata.source, metadata.status, metadata.region, metadata.targets, start, end)
     },
     match result {
-        Ok(change) => change.arn == arn && change.source == source && change.status == status
-            && change.region == region && change.targets == targets
+        Ok(change) => change.arn == metadata.arn && change.source == metadata.source && change.status == metadata.status
+            && change.region == metadata.region && change.targets == metadata.targets
             && change.start >= 0 && match change.end {
                 Some(end) => change.start <= end,
                 None => true,
@@ -164,12 +173,8 @@ verus! {
     },
 ))]
 pub fn retain_wire_results<A, S, R, T>(
-    arn: A,
-    source: A,
-    status: S,
-    region: R,
-    targets: T,
-    interval: (&[u8], Option<&[u8]>),
+    metadata: ChangeMetadata<A, S, R, T>,
+    interval: &(&[u8], Option<&[u8]>),
 ) -> Result<ParsedChange<A, S, R, T, i64>, TimestampRejection<WireError>> {
     let parsed_start = wire::decode(interval.0);
     let parsed_end = if let (Ok(_), Some(end)) = (&parsed_start, interval.1) {
@@ -179,27 +184,15 @@ pub fn retain_wire_results<A, S, R, T>(
     };
     #[cfg(inventory_verus)]
     proof! { reveal(retained_timestamps); }
-    retain_timestamp_results(
-        arn,
-        source,
-        status,
-        region,
-        targets,
-        parsed_start,
-        parsed_end,
-    )
+    retain_timestamp_results(metadata, parsed_start, parsed_end)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == retained_timestamps(arn, source, status, region, targets, parsed_start, parsed_end),
+    result == retained_timestamps(metadata.arn, metadata.source, metadata.status, metadata.region, metadata.targets, parsed_start, parsed_end),
 ))]
 pub fn retain_timestamp_results<A, S, R, T, E>(
-    arn: A,
-    source: A,
-    status: S,
-    region: R,
-    targets: T,
+    metadata: ChangeMetadata<A, S, R, T>,
     parsed_start: Result<i64, E>,
     parsed_end: Option<Result<i64, E>>,
 ) -> Result<ParsedChange<A, S, R, T, i64>, TimestampRejection<E>> {
@@ -213,16 +206,12 @@ pub fn retain_timestamp_results<A, S, R, T, E>(
             Some(Ok(end)) => TimestampInputs::Closed(start, end),
         },
     };
-    retain_classified(arn, source, status, region, targets, inputs)
+    retain_classified(metadata, inputs)
 }
 
 #[cfg_attr(flux, flux::sig(
     fn<A, S, R, T, E>(
-        arn: A,
-        source: A,
-        status: S,
-        region: R,
-        targets: T,
+        metadata: ChangeMetadata<A, S, R, T>,
         inputs: TimestampInputs<E>[@kind, @s, @e]
     ) -> Result<
         ParsedChange<A, S, R, T, i64>[kind == 3],
@@ -231,33 +220,19 @@ pub fn retain_timestamp_results<A, S, R, T, E>(
 ))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == retained(arn, source, status, region, targets, inputs),
+    result == retained(metadata.arn, metadata.source, metadata.status, metadata.region, metadata.targets, inputs),
 ))]
 fn retain_classified<A, S, R, T, E>(
-    arn: A,
-    source: A,
-    status: S,
-    region: R,
-    targets: T,
+    metadata: ChangeMetadata<A, S, R, T>,
     inputs: TimestampInputs<E>,
 ) -> Result<ParsedChange<A, S, R, T, i64>, TimestampRejection<E>> {
     match inputs {
         TimestampInputs::InvalidStart(error) => Err(TimestampRejection::InvalidStart(error)),
         TimestampInputs::InvalidEnd(error) => Err(TimestampRejection::InvalidEnd(error)),
-        TimestampInputs::Open(start) => Ok(assemble_change(
-            arn, source, status, region, targets, start, None,
-        )),
+        TimestampInputs::Open(start) => Ok(assemble_change(metadata, start, None)),
         TimestampInputs::Closed(start, end) => {
             if interval_is_ordered(start, end) {
-                Ok(assemble_change(
-                    arn,
-                    source,
-                    status,
-                    region,
-                    targets,
-                    start,
-                    Some(end),
-                ))
+                Ok(assemble_change(metadata, start, Some(end)))
             } else {
                 Err(TimestampRejection::ReversedInterval)
             }
@@ -266,27 +241,23 @@ fn retain_classified<A, S, R, T, E>(
 }
 
 #[cfg_attr(flux, flux::sig(
-    fn<A, S, R, T, I>(A, A, S, R, T, I, Option<I>[@present]) -> ParsedChange<A, S, R, T, I>[present]
+    fn<A, S, R, T, I>(metadata: ChangeMetadata<A, S, R, T>, start: I, end: Option<I>[@present]) -> ParsedChange<A, S, R, T, I>[present]
 ))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(change => ensures
-    change == (ParsedChange { arn, source, status, region, targets, start, end }),
+    change == (ParsedChange { arn: metadata.arn, source: metadata.source, status: metadata.status, region: metadata.region, targets: metadata.targets, start, end }),
 ))]
 fn assemble_change<A, S, R, T, I>(
-    arn: A,
-    source: A,
-    status: S,
-    region: R,
-    targets: T,
+    metadata: ChangeMetadata<A, S, R, T>,
     start: I,
     end: Option<I>,
 ) -> ParsedChange<A, S, R, T, I> {
     ParsedChange {
-        arn,
-        source,
-        status,
-        region,
-        targets,
+        arn: metadata.arn,
+        source: metadata.source,
+        status: metadata.status,
+        region: metadata.region,
+        targets: metadata.targets,
         start,
         end,
     }
@@ -294,7 +265,10 @@ fn assemble_change<A, S, R, T, I>(
 
 #[cfg(kani)]
 mod verification {
-    use super::{ParsedChange, TimestampRejection, interval_is_ordered, retain_timestamp_results};
+    use super::{
+        ChangeMetadata, ParsedChange, TimestampRejection, interval_is_ordered,
+        retain_timestamp_results,
+    };
 
     #[kani::proof]
     fn ordered_interval_accepts_equal_bounds() {
@@ -354,11 +328,13 @@ mod verification {
             }
         });
         let retained = retain_timestamp_results(
-            arn,
-            source,
-            status,
-            region,
-            targets,
+            ChangeMetadata {
+                arn,
+                source,
+                status,
+                region,
+                targets,
+            },
             parsed_start,
             parsed_end,
         );

@@ -31,14 +31,7 @@ pub(super) fn open_requested_parent(
     while let Some(component) = components.next() {
         let path = parent.join(component);
         if components.peek().is_some() {
-            let metadata = fs::symlink_metadata(&path)?;
-            if is_link(&metadata) {
-                return Err(PathError::SymlinkComponent);
-            }
-            if !metadata.is_dir() {
-                return Err(PathError::NonDirectoryParent);
-            }
-            parent = path;
+            parent = checked_parent_component(path)?;
             continue;
         }
         let directory = pin_directory(&parent)?;
@@ -55,6 +48,17 @@ pub(super) fn open_requested_parent(
         return Ok((directory, parent, component.to_owned()));
     }
     Err(PathError::InvalidComponent)
+}
+
+fn checked_parent_component(path: PathBuf) -> Result<PathBuf, PathError> {
+    let metadata = fs::symlink_metadata(&path)?;
+    if is_link(&metadata) {
+        return Err(PathError::SymlinkComponent);
+    }
+    if !metadata.is_dir() {
+        return Err(PathError::NonDirectoryParent);
+    }
+    Ok(path)
 }
 
 pub(super) fn file_identity(file: &File) -> Result<FileIdentity, DeliveryError> {

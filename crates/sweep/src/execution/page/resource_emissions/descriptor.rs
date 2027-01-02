@@ -77,13 +77,15 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
             .map(RecordView::into_record)
             .collect::<Vec<_>>();
         let references = rows::references(
-            self.context.catalog,
-            self.plan,
-            &self.request.region,
+            &rows::ReferenceScope {
+                catalog: self.context.catalog,
+                plan: self.plan,
+                home: &self.request.region,
+                request: &self.request.record,
+                parent: self.lease.scope().parent(),
+            },
             &inner_items,
             &identities,
-            &self.request.record,
-            self.lease.scope().parent(),
         )?;
         let tags = rows::emission_tags(self.emission, &inner_items, &identities)?;
         let observations = rows::observations(
@@ -100,17 +102,19 @@ impl<'a, 'catalog> Descriptor<'a, 'catalog> {
         })
     }
 
-    fn scope(&self) -> rows::EmissionScope<'_> {
+    fn scope(&self) -> rows::EmissionScope<'_, '_> {
         rows::EmissionScope {
-            catalog: self.context.catalog,
-            identity_context: record::IdentityContext {
-                account: self.context.account,
-                region: &self.request.region,
+            identity: rows::IdentityScope {
+                catalog: self.context.catalog,
+                identity_context: record::IdentityContext {
+                    account: self.context.account,
+                    region: &self.request.region,
+                },
+                plan: self.plan,
+                region: self.lease.scope().region(),
+                request: &self.request.record,
             },
-            plan: self.plan,
             emission: self.emission,
-            region: self.lease.scope().region(),
-            request: &self.request.record,
             ancestry: self.ancestry,
         }
     }

@@ -57,6 +57,23 @@ struct Glide {
     elapsed: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PanRelease {
+    moved: f64,
+    idle: f64,
+    reduced_motion: bool,
+}
+
+impl PanRelease {
+    pub(super) const fn new(moved: f64, idle: f64, reduced_motion: bool) -> Self {
+        Self {
+            moved,
+            idle,
+            reduced_motion,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Camera {
     inertia: DVec2,
@@ -78,19 +95,17 @@ impl Camera {
         &mut self,
         device: &makepad_widgets::event::DigitDevice,
         velocity: DVec2,
-        moved: f64,
-        idle: f64,
-        reduced_motion: bool,
+        release: &PanRelease,
     ) {
         self.stop();
-        if reduced_motion || !device.is_touch() || !(0.0..=0.08).contains(&idle) {
+        if release.reduced_motion || !device.is_touch() || !(0.0..=0.08).contains(&release.idle) {
             return;
         }
         let speed = velocity.x.hypot(velocity.y);
-        if !speed.is_finite() || speed < MIN_SPEED || !moved.is_finite() {
+        if !speed.is_finite() || speed < MIN_SPEED || !release.moved.is_finite() {
             return;
         }
-        let travel = (moved * 0.5).clamp(0.0, 180.0);
+        let travel = (release.moved * 0.5).clamp(0.0, 180.0);
         let factor = (travel * FRICTION / speed).min(1.0);
         self.fling(dvec2(velocity.x * factor, velocity.y * factor));
     }
@@ -145,7 +160,7 @@ impl Camera {
         if let Some(glide) = self.glide.as_mut() {
             glide.elapsed += inner_dt;
             let t = (glide.elapsed / GLIDE_SECONDS).min(1.0);
-            let next = blend(glide.from, glide.to, rect, ease_out_cubic(t));
+            let next = blend(&glide.from, &glide.to, &rect, ease_out_cubic(t));
             if t >= 1.0 {
                 self.glide = None;
             }
@@ -164,7 +179,7 @@ impl Camera {
             inner_view = inner_view.zoom_to(
                 f32_of(scale).clamp(zoom.floor, MAX_SCALE),
                 zoom.anchor,
-                rect,
+                &rect,
             );
         }
         if self.inertia != DVec2::default() {
@@ -180,12 +195,12 @@ impl Camera {
     }
 }
 
-fn blend(from: ViewTransform, to: ViewTransform, rect: Rect, t: f64) -> ViewTransform {
+fn blend(from: &ViewTransform, to: &ViewTransform, rect: &Rect, t: f64) -> ViewTransform {
     if t >= 1.0 {
-        return to;
+        return *to;
     }
     let half = dvec2(rect.size.x * 0.5, rect.size.y * 0.5);
-    let centre = |view: ViewTransform| {
+    let centre = |view: &ViewTransform| {
         let scale = f64::from(view.scale).max(f64::EPSILON);
         dvec2(
             (half.x - view.offset.x) / scale,
@@ -352,10 +367,10 @@ mod tests {
             (&touch, 0.09, false),
             (&touch, 0.01, true),
         ] {
-            camera.finish_pan(device, fast, 100.0, idle, reduced);
+            camera.finish_pan(device, fast, &PanRelease::new(100.0, idle, reduced));
             assert!(!camera.is_active());
         }
-        camera.finish_pan(&touch, fast, 100.0, 0.01, false);
+        camera.finish_pan(&touch, fast, &PanRelease::new(100.0, 0.01, false));
         let start = ViewTransform::default();
         let end = run(&mut camera, start, 2.0);
         let delta = end.offset - start.offset;

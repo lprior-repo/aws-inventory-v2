@@ -1,3 +1,4 @@
+use super::{McpError, PathError};
 use inventory_core::inventory::ResourceKey;
 use inventory_read::model::{GraphEdge, GraphNode};
 use std::collections::BTreeSet;
@@ -46,11 +47,9 @@ impl PathSearch {
         from_key: ResourceKey,
         target: ResourceKey,
         max_rows: usize,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, McpError> {
         let mut steps = Vec::new();
-        steps
-            .try_reserve_exact(max_rows.saturating_add(1).min(64))
-            .map_err(|error| error.to_string())?;
+        steps.try_reserve_exact(max_rows.saturating_add(1).min(64))?;
         steps.push(PathStep {
             key: from_key.clone(),
             parent: None,
@@ -90,14 +89,14 @@ impl PathSearch {
         Some(std::mem::take(&mut self.frontier))
     }
 
-    pub(super) fn batch_nodes(&self, batch: &[usize]) -> Result<Vec<GraphNode>, String> {
+    pub(super) fn batch_nodes(&self, batch: &[usize]) -> Result<Vec<GraphNode>, PathError> {
         batch
             .iter()
             .map(|index| {
                 self.steps
                     .get(*index)
                     .map(|step| GraphNode::from(&step.key))
-                    .ok_or_else(|| "path frontier step is missing".to_owned())
+                    .ok_or(PathError::FrontierStepMissing)
             })
             .collect()
     }
@@ -108,29 +107,25 @@ impl PathSearch {
         slot: usize,
         pages: &BatchPages<'_>,
         expansion: &mut FrontierExpansion,
-    ) -> Result<Option<usize>, String> {
-        self.steps
-            .get(step_index)
-            .ok_or_else(|| "path step is missing".to_owned())?;
+    ) -> Result<Option<usize>, McpError> {
+        self.steps.get(step_index).ok_or(PathError::StepMissing)?;
         let outgoing_rows = pages
             .outgoing
             .get(slot)
-            .ok_or_else(|| "outgoing path page is missing".to_owned())?;
+            .ok_or(PathError::OutgoingPageMissing)?;
         let incoming_rows = pages
             .incoming
             .get(slot)
-            .ok_or_else(|| "incoming path page is missing".to_owned())?;
+            .ok_or(PathError::IncomingPageMissing)?;
         expansion.incomplete |= outgoing_rows.1 || incoming_rows.1;
         let Some(current_node) = pages.nodes.get(slot) else {
-            return Err("path batch node is missing".to_owned());
+            return Err(PathError::BatchNodeMissing.into());
         };
         for edge in outgoing_rows.0.iter().chain(&incoming_rows.0) {
             let Some(next_node) = neighbor(edge, current_node) else {
                 continue;
             };
-            let neighbor_key = next_node
-                .resource_key()
-                .map_err(|error| error.to_string())?;
+            let neighbor_key = next_node.resource_key()?;
             if self.visited.contains(&neighbor_key) {
                 continue;
             }
@@ -151,7 +146,7 @@ impl PathSearch {
             let parent = self
                 .steps
                 .get(step_index)
-                .ok_or_else(|| "path parent step is missing".to_owned())?;
+                .ok_or(PathError::ParentStepMissing)?;
             let child_depth = parent.depth.saturating_add(1);
             let next_index = self.steps.len();
             self.steps.push(PathStep {
@@ -176,11 +171,11 @@ impl PathSearch {
         self.frontier = expansion.following;
     }
 
-    pub(super) fn step_key(&self, index: usize) -> Result<ResourceKey, String> {
+    pub(super) fn step_key(&self, index: usize) -> Result<ResourceKey, PathError> {
         self.steps
             .get(index)
             .map(|step| step.key.clone())
-            .ok_or_else(|| "path result node is missing".to_owned())
+            .ok_or(PathError::ResultNodeMissing)
     }
 
     pub(super) fn steps(&self) -> &[PathStep] {

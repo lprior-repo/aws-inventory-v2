@@ -174,24 +174,26 @@ impl Fixture {
 }
 
 fn finding(id: CheckId, resource: &ResourceKey) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"scope")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"scope")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 6_000_000,
         },
-    )?;
+    })?;
     Ok(Finding::new(
-        id.as_str().as_bytes(),
-        b"1",
-        resource.id.as_str().as_bytes(),
-        SOURCE,
-        EvidenceReference::from_bytes([29; 32]),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: id.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_source: SOURCE,
+            evidence_reference: EvidenceReference::from_bytes([29; 32]),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 

@@ -46,20 +46,32 @@ pub(super) fn derive(
     Ok(bindings)
 }
 
+struct Candidate<'a, 'm> {
+    model: &'a Model<'m>,
+    parent: &'a str,
+    entry: &'a OperationOverlay,
+}
+
 fn candidate(
     model: &Model<'_>,
     operation: &str,
-    (parent, entry): (&str, &OperationOverlay),
+    parent_entry: (&str, &OperationOverlay),
     required: &[String],
     vocabulary: &Vocabulary,
 ) -> Option<Bindings> {
+    let (parent, entry) = parent_entry;
+    let origin = Candidate {
+        model,
+        parent,
+        entry,
+    };
     let selected = selected_for_parent(model, parent, Some(entry), vocabulary)?;
     let bindings: Bindings = required
         .iter()
         .map(|input| {
             let (_, target) = model.resolve_member(operation, "input", input).ok()??;
-            let source = context(input, &target)
-                .or_else(|| source(model, &selected, entry, input, &target, parent))?;
+            let source =
+                context(input, &target).or_else(|| source(&origin, &selected, input, &target))?;
             Some((MemberPath::new(input).ok()?, source))
         })
         .collect::<Option<_>>()?;
@@ -81,14 +93,13 @@ fn context(input: &str, target: &ShapeRef<'_>) -> Option<Binding> {
 }
 
 fn source(
-    model: &Model<'_>,
+    origin: &Candidate<'_, '_>,
     selected: &ShapeRef<'_>,
-    entry: &OperationOverlay,
     input: &str,
     target: &ShapeRef<'_>,
-    parent: &str,
 ) -> Option<Binding> {
-    let paths: &[MemberPath] = match entry.identity.as_ref()? {
+    let model = origin.model;
+    let paths: &[MemberPath] = match origin.entry.identity.as_ref()? {
         Identity::Arn(path) => std::slice::from_ref(path),
         Identity::Key(paths) => paths,
         Identity::Template(_)
@@ -104,7 +115,7 @@ fn source(
         return None;
     }
     Some(Binding::From {
-        operation: OperationName::new(parent).ok()?,
+        operation: OperationName::new(origin.parent).ok()?,
         path: path.clone(),
     })
 }

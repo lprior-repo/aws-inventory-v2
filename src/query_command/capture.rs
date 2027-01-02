@@ -255,6 +255,16 @@ pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
 
 pub(crate) type Outcome<T> = Result<Result<T, Reason>, NativeReadError>;
 
+const fn max_pages(max_rows: usize, page_rows: usize) -> usize {
+    match max_rows.checked_div(page_rows) {
+        Some(pages) => pages.saturating_add(1),
+        None => usize::MAX,
+    }
+}
+
+const MAX_SCOPE_PAGES: usize = max_pages(MAX_CAPTURED_SCOPES, MAX_PAGE_LIMIT);
+const MAX_RESOURCE_PAGES: usize = MAX_CAPTURED_RESOURCES.saturating_add(1);
+
 pub(crate) async fn read_scopes(
     snapshot: &mut NativeSnapshot,
     operations: &[(ServiceId, OperationId)],
@@ -269,7 +279,7 @@ pub(crate) async fn read_scopes(
     };
     let mut rows = Vec::new();
     let mut after: Option<Box<[u8]>> = None;
-    loop {
+    for _ in 0..MAX_SCOPE_PAGES {
         let page = snapshot
             .latest_scope_outcomes(&filter, after.as_deref(), MAX_PAGE_LIMIT)
             .await?;
@@ -285,6 +295,7 @@ pub(crate) async fn read_scopes(
             None => return Ok(Ok(rows)),
         }
     }
+    Ok(Err(Reason::TooManyScopes))
 }
 
 const RESOURCE_PAGE: NativePageBudget = NativePageBudget {
@@ -309,42 +320,65 @@ pub(crate) async fn read_resources(
     let mut resources = Vec::new();
     let (mut count, mut bytes) = (0_usize, 0_usize);
     let mut after: Option<ResourceKey> = None;
-    loop {
+    for _ in 0..MAX_RESOURCE_PAGES {
         let page = snapshot
             .page(&filter, after.as_ref(), RESOURCE_PAGE)
             .await?;
         let keys = page.rows.into_iter().map(|row| row.key).collect::<Vec<_>>();
-        let mut details = snapshot
-            .details(
-                &filter,
-                &keys,
-                MAX_RESOURCE_BYTES,
-                MAX_DETAIL_PAGE_BYTES.min(MAX_CAPTURED_BYTES.saturating_sub(bytes).max(1)),
-            )
-            .await?;
-        if details.len() != keys.len() {
-            return Err(NativeReadError::View(inventory_read::StoreError::StoredRow));
-        }
-        details.sort_unstable_by(|left, right| left.key.cmp(&right.key));
-        for resource in details {
-            let charge = resource_charge(&resource.key, &resource.record);
-            match decision::scan_step(
-                count,
-                bytes,
-                charge,
-                MAX_CAPTURED_RESOURCES,
-                MAX_CAPTURED_BYTES,
-            ) {
-                Ok((rows, total)) => (count, bytes) = (rows, total),
-                Err(reason) => return Ok(Err(reason)),
-            }
-            resources.push((resource.key, resource.record));
+        let details = read_detail_page(snapshot, &filter, &keys, bytes).await?;
+        if let Some(reason) = append_details(details, &mut resources, &mut count, &mut bytes) {
+            return Ok(Err(reason));
         }
         match page.next {
             Some(next) => after = Some(next),
             None => return Ok(Ok(resources)),
         }
     }
+    Ok(Err(Reason::TooManyRows))
+}
+
+fn append_details(
+    details: Vec<inventory_read::StoredResource>,
+    resources: &mut Vec<(ResourceKey, Record)>,
+    count: &mut usize,
+    bytes: &mut usize,
+) -> Option<Reason> {
+    for resource in details {
+        let charge = resource_charge(&resource.key, &resource.record);
+        match decision::scan_step(
+            *count,
+            *bytes,
+            charge,
+            MAX_CAPTURED_RESOURCES,
+            MAX_CAPTURED_BYTES,
+        ) {
+            Ok((rows, total)) => (*count, *bytes) = (rows, total),
+            Err(reason) => return Some(reason),
+        }
+        resources.push((resource.key, resource.record));
+    }
+    None
+}
+
+async fn read_detail_page(
+    snapshot: &mut NativeSnapshot,
+    filter: &NativeFilter,
+    keys: &[ResourceKey],
+    bytes: usize,
+) -> Result<Vec<inventory_read::StoredResource>, NativeReadError> {
+    let mut details = snapshot
+        .details(
+            filter,
+            keys,
+            MAX_RESOURCE_BYTES,
+            MAX_DETAIL_PAGE_BYTES.min(MAX_CAPTURED_BYTES.saturating_sub(bytes).max(1)),
+        )
+        .await?;
+    if details.len() != keys.len() {
+        return Err(NativeReadError::View(inventory_read::StoreError::StoredRow));
+    }
+    details.sort_unstable_by(|left, right| left.key.cmp(&right.key));
+    Ok(details)
 }
 
 #[cfg(test)]

@@ -284,14 +284,15 @@ fn offer_dimensions_match(
 fn unique_database_instance_offer_matches(request: RdsPricingRequest<'_>) -> bool {
     let mut matching_sku = None;
     for offer in request.price_index.products() {
-        if offer.product_family() == Some("Database Instance")
-            && offer_dimensions_match(offer, request.dimensions)
+        if offer.product_family() != Some("Database Instance")
+            || !offer_dimensions_match(offer, request.dimensions)
         {
-            if matching_sku.is_some() {
-                return false;
-            }
-            matching_sku = Some(offer.sku());
+            continue;
         }
+        if matching_sku.is_some() {
+            return false;
+        }
+        matching_sku = Some(offer.sku());
     }
     matching_sku == Some(request.sku)
 }
@@ -307,7 +308,7 @@ fn resolve_monthly_rate(
     let supported_scope =
         request.partition == Partition::Aws && request.region.as_str() != "global";
     super::decision::pricing_request_gate(
-        evidence,
+        &evidence,
         request.resource_digest,
         request.currency == Currency::USD,
         expected_price_identity,
@@ -327,8 +328,10 @@ fn resolve_monthly_rate(
         }
     })?;
     let digest_matches = evidence.billed_resource_digest == Some(request.resource_digest);
-    let has_billed = evidence.billed_reader_hours_scaled.is_some();
-    let billed_hours_scalar = evidence.billed_reader_hours_scaled.unwrap_or(0);
+    let (has_billed, billed_hours_scalar) = match evidence.billed_reader_hours_scaled {
+        Some(hours) => (true, hours),
+        None => (false, 0),
+    };
     let billed_hours =
         super::decision::billed_hours_for_pricing(digest_matches, has_billed, billed_hours_scalar)?;
     let candidates = [RateCandidate {
@@ -391,15 +394,15 @@ fn map_quote_error(_error: ItemPricingError) -> NotAssessedReason {
 fn project_row(row: &BoundaryRow<'_>) -> BoundaryOutcome {
     let unresolved = classify(
         row.check,
-        row.evidence,
-        MonthlyRate::unbound(None),
+        &row.evidence,
+        &MonthlyRate::unbound(None),
         row.savings_threshold,
     );
     if unresolved != Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate) {
         return project_resolved_classification(row.check, row.evidence, unresolved);
     }
     let classification = match resolve_monthly_rate(row.evidence, row.pricing) {
-        Ok(rate) => classify(row.check, row.evidence, rate, row.savings_threshold),
+        Ok(rate) => classify(row.check, &row.evidence, &rate, row.savings_threshold),
         Err(reason) => Classification::NotAssessed(reason),
     };
     project_resolved_classification(row.check, row.evidence, classification)
@@ -458,26 +461,31 @@ fn matching_view_finding<'data>(
 ) -> Result<FindingView<'data>, BoundaryBindingError> {
     let mut matched = None;
     for finding in view.findings() {
-        let kind = match finding.resource().kind.as_str() {
-            "AWS::RDS::DBInstance" => ResourceKind::ReaderInstance,
-            "AWS::RDS::Proxy" => ResourceKind::Proxy,
-            _ => ResourceKind::Other,
-        };
-        if finding.finding().rule_id() == check.finding_rule_id()
-            && super::decision::finding_binding_matches(
-                check,
-                evidence,
-                *finding.resource().digest().as_bytes(),
-                kind,
-            )
-        {
-            if matched.is_some() {
-                return Err(BoundaryBindingError::FindingUnavailable);
-            }
-            matched = Some(finding);
+        if !view_finding_matches(check, &evidence, &finding) {
+            continue;
         }
+        if matched.is_some() {
+            return Err(BoundaryBindingError::FindingUnavailable);
+        }
+        matched = Some(finding);
     }
     matched.ok_or(BoundaryBindingError::FindingUnavailable)
+}
+
+#[cfg(not(inventory_verus))]
+fn view_finding_matches(check: CheckId, evidence: &RdsEvidence, finding: &FindingView<'_>) -> bool {
+    let kind = match finding.resource().kind.as_str() {
+        "AWS::RDS::DBInstance" => ResourceKind::ReaderInstance,
+        "AWS::RDS::Proxy" => ResourceKind::Proxy,
+        _ => ResourceKind::Other,
+    };
+    finding.finding().rule_id() == check.finding_rule_id()
+        && super::decision::finding_binding_matches(
+            check,
+            evidence,
+            *finding.resource().digest().as_bytes(),
+            kind,
+        )
 }
 
 #[cfg(not(inventory_verus))]

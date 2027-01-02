@@ -3,10 +3,10 @@ use super::{
     resource_key_named, unrelated_event, valid_event_fixture,
 };
 use inventory_assessment::ops::health_change::{
-    HealthBatchError, HealthBatchStage, HealthEventCategory, HealthEventRecord, HealthEventStatus,
-    HealthEvidenceError, MAX_EVENT_ARN_BYTES, MAX_HEALTH_BATCH_EVIDENCE_BYTES,
-    MAX_HEALTH_BATCH_RECORDS, MAX_HEALTH_BATCH_TARGETS, ScheduledChange, TimestampField,
-    parse_health_batch_report,
+    HealthBatchError, HealthBatchStage, HealthEventCategory, HealthEventRecord,
+    HealthEventRecordInput, HealthEventStatus, HealthEvidenceError, MAX_EVENT_ARN_BYTES,
+    MAX_HEALTH_BATCH_EVIDENCE_BYTES, MAX_HEALTH_BATCH_RECORDS, MAX_HEALTH_BATCH_TARGETS,
+    ScheduledChange, TimestampField, parse_health_batch_report,
 };
 use std::iter::{from_fn, repeat_n, repeat_with};
 
@@ -119,15 +119,15 @@ fn two_target_records() -> impl Iterator<Item = HealthEventRecord> {
     let target = resource_key();
     let arn = health_event_arn(target.region.as_str(), "batch-targets");
     (0..TWO_TARGET_RECORDS).map(move |index| {
-        HealthEventRecord::new(
-            arn.clone(),
-            format!("health:aggregate-targets:{index}"),
-            HealthEventCategory::ScheduledChange,
-            HealthEventStatus::Scheduled,
-            target.region.clone(),
-            START.to_owned(),
-            None,
-        )
+        HealthEventRecord::new(HealthEventRecordInput {
+            event_arn: arn.clone(),
+            source_id: format!("health:aggregate-targets:{index}"),
+            category: HealthEventCategory::ScheduledChange,
+            status: HealthEventStatus::Scheduled,
+            region: target.region.clone(),
+            start: START.to_owned(),
+            end: None,
+        })
         .and_then(|record| record.try_with_affected_resources(repeat_n(target.clone(), 2)))
         .expect("valid two-target health record")
     })
@@ -176,15 +176,15 @@ fn health_batch_enforces_exact_evidence_byte_limit_before_timestamp_parsing() {
         let mut source_id = String::with_capacity(source_capacity);
         source_id.extend(repeat_n('s', SOURCE_PREFIX_BYTES));
         source_id.push(source_suffix);
-        HealthEventRecord::new(
-            health_event_arn_with_length(MAX_EVENT_ARN_BYTES),
+        HealthEventRecord::new(HealthEventRecordInput {
+            event_arn: health_event_arn_with_length(MAX_EVENT_ARN_BYTES),
             source_id,
-            HealthEventCategory::ScheduledChange,
-            HealthEventStatus::Scheduled,
-            target.region.clone(),
-            start.to_owned(),
-            Some(END.to_owned()),
-        )
+            category: HealthEventCategory::ScheduledChange,
+            status: HealthEventStatus::Scheduled,
+            region: target.region.clone(),
+            start: start.to_owned(),
+            end: Some(END.to_owned()),
+        })
         .and_then(|record| {
             record.try_with_affected_resources(repeat_n(target.clone(), TARGETS_PER_RECORD))
         })

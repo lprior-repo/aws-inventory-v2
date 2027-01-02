@@ -27,7 +27,7 @@ use inventory_core::{
     catalog::runtime::{RelationTargetMode, RuntimeCatalog},
     inventory::{
         Edge, EdgeSource, EpochMillis, Observation, ReferenceComponent, ReferenceTarget,
-        ResourceId, ScopeOutcome, UnresolvedReference,
+        ReferenceTargetInput, ResourceId, ScopeOutcome, UnresolvedReference,
     },
     record::FieldId,
 };
@@ -67,14 +67,14 @@ fn edge(observations: &[Observation; 2], from: usize, to: usize) -> Result<Edge,
 
 fn unresolved(edge: &Edge) -> Result<UnresolvedReference, Box<dyn Error>> {
     let alternate = inventory_core::inventory::Kind::parse("AWS::EC2::NetworkInterface")?;
-    let target = ReferenceTarget::typed(
-        edge.to.account.clone(),
-        edge.to.region.clone(),
-        edge.to.kind.clone(),
-        Vec::new(),
-        ResourceId::parse(edge.to.id.as_str())?,
-        RelationTargetMode::CanonicalId,
-    )?
+    let target = ReferenceTarget::typed(ReferenceTargetInput {
+        account: edge.to.account.clone(),
+        region: edge.to.region.clone(),
+        kind: edge.to.kind.clone(),
+        path: Vec::new(),
+        value: ResourceId::parse(edge.to.id.as_str())?,
+        mode: RelationTargetMode::CanonicalId,
+    })?
     .with_candidate_kinds(vec![edge.to.kind.clone(), alternate])?
     .with_components(vec![ReferenceComponent {
         mode: RelationTargetMode::SelectedFields,
@@ -123,10 +123,10 @@ fn revision<'snapshot, 'observations, 'catalog>(
         ConfigurationSnapshot {
             snapshot,
             captured_at: EpochMillis::new(timestamp)?,
+            tags: &[],
+            catalog,
         },
-        &[],
         unresolved,
-        catalog,
     ))
 }
 

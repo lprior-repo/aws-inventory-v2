@@ -36,7 +36,7 @@ pub(super) fn endpoint(
     let exceptions: Box<[EndpointException]> = match fields.get(6)? {
         None | Some(ValueRef::Null) => Box::default(),
         Some(value) => {
-            metadata::bounded(list_value(value)?, endpoint_exception, metadata::MAX_ITEMS)?.into()
+            metadata::bounded(list_value(&value)?, endpoint_exception, metadata::MAX_ITEMS)?.into()
         }
     };
     let mut regions = std::collections::BTreeSet::new();
@@ -66,7 +66,7 @@ pub(super) fn endpoint(
 }
 
 fn endpoint_exception(value: &ValueRef<'_>) -> Result<EndpointException, RuntimeCatalogError> {
-    let fields = metadata::IndexedFields::<4>::new(map(*value)?)?;
+    let fields = metadata::IndexedFields::<4>::new(map(value)?)?;
     let region = match fields.text(1)?.as_str() {
         "aws-global" => "-".to_owned(),
         other => other.to_owned(),
@@ -132,7 +132,7 @@ pub(super) fn purpose(
                 region_name_path: metadata::id_path(fields.list(3)?)?,
                 opt_in_status_path: match fields.get(4)? {
                     None | Some(ValueRef::Null) => None,
-                    Some(value) => Some(metadata::id_path(list_value(value)?)?),
+                    Some(value) => Some(metadata::id_path(list_value(&value)?)?),
                 },
             })
         }

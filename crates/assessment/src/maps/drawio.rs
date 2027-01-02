@@ -106,17 +106,9 @@ fn label_bytes(graph: &CanonicalGraph<'_>, limit: usize) -> Result<usize, Render
     for edge in graph.edges() {
         add_label_bytes(&mut total, edge.relation(), limit)?;
         if edge.resolution() != ResolutionStatus::VerifiedResolved {
-            for field in target_fields(edge) {
-                add_label_bytes(&mut total, field, limit)?;
-            }
+            add_target_label_bytes(&mut total, edge, limit)?;
         }
-        if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
-            for candidate in candidates.iter() {
-                for field in endpoint_fields(candidate) {
-                    add_label_bytes(&mut total, field, limit)?;
-                }
-            }
-        }
+        add_ambiguous_label_bytes(&mut total, edge, limit)?;
         let evidence_keys = edge.evidence_keys();
         if !decision::evidence_count_admitted(evidence_keys.len()) {
             return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
@@ -126,6 +118,33 @@ fn label_bytes(graph: &CanonicalGraph<'_>, limit: usize) -> Result<usize, Render
         }
     }
     Ok(total)
+}
+
+fn add_target_label_bytes(
+    total: &mut usize,
+    edge: &ReferenceOutcome<'_>,
+    limit: usize,
+) -> Result<(), RenderError> {
+    for field in target_fields(edge) {
+        add_label_bytes(total, field, limit)?;
+    }
+    Ok(())
+}
+
+fn add_ambiguous_label_bytes(
+    total: &mut usize,
+    edge: &ReferenceOutcome<'_>,
+    limit: usize,
+) -> Result<(), RenderError> {
+    let Resolution::Ambiguous(candidates) = edge.claimed_resolution() else {
+        return Ok(());
+    };
+    for candidate in candidates.iter() {
+        for field in endpoint_fields(candidate) {
+            add_label_bytes(total, field, limit)?;
+        }
+    }
+    Ok(())
 }
 
 fn budget_limits(limits: &RenderLimits) -> BudgetLimits {
@@ -376,22 +395,37 @@ fn write_identity_id(
 
 fn write_escaped(output: &mut impl std::fmt::Write, value: &str) -> Result<(), RenderError> {
     for character in value.chars() {
-        let emission = decision::xml_character_emission(u32::from(character))
-            .ok_or(RenderError::InvalidXmlCharacter)?;
-        if let Some(escaped) = emission.entity {
-            if escaped.len() != emission.byte_len {
-                return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
-            }
-            output.write_str(escaped)?;
-            continue;
-        }
-        if emission.kind != decision::XmlEscapeKind::Plain
-            || character.len_utf8() != emission.byte_len
-        {
-            return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
-        }
-        output.write_char(character)?;
+        write_escaped_character(output, character)?;
     }
+    Ok(())
+}
+
+fn write_escaped_character(
+    output: &mut impl std::fmt::Write,
+    character: char,
+) -> Result<(), RenderError> {
+    let emission = decision::xml_character_emission(u32::from(character))
+        .ok_or(RenderError::InvalidXmlCharacter)?;
+    if let Some(escaped) = emission.entity {
+        return write_entity(output, escaped, emission.byte_len);
+    }
+    if emission.kind != decision::XmlEscapeKind::Plain || character.len_utf8() != emission.byte_len
+    {
+        return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
+    }
+    output.write_char(character)?;
+    Ok(())
+}
+
+fn write_entity(
+    output: &mut impl std::fmt::Write,
+    escaped: &str,
+    byte_len: usize,
+) -> Result<(), RenderError> {
+    if escaped.len() != byte_len {
+        return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
+    }
+    output.write_str(escaped)?;
     Ok(())
 }
 

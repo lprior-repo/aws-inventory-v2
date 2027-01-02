@@ -1,15 +1,19 @@
 use super::super::consumer_tests::{evidence, fixture, fixture_with_peer, price_queries};
 
 use super::super::{CheckId, ClassRates, Classification, GenerationClass, NotAssessedReason};
-use super::BoundRdsEvidence;
+use super::{BoundRdsEvidence, CheckPriceQueries};
 use super::{
     SavingsProjectionError, SavingsProjectionInput, SavingsProjectionRow, project_savings_batch,
     project_savings_batch_outcome, project_savings_row,
 };
 use crate::evidence::fact::EvidenceReference;
-use crate::prices::p02::PriceInstant;
-use crate::prices::p07::price_managed_db;
+use crate::evidence::view::{AssessmentView, FindingView};
+use crate::prices::p02::{PriceIndex, PriceInstant};
+use crate::prices::p07::{ManagedDbQuery, price_managed_db};
 use crate::report::csv::savings::SAVINGS_CSV_HEADER;
+use crate::report::redaction::ShareSafeReport;
+use proptest::test_runner::{Config, RngSeed, TestCaseError, TestRunner};
+use proptest::{prop_assert, prop_assert_eq};
 
 fn cases() -> [(CheckId, i128, &'static str); 2] {
     [
@@ -422,110 +426,215 @@ fn mixed_quote_dates_are_rejected_then_valid_recovery() -> Result<(), Box<dyn st
     Ok(())
 }
 
+struct OracleCase<'a, 'view, 'queries> {
+    check: CheckId,
+    view: &'a AssessmentView<'view>,
+    safe: &'a ShareSafeReport<'view>,
+    finding: FindingView<'view>,
+    index: &'a PriceIndex,
+    queries: [ManagedDbQuery<'queries>; 4],
+}
+
+fn oracle_projection(case: OracleCase<'_, '_, '_>) -> Result<(), Box<dyn std::error::Error>> {
+    let OracleCase {
+        check,
+        view,
+        safe,
+        finding,
+        index,
+        queries,
+    } = case;
+    let price = price_queries(check, queries);
+    let mut runner = TestRunner::new(Config {
+        cases: 48,
+        rng_seed: RngSeed::Fixed(6_060),
+        ..Config::default()
+    });
+    runner
+        .run(&(1i128..=720, 1i128..=200_000), |(running, threshold)| {
+            assert_oracle_case(&OracleAssertion {
+                check,
+                view,
+                safe,
+                finding,
+                index,
+                price,
+                running,
+                threshold,
+            })
+        })
+        .map_err(|error| {
+            std::io::Error::other(format!("RDS projection property failed: {error:?}"))
+        })?;
+    Ok(())
+}
+
+struct OracleAssertion<'a, 'view, 'queries> {
+    check: CheckId,
+    view: &'a AssessmentView<'view>,
+    safe: &'a ShareSafeReport<'view>,
+    finding: FindingView<'view>,
+    index: &'a PriceIndex,
+    price: CheckPriceQueries<'queries>,
+    running: i128,
+    threshold: i128,
+}
+
+fn assert_oracle_case(case: &OracleAssertion<'_, '_, '_>) -> Result<(), TestCaseError> {
+    let OracleAssertion {
+        check,
+        view,
+        safe,
+        finding,
+        index,
+        price,
+        running,
+        threshold,
+    } = case;
+    let mut observed = evidence(*check, *finding);
+    observed.evidence.observed_running_hours = Some(*running);
+    let delta_per_hour = match *check {
+        CheckId::ExtendedSupportPremium => 600_000,
+        CheckId::PreviousGenerationDelta => 3_000_000 - 1_200_000,
+    };
+    let expected_raw = running
+        .checked_mul(delta_per_hour)
+        .ok_or_else(|| TestCaseError::fail("bounded RDS oracle multiplication overflowed"))?;
+    let expected_delta = expected_raw / 10_000;
+    let result = project_savings_row(
+        view,
+        safe,
+        SavingsProjectionInput::new((*check, *finding, observed, *price, *threshold)),
+        index,
+    );
+    if expected_delta >= *threshold {
+        let amount = format!(
+            "{}.{:06}",
+            expected_delta / 1_000_000,
+            expected_delta % 1_000_000
+        );
+        prop_assert_eq!(result, Ok(expected_csv(&amount)));
+    } else {
+        let matches_expected = match result {
+            Err(SavingsProjectionError::NotPriced(Classification::BelowThreshold { delta })) => {
+                delta == expected_delta
+            }
+            _ => false,
+        };
+        prop_assert!(
+            matches_expected,
+            "expected below-threshold result: {:?}",
+            result
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn public_projection_matches_bounded_independent_rds_pricing_oracle()
 -> Result<(), Box<dyn std::error::Error>> {
-    use proptest::prelude::*;
-    use proptest::test_runner::{Config, RngSeed, TestRunner};
-
-    for check in [
+    fixture(
         CheckId::ExtendedSupportPremium,
+        |view, safe, finding, index, queries| {
+            oracle_projection(OracleCase {
+                check: CheckId::ExtendedSupportPremium,
+                view,
+                safe,
+                finding,
+                index,
+                queries,
+            })
+        },
+    )?;
+    fixture(
         CheckId::PreviousGenerationDelta,
-    ] {
-        fixture(check, |view, safe, finding, index, queries| {
-            let price = price_queries(check, queries);
-            let mut runner = TestRunner::new(Config {
-                cases: 48,
-                rng_seed: RngSeed::Fixed(6_060),
-                ..Config::default()
-            });
-            runner
-                .run(&(1i128..=720, 1i128..=200_000), |(running, threshold)| {
-                    let mut observed = evidence(check, finding);
-                    observed.evidence.observed_running_hours = Some(running);
-                    let delta_per_hour = match check {
-                        CheckId::ExtendedSupportPremium => 600_000,
-                        CheckId::PreviousGenerationDelta => 3_000_000 - 1_200_000,
-                    };
-                    let expected_raw = running.checked_mul(delta_per_hour).ok_or_else(|| {
-                        TestCaseError::fail("bounded RDS oracle multiplication overflowed")
-                    })?;
-                    let expected_delta = expected_raw / 10_000;
-                    let result = project_savings_row(
-                        view,
-                        safe,
-                        SavingsProjectionInput::new((check, finding, observed, price, threshold)),
-                        index,
-                    );
-                    if expected_delta >= threshold {
-                        let amount = format!(
-                            "{}.{:06}",
-                            expected_delta / 1_000_000,
-                            expected_delta % 1_000_000
-                        );
-                        prop_assert_eq!(result, Ok(expected_csv(&amount)));
-                    } else {
-                        let matches_expected = match result {
-                            Err(SavingsProjectionError::NotPriced(
-                                Classification::BelowThreshold { delta },
-                            )) => delta == expected_delta,
-                            _ => false,
-                        };
-                        prop_assert!(
-                            matches_expected,
-                            "expected below-threshold result: {:?}",
-                            result
-                        );
-                    }
-                    Ok(())
-                })
-                .map_err(|error| {
-                    std::io::Error::other(format!("RDS projection property failed: {error:?}"))
-                })?;
-            Ok(())
-        })?;
-    }
+        |view, safe, finding, index, queries| {
+            oracle_projection(OracleCase {
+                check: CheckId::PreviousGenerationDelta,
+                view,
+                safe,
+                finding,
+                index,
+                queries,
+            })
+        },
+    )?;
     Ok(())
+}
+
+fn thresholds_for(check: CheckId) -> [(i128, bool); 3] {
+    match check {
+        CheckId::ExtendedSupportPremium => [(43_199, true), (43_200, true), (43_201, false)],
+        CheckId::PreviousGenerationDelta => [(129_599, true), (129_600, true), (129_601, false)],
+    }
+}
+
+fn assert_threshold_cases(
+    case: &ThresholdCase<'_, '_, '_>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let ThresholdCase {
+        check,
+        view,
+        safe,
+        finding,
+        index,
+        queries,
+        delta,
+        amount,
+    } = case;
+    let bound = evidence(*check, *finding);
+    let price = price_queries(*check, *queries);
+    for (threshold, expected) in thresholds_for(*check) {
+        let result = project_savings_row(
+            view,
+            safe,
+            SavingsProjectionInput::new((*check, *finding, bound, price, threshold)),
+            index,
+        );
+        if expected {
+            assert_eq!(result?, expected_csv(amount));
+        } else {
+            assert!(matches!(
+                result,
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::BelowThreshold { delta: actual }
+                )) if actual == *delta
+            ));
+        }
+    }
+
+    let row = (*check, *finding, bound, price, *delta);
+    let csv = project_savings_batch(view, safe, &[row, row], index)?;
+    assert_eq!(csv, expected_csv(amount));
+    assert_eq!(csv.matches("123456789012").count(), 1);
+    Ok(())
+}
+
+struct ThresholdCase<'a, 'view, 'queries> {
+    check: CheckId,
+    view: &'a AssessmentView<'view>,
+    safe: &'a ShareSafeReport<'view>,
+    finding: FindingView<'view>,
+    index: &'a PriceIndex,
+    queries: [ManagedDbQuery<'queries>; 4],
+    delta: i128,
+    amount: &'static str,
 }
 
 #[test]
 fn exact_threshold_both_sides_and_duplicate_evidence() -> Result<(), Box<dyn std::error::Error>> {
     for (check, delta, amount) in cases() {
         fixture(check, |view, safe, finding, index, queries| {
-            let bound = evidence(check, finding);
-            let price = price_queries(check, queries);
-            let thresholds = match check {
-                CheckId::ExtendedSupportPremium => {
-                    [(43_199, true), (43_200, true), (43_201, false)]
-                }
-                CheckId::PreviousGenerationDelta => {
-                    [(129_599, true), (129_600, true), (129_601, false)]
-                }
-            };
-            for (threshold, expected) in thresholds {
-                let result = project_savings_row(
-                    view,
-                    safe,
-                    SavingsProjectionInput::new((check, finding, bound, price, threshold)),
-                    index,
-                );
-                if expected {
-                    assert_eq!(result?, expected_csv(amount));
-                } else {
-                    assert!(matches!(
-                        result,
-                        Err(SavingsProjectionError::NotPriced(
-                            Classification::BelowThreshold { delta: actual }
-                        )) if actual == delta
-                    ));
-                }
-            }
-
-            let row = (check, finding, bound, price, delta);
-            let csv = project_savings_batch(view, safe, &[row, row], index)?;
-            assert_eq!(csv, expected_csv(amount));
-            assert_eq!(csv.matches("123456789012").count(), 1);
-            Ok(())
+            assert_threshold_cases(&ThresholdCase {
+                check,
+                view,
+                safe,
+                finding,
+                index,
+                queries,
+                delta,
+                amount,
+            })
         })?;
     }
     Ok(())

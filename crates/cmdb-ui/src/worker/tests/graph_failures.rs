@@ -1,18 +1,3 @@
-#![allow(
-    warnings,
-    clippy::all,
-    clippy::panic_in_result_fn,
-    clippy::indexing_slicing,
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::string_slice,
-    clippy::panic,
-    clippy::let_underscore_must_use,
-    reason = "integration tests are checked for behavior, not production lint policy"
-)]
-
 use super::super::*;
 use super::isolation::supervised_async;
 use super::real::fixtures::{self, Fixture, TestResult, root, snapshot};
@@ -149,41 +134,50 @@ fn given_postgres_graph_output_when_enqueuing_next_command_then_leftover_is_name
         expected_graph.postgres_fallback = true;
         for consumed_snapshot in [true, false] {
             for next_refresh in [false, true] {
-                let fixture = Fixture::new().await?;
-                let worker = fixture.worker(None);
-                assert_eq!(snapshot(&worker).await?, (Counts::default(), Vec::new(), 0));
-                worker.expand(root())?;
-                let initial = fixtures::await_event(&worker, false).await?;
-                assert!(matches!(
-                    initial,
-                    WorkerEvent::Graph { graph, error: None }
-                        if graph == expected_graph && graph.postgres_fallback
-                ));
-                worker.refresh(Filter::default())?;
-                let consumed = fixtures::await_event(&worker, consumed_snapshot).await?;
-                assert_eq!(
-                    matches!(consumed, WorkerEvent::Snapshot { .. }),
-                    consumed_snapshot
-                );
-                let result = if next_refresh {
-                    worker.refresh(Filter::default())
-                } else {
-                    worker.expand(root())
-                };
-                let error = result
-                    .err()
-                    .ok_or("expected an unconsumed output to reject the command")?;
-                let leftover = if consumed_snapshot {
-                    "Graph"
-                } else {
-                    "Snapshot"
-                };
-                assert_eq!(
-                    error,
-                    format!("real worker command would abandon unconsumed {leftover}")
-                );
+                assert_leftover_rejected(&expected_graph, consumed_snapshot, next_refresh).await?;
             }
         }
         Ok(())
     })
+}
+
+async fn assert_leftover_rejected(
+    expected_graph: &Graph,
+    consumed_snapshot: bool,
+    next_refresh: bool,
+) -> TestResult {
+    let fixture = Fixture::new().await?;
+    let worker = fixture.worker(None);
+    assert_eq!(snapshot(&worker).await?, (Counts::default(), Vec::new(), 0));
+    worker.expand(root())?;
+    let initial = fixtures::await_event(&worker, false).await?;
+    assert!(matches!(
+        initial,
+        WorkerEvent::Graph { graph, error: None }
+            if graph == *expected_graph && graph.postgres_fallback
+    ));
+    worker.refresh(Filter::default())?;
+    let consumed = fixtures::await_event(&worker, consumed_snapshot).await?;
+    assert_eq!(
+        matches!(consumed, WorkerEvent::Snapshot { .. }),
+        consumed_snapshot
+    );
+    let result = if next_refresh {
+        worker.refresh(Filter::default())
+    } else {
+        worker.expand(root())
+    };
+    let error = result
+        .err()
+        .ok_or("expected an unconsumed output to reject the command")?;
+    let leftover = if consumed_snapshot {
+        "Graph"
+    } else {
+        "Snapshot"
+    };
+    assert_eq!(
+        error,
+        format!("real worker command would abandon unconsumed {leftover}")
+    );
+    Ok(())
 }

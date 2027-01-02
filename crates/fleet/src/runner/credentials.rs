@@ -238,18 +238,16 @@ fn source_failure(error: &CredentialError) -> RunFailure {
 
 fn role_failure(error: &CredentialError) -> RunFailure {
     tracing::warn!(%error, "role credentials could not be configured");
-    RunFailure::failed(if matches!(error, CredentialError::InvalidRoleOptions) {
-        "role_options"
-    } else if matches!(
-        error,
-        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion
-    ) {
-        "role_region"
-    } else if matches!(error, CredentialError::MissingProvider) {
-        "role_source_provider"
-    } else {
-        "role_configuration"
-    })
+    RunFailure::failed(role_failure_code(error))
+}
+
+fn role_failure_code(error: &CredentialError) -> &'static str {
+    match error {
+        CredentialError::InvalidRoleOptions => "role_options",
+        CredentialError::InvalidRegion | CredentialError::UnresolvedRegion => "role_region",
+        CredentialError::MissingProvider => "role_source_provider",
+        _ => "role_configuration",
+    }
 }
 
 fn provider_error(error: CredentialError) -> CredentialsError {

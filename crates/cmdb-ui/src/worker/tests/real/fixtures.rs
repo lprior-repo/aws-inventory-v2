@@ -3,8 +3,8 @@ use inventory_core::{
     catalog::runtime::{RelationTargetMode, RuntimeCatalog},
     inventory::{
         AccountId, Edge as StoredEdge, EdgeSource, Kind, Observation, OperationId, ReferenceTarget,
-        Region, Relation, ResourceId, ResourceKey, ScopeKey, ServiceId, TagObservation,
-        UnresolvedReference,
+        ReferenceTargetInput, Region, Relation, ResourceId, ResourceKey, ScopeKey, ServiceId,
+        TagObservation, UnresolvedReference,
     },
     record::{Exclusions, FieldId, Key, Record, Value},
 };
@@ -271,14 +271,14 @@ impl Fixture {
                     from: key(&edge.from)?,
                     relation: Relation::parse(&edge.relation)?,
                     source: EdgeSource::ReviewedRule,
-                    target: ReferenceTarget::typed(
-                        AccountId::parse(&edge.to.account)?,
-                        Region::parse(&edge.to.region)?,
-                        Kind::parse(&edge.to.kind)?,
-                        vec![FieldId::new(1)?],
-                        ResourceId::parse(&arn(&edge.to))?,
-                        RelationTargetMode::SelectedFields,
-                    )?,
+                    target: ReferenceTarget::typed(ReferenceTargetInput {
+                        account: AccountId::parse(&edge.to.account)?,
+                        region: Region::parse(&edge.to.region)?,
+                        kind: Kind::parse(&edge.to.kind)?,
+                        path: vec![FieldId::new(1)?],
+                        value: ResourceId::parse(&arn(&edge.to))?,
+                        mode: RelationTargetMode::SelectedFields,
+                    })?,
                 })
             })
             .collect::<TestResult<Vec<_>>>()?;
@@ -343,8 +343,10 @@ pub(crate) struct NativeGraph {
 const REQUIRE_FALKOR: &str = "AWS_INVENTORY_REQUIRE_FALKOR";
 
 pub(crate) fn falkor_endpoint() -> String {
-    std::env::var("CMDB_VIEW_FALKOR_ENDPOINT")
-        .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_owned())
+    match std::env::var("CMDB_VIEW_FALKOR_ENDPOINT") {
+        Ok(endpoint) => endpoint,
+        Err(_) => "redis://127.0.0.1:6379".to_owned(),
+    }
 }
 
 pub(crate) async fn falkor_available() -> TestResult<bool> {
@@ -368,9 +370,9 @@ pub(crate) async fn falkor_available() -> TestResult<bool> {
         )
         .into());
     }
-    eprintln!(
-        "skipping native FalkorDB test: unreachable at {endpoint} ({reason}); set {REQUIRE_FALKOR}=1 to fail instead"
-    );
+    crate::output::stderr(format_args!(
+        "skipping native FalkorDB test: unreachable at {endpoint} ({reason}); set {REQUIRE_FALKOR}=1 to fail instead\n"
+    ));
     Ok(false)
 }
 
@@ -463,10 +465,10 @@ impl Drop for NativeGraph {
         if !self.deleted.get()
             && let Err(error) = super::super::isolation::delete_graph(&self.name)
         {
-            eprintln!(
-                "failed to clean owned native fixture {}: {error}",
+            crate::output::stderr(format_args!(
+                "failed to clean owned native fixture {}: {error}\n",
                 self.name
-            );
+            ));
         }
     }
 }

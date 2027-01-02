@@ -80,27 +80,27 @@ fn sample_scope(sweep_id: &str) -> ScopeFreshness {
 
 #[test]
 fn error_and_unavailable_helpers_match_contract() {
-    assert_eq!(cancelled_error(), "Request cancelled");
+    assert_eq!(cancelled_error().to_string(), "Request cancelled");
     assert_eq!(
-        missing_database_env("MY_DB_URL"),
+        missing_database_env("MY_DB_URL").to_string(),
         "set MY_DB_URL to a local PostgreSQL reader URL"
     );
     assert_eq!(
-        refused_message(Reason::DatabaseRequired),
+        refused_message(Reason::DatabaseRequired).to_string(),
         "query refused: database_required"
     );
     assert_eq!(
-        refused_message(Reason::InvalidFilter),
+        refused_message(Reason::InvalidFilter).to_string(),
         "query refused: invalid_filter"
     );
     assert_eq!(
         unavailable_as_of(),
-        Ok(json!({
+        json!({
             "status": "unavailable",
             "reason": "no verified historical inventory snapshot is available",
             "as_of": {"kind": "unavailable"},
             "evidence_ids": [],
-        }))
+        })
     );
 }
 
@@ -302,9 +302,13 @@ fn path_rendering_and_error_checks() -> anyhow::Result<()> {
 
     anyhow::ensure!(
         render_path(&steps, std::slice::from_ref(&link), 9, false)
-            == Err("path predecessor is invalid".to_owned())
+            .unwrap_err()
+            .to_string()
+            == "path predecessor is invalid"
     );
-    anyhow::ensure!(render_path(&steps, &[], 1, false) == Err("path edge is invalid".to_owned()));
+    anyhow::ensure!(
+        render_path(&steps, &[], 1, false).unwrap_err().to_string() == "path edge is invalid"
+    );
 
     let cyclic = vec![
         PathStep {
@@ -319,7 +323,10 @@ fn path_rendering_and_error_checks() -> anyhow::Result<()> {
         },
     ];
     anyhow::ensure!(
-        render_path(&cyclic, &[link], 1, false) == Err("path predecessor is invalid".to_owned())
+        render_path(&cyclic, &[link], 1, false)
+            .unwrap_err()
+            .to_string()
+            == "path predecessor is invalid"
     );
     Ok(())
 }

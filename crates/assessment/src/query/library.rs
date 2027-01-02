@@ -45,7 +45,7 @@ use crate::query::{
     q07::{
         self, NamedParameterType, NamedQueryDefinition, NamedQueryExample, NamedQueryInput,
         NamedValue, ParameterDefinition, QueryAction, QueryId, QueryIdError, RelationId,
-        ValidatedQueryCatalog,
+        ValidatedQueryCatalog, ValidatedQueryRequest,
     },
 };
 pub use decision_core::Question;
@@ -271,6 +271,31 @@ pub enum LibraryRunError {
     QueryId(#[from] QueryIdError),
 }
 
+#[derive(Clone, Debug)]
+pub struct InventoryRunOptions<'a> {
+    pub account: Option<&'a str>,
+    pub region: Option<&'a str>,
+    pub budget: QueryBudget,
+    pub cancel: &'a CancellationToken,
+}
+
+impl<'a> InventoryRunOptions<'a> {
+    #[must_use]
+    pub const fn new(
+        account: Option<&'a str>,
+        region: Option<&'a str>,
+        budget: QueryBudget,
+        cancel: &'a CancellationToken,
+    ) -> Self {
+        Self {
+            account,
+            region,
+            budget,
+            cancel,
+        }
+    }
+}
+
 pub struct InventoryPack<'schema> {
     subject: Subject,
     catalog: ValidatedQueryCatalog<'schema>,
@@ -320,23 +345,29 @@ impl<'schema> InventoryPack<'schema> {
         &self,
         question: Question,
         projection: &projection::BoundProjection,
-        account: Option<&str>,
-        region: Option<&str>,
-        budget: QueryBudget,
-        cancel: &CancellationToken,
+        options: &InventoryRunOptions<'_>,
     ) -> Result<QueryOutcome, LibraryRunError> {
-        projection.admitted(self.subject, account, region)?;
+        projection.admitted(self.subject, options.account, options.region)?;
         let id = self.query_id(question).map_err(LibraryRunError::QueryId)?;
         let mut supplied = Vec::new();
         supplied
             .try_reserve_exact(3)
             .map_err(|_| LibraryRunError::Allocation)?;
-        supplied.push(NamedValue::text("account_id", account.unwrap_or("")));
-        supplied.push(NamedValue::text("region", region.unwrap_or("")));
+        supplied.push(NamedValue::text(
+            "account_id",
+            options.account.unwrap_or(""),
+        ));
+        supplied.push(NamedValue::text("region", options.region.unwrap_or("")));
         supplied.push(NamedValue::text("kind", self.subject.catalog_kind()));
         Ok(self
             .catalog
-            .run(id, &supplied, projection.tables(), budget, cancel)
+            .run(&ValidatedQueryRequest {
+                id,
+                supplied: &supplied,
+                tables: projection.tables(),
+                budget: options.budget.clone(),
+                cancel: options.cancel,
+            })
             .await?)
     }
 }
@@ -367,22 +398,17 @@ impl<'schema> InventoryLibrary<'schema> {
         self.packs.iter().find(|pack| pack.subject == subject)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn run(
         &self,
         subject: Subject,
         question: Question,
         projection: &projection::BoundProjection,
-        account: Option<&str>,
-        region: Option<&str>,
-        budget: QueryBudget,
-        cancel: &CancellationToken,
+        options: &InventoryRunOptions<'_>,
     ) -> Result<QueryOutcome, LibraryRunError> {
         let pack = self
             .pack(subject)
             .ok_or(LibraryRunError::UnknownSubject(subject))?;
-        pack.run(question, projection, account, region, budget, cancel)
-            .await
+        pack.run(question, projection, options).await
     }
 }
 

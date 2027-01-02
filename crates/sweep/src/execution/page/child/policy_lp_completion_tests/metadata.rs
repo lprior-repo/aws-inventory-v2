@@ -48,22 +48,7 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
         let second = lease.token().is_some();
         let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
-        let body = if operation == "ListReferenceStores" {
-            json!({"referenceStores":[{"arn":STORE,"id":"1234567890"}]})
-        } else if operation == "ListReferences" {
-            assert_parent(&wire, "1234567890")?;
-            let id = if second { "1234567892" } else { "1234567891" };
-            let digest = DIGESTS
-                .get(usize::from(second))
-                .ok_or("reference digest fixture absent")?;
-            page(
-                json!({"references":[{"arn":format!("{STORE}/reference/{id}"),"id":id,"referenceStoreId":"1234567890","md5":digest,"name":"reference","status":"ACTIVE","creationTime":"2024-01-01T00:00:00Z","updateTime":"2024-01-02T00:00:00Z"}]}),
-                "nextToken",
-                second,
-            )?
-        } else {
-            return Err("non-resource Omics work was scheduled".into());
-        };
+        let body = reference_body(&operation, &wire, second)?;
         scenario
             .apply(&catalog, callable, lease, &request, body)
             .await?;
@@ -89,6 +74,29 @@ async fn given_omics_reference_integrity_metadata_when_native_pages_resume_then_
     );
     assert_reference_digests(&resolved_scenario).await?;
     Ok(())
+}
+
+fn reference_body(
+    operation: &str,
+    wire: &http::Request<bytes::Bytes>,
+    second: bool,
+) -> TestResult<Json> {
+    if operation == "ListReferenceStores" {
+        return Ok(json!({"referenceStores":[{"arn":STORE,"id":"1234567890"}]}));
+    }
+    if operation != "ListReferences" {
+        return Err("non-resource Omics work was scheduled".into());
+    }
+    assert_parent(wire, "1234567890")?;
+    let id = if second { "1234567892" } else { "1234567891" };
+    let digest = DIGESTS
+        .get(usize::from(second))
+        .ok_or("reference digest fixture absent")?;
+    page(
+        json!({"references":[{"arn":format!("{STORE}/reference/{id}"),"id":id,"referenceStoreId":"1234567890","md5":digest,"name":"reference","status":"ACTIVE","creationTime":"2024-01-01T00:00:00Z","updateTime":"2024-01-02T00:00:00Z"}]}),
+        "nextToken",
+        second,
+    )
 }
 
 async fn assert_reference_digests(scenario: &Scenario<'_, '_>) -> TestResult {
@@ -151,13 +159,7 @@ async fn given_organization_transfers_without_a_smithy_page_size_trait_when_nati
         );
         assert_cursor(&wire, second)?;
         assert!(seen.insert((operation.clone(), second)));
-        let direction = if operation == "ListInboundResponsibilityTransfers" {
-            "inbound"
-        } else if operation == "ListOutboundResponsibilityTransfers" {
-            "outbound"
-        } else {
-            return Err("unexpected transfer work".into());
-        };
+        let direction = transfer_direction(&operation)?;
         let id = if second { "rt-22222222" } else { "rt-11111111" };
         let arn = format!(
             "arn:aws:organizations::123456789012:transfer/o-1234567890/billing/{direction}/{id}"
@@ -176,4 +178,13 @@ async fn given_organization_transfers_without_a_smithy_page_size_trait_when_nati
     let expected = ["inbound", "outbound"].into_iter().flat_map(|direction| ["rt-11111111", "rt-22222222"].into_iter().map(move |id| format!("arn:aws:organizations::123456789012:transfer/o-1234567890/billing/{direction}/{id}"))).collect();
     assert_eq!(scenario.stored(kind).await?, (expected, BTreeSet::new()));
     Ok(())
+}
+fn transfer_direction(operation: &str) -> TestResult<&'static str> {
+    if operation == "ListInboundResponsibilityTransfers" {
+        return Ok("inbound");
+    }
+    if operation == "ListOutboundResponsibilityTransfers" {
+        return Ok("outbound");
+    }
+    Err("unexpected transfer work".into())
 }

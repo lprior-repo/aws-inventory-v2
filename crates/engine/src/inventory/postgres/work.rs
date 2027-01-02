@@ -43,48 +43,67 @@ impl PgStore {
             seed::classify(&mut tx, first.scope().account()).await?
         };
         if matches!(mode, seed::SeedMode::ExistingSeedRetry) {
-            for batch in works.chunks(SEED_CHUNK) {
-                seed::require_existing(&mut tx, first.sweep(), batch).await?;
-            }
+            validate_existing_seed(&mut tx, first.sweep(), works).await?;
             tx.commit().await?;
             return Ok(());
         }
-        for batch in works.chunks(SEED_CHUNK) {
-            seed::validate_terminal_history(&mut tx, first.sweep(), batch).await?;
-        }
-        let observed_at = now()?;
-        completion::close_superseded(&mut tx, first.sweep(), observed_at).await?;
-        for batch in works.chunks(SEED_CHUNK) {
-            seed::insert_mode(&mut tx, first.sweep(), batch, observed_at, mode).await?;
-        }
-        if works.iter().any(WorkSpec::is_region_unavailable) {
-            completion::excluded_roots(
-                &mut tx,
-                first.sweep(),
-                first.scope().account(),
-                observed_at,
-            )
-            .await?;
-        }
+        insert_new_seed(&mut tx, works, first, mode).await?;
         tx.commit().await?;
-        if works.len() >= ANALYZE_SEED_ROWS
-            && let Err(error) = self
-                .statistics
-                .refresh(async {
-                    tokio::time::timeout(
-                        std::time::Duration::from_secs(5),
-                        sqlx::query("ANALYZE inventory.work_queue").execute(&self.pool),
-                    )
-                    .await
-                    .map_err(|_| sqlx::Error::PoolTimedOut)?
-                    .map(|_| ())
-                })
-                .await
-        {
-            tracing::warn!(%error, "could not refresh work queue statistics");
-        }
+        self.refresh_seed_statistics(works.len()).await;
         Ok(())
     }
+
+    async fn refresh_seed_statistics(&self, rows: usize) {
+        if rows < ANALYZE_SEED_ROWS {
+            return;
+        }
+        let refreshed = self
+            .statistics
+            .refresh(async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    sqlx::query("ANALYZE inventory.work_queue").execute(&self.pool),
+                )
+                .await
+                .map_err(|_| sqlx::Error::PoolTimedOut)?
+                .map(|_| ())
+            })
+            .await;
+        if let Err(error) = refreshed {
+            tracing::warn!(%error, "could not refresh work queue statistics");
+        }
+    }
+}
+
+async fn validate_existing_seed(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+    works: &[WorkSpec],
+) -> Result<(), StoreError> {
+    for batch in works.chunks(SEED_CHUNK) {
+        seed::require_existing(tx, sweep, batch).await?;
+    }
+    Ok(())
+}
+
+async fn insert_new_seed(
+    tx: &mut Transaction<'_, Postgres>,
+    works: &[WorkSpec],
+    first: &WorkSpec,
+    mode: seed::SeedMode,
+) -> Result<(), StoreError> {
+    for batch in works.chunks(SEED_CHUNK) {
+        seed::validate_terminal_history(tx, first.sweep(), batch).await?;
+    }
+    let observed_at = now()?;
+    completion::close_superseded(tx, first.sweep(), observed_at).await?;
+    for batch in works.chunks(SEED_CHUNK) {
+        seed::insert_mode(tx, first.sweep(), batch, observed_at, mode).await?;
+    }
+    if works.iter().any(WorkSpec::is_region_unavailable) {
+        completion::excluded_roots(tx, first.sweep(), first.scope().account(), observed_at).await?;
+    }
+    Ok(())
 }
 
 pub(super) async fn finish(

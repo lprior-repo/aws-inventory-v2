@@ -71,7 +71,7 @@ pub(super) fn build_validation_report(
     shard: Shard,
     catalog_bytes_len: usize,
     index: &ExecutionIndex<'_, '_>,
-    root_scopes: RootScopeCounts,
+    root_scopes: &RootScopeCounts,
 ) -> Value {
     let stats = index.stats();
     let budget = plan.budget();
@@ -132,7 +132,7 @@ pub(super) fn validate_plan(
         shard,
         catalog_bytes.len(),
         &index,
-        root_scopes,
+        &root_scopes,
     ))
 }
 

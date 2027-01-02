@@ -601,17 +601,17 @@ pub(super) fn wide_difference_to_i128(
 ) -> Option<i128> {
     let comparison = magnitude_order(pl, pm, ph, nl, nm, nh);
     if comparison == 0 {
-        Some(0)
-    } else if comparison > 0 {
-        match subtract_magnitudes(pl, pm, ph, nl, nm, nh) {
+        return Some(0);
+    }
+    if comparison > 0 {
+        return match subtract_magnitudes(pl, pm, ph, nl, nm, nh) {
             Some((low, middle, high)) => signed_magnitude(low, middle, high, false),
             None => None,
-        }
-    } else {
-        match subtract_magnitudes(nl, nm, nh, pl, pm, ph) {
-            Some((low, middle, high)) => signed_magnitude(low, middle, high, true),
-            None => None,
-        }
+        };
+    }
+    match subtract_magnitudes(nl, nm, nh, pl, pm, ph) {
+        Some((low, middle, high)) => signed_magnitude(low, middle, high, true),
+        None => None,
     }
 }
 
@@ -827,10 +827,9 @@ pub(super) fn valid_account_id(account: &str) -> bool {
             forall|i: int| 0 <= i < index ==> 48 <= #[trigger] bytes@[i] <= 57,
         decreases bytes.len() - index,
     ))]
-    while index < bytes.len() {
-        match bytes.get(index) {
-            Some(byte) if *byte >= 48 && *byte <= 57 => {}
-            _ => return false,
+    while let Some(byte) = bytes.get(index) {
+        if *byte < 48 || *byte > 57 {
+            return false;
         }
         index = index.saturating_add(1);
     }

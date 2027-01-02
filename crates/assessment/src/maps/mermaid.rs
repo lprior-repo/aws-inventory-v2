@@ -11,7 +11,7 @@ use super::graph::ByteCounter;
 use super::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use super::scene::{ExportScene, SceneRoute};
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
-use crate::snapshot::s05::{Reference, Resolution};
+use crate::snapshot::s05::{Reference, ReferenceOutcome, Resolution};
 use inventory_core::inventory::ResourceKey;
 use std::fmt::{self, Write as FmtWrite};
 
@@ -238,16 +238,26 @@ fn route_label_bytes(
     for key in edge.evidence_keys() {
         bytes = add_bytes(bytes, key.len())?;
     }
-    if decision::unknown_style(route.resolution()) {
-        bytes = add_bytes(bytes, reference_bytes(edge.target())?)?;
-        if unknown_is_comment(scene, route) {
-            let source = route.source().ok_or(RenderError::InvalidScene)?;
-            bytes = add_bytes(bytes, identity_bytes(source.node())?)?;
-        }
-        if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
-            for endpoint in candidates {
-                bytes = add_bytes(bytes, endpoint_bytes(endpoint)?)?;
-            }
+    if !decision::unknown_style(route.resolution()) {
+        return Ok(bytes);
+    }
+    route_unknown_label_bytes(scene, route, edge, bytes)
+}
+
+fn route_unknown_label_bytes(
+    scene: &ExportScene<'_>,
+    route: &SceneRoute<'_, '_>,
+    edge: &ReferenceOutcome<'_>,
+    mut bytes: usize,
+) -> Result<usize, RenderError> {
+    bytes = add_bytes(bytes, reference_bytes(edge.target())?)?;
+    if unknown_is_comment(scene, route) {
+        let source = route.source().ok_or(RenderError::InvalidScene)?;
+        bytes = add_bytes(bytes, identity_bytes(source.node())?)?;
+    }
+    if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
+        for endpoint in candidates {
+            bytes = add_bytes(bytes, endpoint_bytes(endpoint)?)?;
         }
     }
     Ok(bytes)
@@ -648,14 +658,19 @@ fn write_edge_label(output: &mut impl FmtWrite, route: &SceneRoute<'_, '_>) -> f
     write_text(output, crate::maps::status_class(route.resolution()))?;
     if !edge.evidence_keys().is_empty() {
         output.write_str("; evidence ")?;
-        for (index, key) in edge.evidence_keys().iter().enumerate() {
-            if index > 0 {
-                output.write_char(',')?;
-            }
-            write_text(output, key)?;
-        }
+        write_evidence_keys(output, edge.evidence_keys())?;
     }
     output.write_char(')')
+}
+
+fn write_evidence_keys(output: &mut impl FmtWrite, keys: &[&str]) -> fmt::Result {
+    for (index, key) in keys.iter().enumerate() {
+        if index > 0 {
+            output.write_char(',')?;
+        }
+        write_text(output, key)?;
+    }
+    Ok(())
 }
 
 fn write_reference_label(output: &mut impl FmtWrite, reference: &Reference<'_>) -> fmt::Result {
@@ -745,7 +760,7 @@ fn reference_mode_label(
 #[cfg(test)]
 mod tests {
     use super::{Reference, write_reference_label};
-    use crate::snapshot::s05::ReferenceTerm;
+    use crate::snapshot::s05::{ReferenceScope, ReferenceTerm};
     use inventory_core::catalog::runtime::RelationTargetMode;
 
     #[test]
@@ -753,9 +768,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let label = |path: &[u32], value: &str| -> Result<String, Box<dyn std::error::Error>> {
             let reference = Reference::new(
-                "123456789012",
-                "us-east-1",
-                "AWS::EC2::Instance",
+                &ReferenceScope::new("123456789012", "us-east-1", "AWS::EC2::Instance"),
                 RelationTargetMode::CanonicalId,
                 &[],
                 "primary",

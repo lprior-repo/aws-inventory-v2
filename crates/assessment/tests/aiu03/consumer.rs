@@ -11,9 +11,9 @@ use inventory_assessment::ownership::u02::{
     UnknownReason,
 };
 use inventory_assessment::ownership::u03::{
-    AccountClass, AllowedRelation, CandidateOrigin, DirectoryScope, InheritanceConflictReason,
-    InheritanceEdge, InheritanceOutcome, InheritanceRelation, ServiceOwnerDirectoryFact,
-    SharedAccountOptIn, UnknownEvidenceKind,
+    AccountClass, AllowedRelation, CandidateOrigin, DirectoryOwner, DirectoryScope,
+    InheritanceConflictReason, InheritanceEdge, InheritanceOutcome, InheritanceRelation,
+    ServiceOwnerDirectoryFact, SharedAccountOptIn, UnknownEvidenceKind,
 };
 use inventory_core::inventory::{
     EdgeSource, ResourceKey, ScopeOutcome, Tag, TagCoverage, TagObservation,
@@ -96,9 +96,11 @@ fn consumer_publishes_valid_inherited_service_owner() -> Result<(), Box<dyn Erro
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource.clone(),
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:consumer")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:consumer")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -214,9 +216,11 @@ fn consumer_rejects_shared_account_without_opt_in_and_clears_stale_publication()
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource.clone(),
-        OwnerId::parse("team-green")?,
-        SourceRef::parse("directory:consumer-shared")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-green")?,
+            SourceRef::parse("directory:consumer-shared")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -295,9 +299,11 @@ fn consumer_recovers_valid_publication_after_adverse_state_on_same_slot()
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource.clone(),
-        OwnerId::parse("team-green")?,
-        SourceRef::parse("directory:consumer-recovery")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-green")?,
+            SourceRef::parse("directory:consumer-recovery")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -471,9 +477,11 @@ fn operational_owner_preserves_precedence_and_lower_evidence_for_every_arrival_o
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource.clone(),
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:operational-precedence")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:operational-precedence")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -649,9 +657,11 @@ fn failed_tag_read_replaces_valid_owner_with_unknown_not_negative() -> Result<()
     let facts = [ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource,
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:operational-failed")?,
+        DirectoryOwner::new(
+            owner_resource,
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:operational-failed")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -878,18 +888,22 @@ fn operational_owner_keeps_equal_precedence_conflict_visible() -> Result<(), Box
         ServiceOwnerDirectoryFact::new(
             service.clone(),
             DirectoryScope::for_service(&service),
-            first_owner,
-            OwnerId::parse("team-blue")?,
-            SourceRef::parse("directory:operational-conflict-a")?,
+            DirectoryOwner::new(
+                first_owner,
+                OwnerId::parse("team-blue")?,
+                SourceRef::parse("directory:operational-conflict-a")?,
+            ),
             EdgeSource::ReviewedRule,
             ScopeOutcome::Complete,
         )?,
         ServiceOwnerDirectoryFact::new(
             service.clone(),
             DirectoryScope::for_service(&service),
-            second_owner,
-            OwnerId::parse("team-green")?,
-            SourceRef::parse("directory:operational-conflict-b")?,
+            DirectoryOwner::new(
+                second_owner,
+                OwnerId::parse("team-green")?,
+                SourceRef::parse("directory:operational-conflict-b")?,
+            ),
             EdgeSource::ReviewedRule,
             ScopeOutcome::Complete,
         )?,

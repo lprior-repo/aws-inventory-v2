@@ -353,11 +353,15 @@ fn has_binding_to(expansion: &OperationOverlay, service: &str, operation: &str) 
 }
 
 fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool {
-    match binding {
-        Binding::Transformed {
-            binding: matched_binding,
-            ..
-        } => binding_references(matched_binding, service, operation),
+    let mut source = binding;
+    while let Binding::Transformed {
+        binding: matched_binding,
+        ..
+    } = source
+    {
+        source = matched_binding;
+    }
+    match source {
         Binding::FromService {
             service: producer,
             operation: name,
@@ -384,7 +388,11 @@ fn binding_references(binding: &Binding, service: &str, operation: &str) -> bool
         | Binding::ContextFromBranch {
             operation: name, ..
         } => name.as_str() == operation,
-        Binding::Account | Binding::AccountList | Binding::Region | Binding::RegionList => false,
+        Binding::Transformed { .. }
+        | Binding::Account
+        | Binding::AccountList
+        | Binding::Region
+        | Binding::RegionList => false,
     }
 }
 
@@ -478,7 +486,7 @@ fn map_exclusions(
     )?;
     Ok(Some((
         21,
-        super::super::map_exclusions::encode(prepared.service, item, overlay)?,
+        super::super::map_exclusions::encode(&prepared.service, item, overlay)?,
     )))
 }
 

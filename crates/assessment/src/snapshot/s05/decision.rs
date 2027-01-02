@@ -723,16 +723,16 @@ verus! {
 
 #[cfg(not(inventory_verus))]
 macro_rules! evidence_search_loop {
-    (($($condition:tt)*), [$($invariant:tt)*], [$($decreases:tt)*], {$($body:tt)*}) => {
-        while $($condition)* { $($body)* }
+    (($($binding:tt)*), [$($invariant:tt)*], [$($decreases:tt)*], {$($body:tt)*}) => {
+        while let $($binding)* { $($body)* }
     };
 }
 
 #[cfg(inventory_verus)]
 macro_rules! evidence_search_loop {
-    (($($condition:tt)*), [$($invariant:tt)*], [$($decreases:tt)*], {$($body:tt)*}) => {
+    (($($binding:tt)*), [$($invariant:tt)*], [$($decreases:tt)*], {$($body:tt)*}) => {
         verus_exec_expr! {
-            while $($condition)*
+            while let $($binding)*
                 invariant $($invariant)*
                 decreases $($decreases)*
             { $($body)* }
@@ -753,7 +753,7 @@ fn evidence_key_present(keys: &[&str], key: &str, hint: Option<usize>) -> bool {
     }
     let mut i = 0usize;
     evidence_search_loop!(
-        (i < len),
+        (Some(current) = keys.get(i)),
         [
             len == keys@.len(),
             i <= len <= MAX_EVIDENCE_KEYS,
@@ -761,7 +761,7 @@ fn evidence_key_present(keys: &[&str], key: &str, hint: Option<usize>) -> bool {
         ],
         [len - i],
         {
-            if key_at_matches(keys, i, key) {
+            if matches_term(key, Some(*current)) {
                 return true;
             }
             let Some(next) = i.checked_add(1) else {

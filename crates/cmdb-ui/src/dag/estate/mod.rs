@@ -66,6 +66,24 @@ pub enum EstateState<'a> {
     },
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct EstateDisplayOptions {
+    all: bool,
+    sample: bool,
+    fingerprint: u64,
+}
+
+impl EstateDisplayOptions {
+    #[must_use]
+    pub const fn new(all: bool, sample: bool, fingerprint: u64) -> Self {
+        Self {
+            all,
+            sample,
+            fingerprint,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct EstateMapAction {
     pub key: Option<String>,
@@ -175,6 +193,25 @@ pub struct EstateMap {
     chip_page: usize,
 }
 
+fn build_display_model(
+    estate: &Estate,
+    options: EstateDisplayOptions,
+    fingerprint: u64,
+) -> EstateModel {
+    if !(options.all && !estate.records.is_empty()) && !options.sample {
+        return EstateModel::build_with_fingerprint(estate, fingerprint);
+    }
+    let mut view = Estate {
+        nodes: std::sync::Arc::clone(&estate.nodes),
+        edges: estate.edges.clone(),
+        ..Estate::default()
+    };
+    if options.sample {
+        view.nodes = std::sync::Arc::new(sample_rows(estate));
+    }
+    EstateModel::build_with_fingerprint(&view, fingerprint)
+}
+
 fn sample_rows(estate: &Estate) -> Vec<crate::data::Row> {
     let connected: std::collections::HashSet<_> =
         estate.edges.iter().flat_map(|e| [&e.from, &e.to]).collect();
@@ -200,7 +237,7 @@ pub fn empty_tags(query: &str) -> &'static str {
     }
 }
 
-fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
+fn estate_message(state: &EstateState<'_>, estate: &Estate) -> String {
     match state {
         EstateState::Loading => "Loading estate…".to_owned(),
         EstateState::EmptyTags(query) => empty_tags(query).to_owned(),
@@ -234,15 +271,14 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             crate::data::append_additional_records(&mut message, estate.excluded);
             message
         }
-        // The workspace status already reports unknown and unreadable counts.
-        // Do not replace the verified graph with that status message.
         EstateState::Ready | EstateState::ReadyWithUnverified { .. } => String::new(),
     }
 }
 
 impl EstateMap {
     pub fn set_estate(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>) -> bool {
-        self.set_display(cx, estate, state, false, false, model::fingerprint(estate))
+        let options = EstateDisplayOptions::new(false, false, model::fingerprint(estate));
+        self.set_display(cx, estate, state, options)
     }
 
     pub fn set_display(
@@ -250,13 +286,12 @@ impl EstateMap {
         cx: &mut Cx,
         estate: &Estate,
         state: EstateState<'_>,
-        all: bool,
-        sample: bool,
-        fingerprint: u64,
+        options: EstateDisplayOptions,
     ) -> bool {
-        self.message = estate_message(state, estate);
-        let converted_fingerprint =
-            fingerprint ^ (u64::from(sample) << 63) ^ (u64::from(all) << 62);
+        self.message = estate_message(&state, estate);
+        let converted_fingerprint = options.fingerprint
+            ^ (u64::from(options.sample) << 63)
+            ^ (u64::from(options.all) << 62);
         if converted_fingerprint == self.model.fingerprint() {
             self.model.refresh_recent(crate::age::now_ms());
             self.redraw(cx);
@@ -272,21 +307,11 @@ impl EstateMap {
         {
             cached.refresh_recent(crate::age::now_ms());
             cached
-        } else if (all && !estate.records.is_empty()) || sample {
-            let mut view = Estate {
-                nodes: std::sync::Arc::clone(&estate.nodes),
-                edges: estate.edges.clone(),
-                ..Estate::default()
-            };
-            if sample {
-                view.nodes = std::sync::Arc::new(sample_rows(estate));
-            }
-            EstateModel::build_with_fingerprint(&view, converted_fingerprint)
         } else {
-            EstateModel::build_with_fingerprint(estate, converted_fingerprint)
+            build_display_model(estate, options, converted_fingerprint)
         };
         let old = std::mem::replace(&mut self.model, replacement);
-        if (all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
+        if (options.all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
             || (crate::data::deployed_only() && !old.layout().edges().is_empty())
         {
             self.alternate_layout = Some(old);
@@ -442,7 +467,7 @@ impl EstateMap {
 
     fn min_scale(&self) -> f32 {
         let layout = self.model.layout();
-        ViewTransform::zoom_floor(self.map_rect, layout.width(), layout.height())
+        ViewTransform::zoom_floor(&self.map_rect, layout.width(), layout.height())
     }
 
     fn bounded(&self, view: &ViewTransform) -> ViewTransform {

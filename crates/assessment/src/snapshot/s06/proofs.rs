@@ -985,37 +985,63 @@ fn native_edge_completion_offset(
         }
         decoder.str().ok()?;
         let count = usize::try_from(decoder.array().ok()??).ok()?;
-        for ordinal in 0..count {
-            let start = decoder.position();
-            let sweep = decoder.str().ok()?;
-            if scope == target_scope
-                && resource == target_resource
-                && ordinal == target_ordinal
-                && sweep == completion
-            {
-                if offset.replace(start.checked_add(1)?).is_some() {
-                    return None;
-                }
-            }
-        }
+        scan_completion_offsets(
+            &mut decoder,
+            count,
+            scope == target_scope && resource == target_resource,
+            target_ordinal,
+            completion,
+            &mut offset,
+        )?;
         decoder.u8().ok()?;
-        match fields {
-            6 => {}
-            7 => {
-                EdgeRetirement::decode(&mut decoder).ok()?;
-            }
-            8 => {
-                if decoder.datatype().ok()? == minicbor::data::Type::Null {
-                    decoder.null().ok()?;
-                } else {
-                    EdgeRetirement::decode(&mut decoder).ok()?;
-                }
-                ParentResourceIdentity::decode(&mut decoder).ok()?;
-            }
-            _ => return None,
-        }
+        decode_edge_fields(&mut decoder, fields)?;
     }
     (decoder.position() == bytes.len()).then_some(offset?)
+}
+
+fn scan_completion_offsets(
+    decoder: &mut Decoder<'_>,
+    count: usize,
+    targeted: bool,
+    target_ordinal: usize,
+    completion: &str,
+    offset: &mut Option<usize>,
+) -> Option<()> {
+    for ordinal in 0..count {
+        let start = decoder.position();
+        let sweep = decoder.str().ok()?;
+        if targeted && ordinal == target_ordinal && sweep == completion {
+            record_completion_offset(offset, start)?;
+        }
+    }
+    Some(())
+}
+
+fn record_completion_offset(offset: &mut Option<usize>, start: usize) -> Option<()> {
+    let recorded = start.checked_add(1)?;
+    if offset.replace(recorded).is_some() {
+        return None;
+    }
+    Some(())
+}
+
+fn decode_edge_fields(decoder: &mut Decoder<'_>, fields: u64) -> Option<()> {
+    match fields {
+        6 => {}
+        7 => {
+            EdgeRetirement::decode(decoder).ok()?;
+        }
+        8 => {
+            if decoder.datatype().ok()? == minicbor::data::Type::Null {
+                decoder.null().ok()?;
+            } else {
+                EdgeRetirement::decode(decoder).ok()?;
+            }
+            ParentResourceIdentity::decode(decoder).ok()?;
+        }
+        _ => return None,
+    }
+    Some(())
 }
 
 fn native_early_sweep_offsets(bytes: &[u8]) -> Option<(usize, usize)> {
@@ -1026,34 +1052,54 @@ fn native_early_sweep_offsets(bytes: &[u8]) -> Option<(usize, usize)> {
         }
         decoder.bytes().ok()?;
         let sweep_count = usize::try_from(decoder.array().ok()??).ok()?;
-        for _ in 0..sweep_count {
-            if decoder.array().ok()? != Some(7) {
-                return None;
-            }
-            let sweep_id = decoder.str().ok()?;
-            let outcome = decoder.position();
-            decoder.u8().ok()?;
-            let authority = decoder.position();
-            decoder.bool().ok()?;
-            let prefix_count = usize::try_from(decoder.array().ok()??).ok()?;
-            for _ in 0..prefix_count {
-                decoder.str().ok()?;
-            }
-            decoder.u64().ok()?;
-            decoder.u64().ok()?;
-            decoder.u64().ok()?;
-            if scope_ordinal == 2 && sweep_id == "x" {
-                return Some((outcome, authority));
-            }
+        if let Some(offsets) = scan_early_sweeps(&mut decoder, sweep_count, scope_ordinal == 2)? {
+            return Some(offsets);
         }
         for _ in 0..2 {
-            let member_count = usize::try_from(decoder.array().ok()??).ok()?;
-            for _ in 0..member_count {
-                ScopeMember::decode(&mut decoder).ok()?;
-            }
+            skip_scope_members(&mut decoder)?;
         }
     }
     None
+}
+
+fn skip_scope_members(decoder: &mut Decoder<'_>) -> Option<()> {
+    let member_count = usize::try_from(decoder.array().ok()??).ok()?;
+    for _ in 0..member_count {
+        ScopeMember::decode(decoder).ok()?;
+    }
+    Some(())
+}
+
+fn scan_early_sweeps(
+    decoder: &mut Decoder<'_>,
+    sweep_count: usize,
+    targeted: bool,
+) -> Option<Option<(usize, usize)>> {
+    for _ in 0..sweep_count {
+        if let Some(offsets) = scan_early_sweep(decoder, targeted)? {
+            return Some(Some(offsets));
+        }
+    }
+    Some(None)
+}
+
+fn scan_early_sweep(decoder: &mut Decoder<'_>, targeted: bool) -> Option<Option<(usize, usize)>> {
+    if decoder.array().ok()? != Some(7) {
+        return None;
+    }
+    let sweep_id = decoder.str().ok()?;
+    let outcome = decoder.position();
+    decoder.u8().ok()?;
+    let authority = decoder.position();
+    decoder.bool().ok()?;
+    let prefix_count = usize::try_from(decoder.array().ok()??).ok()?;
+    for _ in 0..prefix_count {
+        decoder.str().ok()?;
+    }
+    decoder.u64().ok()?;
+    decoder.u64().ok()?;
+    decoder.u64().ok()?;
+    Some((targeted && sweep_id == "x").then_some((outcome, authority)))
 }
 
 fn roll_native_edge_completion(bytes: &mut Vec<u8>) -> Option<()> {
@@ -1080,26 +1126,13 @@ fn roll_native_edge_completion(bytes: &mut Vec<u8>) -> Option<()> {
                 decoder.str().ok()?;
             }
             decoder.u8().ok()?;
-            match fields {
-                6 => {}
-                7 => {
-                    EdgeRetirement::decode(&mut decoder).ok()?;
-                }
-                8 => {
-                    if decoder.datatype().ok()? == minicbor::data::Type::Null {
-                        decoder.null().ok()?;
-                    } else {
-                        EdgeRetirement::decode(&mut decoder).ok()?;
-                    }
-                    ParentResourceIdentity::decode(&mut decoder).ok()?;
-                }
-                _ => return None,
-            }
+            decode_edge_fields(&mut decoder, fields)?;
             if scope == 1 && resource == 0 {
-                if count != 1 || target.is_some() {
-                    return None;
-                }
-                target = Some((seen_offset, count_offset, insertion_offset?));
+                record_roll_target(
+                    &mut target,
+                    count,
+                    (seen_offset, count_offset, insertion_offset?),
+                )?;
             }
         }
         if decoder.position() != bytes.len() {
@@ -1113,6 +1146,18 @@ fn roll_native_edge_completion(bytes: &mut Vec<u8>) -> Option<()> {
     bytes[count_offset] = 0x82;
     bytes[seen_offset] = 5;
     bytes.splice(insertion_offset..insertion_offset, [0x61, b'd']);
+    Some(())
+}
+
+fn record_roll_target(
+    target: &mut Option<(usize, usize, usize)>,
+    count: usize,
+    offsets: (usize, usize, usize),
+) -> Option<()> {
+    if count != 1 || target.is_some() {
+        return None;
+    }
+    *target = Some(offsets);
     Some(())
 }
 

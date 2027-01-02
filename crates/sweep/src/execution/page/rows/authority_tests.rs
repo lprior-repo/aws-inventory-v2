@@ -49,9 +49,12 @@ fn contextual_work(
         ..ContextProjectionPlan::default()
     };
     let context = DiscoveryContext::empty().push(DiscoveryFrame::project(
-        ServiceId::parse("workspaces-web")?,
-        OperationId::parse("ListPortals")?,
-        ordinal,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: ServiceId::parse("workspaces-web")?,
+            operation: OperationId::parse("ListPortals")?,
+            ordinal,
+            branch: None,
+        },
         &projection,
         &selected,
         &empty,

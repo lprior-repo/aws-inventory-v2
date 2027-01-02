@@ -42,23 +42,23 @@ pub(crate) struct Rank {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
-    flux::sig(fn(currency: [u8; 3], left: Rank, right: Rank) -> Result<Rank, CandidateError>)
+    flux::sig(fn(currency: &[u8; 3], left: &Rank, right: &Rank) -> Result<Rank, CandidateError>)
 )]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_err() == (left.currency@ != currency@ || right.currency@ != currency@),
-    result.is_ok() ==> result.unwrap().index == if precedes(left, right) { left.index } else { right.index },
+    result.is_ok() ==> result.unwrap().index == if precedes(*left, *right) { left.index } else { right.index },
     result.is_ok() ==> result.unwrap().currency@ =~= currency@,
-    result.is_ok() ==> result.unwrap().amount == if precedes(left, right) { left.amount } else { right.amount },
-    result.is_ok() ==> result.unwrap().verified == if precedes(left, right) { left.verified } else { right.verified },
-    result.is_ok() ==> result.unwrap().eligible == if precedes(left, right) { left.eligible } else { right.eligible },
-    result.is_ok() ==> result.unwrap().basis == if precedes(left, right) { left.basis } else { right.basis },
+    result.is_ok() ==> result.unwrap().amount == if precedes(*left, *right) { left.amount } else { right.amount },
+    result.is_ok() ==> result.unwrap().verified == if precedes(*left, *right) { left.verified } else { right.verified },
+    result.is_ok() ==> result.unwrap().eligible == if precedes(*left, *right) { left.eligible } else { right.eligible },
+    result.is_ok() ==> result.unwrap().basis == if precedes(*left, *right) { left.basis } else { right.basis },
 ))]
 pub(crate) fn reduce_group(
-    currency: [u8; 3],
-    left: Rank,
-    right: Rank,
+    currency: &[u8; 3],
+    left: &Rank,
+    right: &Rank,
 ) -> Result<Rank, CandidateError> {
-    if !same_currency(currency, left.currency) || !same_currency(currency, right.currency) {
+    if !same_currency(currency, &left.currency) || !same_currency(currency, &right.currency) {
         return Err(CandidateError::MixedCurrency);
     }
     reduce_pair(left, right)
@@ -74,16 +74,18 @@ pub(crate) fn reduce_group(
 )]
 pub(crate) fn basis_priority(gross: bool, incremental: bool, uncertain: bool) -> u8 {
     if gross && incremental {
-        3
-    } else if uncertain {
-        0
-    } else if incremental {
-        2
-    } else if gross {
-        1
-    } else {
-        0
+        return 3;
     }
+    if uncertain {
+        return 0;
+    }
+    if incremental {
+        return 2;
+    }
+    if gross {
+        return 1;
+    }
+    0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -100,37 +102,45 @@ pub(crate) fn rank_amount(verified: bool, measured: i128, estimate: i128) -> i12
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy)]
+pub(crate) struct RankInput {
+    pub(crate) currency: [u8; 3],
+    pub(crate) verified: bool,
+    pub(crate) eligible: bool,
+    pub(crate) basis: u8,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy)]
+pub(crate) struct RankAmounts {
+    pub(crate) measured: i128,
+    pub(crate) estimate: i128,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
-    flux::sig(fn(index: usize, currency: [u8; 3], verified: bool, measured: i128, estimate: i128, eligible: bool, basis: u8) -> Rank)
+    flux::sig(fn(index: usize, input: &RankInput, amounts: &RankAmounts) -> Rank)
 )]
 #[cfg_attr(
     inventory_verus,
     verus_spec(result => ensures
         result.index == index,
-        result.currency@ =~= currency@,
-        result.verified == verified,
-        result.eligible == eligible,
-        result.amount == if verified { measured } else { estimate },
-        result.basis == basis,
+        result.currency@ =~= input.currency@,
+        result.verified == input.verified,
+        result.eligible == input.eligible,
+        result.amount == if input.verified { amounts.measured } else { amounts.estimate },
+        result.basis == input.basis,
     )
 )]
-pub(crate) fn project_rank(
-    index: usize,
-    currency: [u8; 3],
-    verified: bool,
-    measured: i128,
-    estimate: i128,
-    eligible: bool,
-    basis: u8,
-) -> Rank {
+pub(crate) fn project_rank(index: usize, input: &RankInput, amounts: &RankAmounts) -> Rank {
     Rank {
         index,
-        currency,
-        verified,
-        eligible,
-        amount: rank_amount(verified, measured, estimate),
-        basis,
+        currency: input.currency,
+        verified: input.verified,
+        eligible: input.eligible,
+        amount: rank_amount(input.verified, amounts.measured, amounts.estimate),
+        basis: input.basis,
     }
 }
 
@@ -147,47 +157,49 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(
-    left: Rank[@li, @lv, @le, @la, @lb],
-    right: Rank[@ri, @rv, @re, @ra, @rb],
+    left: &Rank[@li, @lv, @le, @la, @lb],
+    right: &Rank[@ri, @rv, @re, @ra, @rb],
 ) -> bool[if lv != rv { lv } else if le != re { le } else if la != ra { la > ra }
     else if lb != rb { lb > rb } else { li <= ri }]))]
-#[cfg_attr(inventory_verus, verus_spec(take_left => ensures take_left == precedes(left, right),))]
-pub(crate) fn winner_precedes(left: Rank, right: Rank) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(take_left => ensures take_left == precedes(*left, *right),))]
+pub(crate) fn winner_precedes(left: &Rank, right: &Rank) -> bool {
     if left.verified != right.verified {
-        left.verified
-    } else if left.eligible != right.eligible {
-        left.eligible
-    } else if left.amount != right.amount {
-        best_compatible_candidate_amount(left.amount, right.amount) == left.amount
-    } else if left.basis != right.basis {
-        left.basis > right.basis
-    } else {
-        left.index <= right.index
+        return left.verified;
     }
+    if left.eligible != right.eligible {
+        return left.eligible;
+    }
+    if left.amount != right.amount {
+        return best_compatible_candidate_amount(left.amount, right.amount) == left.amount;
+    }
+    if left.basis != right.basis {
+        return left.basis > right.basis;
+    }
+    left.index <= right.index
 }
 
 #[cfg_attr(
     flux,
-    flux::sig(fn(left: Rank, right: Rank) -> Result<Rank, CandidateError>)
+    flux::sig(fn(left: &Rank, right: &Rank) -> Result<Rank, CandidateError>)
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_err() == (left.currency@ != right.currency@),
     result.is_ok() ==> result.unwrap().currency@ =~= left.currency@,
-    result.is_ok() ==> result.unwrap().index == if precedes(left, right) { left.index } else { right.index },
-    result.is_ok() ==> result.unwrap().amount == if precedes(left, right) { left.amount } else { right.amount },
-    result.is_ok() ==> result.unwrap().verified == if precedes(left, right) { left.verified } else { right.verified },
-    result.is_ok() ==> result.unwrap().eligible == if precedes(left, right) { left.eligible } else { right.eligible },
-    result.is_ok() ==> result.unwrap().basis == if precedes(left, right) { left.basis } else { right.basis },
+    result.is_ok() ==> result.unwrap().index == if precedes(*left, *right) { left.index } else { right.index },
+    result.is_ok() ==> result.unwrap().amount == if precedes(*left, *right) { left.amount } else { right.amount },
+    result.is_ok() ==> result.unwrap().verified == if precedes(*left, *right) { left.verified } else { right.verified },
+    result.is_ok() ==> result.unwrap().eligible == if precedes(*left, *right) { left.eligible } else { right.eligible },
+    result.is_ok() ==> result.unwrap().basis == if precedes(*left, *right) { left.basis } else { right.basis },
     result.is_ok() && left.verified == right.verified && left.eligible == right.eligible
         ==> result.unwrap().amount >= left.amount && result.unwrap().amount >= right.amount,
 ))]
-pub(crate) fn reduce_pair(left: Rank, right: Rank) -> Result<Rank, CandidateError> {
-    if !same_currency(left.currency, right.currency) {
+pub(crate) fn reduce_pair(left: &Rank, right: &Rank) -> Result<Rank, CandidateError> {
+    if !same_currency(&left.currency, &right.currency) {
         return Err(CandidateError::MixedCurrency);
     }
     let take_left = winner_precedes(left, right);
-    Ok(if take_left { left } else { right })
+    Ok(if take_left { *left } else { *right })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -199,18 +211,18 @@ pub(crate) struct Contribution {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
-    flux::sig(fn(winner: Rank, scope_complete: bool) -> Contribution)
+    flux::sig(fn(winner: &Rank, scope_complete: bool) -> Contribution)
 )]
 #[cfg_attr(
     inventory_verus,
     verus_spec(result => ensures
-        result.winner == winner,
+        result.winner == *winner,
         result.verified == if scope_complete && winner.verified { Some(winner.amount) } else { None },
     )
 )]
-pub(crate) fn contribution(winner: Rank, scope_complete: bool) -> Contribution {
+pub(crate) fn contribution(winner: &Rank, scope_complete: bool) -> Contribution {
     Contribution {
-        winner,
+        winner: *winner,
         verified: if scope_complete && winner.verified {
             Some(winner.amount)
         } else {
@@ -285,7 +297,7 @@ pub(crate) fn addend(
     actual: [u8; 3],
     units: i128,
 ) -> Result<i128, CandidateError> {
-    if same_currency(expected, actual) {
+    if same_currency(&expected, &actual) {
         Ok(units)
     } else {
         Err(CandidateError::MixedCurrency)
@@ -333,22 +345,22 @@ fn signed_totals_recover_after_opposite_addends() {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(a: u8, b: u8, c: u8, x: u8, y: u8, z: u8) -> bool[a == x && b == y && c == z]))]
-#[cfg_attr(inventory_verus, verus_spec(same => ensures same == (a == x && b == y && c == z),))]
-fn same_letters(a: u8, b: u8, c: u8, x: u8, y: u8, z: u8) -> bool {
+#[cfg_attr(flux, flux::sig(fn(left: &[u8; 3], right: &[u8; 3]) -> bool[left == right]))]
+#[cfg_attr(inventory_verus, verus_spec(same => ensures same == (*left == *right),))]
+fn same_letters(left: &[u8; 3], right: &[u8; 3]) -> bool {
+    let [a, b, c] = *left;
+    let [x, y, z] = *right;
     a == x && b == y && c == z
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     inventory_verus,
-    verus_spec(same => ensures same == (left@ == right@),)
+    verus_spec(same => ensures same == (*left == *right),)
 )]
-pub(crate) fn same_currency(left: [u8; 3], right: [u8; 3]) -> bool {
-    let [a, b, c] = left;
-    let [x, y, z] = right;
-    let same = same_letters(a, b, c, x, y, z);
+pub(crate) fn same_currency(left: &[u8; 3], right: &[u8; 3]) -> bool {
+    let same = same_letters(left, right);
     #[cfg(inventory_verus)]
-    proof! { if same { assert(left@ =~= right@); } }
+    proof! { if same { assert(*left =~= *right); } }
     same
 }

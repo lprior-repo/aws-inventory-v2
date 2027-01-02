@@ -30,7 +30,14 @@ pub fn encode_root(
         pending = true;
         write_member_key(member, service, out);
         let target = service.shape(member.target)?;
-        write_value(service, target, member.timestamp_format, field, out, 0)?;
+        write_value(ValueContext {
+            service,
+            target,
+            near: member.timestamp_format,
+            value: field,
+            out,
+            depth: 0,
+        })?;
     }
     out.push(b'}');
     Ok(())
@@ -52,17 +59,34 @@ pub fn encode_payload(
             target.name
         )));
     }
-    write_value(service, target, member.timestamp_format, value, out, 0)
+    write_value(ValueContext {
+        service,
+        target,
+        near: member.timestamp_format,
+        value,
+        out,
+        depth: 0,
+    })
 }
 
-fn write_value(
-    service: &ServiceIr,
-    target: &ShapeIr,
+struct ValueContext<'a> {
+    service: &'a ServiceIr,
+    target: &'a ShapeIr,
     near: Option<TimestampFormat>,
-    value: &Value,
-    out: &mut Vec<u8>,
+    value: &'a Value,
+    out: &'a mut Vec<u8>,
     depth: usize,
-) -> Result<(), EncodeError> {
+}
+
+fn write_value(context: ValueContext<'_>) -> Result<(), EncodeError> {
+    let ValueContext {
+        service,
+        target,
+        near,
+        value,
+        out,
+        depth,
+    } = context;
     match &target.kind {
         ShapeKind::String | ShapeKind::Enum => {
             let text = encode::text(target, value)?;
@@ -134,14 +158,14 @@ fn write_structure_value(
         pending = true;
         write_member_key(member, service, out);
         let member_shape = service.shape(member.target)?;
-        write_value(
+        write_value(ValueContext {
             service,
-            member_shape,
-            member.timestamp_format,
-            field,
-            out,
+            target: member_shape,
+            near: member.timestamp_format,
+            value: field,
+            out: &mut *out,
             depth,
-        )?;
+        })?;
     }
     out.push(b'}');
     Ok(())
@@ -165,7 +189,14 @@ fn write_union_value(
         }
         out.extend_from_slice(b"{}");
     } else {
-        write_value(service, variant, member.timestamp_format, inner, out, depth)?;
+        write_value(ValueContext {
+            service,
+            target: variant,
+            near: member.timestamp_format,
+            value: inner,
+            out: &mut *out,
+            depth,
+        })?;
     }
     out.push(b'}');
     Ok(())
@@ -191,14 +222,14 @@ fn write_list_value(
         if list.sparse && matches!(item, Value::Null) {
             out.extend_from_slice(b"null");
         } else {
-            write_value(
+            write_value(ValueContext {
                 service,
-                element,
-                list.element.timestamp_format,
-                item,
-                out,
+                target: element,
+                near: list.element.timestamp_format,
+                value: item,
+                out: &mut *out,
                 depth,
-            )?;
+            })?;
         }
     }
     out.push(b']');
@@ -226,14 +257,14 @@ fn write_map_value(
         if map.sparse && matches!(field, Value::Null) {
             out.extend_from_slice(b"null");
         } else {
-            write_value(
+            write_value(ValueContext {
                 service,
-                value_shape,
-                map.value.timestamp_format,
-                field,
-                out,
+                target: value_shape,
+                near: map.value.timestamp_format,
+                value: field,
+                out: &mut *out,
                 depth,
-            )?;
+            })?;
         }
     }
     out.push(b'}');

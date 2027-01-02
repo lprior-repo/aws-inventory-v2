@@ -15,7 +15,10 @@ pub(super) fn execute(
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+            match tracing_subscriber::EnvFilter::try_from_default_env() {
+                Ok(filter) => filter,
+                Err(_) => "warn".into(),
+            },
         )
         .try_init()
         .map_err(|error| anyhow::anyhow!("logging initialization: {error}"))?;
@@ -55,35 +58,35 @@ pub(super) fn output(result: CommandOutput) -> ExitCode {
         CommandOutput::TextWithExitCode(text, code) => return output_text_with_code(&text, code),
     };
     if let Err(error) = write_report(&value) {
-        eprintln!("output error: {error}");
-        return ExitCode::FAILURE;
+        return diagnostic(format_args!("output error: {error}"), ExitCode::FAILURE);
     }
     match value.get("status").and_then(Value::as_str) {
-        Some(status @ ("partial" | "cancelled")) => {
-            eprintln!("status is {status}: the report on standard output lists what failed");
-            ExitCode::from(2)
-        }
+        Some(status @ ("partial" | "cancelled")) => diagnostic(
+            format_args!("status is {status}: the report on standard output lists what failed"),
+            ExitCode::from(2),
+        ),
         _ => ExitCode::SUCCESS,
+    }
+}
+
+fn diagnostic(arguments: std::fmt::Arguments<'_>, code: ExitCode) -> ExitCode {
+    match writeln!(std::io::stderr().lock(), "{arguments}") {
+        Ok(()) => code,
+        Err(_) => ExitCode::FAILURE,
     }
 }
 
 fn output_text_with_code(text: &str, code: ExitCode) -> ExitCode {
     match std::io::stdout().lock().write_all(text.as_bytes()) {
         Ok(()) => code,
-        Err(error) => {
-            eprintln!("output error: {error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => diagnostic(format_args!("output error: {error}"), ExitCode::FAILURE),
     }
 }
 
 fn output_text(text: &str) -> ExitCode {
     match std::io::stdout().lock().write_all(text.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("output error: {error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => diagnostic(format_args!("output error: {error}"), ExitCode::FAILURE),
     }
 }
 #[cfg(feature = "sweep")]

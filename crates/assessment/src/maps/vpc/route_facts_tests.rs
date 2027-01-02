@@ -62,7 +62,7 @@ fn list_item_evidence_never_combines_siblings() -> Result<(), Box<dyn std::error
         let ValueRef::Map(item) = value? else {
             return Err("route item was not a map".into());
         };
-        evidence.push(RouteItemEvidence::extract(fields, item));
+        evidence.push(RouteItemEvidence::extract(&fields, item));
     }
     assert_eq!(evidence.len(), 3);
     assert_eq!(
@@ -103,12 +103,12 @@ fn test_route_item_absent_invalid(
     fields: RouteTableFields,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let absent = Record::encode(&item([])?)?;
-    let absent_evidence = RouteItemEvidence::extract(fields, absent.root());
+    let absent_evidence = RouteItemEvidence::extract(&fields, absent.root());
     assert_eq!(absent_evidence.destination, RouteTextEvidence::Missing);
     assert_eq!(absent_evidence.target, RouteTargetEvidence::Missing);
 
     let invalid = Record::encode(&item([(1, Value::Int(3)), (10, text(""))])?)?;
-    let invalid_evidence = RouteItemEvidence::extract(fields, invalid.root());
+    let invalid_evidence = RouteItemEvidence::extract(&fields, invalid.root());
     assert_eq!(invalid_evidence.destination, RouteTextEvidence::Invalid);
     assert_eq!(invalid_evidence.target, RouteTargetEvidence::Invalid);
 
@@ -118,18 +118,18 @@ fn test_route_item_absent_invalid(
         (10, text("igw-1")),
         (11, Value::Bool(true)),
     ])?)?;
-    let evidence = RouteItemEvidence::extract(fields, valid_and_malformed.root());
+    let evidence = RouteItemEvidence::extract(&fields, valid_and_malformed.root());
     assert_eq!(evidence.destination, RouteTextEvidence::Ambiguous);
     assert_eq!(evidence.target, RouteTargetEvidence::Ambiguous);
     assert_eq!(
         RouteTextEvidence::Ambiguous,
-        RouteItemEvidence::extract(fields, valid_and_malformed.root()).destination,
+        RouteItemEvidence::extract(&fields, valid_and_malformed.root()).destination,
     );
-    test_route_item_ambiguous_recovery(fields)
+    test_route_item_ambiguous_recovery(&fields)
 }
 
 fn test_route_item_ambiguous_recovery(
-    fields: RouteTableFields,
+    fields: &RouteTableFields,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let ambiguous = Record::encode(&item([
         (1, text("10.0.0.0/8")),
@@ -173,7 +173,7 @@ fn association_authority_requires_explicit_state_and_same_item_subnet()
         (22, associated.clone()),
         (24, Value::Bool(false)),
     ])?)?;
-    let evidence = RouteAssociationItemEvidence::extract(fields, valid.root());
+    let evidence = RouteAssociationItemEvidence::extract(&fields, valid.root());
     assert_eq!(evidence.main, RouteBoolEvidence::Value(false));
     assert_eq!(
         evidence.main_association(),
@@ -201,7 +201,7 @@ fn association_authority_requires_explicit_state_and_same_item_subnet()
         let ValueRef::Map(item) = value? else {
             return Err("association item was not a map".into());
         };
-        let next_evidence = RouteAssociationItemEvidence::extract(fields, item);
+        let next_evidence = RouteAssociationItemEvidence::extract(&fields, item);
         assert_ne!(
             (next_evidence.association_state, next_evidence.subnet_id),
             (
@@ -219,7 +219,7 @@ fn test_association_state_failures(
     fields: RouteTableFields,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let missing_association_state = Record::encode(&item([(24, Value::Bool(false))])?)?;
-    let evidence = RouteAssociationItemEvidence::extract(fields, missing_association_state.root());
+    let evidence = RouteAssociationItemEvidence::extract(&fields, missing_association_state.root());
     assert_eq!(
         evidence.association_state,
         RouteAssociationStateEvidence::MissingAssociationState,
@@ -233,7 +233,7 @@ fn test_association_state_failures(
         (22, Value::Map(BTreeMap::new())),
         (24, Value::Bool(false)),
     ])?)?;
-    let next_evidence = RouteAssociationItemEvidence::extract(fields, absent_state.root());
+    let next_evidence = RouteAssociationItemEvidence::extract(&fields, absent_state.root());
     assert_eq!(next_evidence.main, RouteBoolEvidence::Value(false));
     assert_eq!(
         next_evidence.main_association(),
@@ -254,7 +254,7 @@ fn test_association_state_failures(
         (22, not_associated),
         (24, Value::Bool(false)),
     ])?)?;
-    let extracted_evidence = RouteAssociationItemEvidence::extract(fields, incomplete.root());
+    let extracted_evidence = RouteAssociationItemEvidence::extract(&fields, incomplete.root());
     assert_eq!(
         extracted_evidence
             .subnet_association()
@@ -278,7 +278,7 @@ fn test_main_uncertainty(fields: RouteTableFields) -> Result<(), Box<dyn std::er
             Value::Map(BTreeMap::from([(Key::Field(id(23)?), text("associated"))])),
         ),
     ])?)?;
-    let evidence = RouteAssociationItemEvidence::extract(fields, associated_no_main.root());
+    let evidence = RouteAssociationItemEvidence::extract(&fields, associated_no_main.root());
     assert_eq!(evidence.main, RouteBoolEvidence::Missing);
     assert_eq!(
         evidence.main_association(),
@@ -297,7 +297,7 @@ fn test_main_uncertainty(fields: RouteTableFields) -> Result<(), Box<dyn std::er
         ),
         (24, text("false")),
     ])?)?;
-    let next_evidence = RouteAssociationItemEvidence::extract(fields, invalid_main.root());
+    let next_evidence = RouteAssociationItemEvidence::extract(&fields, invalid_main.root());
     assert_eq!(next_evidence.main, RouteBoolEvidence::Invalid);
     assert_eq!(
         next_evidence.subnet_association(),
@@ -314,7 +314,7 @@ fn test_association_state_values(
         (22, Value::Map(BTreeMap::new())),
         (24, Value::Bool(false)),
     ])?)?;
-    let evidence = RouteAssociationItemEvidence::extract(fields, missing_state.root());
+    let evidence = RouteAssociationItemEvidence::extract(&fields, missing_state.root());
     assert_eq!(
         evidence.subnet_association(),
         Err(RouteFactReason::MissingAssociationStateValue),
@@ -325,7 +325,7 @@ fn test_association_state_values(
         (22, Value::Int(2)),
         (24, Value::Bool(false)),
     ])?)?;
-    let next_evidence = RouteAssociationItemEvidence::extract(fields, invalid_state.root());
+    let next_evidence = RouteAssociationItemEvidence::extract(&fields, invalid_state.root());
     assert_eq!(
         next_evidence.association_state,
         RouteAssociationStateEvidence::InvalidAssociationState,
@@ -343,7 +343,7 @@ fn test_association_state_values(
         ),
         (24, Value::Bool(false)),
     ])?)?;
-    let route_evidence = RouteAssociationItemEvidence::extract(fields, invalid_state_value.root());
+    let route_evidence = RouteAssociationItemEvidence::extract(&fields, invalid_state_value.root());
     assert_eq!(
         route_evidence.association_state,
         RouteAssociationStateEvidence::InvalidState
@@ -364,7 +364,7 @@ fn test_association_state_values(
         ),
         (24, Value::Bool(false)),
     ])?)?;
-    let matched_evidence = RouteAssociationItemEvidence::extract(fields, competing_state.root());
+    let matched_evidence = RouteAssociationItemEvidence::extract(&fields, competing_state.root());
     assert_eq!(
         matched_evidence.association_state,
         RouteAssociationStateEvidence::Value("associated")
@@ -390,7 +390,7 @@ fn malformed_route_list_items_never_create_evidence() -> Result<(), Box<dyn std:
     let mut routes = Vec::new();
     let mut budget = MAX_ROUTE_ROWS;
     assert_eq!(
-        parse_routes(fields, list, &mut budget, &mut routes),
+        parse_routes(&fields, list, &mut budget, &mut routes),
         Err(RouteFactReason::UnexpectedFieldType),
     );
     assert!(routes.is_empty());
@@ -414,7 +414,7 @@ fn test_capacity_case(budget: usize, succeeds: bool) -> Result<(), Box<dyn std::
     let mut remaining = budget;
     let mut routes = Vec::new();
     match (
-        parse_routes(fields, list, &mut remaining, &mut routes),
+        parse_routes(&fields, list, &mut remaining, &mut routes),
         succeeds,
     ) {
         (Ok(()), true) => {
@@ -483,13 +483,13 @@ fn instance_route_fields() -> Result<RouteTableFields, Box<dyn std::error::Error
 }
 
 fn route_target_of(
-    fields: RouteTableFields,
+    fields: &RouteTableFields,
     entries: impl IntoIterator<Item = (u32, Value)>,
 ) -> Result<String, Box<dyn std::error::Error>> {
     let record = Record::encode(&item(entries)?)?;
     Ok(format!(
         "{:?}",
-        RouteItemEvidence::extract(fields, record.root()).target
+        RouteItemEvidence::extract(&fields, record.root()).target
     ))
 }
 
@@ -502,7 +502,7 @@ fn instance_route_with_its_network_interface_resolves_to_the_instance()
         (17, text("i-1")),
         (12, text("eni-1")),
     ])?)?;
-    let evidence = RouteItemEvidence::extract(fields, nat_instance.root());
+    let evidence = RouteItemEvidence::extract(&fields, nat_instance.root());
     if evidence.target
         != (RouteTargetEvidence::Value {
             kind: "instance",
@@ -519,7 +519,7 @@ fn instance_route_with_its_network_interface_resolves_to_the_instance()
     }
     let cases = [
         (
-            route_target_of(fields, [(1, text("0.0.0.0/0")), (12, text("eni-1"))])?,
+            route_target_of(&fields, [(1, text("0.0.0.0/0")), (12, text("eni-1"))])?,
             format!(
                 "{:?}",
                 RouteTargetEvidence::Value {
@@ -530,7 +530,7 @@ fn instance_route_with_its_network_interface_resolves_to_the_instance()
         ),
         (
             route_target_of(
-                fields,
+                &fields,
                 [
                     (1, text("0.0.0.0/0")),
                     (10, text("igw-1")),
@@ -541,7 +541,7 @@ fn instance_route_with_its_network_interface_resolves_to_the_instance()
         ),
         (
             route_target_of(
-                fields,
+                &fields,
                 [
                     (1, text("0.0.0.0/0")),
                     (12, text("eni-1")),

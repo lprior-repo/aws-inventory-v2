@@ -63,10 +63,16 @@ pub fn configure_native_workspace() {
 }
 
 fn workspace() -> Workspace {
-    NATIVE.get().copied().unwrap_or_else(|| {
-        let records = std::env::var("CMDB_UI_RECORDS").ok();
-        Workspace::resolve(Some(records.as_deref().unwrap_or("checks")), None)
-    })
+    match NATIVE.get().copied() {
+        Some(workspace) => workspace,
+        None => resolve_workspace(),
+    }
+}
+
+fn resolve_workspace() -> Workspace {
+    let records = std::env::var("CMDB_UI_RECORDS").ok();
+    let records = records.as_deref().unwrap_or("checks");
+    Workspace::resolve(Some(records), None)
 }
 
 #[must_use]

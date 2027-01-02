@@ -313,32 +313,34 @@ impl SharedStatistics {
         scope: Option<&TransportMetricScope>,
     ) {
         saturating_add(&self.0.handshake_ns, handshake_ns);
-        if let Some(present_phases) = phases {
-            saturating_add(&self.0.dns_ns, present_phases.dns_ns);
-            saturating_add(&self.0.tcp_ns, present_phases.tcp_ns);
-            saturating_add(&self.0.tls_ns, present_phases.tls_ns);
-            self.0
-                .dns
-                .record(Duration::from_nanos(present_phases.dns_ns));
-            self.0
-                .tcp
-                .record(Duration::from_nanos(present_phases.tcp_ns));
-            self.0
-                .tls
-                .record(Duration::from_nanos(present_phases.tls_ns));
-            if let Some(present_scope) = scope {
-                let mut endpoint_phases = match self.0.endpoint_phases.lock() {
-                    Ok(endpoint_phases) => endpoint_phases,
-                    Err(poisoned) => poisoned.into_inner(),
-                };
-                endpoint_phases.record_scoped(
-                    (
-                        Arc::clone(&present_scope.service),
-                        Arc::clone(&present_scope.region),
-                    ),
-                    &present_phases,
-                );
-            }
+        let Some(present_phases) = phases else {
+            self.record_host(host);
+            return;
+        };
+        saturating_add(&self.0.dns_ns, present_phases.dns_ns);
+        saturating_add(&self.0.tcp_ns, present_phases.tcp_ns);
+        saturating_add(&self.0.tls_ns, present_phases.tls_ns);
+        self.0
+            .dns
+            .record(Duration::from_nanos(present_phases.dns_ns));
+        self.0
+            .tcp
+            .record(Duration::from_nanos(present_phases.tcp_ns));
+        self.0
+            .tls
+            .record(Duration::from_nanos(present_phases.tls_ns));
+        if let Some(present_scope) = scope {
+            let mut endpoint_phases = match self.0.endpoint_phases.lock() {
+                Ok(endpoint_phases) => endpoint_phases,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            endpoint_phases.record_scoped(
+                (
+                    Arc::clone(&present_scope.service),
+                    Arc::clone(&present_scope.region),
+                ),
+                &present_phases,
+            );
         }
         self.record_host(host);
     }

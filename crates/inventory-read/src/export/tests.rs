@@ -165,11 +165,8 @@ async fn native_records_split_over_budget_pages_and_reader_reuses_after_cancel()
         ..ExportOptions::default()
     };
     let result = super::run::export_with_detail_hook(
-        &reader,
-        &query,
+        &super::run::ExportSource::new(&reader, &query, &options, &cancel),
         &cancelled_output,
-        options,
-        &cancel,
         || {
             chunks = chunks.saturating_add(1);
             cancel.cancel();
@@ -239,8 +236,10 @@ async fn assert_export_rows(
 fn decode_sequence(bytes: &[u8]) -> TestResult<Vec<serde_json::Value>> {
     let mut input = std::io::Cursor::new(bytes);
     let mut values = Vec::<serde_json::Value>::new();
-    while input.position() < u64::try_from(bytes.len())? {
+    let mut pending = (input.position() < u64::try_from(bytes.len())?).then_some(());
+    while let Some(()) = pending {
         values.push(ciborium::de::from_reader(&mut input)?);
+        pending = (input.position() < u64::try_from(bytes.len())?).then_some(());
     }
     Ok(values)
 }
@@ -257,7 +256,8 @@ fn padding_for_retained_bytes(id: &str, target: usize) -> TestResult<usize> {
         .ok_or("header exceeds target")?;
     let mut low = 0_usize;
     let mut high = record_target;
-    while low < high {
+    let mut pending = (low < high).then_some(());
+    while let Some(()) = pending {
         let width = high.checked_sub(low).ok_or("padding range")?;
         let middle = low.checked_add(width / 2).ok_or("padding midpoint")?;
         let record = support::record_with_padding(id, 10, middle)?;
@@ -266,6 +266,7 @@ fn padding_for_retained_bytes(id: &str, target: usize) -> TestResult<usize> {
         } else {
             high = middle;
         }
+        pending = (low < high).then_some(());
     }
     if support::record_with_padding(id, 10, low)?.as_bytes().len() != record_target {
         return Err("no exact record size for retained-byte target".into());
@@ -372,11 +373,8 @@ async fn aggregate_record_budget_accepts_exact_page_and_splits_plus_one() -> Tes
     };
     let mut exact_chunks = 0_usize;
     let exact_summary = super::run::export_with_detail_hook(
-        &reader,
-        &exact_query,
+        &super::run::ExportSource::new(&reader, &exact_query, &options, &CancellationToken::new()),
         &directory.path().join("page-equal.cborseq"),
-        options,
-        &CancellationToken::new(),
         || exact_chunks = exact_chunks.saturating_add(1),
     )
     .await?;
@@ -384,11 +382,8 @@ async fn aggregate_record_budget_accepts_exact_page_and_splits_plus_one() -> Tes
     assert_eq!(exact_chunks, 1);
     let mut plus_chunks = 0_usize;
     let plus_summary = super::run::export_with_detail_hook(
-        &reader,
-        &plus_query,
+        &super::run::ExportSource::new(&reader, &plus_query, &options, &CancellationToken::new()),
         &directory.path().join("page-plus.cborseq"),
-        options,
-        &CancellationToken::new(),
         || plus_chunks = plus_chunks.saturating_add(1),
     )
     .await?;
@@ -538,14 +533,16 @@ async fn assert_live_detail_cancel_resume(
     let cancel = CancellationToken::new();
     let mut chunks = 0_usize;
     let result = super::run::export_with_detail_hook(
-        reader,
-        query,
+        &super::run::ExportSource::new(
+            reader,
+            query,
+            &ExportOptions {
+                resume: true,
+                ..options
+            },
+            &cancel,
+        ),
         output,
-        ExportOptions {
-            resume: true,
-            ..options
-        },
-        &cancel,
         || {
             chunks = chunks.saturating_add(1);
             cancel.cancel();
@@ -588,10 +585,14 @@ async fn cancel_live_after_first_page(
 ) -> TestResult {
     let cancel = CancellationToken::new();
     let mut pages = 0_usize;
-    let result = super::run::export_with_page_hook(reader, query, output, options, &cancel, || {
-        pages = pages.saturating_add(1);
-        cancel.cancel();
-    })
+    let result = super::run::export_with_page_hook(
+        &super::run::ExportSource::new(reader, query, &options, &cancel),
+        output,
+        || {
+            pages = pages.saturating_add(1);
+            cancel.cancel();
+        },
+    )
     .await;
     assert!(matches!(result, Err(ReadError::Cancelled)));
     assert_eq!(pages, 1);
@@ -659,18 +660,20 @@ async fn cancel_after_first_page(
     let cancel = CancellationToken::new();
     let mut pages = 0_u32;
     let result = super::run::export_with_page_hook(
-        reader,
-        query,
-        output,
-        ExportOptions {
-            mode,
-            page: crate::PageBudget {
-                max_rows: 2,
-                ..crate::PageBudget::default()
+        &super::run::ExportSource::new(
+            reader,
+            query,
+            &ExportOptions {
+                mode,
+                page: crate::PageBudget {
+                    max_rows: 2,
+                    ..crate::PageBudget::default()
+                },
+                ..ExportOptions::default()
             },
-            ..ExportOptions::default()
-        },
-        &cancel,
+            &cancel,
+        ),
+        output,
         || {
             pages = pages.saturating_add(1);
             cancel.cancel();

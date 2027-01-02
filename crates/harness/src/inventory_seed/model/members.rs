@@ -1,12 +1,12 @@
 use super::{FieldId, FieldPath, Member, SeedError, Service, Target};
 
 pub(super) fn field_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     mut target: Target,
     names: &[&str],
 ) -> Result<Vec<FieldId>, SeedError> {
     names.iter().try_fold(Vec::new(), |mut path, name| {
-        let found = member(&service, target, name)?;
+        let found = member(service, target, name)?;
         target = found.target;
         path.push(found.id);
         Ok(path)
@@ -66,10 +66,10 @@ pub(in crate::inventory_seed) fn is_document(
 }
 
 pub(in crate::inventory_seed) fn element(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
 ) -> Result<Target, SeedError> {
-    if is_document(&service, target)? {
+    if is_document(service, target)? {
         return Ok(target);
     }
     let Target::Shape(index) = target else {

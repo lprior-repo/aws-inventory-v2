@@ -21,8 +21,6 @@ pub fn resolve_published_rate(
     at: PriceInstant,
     memory_mib: Option<i128>,
 ) -> ResolvedRate {
-    use crate::prices::p01::Currency;
-
     let binding = region_binding(region);
     let unpriced = || ResolvedRate::unpriced(memory_mib, Some(binding));
     if memory_mib.is_none_or(|memory| memory <= 0)
@@ -36,52 +34,12 @@ pub fn resolve_published_rate(
     let Some(present_memory_mib) = memory_mib else {
         return unpriced();
     };
-    let mut selected = None;
-    for offer in index.products() {
-        if offer.product_family() != Some("AWSLambda")
-            || !offer.dimensions().iter().any(|(key, value)| {
-                key == "group" && value == "AWS-Lambda-Provisioned-Concurrency-GB-Second"
-            })
-            || !offer.dimensions().iter().any(|(key, value)| {
-                key == "memorytype"
-                    && value
-                        .strip_suffix(" MB")
-                        .and_then(|memory| memory.parse::<i128>().ok())
-                        == Some(present_memory_mib)
-            })
-        {
-            continue;
-        }
-        for (position, rate) in offer.rates().iter().enumerate() {
-            if offer
-                .dimensions()
-                .iter()
-                .find(|(key, _)| key == "regionCode")
-                .is_none_or(|(_, value)| value != region.as_str())
-            {
-                continue;
-            }
-            if rate.term_type() != "OnDemand"
-                || rate.unit() != "GB-Second"
-                || rate.amount().currency() != Currency::USD
-                || !rate.effective_interval().contains_instant(at)
-                || !rate.is_untiered()
-            {
-                continue;
-            }
-            let Some(metadata) = offer.rate_metadata(position) else {
-                return unpriced();
-            };
-            if !metadata.term_attributes().is_empty() || !metadata.applies_to().is_empty() {
-                continue;
-            }
-            if selected.is_some() {
-                return unpriced();
-            }
-            selected = Some(rate.amount().scaled_units());
-        }
-    }
-    let Some(rate_scaled_usd) = selected else {
+    let criteria = RateCriteria {
+        region,
+        at,
+        memory_mib: present_memory_mib,
+    };
+    let Some(rate_scaled_usd) = select_published_rate(index, &criteria) else {
         return unpriced();
     };
     let Some(rate_scaled_per_gb_second) = decision::rate_scaled_per_gb_second(rate_scaled_usd)
@@ -91,10 +49,84 @@ pub fn resolve_published_rate(
     ResolvedRate::from_published_quote(
         rate_scaled_per_gb_second,
         present_memory_mib,
-        binding,
-        *index.source_sha256(),
+        &binding,
+        index.source_sha256(),
     )
 }
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct RateCriteria<'a> {
+    region: &'a Region,
+    at: PriceInstant,
+    memory_mib: i128,
+}
+
+#[cfg(not(inventory_verus))]
+fn select_published_rate(index: &PriceIndex, criteria: &RateCriteria<'_>) -> Option<i128> {
+    let mut selected = None;
+    for offer in index.products() {
+        if !offer_matches_memory(offer, criteria.memory_mib) {
+            continue;
+        }
+        for (position, rate) in offer.rates().iter().enumerate() {
+            select_rate(offer, position, rate, criteria, &mut selected)?;
+        }
+    }
+    selected
+}
+
+#[cfg(not(inventory_verus))]
+fn offer_matches_memory(offer: &crate::prices::p02::SkuOffer, memory_mib: i128) -> bool {
+    offer.product_family() == Some("AWSLambda")
+        && offer.dimensions().iter().any(|(key, value)| {
+            key == "group" && value == "AWS-Lambda-Provisioned-Concurrency-GB-Second"
+        })
+        && offer.dimensions().iter().any(|(key, value)| {
+            key == "memorytype"
+                && value
+                    .strip_suffix(" MB")
+                    .and_then(|memory| memory.parse::<i128>().ok())
+                    == Some(memory_mib)
+        })
+}
+
+#[cfg(not(inventory_verus))]
+fn select_rate(
+    offer: &crate::prices::p02::SkuOffer,
+    position: usize,
+    rate: &crate::prices::p02::IndexedRate,
+    criteria: &RateCriteria<'_>,
+    selected: &mut Option<i128>,
+) -> Option<()> {
+    use crate::prices::p01::Currency;
+
+    if offer
+        .dimensions()
+        .iter()
+        .find(|(key, _)| key == "regionCode")
+        .is_none_or(|(_, value)| value != criteria.region.as_str())
+    {
+        return Some(());
+    }
+    if rate.term_type() != "OnDemand"
+        || rate.unit() != "GB-Second"
+        || rate.amount().currency() != Currency::USD
+        || !rate.effective_interval().contains_instant(criteria.at)
+        || !rate.is_untiered()
+    {
+        return Some(());
+    }
+    let metadata = offer.rate_metadata(position)?;
+    if !metadata.term_attributes().is_empty() || !metadata.applies_to().is_empty() {
+        return Some(());
+    }
+    if selected.is_some() {
+        return None;
+    }
+    *selected = Some(rate.amount().scaled_units());
+    Some(())
+}
+
 use crate::prices::p02::{PriceIndex, PriceInstant};
 
 use inventory_core::inventory::Region;
@@ -154,7 +186,7 @@ pub fn classify_batch(
     view: &AssessmentView<'_>,
     inputs: &[LambdaInput],
     policy: LambdaPolicy,
-    rate: ResolvedRate,
+    rate: &ResolvedRate,
 ) -> Vec<LambdaResult> {
     let mut results = crate::waste::bindings::fold_bindings(
         inputs,
@@ -162,10 +194,10 @@ pub fn classify_batch(
         |input| {
             let (classification, deployed_identity_matches) = decision::classify_bound_resource(
                 input.check,
-                input.evidence,
+                &input.evidence,
                 policy,
                 rate,
-                *input.binding.resource.digest().as_bytes(),
+                input.binding.resource.digest().as_bytes(),
             );
             let mut result = LambdaResult {
                 binding: input.binding.clone(),
@@ -235,7 +267,9 @@ fn reconcile_pair(
     {
         *first = Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
         *second = *first;
-    } else if let (
+        return;
+    }
+    let (
         Classification::Priced {
             monthly_savings: left,
         },
@@ -243,16 +277,17 @@ fn reconcile_pair(
             monthly_savings: right,
         },
     ) = (*first, *second)
-    {
-        let loser = if left >= right { second } else { first };
-        *loser = Classification::FindingWithoutSavings;
-    }
+    else {
+        return;
+    };
+    let loser = if left >= right { second } else { first };
+    *loser = Classification::FindingWithoutSavings;
 }
 
 #[cfg(not(inventory_verus))]
 #[must_use]
 pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
-    let mut items = classify_batch(view, &request.inputs, request.policy, request.rate);
+    let mut items = classify_batch(view, &request.inputs, request.policy, &request.rate);
     let (priced_total_monthly_savings, publication) = live_consumer::publish_checked(
         &mut items,
         |item| match item.classification {
@@ -285,13 +320,13 @@ pub enum SavingsOutcome {
 }
 
 #[cfg(not(inventory_verus))]
-fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
+fn outcome_from_classification(classification: &Classification) -> SavingsOutcome {
     match classification {
         Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
-            monthly_savings_micros: monthly_savings,
+            monthly_savings_micros: *monthly_savings,
         },
         Classification::FindingWithoutSavings => SavingsOutcome::FindingWithoutSavings,
-        Classification::NotAssessed(reason) => SavingsOutcome::NotPriced { reason },
+        Classification::NotAssessed(reason) => SavingsOutcome::NotPriced { reason: *reason },
         Classification::NotEligible => SavingsOutcome::NotEligible,
     }
 }
@@ -359,14 +394,14 @@ fn finding_for_result<'view>(
 }
 
 #[cfg(not(inventory_verus))]
-live_consumer::impl_recommendations!(LambdaAssessment);
+live_consumer::impl_recommendations!(LambdaAssessment, borrow_classification);
 
 #[cfg(not(inventory_verus))]
-fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
+fn outcome_amount_text(outcome: &SavingsOutcome) -> Result<Option<String>, SavingsInputError> {
     match outcome {
         SavingsOutcome::Priced {
             monthly_savings_micros,
-        } => live_consumer::priced_amount_text(monthly_savings_micros).map(Some),
+        } => live_consumer::priced_amount_text(*monthly_savings_micros).map(Some),
         SavingsOutcome::FindingWithoutSavings
         | SavingsOutcome::NotPriced { .. }
         | SavingsOutcome::NotEligible => Ok(None),
@@ -374,13 +409,19 @@ fn outcome_amount_text(outcome: SavingsOutcome) -> Result<Option<String>, Saving
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug)]
+pub struct SavingsInputOptions<'view> {
+    pub amount: Option<&'view str>,
+    pub currency: &'view str,
+    pub billing_period: BillingPeriod,
+}
+
+#[cfg(not(inventory_verus))]
 pub fn savings_input<'view, 'data>(
     view: &AssessmentView<'data>,
     assessment: &LambdaAssessment,
     recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
+    options: &SavingsInputOptions<'view>,
 ) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
 where
     'data: 'view,
@@ -405,22 +446,23 @@ where
             },
             finding_for_result,
         )?,
-        |result| outcome_from_classification(result.classification),
+        |result| outcome_from_classification(&result.classification),
         &recommendation.outcome,
-        |outcome: &SavingsOutcome| outcome_amount_text(*outcome),
-        amount,
+        outcome_amount_text,
+        options.amount,
         |_| Ok(()),
     )?
     else {
         return Ok(None);
     };
-    if currency != "USD" {
+    if options.currency != "USD" {
         return Err(SavingsInputError::InvalidCurrency);
     }
-    if billing_period != BillingPeriod::Monthly {
+    if options.billing_period != BillingPeriod::Monthly {
         return Err(SavingsInputError::InvalidAmount);
     }
-    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
+    live_consumer::build_savings_input(validated, options.currency, options.billing_period)
+        .map(Some)
 }
 
 #[cfg(not(inventory_verus))]

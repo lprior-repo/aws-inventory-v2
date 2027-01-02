@@ -649,11 +649,13 @@ fn candidate_selection(
     let conflict = minimum.is_some_and(|rank| has_top_priority_conflict(candidates, rank));
     let override_rank = strategy_rank(candidates, OwnershipStrategy::ExplicitOverride);
     let tag_rank = strategy_rank(candidates, OwnershipStrategy::Tags);
+    let override_rank_value = override_rank.unwrap_or(u8::MAX);
+    let tag_rank_value = tag_rank.unwrap_or(u8::MAX);
     let code = super::owner::decision::candidate_selection_code(
         override_rank.is_some(),
-        override_rank.unwrap_or(u8::MAX),
+        override_rank_value,
         tag_rank.is_some(),
-        tag_rank.unwrap_or(u8::MAX),
+        tag_rank_value,
         coverage == TagCoverage::Complete,
         conflict,
     );

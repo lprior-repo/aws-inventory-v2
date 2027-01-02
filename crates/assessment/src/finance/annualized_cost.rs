@@ -83,6 +83,16 @@ pub enum FxRateError {
     Decimal(#[from] PriceError),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionalFxRateInput<'a, 'decimal> {
+    pub region: &'a str,
+    pub source: Currency,
+    pub destination: Currency,
+    pub effective_start: BillingPeriod<'a>,
+    pub effective_end: BillingPeriod<'a>,
+    pub exact_decimal: &'decimal str,
+}
+
 record! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct RegionalFxRate<'a> {
@@ -98,14 +108,17 @@ record! {
 
 impl<'a> RegionalFxRate<'a> {
     pub fn new(
-        region: &'a str,
-        source: Currency,
-        destination: Currency,
-        effective_start: BillingPeriod<'a>,
-        effective_end: BillingPeriod<'a>,
-        exact_decimal: &str,
+        input: &RegionalFxRateInput<'a, '_>,
         authenticator: [u8; 32],
     ) -> Result<Self, FxRateError> {
+        let RegionalFxRateInput {
+            region,
+            source,
+            destination,
+            effective_start,
+            effective_end,
+            exact_decimal,
+        } = *input;
         if region.is_empty() || region.len() > MAX_FX_REGION_BYTES {
             return Err(FxRateError::InvalidRegion);
         }
@@ -142,22 +155,9 @@ impl FxRateVerifier {
 
     pub fn seal<'a>(
         &self,
-        region: &'a str,
-        source: Currency,
-        destination: Currency,
-        effective_start: BillingPeriod<'a>,
-        effective_end: BillingPeriod<'a>,
-        exact_decimal: &str,
+        input: &RegionalFxRateInput<'a, '_>,
     ) -> Result<RegionalFxRate<'a>, FxRateError> {
-        let mut rate = RegionalFxRate::new(
-            region,
-            source,
-            destination,
-            effective_start,
-            effective_end,
-            exact_decimal,
-            [0; 32],
-        )?;
+        let mut rate = RegionalFxRate::new(input, [0; 32])?;
         rate.authenticator = self.authentication_tag(&rate);
         Ok(rate)
     }
@@ -178,11 +178,8 @@ impl FxRateVerifier {
     fn authentication_tag(&self, rate: &RegionalFxRate<'_>) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new_keyed(&self.0);
         hasher.update(b"inventory-assessment/regional-fx-rate/v1\0");
-        hasher.update(
-            &u64::try_from(rate.region.len())
-                .unwrap_or(u64::MAX)
-                .to_le_bytes(),
-        );
+        let region_len = u64::try_from(rate.region.len()).unwrap_or(u64::MAX);
+        hasher.update(&region_len.to_le_bytes());
         hasher.update(rate.region.as_bytes());
         hasher.update(&rate.source.code());
         hasher.update(&rate.destination.code());
@@ -298,7 +295,38 @@ pub enum Annualization<'a> {
 impl<'a> CostTrend<'a> {
     #[must_use]
     pub fn annualize(&self, window: &ObservationWindow<'a>, fx: &FxRate<'_>) -> Annualization<'a> {
-        annualize(self, window, fx)
+        let Some(months) = window.months() else {
+            return Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow);
+        };
+        if self.series().is_empty() {
+            return Annualization::Unavailable(AnnualizationUnavailable::EmptyTrend);
+        }
+        if self.series().len() > MAX_ANNUALIZED_SERIES
+            || matches!(fx, FxRate::Verified { rates, .. } if rates.len() > MAX_FX_RATES)
+        {
+            return Annualization::Unavailable(AnnualizationUnavailable::InputTooLarge);
+        }
+        let fx_authentication_valid = match fx {
+            FxRate::Verified { rates, verifier } => {
+                rates.iter().all(|rate| verifier.verify(rate).is_ok())
+            }
+            FxRate::NotRequired | FxRate::Missing { .. } => true,
+        };
+        let mut results = Vec::new();
+        if results.try_reserve_exact(self.series().len()).is_err() {
+            return Annualization::Unavailable(AnnualizationUnavailable::AllocationFailure);
+        }
+        for series in self.series() {
+            if !fx_authentication_valid {
+                results.push(SeriesAnnualization::Unavailable {
+                    scope: series.scope(),
+                    reason: SeriesUnavailable::InvalidFxRate,
+                });
+                continue;
+            }
+            results.push(annualize_series(series, window, fx, months));
+        }
+        Annualization::Series(results)
     }
 }
 
@@ -308,38 +336,7 @@ pub fn annualize<'a>(
     window: &ObservationWindow<'a>,
     fx: &FxRate<'_>,
 ) -> Annualization<'a> {
-    let Some(months) = window.months() else {
-        return Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow);
-    };
-    if trend.series().is_empty() {
-        return Annualization::Unavailable(AnnualizationUnavailable::EmptyTrend);
-    }
-    if trend.series().len() > MAX_ANNUALIZED_SERIES
-        || matches!(fx, FxRate::Verified { rates, .. } if rates.len() > MAX_FX_RATES)
-    {
-        return Annualization::Unavailable(AnnualizationUnavailable::InputTooLarge);
-    }
-    let fx_authentication_valid = match fx {
-        FxRate::Verified { rates, verifier } => {
-            rates.iter().all(|rate| verifier.verify(rate).is_ok())
-        }
-        FxRate::NotRequired | FxRate::Missing { .. } => true,
-    };
-    let mut results = Vec::new();
-    if results.try_reserve_exact(trend.series().len()).is_err() {
-        return Annualization::Unavailable(AnnualizationUnavailable::AllocationFailure);
-    }
-    for series in trend.series() {
-        if !fx_authentication_valid {
-            results.push(SeriesAnnualization::Unavailable {
-                scope: series.scope(),
-                reason: SeriesUnavailable::InvalidFxRate,
-            });
-            continue;
-        }
-        results.push(annualize_series(series, window, fx, months));
-    }
-    Annualization::Series(results)
+    trend.annualize(window, fx)
 }
 
 fn annualize_series<'a>(
@@ -469,9 +466,13 @@ fn collect_window<'a>(
     )
     .ok_or(SeriesUnavailable::Overflow)?;
     let source_total = Money::new(source_units, scope.currency());
+    let destination = match destination {
+        Some(currency) => currency,
+        None => scope.currency(),
+    };
     Ok(WindowData {
         source_total,
-        destination: destination.unwrap_or_else(|| scope.currency()),
+        destination,
         periods,
         complete_months,
     })
@@ -607,12 +608,15 @@ fn verified_period_rate(
         if period_cmp(rate.effective_start).is_gt() || period_cmp(rate.effective_end).is_lt() {
             continue;
         }
-        if let Some(previous) = selected {
-            if previous.destination != rate.destination || previous.rate != rate.rate {
-                return Err(SeriesUnavailable::ConflictingFxRate);
+        let previous = match selected {
+            Some(previous) => previous,
+            None => {
+                selected = Some(rate);
+                continue;
             }
-        } else {
-            selected = Some(rate);
+        };
+        if previous.destination != rate.destination || previous.rate != rate.rate {
+            return Err(SeriesUnavailable::ConflictingFxRate);
         }
     }
     let Some(rate) = selected else {
@@ -709,13 +713,15 @@ mod tests {
                 assert_eq!(ObservationWindow::new(start, end).months(), None);
                 assert_eq!(
                     RegionalFxRate::new(
-                        "us-east-1",
-                        Currency::USD,
-                        Currency::EUR,
-                        start,
-                        end,
-                        "1",
-                        [0; 32]
+                        &RegionalFxRateInput {
+                            region: "us-east-1",
+                            source: Currency::USD,
+                            destination: Currency::EUR,
+                            effective_start: start,
+                            effective_end: end,
+                            exact_decimal: "1",
+                        },
+                        [0; 32],
                     ),
                     Err(FxRateError::InvalidInterval),
                 );

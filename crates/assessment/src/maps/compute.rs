@@ -333,6 +333,48 @@ fn relation_is_configured(
     }
 }
 
+fn attachment_resolution<'a>(
+    edge: &'a ReferenceOutcome<'a>,
+    target: &Endpoint<'a>,
+    relation_configured: bool,
+) -> ComputeLinkResolution<'a> {
+    if !decision::is_compute_attachment_claim(edge.relation(), edge.from().kind(), target.kind()) {
+        return ComputeLinkResolution::InvalidAttachment(AttachmentIssue::EndpointKinds);
+    }
+    if !decision::same_scope(
+        edge.from().account(),
+        edge.from().region(),
+        target.account(),
+        target.region(),
+    ) {
+        return ComputeLinkResolution::InvalidAttachment(AttachmentIssue::CrossScope);
+    }
+    if !relation_configured {
+        return ComputeLinkResolution::UnconfiguredRelation;
+    }
+    match edge.edge() {
+        Some(verified) => ComputeLinkResolution::Verified(verified),
+        None => ComputeLinkResolution::Unverified,
+    }
+}
+
+fn verified_or_unverified<'a>(edge: &'a ReferenceOutcome<'a>) -> ComputeLinkResolution<'a> {
+    match edge.edge() {
+        Some(verified) => ComputeLinkResolution::Verified(verified),
+        None => ComputeLinkResolution::Unverified,
+    }
+}
+
+fn dependency_resolution<'a>(
+    edge: &'a ReferenceOutcome<'a>,
+    relation_configured: bool,
+) -> ComputeLinkResolution<'a> {
+    if !relation_configured {
+        return ComputeLinkResolution::UnconfiguredRelation;
+    }
+    verified_or_unverified(edge)
+}
+
 fn present_link<'a>(
     edge: &'a ReferenceOutcome<'a>,
     relation_configured: bool,
@@ -344,41 +386,12 @@ fn present_link<'a>(
     };
     let resolution = match edge.claimed_resolution() {
         Resolution::Resolved(target) if relation == ComputeRelation::Attachment => {
-            if !decision::is_compute_attachment_claim(
-                edge.relation(),
-                edge.from().kind(),
-                target.kind(),
-            ) {
-                ComputeLinkResolution::InvalidAttachment(AttachmentIssue::EndpointKinds)
-            } else if !decision::same_scope(
-                edge.from().account(),
-                edge.from().region(),
-                target.account(),
-                target.region(),
-            ) {
-                ComputeLinkResolution::InvalidAttachment(AttachmentIssue::CrossScope)
-            } else if !relation_configured {
-                ComputeLinkResolution::UnconfiguredRelation
-            } else if let Some(verified) = edge.edge() {
-                ComputeLinkResolution::Verified(verified)
-            } else {
-                ComputeLinkResolution::Unverified
-            }
+            attachment_resolution(edge, target, relation_configured)
         }
         Resolution::Resolved(_) if relation == ComputeRelation::Dependency => {
-            if relation_configured {
-                match edge.edge() {
-                    Some(verified) => ComputeLinkResolution::Verified(verified),
-                    None => ComputeLinkResolution::Unverified,
-                }
-            } else {
-                ComputeLinkResolution::UnconfiguredRelation
-            }
+            dependency_resolution(edge, relation_configured)
         }
-        Resolution::Resolved(_) => match edge.edge() {
-            Some(verified) => ComputeLinkResolution::Verified(verified),
-            None => ComputeLinkResolution::Unverified,
-        },
+        Resolution::Resolved(_) => verified_or_unverified(edge),
         Resolution::Ambiguous(candidates) => ComputeLinkResolution::Ambiguous(candidates),
         Resolution::Unresolved => ComputeLinkResolution::Unresolved,
     };

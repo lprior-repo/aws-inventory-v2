@@ -21,8 +21,8 @@ use inventory_assessment::finance::cost_explorer_query::{
 };
 use inventory_assessment::finance::cost_reconciliation::{
     ComparisonPeriod, ComparisonPolicy, ComparisonScope, IncomparableReason, IncompleteReason,
-    Reconciliation, ReconciliationRequest, SourceCoverage, SourcePrecision, ToleranceResult,
-    decide_delta, reconcile_cur_and_cost_explorer,
+    Reconciliation, ReconciliationRequest, ReconciliationRequestInput, SourceCoverage,
+    SourcePrecision, ToleranceResult, decide_delta, reconcile_cur_and_cost_explorer,
 };
 use inventory_assessment::finance::cur2_adapter::{Cur2ExportRow, Cur2Line, adapt_cur2_row};
 use inventory_assessment::prices::p01::{Currency, Money, PriceDate};
@@ -175,14 +175,14 @@ fn reconcile_observation(
         requested_range,
     )
     .map_err(|error| std::io::Error::other(error.to_string()))?;
-    let request = ReconciliationRequest::new(
+    let request = ReconciliationRequest::new(ReconciliationRequestInput {
         cur_scope,
         ce_scope,
         cur_coverage,
         cur_precision,
         ce_precision,
         policy,
-    );
+    });
     Ok(reconcile_cur_and_cost_explorer(lines, &query, request)?)
 }
 

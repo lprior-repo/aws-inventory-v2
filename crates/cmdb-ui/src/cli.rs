@@ -43,7 +43,7 @@ pub fn from_process_args() -> Result<Command, String> {
 pub fn with_lod(command: Command, lod: Option<&str>) -> Result<Command, String> {
     match (command, lod) {
         (Command::Run(config), Some(value)) => Ok(Command::Run(WorkerConfig {
-            graph_limits: parse_lod_config(value)?,
+            graph_limits: parse_lod_config(value).map_err(|error| error.to_string())?,
             ..config
         })),
         (matched_command, _) => Ok(matched_command),
@@ -110,32 +110,24 @@ fn parse_arguments(
             "--hot" | "--stdin-loop" => {}
             matched_flag if matched_flag.starts_with("--linux-backend=") => {}
             "--database" => {
-                check_database_target(config)?;
-                config.database = Some(database_url(value()?)?);
+                check_database_target(config).map_err(|error| error.to_string())?;
+                config.database = Some(database_url(value()?).map_err(|error| error.to_string())?);
             }
             "--database-env" => {
-                check_database_target(config)?;
-                let target = read_env(value()?)
-                    .ok_or("--database-env requires a readable environment variable")?;
-                if !inventory_read::model::is_postgres_url(&target) {
-                    return Err(
-                        "--database-env requires a PostgreSQL URL in the environment variable"
-                            .to_owned(),
-                    );
-                }
-                config.database = Some(target);
+                check_database_target(config).map_err(|error| error.to_string())?;
+                config.database = Some(
+                    database_env_target(value()?, &read_env).map_err(|error| error.to_string())?,
+                );
             }
             "--snapshot" => {
-                if snapshot.is_some() {
-                    return Err("specify only one --snapshot".to_owned());
-                }
-                snapshot = Some(PathBuf::from(value()?));
+                set_once(&mut snapshot, "specify only one --snapshot", || {
+                    value().map(PathBuf::from)
+                })?;
             }
             "--catalog" => {
-                if catalog.is_some() {
-                    return Err("specify only one --catalog".to_owned());
-                }
-                catalog = Some(PathBuf::from(value()?));
+                set_once(&mut catalog, "specify only one --catalog", || {
+                    value().map(PathBuf::from)
+                })?;
             }
             "--graph-url" => config.graph_url = Some(value()?.to_owned()),
             "--graph-name" => config.graph_name = Some(value()?.to_owned()),
@@ -161,20 +153,63 @@ fn parse_arguments(
     Ok(())
 }
 
-fn check_database_target(config: &WorkerConfig) -> Result<(), String> {
+fn database_env_target(
+    name: &str,
+    read_env: &impl Fn(&str) -> Option<String>,
+) -> Result<String, DatabaseError> {
+    let target = read_env(name).ok_or(DatabaseError::EnvUnreadable)?;
+    if !inventory_read::model::is_postgres_url(&target) {
+        return Err(DatabaseError::EnvNotPostgres);
+    }
+    Ok(target)
+}
+
+enum DatabaseError {
+    DuplicateTarget,
+    InvalidUrl,
+    EnvUnreadable,
+    EnvNotPostgres,
+}
+
+impl std::fmt::Display for DatabaseError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::DuplicateTarget => {
+                "specify only one database target with --database or --database-env"
+            }
+            Self::InvalidUrl => DATABASE_URL_REQUIRED,
+            Self::EnvUnreadable => "--database-env requires a readable environment variable",
+            Self::EnvNotPostgres => {
+                "--database-env requires a PostgreSQL URL in the environment variable"
+            }
+        })
+    }
+}
+
+fn set_once<E: From<&'static str>>(
+    slot: &mut Option<PathBuf>,
+    duplicate: &'static str,
+    value: impl FnOnce() -> Result<PathBuf, E>,
+) -> Result<(), E> {
+    if slot.is_some() {
+        return Err(E::from(duplicate));
+    }
+    *slot = Some(value()?);
+    Ok(())
+}
+
+fn check_database_target(config: &WorkerConfig) -> Result<(), DatabaseError> {
     if config.database.is_some() {
-        return Err(
-            "specify only one database target with --database or --database-env".to_owned(),
-        );
+        return Err(DatabaseError::DuplicateTarget);
     }
     Ok(())
 }
 
-fn database_url(value: &str) -> Result<String, String> {
+fn database_url(value: &str) -> Result<String, DatabaseError> {
     if inventory_read::model::is_postgres_url(value) {
         Ok(value.to_owned())
     } else {
-        Err(DATABASE_URL_REQUIRED.to_owned())
+        Err(DatabaseError::InvalidUrl)
     }
 }
 

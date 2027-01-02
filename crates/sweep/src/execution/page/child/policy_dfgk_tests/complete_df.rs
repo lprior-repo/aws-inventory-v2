@@ -21,17 +21,35 @@ type ScopedStoredEdge = (
     String,
     String,
 );
+type Resource<'a> = (&'a str, &'a str);
 type Nodes = BTreeSet<(String, String)>;
 type Edges = BTreeSet<StoredEdge>;
 type Response = fn(&str, &Record, bool) -> TestResult<(Json, Option<String>)>;
 
-static FIELDS: std::sync::LazyLock<Result<catalog_tool::smithy::Registry, String>> =
+struct SeedOperations<'a> {
+    service: &'a str,
+    roots: &'a [&'a str],
+    dependencies: &'a [(&'a str, &'a str)],
+}
+
+#[derive(Clone, Debug)]
+struct FieldCatalogError(String);
+
+impl std::fmt::Display for FieldCatalogError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for FieldCatalogError {}
+
+static FIELDS: std::sync::LazyLock<Result<catalog_tool::smithy::Registry, FieldCatalogError>> =
     std::sync::LazyLock::new(|| {
         catalog_tool::smithy::Registry::parse(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../catalog/field-ids.txt"
         )))
-        .map_err(|error| error.to_string())
+        .map_err(|error| FieldCatalogError(error.to_string()))
     });
 
 fn key(parts: &[&str]) -> String {
@@ -66,45 +84,28 @@ fn leaf(second: bool) -> &'static str {
 fn node(nodes: &mut Nodes, kind: &str, id: &str) {
     nodes.insert((kind.to_owned(), id.to_owned()));
 }
-fn edge(edges: &mut Edges, kind: &str, id: &str, parent_kind: &str, parent: &str, relation: &str) {
+fn edge(edges: &mut Edges, resource: &Resource<'_>, parent: &Resource<'_>, relation: &str) {
     edges.insert((
-        kind.to_owned(),
-        id.to_owned(),
-        parent_kind.to_owned(),
-        parent.to_owned(),
+        resource.0.to_owned(),
+        resource.1.to_owned(),
+        parent.0.to_owned(),
+        parent.1.to_owned(),
         relation.to_owned(),
     ));
 }
 
 async fn run(
-    service: &str,
-    roots: &[&str],
+    operations: &SeedOperations<'_>,
     expected_requests: usize,
     response: Response,
     nodes: Nodes,
     edges: Edges,
 ) -> TestResult {
-    run_with_dependencies(
+    let SeedOperations {
         service,
         roots,
-        &[],
-        expected_requests,
-        response,
-        nodes,
-        edges,
-    )
-    .await
-}
-
-async fn run_with_dependencies(
-    service: &str,
-    roots: &[&str],
-    dependencies: &[(&str, &str)],
-    expected_requests: usize,
-    response: Response,
-    nodes: Nodes,
-    edges: Edges,
-) -> TestResult {
+        dependencies,
+    } = *operations;
     let catalog = catalog::catalog()?;
     let scenario = Scenario::new(&catalog, &format!("complete-df-{service}")).await?;
     for operation in roots {
@@ -119,40 +120,7 @@ async fn run_with_dependencies(
     }
     let mut requests = BTreeSet::new();
     for _ in 0..expected_requests {
-        let lease = scenario
-            .store
-            .claim(&scenario.sweep, 1001, 10_000)
-            .await?
-            .ok_or("production child or continuation was lost")?;
-        let operation = lease.scope().operation().as_str().to_owned();
-        let call_service = lease.scope().service().as_str();
-        let plan = fixture::plan(&catalog, call_service, &operation)?;
-        let (request, wire) = scenario.prepared_request(plan, &lease).await?;
-        let second = lease.token().is_some();
-        let parent_id = lease.scope().parent().map(|parent| parent.id.as_str());
-        assert!(
-            requests.insert((
-                operation.clone(),
-                lease
-                    .scope()
-                    .parent()
-                    .map(|parent| parent.id.as_str().to_owned()),
-                second
-            )),
-            "duplicate child/page request"
-        );
-        let (body, path) = response(&operation, &request, second)?;
-        if let Some(present_path) = path {
-            assert_get(&wire, &present_path, call_service, &operation, second)?;
-        } else if is_rpc(call_service) {
-            let expected_data = build_rpc_expected(call_service, &operation, second, parent_id)?;
-            assert_rpc(&wire, call_service, &operation, &expected_data)?;
-        } else {
-            assert_post(&wire, call_service, &operation, second, parent_id)?;
-        }
-        scenario
-            .apply(&catalog, plan, lease, &request, body)
-            .await?;
+        run_request(&scenario, &catalog, response, &mut requests).await?;
     }
     assert!(
         scenario
@@ -208,5 +176,45 @@ async fn run_with_dependencies(
     drop(reopened);
     drop(reader);
     drop(database);
+    Ok(())
+}
+async fn run_request(
+    scenario: &Scenario<'_, '_>,
+    catalog: &RuntimeCatalog<'_>,
+    response: Response,
+    requests: &mut BTreeSet<(String, Option<String>, bool)>,
+) -> TestResult {
+    let lease = scenario
+        .store
+        .claim(&scenario.sweep, 1001, 10_000)
+        .await?
+        .ok_or("production child or continuation was lost")?;
+    let operation = lease.scope().operation().as_str().to_owned();
+    let call_service = lease.scope().service().as_str();
+    let plan = fixture::plan(catalog, call_service, &operation)?;
+    let (request, wire) = scenario.prepared_request(plan, &lease).await?;
+    let second = lease.token().is_some();
+    let parent_id = lease.scope().parent().map(|parent| parent.id.as_str());
+    assert!(
+        requests.insert((
+            operation.clone(),
+            lease
+                .scope()
+                .parent()
+                .map(|parent| parent.id.as_str().to_owned()),
+            second
+        )),
+        "duplicate child/page request"
+    );
+    let (body, path) = response(&operation, &request, second)?;
+    match path {
+        Some(present_path) => assert_get(&wire, &present_path, call_service, &operation, second)?,
+        None if is_rpc(call_service) => {
+            let expected_data = build_rpc_expected(call_service, &operation, second, parent_id)?;
+            assert_rpc(&wire, call_service, &operation, &expected_data)?;
+        }
+        None => assert_post(&wire, call_service, &operation, second, parent_id)?,
+    }
+    scenario.apply(catalog, plan, lease, &request, body).await?;
     Ok(())
 }

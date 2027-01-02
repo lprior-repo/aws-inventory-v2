@@ -357,8 +357,8 @@ crate::waste::live_consumer::savings_recommendation!();
 pub type SavingsOutcome = super::live_consumer::SavingsOutcome<NotAssessedReason>;
 
 #[cfg(not(inventory_verus))]
-const fn outcome_from_classification(classification: Classification) -> SavingsOutcome {
-    match classification {
+const fn outcome_from_classification(classification: &Classification) -> SavingsOutcome {
+    match *classification {
         Classification::Priced { monthly_savings } => SavingsOutcome::Priced {
             monthly_savings_micros: monthly_savings,
         },
@@ -399,7 +399,7 @@ pub fn recommendations<'view>(
             }
             let finding = finding_for_result(view, result)?;
             let outcome = if finding_scope_is_known(&finding) {
-                outcome_from_classification(result.classification)
+                outcome_from_classification(&result.classification)
             } else {
                 SavingsOutcome::NotPriced {
                     reason: NotAssessedReason::InvalidBinding,
@@ -431,17 +431,28 @@ pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<
 }
 
 #[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SavingsTerms<'view> {
+    pub amount: Option<&'view str>,
+    pub currency: &'view str,
+    pub billing_period: BillingPeriod,
+}
+
+#[cfg(not(inventory_verus))]
 pub fn savings_input<'view, 'data>(
     view: &AssessmentView<'data>,
     assessment: &DynamoDbAssessment,
     recommendation: &SavingsRecommendation<'data>,
-    amount: Option<&'view str>,
-    currency: &'view str,
-    billing_period: BillingPeriod,
+    terms: &SavingsTerms<'view>,
 ) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
 where
     'data: 'view,
 {
+    let SavingsTerms {
+        amount,
+        currency,
+        billing_period,
+    } = *terms;
     let result = assessment
         .items
         .iter()
@@ -450,7 +461,7 @@ where
                 && result_evidence_matches(result, &recommendation.finding)
         })
         .ok_or(SavingsInputError::InvalidAmount)?;
-    let expected = outcome_from_classification(result.classification);
+    let expected = outcome_from_classification(&result.classification);
     if expected != recommendation.outcome
         || !finding_scope_is_known(&recommendation.finding)
         || finding_for_result(view, result) != Some(recommendation.finding)
@@ -524,7 +535,7 @@ pub fn classify(
     ) {
         Classification::NotEligible
     } else {
-        classify_dimension(e, rates, threshold)
+        classify_dimension(&e, &rates, threshold)
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -539,9 +550,9 @@ pub fn classify(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == !quantities_valid_spec(e),
+    result == !quantities_valid_spec(*e),
 ))]
-const fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
+const fn quantities_are_invalid(e: &DynamoDbEvidence) -> bool {
     matches!(e.provisioned_units, Some(units) if units < 0)
         || matches!(e.consumed_units, Some(units) if units < 0)
         || matches!(e.observation_hours, Some(hours) if hours < 0)
@@ -554,9 +565,9 @@ const fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resolved_rate_spec(dimension, rates),
+    result == resolved_rate_spec(dimension, *rates),
 ))]
-const fn resolved_rate(dimension: CapacityDimension, rates: DynamoDbRates) -> Option<i128> {
+const fn resolved_rate(dimension: CapacityDimension, rates: &DynamoDbRates) -> Option<i128> {
     match dimension {
         CapacityDimension::Read => rates.usd_micros_per_rcu_hour,
         CapacityDimension::Write => rates.usd_micros_per_wcu_hour,
@@ -565,73 +576,58 @@ const fn resolved_rate(dimension: CapacityDimension, rates: DynamoDbRates) -> Op
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_dimension_spec(e, rates, threshold),
+    result == classify_dimension_spec(*e, *rates, threshold),
 ))]
 fn classify_dimension(
-    e: DynamoDbEvidence,
-    rates: DynamoDbRates,
+    e: &DynamoDbEvidence,
+    rates: &DynamoDbRates,
     threshold: i128,
 ) -> Classification {
-    let result = if e.on_demand_billing {
-        Classification::NotEligible
-    } else {
-        match e.provisioned_units {
-            None => Classification::NotAssessed(NotAssessedReason::MissingProvisionedUnits),
-            Some(provisioned) => match e.consumed_units {
-                None => Classification::NotAssessed(NotAssessedReason::MissingConsumedUnits),
-                Some(consumed) => match e.observation_hours {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingObservationHours),
-                    Some(0) => {
-                        Classification::NotAssessed(NotAssessedReason::MissingObservationHours)
-                    }
-                    Some(observation_hours) => match e.lookback_hours {
-                        None | Some(0) => {
-                            Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
-                        }
-                        Some(lookback) => {
-                            if quantities_are_invalid(e) {
-                                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                            } else if observation_hours < lookback {
-                                Classification::NotAssessed(
-                                    NotAssessedReason::MissingObservationHours,
-                                )
-                            } else {
-                                match resolved_rate(e.dimension, rates) {
-                                    None => {
-                                        Classification::NotAssessed(NotAssessedReason::MissingRate)
-                                    }
-                                    Some(rate) if !flux_core::rate_is_nonnegative(rate) => {
-                                        Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                                    }
-                                    Some(rate) => match flux_core::checked_monthly_cost(
-                                        provisioned,
-                                        consumed,
-                                        rate,
-                                    ) {
-                                        None => Classification::NotAssessed(
-                                            NotAssessedReason::ArithmeticOverflow,
-                                        ),
-                                        Some(cost) => threshold_classification(cost, threshold),
-                                    },
-                                }
-                            }
-                        }
-                    },
-                },
-            },
-        }
-    };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == classify_dimension_spec(e, rates, threshold)) by {
-            reveal(classify_dimension_spec);
-            reveal(threshold_classification_spec);
-            reveal(quantities_valid_spec);
-            reveal(minimum_lookback_valid_spec);
-            reveal(resolved_rate_spec);
-        }
+        reveal(classify_dimension_spec);
+        reveal(threshold_classification_spec);
+        reveal(quantities_valid_spec);
+        reveal(minimum_lookback_valid_spec);
+        reveal(resolved_rate_spec);
     }
-    result
+    if e.on_demand_billing {
+        return Classification::NotEligible;
+    }
+    let Some(provisioned) = e.provisioned_units else {
+        return Classification::NotAssessed(NotAssessedReason::MissingProvisionedUnits);
+    };
+    let Some(consumed) = e.consumed_units else {
+        return Classification::NotAssessed(NotAssessedReason::MissingConsumedUnits);
+    };
+    let Some(observation_hours) = e.observation_hours else {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservationHours);
+    };
+    if observation_hours == 0 {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservationHours);
+    }
+    let Some(lookback) = e.lookback_hours else {
+        return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
+    };
+    if lookback == 0 {
+        return Classification::NotAssessed(NotAssessedReason::MissingLookbackHours);
+    }
+    if quantities_are_invalid(e) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if observation_hours < lookback {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservationHours);
+    }
+    match resolved_rate(e.dimension, rates) {
+        None => Classification::NotAssessed(NotAssessedReason::MissingRate),
+        Some(rate) if !flux_core::rate_is_nonnegative(rate) => {
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        }
+        Some(rate) => match flux_core::checked_monthly_cost(provisioned, consumed, rate) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(cost) => threshold_classification(cost, threshold),
+        },
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -710,6 +706,28 @@ pub fn classify_batch(
 }
 
 #[cfg(not(inventory_verus))]
+fn priced_total_monthly_savings(items: &[DynamoDbResult]) -> Option<i128> {
+    let mut total = 0_i128;
+    for item in items {
+        let Classification::Priced { monthly_savings } = item.classification else {
+            continue;
+        };
+        total = total.checked_add(monthly_savings)?;
+    }
+    Some(total)
+}
+
+#[cfg(not(inventory_verus))]
+fn invalidate_priced_items(items: &mut [DynamoDbResult]) {
+    for item in items {
+        if matches!(item.classification, Classification::Priced { .. }) {
+            item.classification =
+                Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
 #[must_use]
 pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let mut items = classify_batch(
@@ -718,36 +736,21 @@ pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> 
         request.rates,
         request.threshold,
     );
-    let mut priced_total_monthly_savings: i128 = 0;
-    let mut total_overflow = false;
-    for item in &items {
-        if let Classification::Priced { monthly_savings } = item.classification {
-            match priced_total_monthly_savings.checked_add(monthly_savings) {
-                Some(total) => priced_total_monthly_savings = total,
-                None => {
-                    total_overflow = true;
-                    break;
-                }
-            }
-        }
-    }
-    let mut publication: Vec<DynamoDbResult> = Vec::new();
-    if total_overflow {
-        for item in &mut items {
-            if matches!(item.classification, Classification::Priced { .. }) {
-                item.classification =
-                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-            }
-        }
-        priced_total_monthly_savings = 0;
-    } else {
-        publication.extend(
-            items
-                .iter()
-                .filter(|item| matches!(item.classification, Classification::Priced { .. }))
-                .cloned(),
-        );
-    }
+    let Some(priced_total_monthly_savings) = priced_total_monthly_savings(&items) else {
+        invalidate_priced_items(&mut items);
+        return DynamoDbAssessment {
+            items,
+            priced_total_monthly_savings: 0,
+            publication: Vec::new(),
+        };
+    };
+    let mut publication = Vec::new();
+    publication.extend(
+        items
+            .iter()
+            .filter(|item| matches!(item.classification, Classification::Priced { .. }))
+            .cloned(),
+    );
     DynamoDbAssessment {
         items,
         priced_total_monthly_savings,

@@ -147,13 +147,15 @@ async fn exercise(mode: Mode) -> TestResult {
                     }
                 }
                 let unresolved = rows::references(
-                    &catalog,
-                    plan,
-                    &home,
+                    &rows::ReferenceScope {
+                        catalog: &catalog,
+                        plan,
+                        home: &home,
+                        request: &actual,
+                        parent: None,
+                    },
                     &selected,
                     &observations,
-                    &actual,
-                    None,
                 )?;
                 let next =
                     cursor.next(plan.pagination(), &response, &http::HeaderMap::new(), 10)?;

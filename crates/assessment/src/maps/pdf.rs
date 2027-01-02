@@ -285,29 +285,40 @@ fn push_map_line(
         if chunk.is_empty() || rest.len() >= remaining.len() {
             return Err(EncoderError::InvalidDocument.into());
         }
-        let mut part = String::new();
-        part.try_reserve_exact(chunk.len())?;
-        part.push_str(chunk);
-        let position = map_text_position(lines.len())?;
-        let styled = if evidence {
-            StyledPdfLine::evidence(part)
-        } else {
-            StyledPdfLine::regular(part)
-        }
-        .positioned(position);
-        lines.try_reserve(1)?;
-        lines.push(if first {
-            if let Some(present_vector) = vector {
-                styled.with_vector(&present_vector)
-            } else {
-                styled
-            }
-        } else {
-            styled
-        });
+        push_map_chunk(lines, chunk, evidence, vector, first)?;
         remaining = rest;
         first = false;
     }
+    Ok(())
+}
+
+fn push_map_chunk(
+    lines: &mut Vec<StyledPdfLine>,
+    chunk: &str,
+    evidence: bool,
+    vector: Option<PdfVector>,
+    first: bool,
+) -> Result<(), PdfError> {
+    let mut part = String::new();
+    part.try_reserve_exact(chunk.len())?;
+    part.push_str(chunk);
+    let position = map_text_position(lines.len())?;
+    let styled = if evidence {
+        StyledPdfLine::evidence(part)
+    } else {
+        StyledPdfLine::regular(part)
+    }
+    .positioned(position);
+    lines.try_reserve(1)?;
+    lines.push(if first {
+        if let Some(present_vector) = vector {
+            styled.with_vector(&present_vector)
+        } else {
+            styled
+        }
+    } else {
+        styled
+    });
     Ok(())
 }
 

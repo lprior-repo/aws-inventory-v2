@@ -2,10 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
 
 use super::adaptive::AdaptiveConcurrency;
-use super::pacing::{PacingState, RejectedHint};
+use super::pacing::PacingState;
 use super::retry::retry_kind;
 use super::stats::{Counters, gauge, increment};
 use super::{AdmissionPolicy, ApiError, BucketLimit, RetryKind};
@@ -18,7 +17,6 @@ pub(super) struct Bucket {
     pub(super) dispatch: std::sync::OnceLock<Arc<tokio::sync::Mutex<()>>>,
     pub(super) details: tokio::sync::Mutex<()>,
     pub(super) turn: tokio::sync::Mutex<()>,
-    pub(super) rejected: CancellationToken,
     requests: AtomicU64,
     longest_retry_chain_ms: AtomicU64,
     throttles: AtomicU64,
@@ -33,16 +31,6 @@ pub(super) struct Idle {
 
 impl Bucket {
     pub(super) fn restart_job(&mut self) -> Result<(), ApiError> {
-        let rejected = self
-            .state
-            .get_mut()
-            .map_err(|_| poisoned_pacing())?
-            .rejected
-            .take()
-            .is_some();
-        if rejected {
-            self.rejected = CancellationToken::new();
-        }
         self.requests.store(0, Ordering::Relaxed);
         self.longest_retry_chain_ms.store(0, Ordering::Relaxed);
         self.throttles.store(0, Ordering::Relaxed);
@@ -77,7 +65,6 @@ impl Bucket {
             dispatch: Default::default(),
             details: tokio::sync::Mutex::new(()),
             turn: tokio::sync::Mutex::new(()),
-            rejected: CancellationToken::new(),
             requests: AtomicU64::new(requests),
             longest_retry_chain_ms: AtomicU64::new(longest_chain),
             throttles: AtomicU64::new(throttles),
@@ -87,18 +74,19 @@ impl Bucket {
     }
 
     pub(super) fn due_at(&self) -> Result<Option<Instant>, ApiError> {
-        self.state.lock().map_err(|_| poisoned_pacing())?.due_at()
+        let state = self.state.lock().map_err(|_| poisoned_pacing())?;
+        Ok(state.cooldown_until)
     }
 
-    pub(super) fn next_start(&self, policy: AdmissionPolicy) -> Result<Option<Instant>, ApiError> {
+    pub(super) fn next_start(&self, policy: &AdmissionPolicy) -> Result<Option<Instant>, ApiError> {
         let state = self.state.lock().map_err(|_| poisoned_pacing())?;
-        if state.last_start.is_none() || state.rejected.is_some() {
-            return state.due_at();
+        if state.last_start.is_none() {
+            return Ok(state.cooldown_until);
         }
-        state.next_start(
+        Ok(state.next_start(
             policy,
             policy.pace_from_start || self.concurrency.throttled(),
-        )
+        ))
     }
 
     pub(super) fn idle(&self, now: Instant) -> Option<Idle> {
@@ -125,26 +113,11 @@ impl Bucket {
         &self,
         result: &Result<T, ApiError>,
         counters: &Counters,
-        policy: AdmissionPolicy,
+        policy: &AdmissionPolicy,
         epoch: u64,
     ) -> Result<(), ApiError> {
         let throttled = result.as_ref().err().and_then(retry_kind) == Some(RetryKind::Throttled);
-        if result.is_ok() {
-            self.concurrency.success();
-        } else if throttled {
-            increment(&self.throttles);
-            let mut first = self
-                .in_flight_at_first_throttle
-                .lock()
-                .map_err(|_| poisoned_pacing())?;
-            if first.is_none() {
-                *first = Some(gauge(self.concurrency.in_flight()));
-                increment(&counters.throttled_buckets);
-            }
-            self.concurrency.throttle(epoch);
-        } else {
-            self.concurrency.reset_successes();
-        }
+        self.record_outcome(result, counters, throttled, epoch)?;
         let hint = matches!(result, Err(ApiError::RetryAfter { .. }));
         let adjust = policy.adjustable();
         if !hint && !throttled && !(result.is_ok() && adjust && self.concurrency.throttled()) {
@@ -152,14 +125,38 @@ impl Bucket {
         }
         let mut state = self.state.lock().map_err(|_| poisoned_pacing())?;
         state.apply_pressure(policy, epoch, throttled, result.is_ok());
-        if !hint {
+        if let Err(ApiError::RetryAfter { retry_after, .. }) = result {
+            state.apply_hint(*retry_after, Instant::now());
+        }
+        Ok(())
+    }
+
+    fn record_outcome<T>(
+        &self,
+        result: &Result<T, ApiError>,
+        counters: &Counters,
+        throttled: bool,
+        epoch: u64,
+    ) -> Result<(), ApiError> {
+        if result.is_ok() {
+            self.concurrency.success();
             return Ok(());
         }
-        let outcome = state.feedback(result, Instant::now());
-        if matches!(outcome, Err(ApiError::RetryAfterRejected(_))) {
-            self.rejected.cancel();
+        if !throttled {
+            self.concurrency.reset_successes();
+            return Ok(());
         }
-        outcome
+        increment(&self.throttles);
+        let mut first = self
+            .in_flight_at_first_throttle
+            .lock()
+            .map_err(|_| poisoned_pacing())?;
+        if first.is_none() {
+            *first = Some(gauge(self.concurrency.in_flight()));
+            increment(&counters.throttled_buckets);
+        }
+        self.concurrency.throttle(epoch);
+        Ok(())
     }
 
     pub(super) fn record_retry_chain(&self, elapsed: Duration) {
@@ -190,16 +187,6 @@ impl Bucket {
                 .and_then(|target| u64::try_from(target).ok()),
         }
     }
-
-    pub(super) fn rejection_error(&self) -> ApiError {
-        match self.state.lock() {
-            Ok(state) => state.rejected.map_or_else(
-                || ApiError::Permanent("missing bucket rejection cause".into()),
-                RejectedHint::error,
-            ),
-            Err(_) => poisoned_pacing(),
-        }
-    }
 }
 
 pub(super) fn poisoned_pacing() -> ApiError {
@@ -211,14 +198,9 @@ pub(super) fn millis(delay: Duration) -> u64 {
 }
 
 impl PacingState {
-    fn next_start(
-        &self,
-        policy: AdmissionPolicy,
-        paced: bool,
-    ) -> Result<Option<Instant>, ApiError> {
-        let cooldown = self.due_at()?;
+    fn next_start(&self, policy: &AdmissionPolicy, paced: bool) -> Option<Instant> {
         if !paced {
-            return Ok(cooldown);
+            return self.cooldown_until;
         }
         let spacing = match policy.throttle_spacing {
             Some(interval) if policy.pace_from_start => interval,
@@ -226,20 +208,19 @@ impl PacingState {
             None => self.spacing,
         };
         let spacing_deadline = self.last_start.and_then(|last| last.checked_add(spacing));
-        Ok(cooldown.max(spacing_deadline))
+        self.cooldown_until.max(spacing_deadline)
     }
 
     fn idle(&self, now: Instant) -> Option<Idle> {
-        match self.due_at() {
-            Ok(deadline) if deadline.is_none_or(|due| due <= now) => Some(Idle {
+        self.cooldown_until
+            .is_none_or(|due| due <= now)
+            .then_some(Idle {
                 last_used: self.last_start,
-            }),
-            Ok(_) | Err(_) => None,
-        }
+            })
     }
 
     fn admit_start(&mut self, now: Instant, scheduled: Option<Instant>) -> Result<(), ApiError> {
-        if self.due_at()?.is_some_and(|due| due > now) {
+        if self.cooldown_until.is_some_and(|due| due > now) {
             return Err(ApiError::Exhausted(
                 "bucket cooldown changed during admission".into(),
             ));
@@ -255,7 +236,7 @@ impl PacingState {
 
     fn apply_pressure(
         &mut self,
-        policy: AdmissionPolicy,
+        policy: &AdmissionPolicy,
         epoch: u64,
         throttled: bool,
         success: bool,
@@ -265,7 +246,9 @@ impl PacingState {
             if policy.adjustable() {
                 self.back_off(policy.throttle_spacing);
             }
-        } else if success && policy.adjustable() {
+            return;
+        }
+        if success && policy.adjustable() {
             self.spacing = if policy.throttle_spacing.is_some() {
                 Duration::ZERO
             } else {
@@ -279,13 +262,12 @@ impl PacingState {
 #[cfg(test)]
 mod quota_core {
     use super::{
-        AdmissionPolicy, ApiError, Bucket, Duration, Instant, PacingState, RejectedHint,
-        poisoned_pacing,
+        AdmissionPolicy, ApiError, Bucket, Duration, Instant, PacingState, poisoned_pacing,
     };
     use proptest::{prop_assert_eq, proptest};
 
     #[test]
-    fn restart_clears_job_metrics_and_rejection_but_preserves_cooldown() -> Result<(), ApiError> {
+    fn restart_clears_job_metrics_but_preserves_cooldown() -> Result<(), ApiError> {
         let bucket = Bucket::new(Some(3), None, None);
         let baseline = bucket.observation("test");
         let mut prior = baseline.clone();
@@ -299,13 +281,7 @@ mod quota_core {
         let deadline = Instant::now();
         let state = resumed.state.get_mut().map_err(|_| poisoned_pacing())?;
         state.cooldown_until = Some(deadline);
-        state.rejected = Some(RejectedHint::Invalid);
-        let old_token = resumed.rejected.clone();
-        old_token.cancel();
-        assert!(resumed.next_start(AdmissionPolicy::default()).is_err());
         resumed.restart_job()?;
-        assert!(old_token.is_cancelled());
-        assert!(!resumed.rejected.is_cancelled());
         assert_eq!(resumed.due_at()?, Some(deadline));
         assert_eq!(resumed.observation("test"), baseline);
         Ok(())
@@ -343,11 +319,11 @@ mod quota_core {
     fn pressure_applies_once_per_epoch() {
         let mut state = PacingState::default();
         let policy = AdmissionPolicy::default();
-        state.apply_pressure(policy, 0, true, false);
-        state.apply_pressure(policy, 0, true, false);
+        state.apply_pressure(&policy, 0, true, false);
+        state.apply_pressure(&policy, 0, true, false);
         assert_eq!(state.spacing, Duration::from_millis(2));
         assert_eq!(state.pressure_epoch, 1);
-        state.apply_pressure(policy, 1, true, false);
+        state.apply_pressure(&policy, 1, true, false);
         assert_eq!(state.spacing, Duration::from_millis(3));
     }
 
@@ -363,7 +339,7 @@ mod quota_core {
                 cooldown_until: at(delay),
                 ..Default::default()
             };
-            prop_assert_eq!(state.next_start(AdmissionPolicy::default(), true), Ok(at(delay.max(spacing))));
+            prop_assert_eq!(state.next_start(&AdmissionPolicy::default(), true), at(delay.max(spacing)));
             prop_assert_eq!(state.idle(now).is_some(), elapsed >= delay);
             prop_assert_eq!(state.admit_start(now, None).is_ok(), elapsed >= delay);
             prop_assert_eq!(state.last_start, Some(if elapsed >= delay { now } else { base }));

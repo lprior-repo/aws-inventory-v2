@@ -19,7 +19,7 @@ pub async fn run(
 ) -> Result<Value> {
     let cancel = CancellationToken::new();
     let work = rebuild_stored(database, catalog, graph_url, graph_name, &cancel);
-    crate::signal_watcher::supervise(&cancel, work).await
+    crate::signal_watcher::supervise(&cancel, Box::pin(work)).await
 }
 
 async fn rebuild_stored(

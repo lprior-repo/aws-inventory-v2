@@ -216,18 +216,21 @@ pub(crate) fn relation_code(relation: &str) -> u8 {
     #[cfg(inventory_verus)]
     proof! { reveal_relation_code_literals(); }
     if text_equal(relation, "IN_VPC") {
-        1
-    } else if text_equal(relation, "ASSOCIATED_WITH") {
-        2
-    } else if text_equal(relation, "IN_SUBNET") {
-        3
-    } else if text_equal(relation, "USES_NETWORK_INTERFACE") {
-        4
-    } else if text_equal(relation, "USES_ROUTE_TABLE") {
-        5
-    } else {
-        0
+        return 1;
     }
+    if text_equal(relation, "ASSOCIATED_WITH") {
+        return 2;
+    }
+    if text_equal(relation, "IN_SUBNET") {
+        return 3;
+    }
+    if text_equal(relation, "USES_NETWORK_INTERFACE") {
+        return 4;
+    }
+    if text_equal(relation, "USES_ROUTE_TABLE") {
+        return 5;
+    }
+    0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -237,69 +240,96 @@ pub(crate) fn resource_code(kind: &str) -> u8 {
     #[cfg(inventory_verus)]
     proof! { reveal_resource_code_literals(); }
     if text_equal(kind, "AWS::EC2::CarrierGateway") {
-        1
-    } else if text_equal(kind, "AWS::EC2::ClientVpnEndpoint") {
-        2
-    } else if text_equal(kind, "AWS::EC2::InstanceConnectEndpoint") {
-        3
-    } else if text_equal(kind, "AWS::EC2::LocalGatewayRouteTableVPCAssociation") {
-        4
-    } else if text_equal(kind, "AWS::EC2::NatGateway") {
-        5
-    } else if text_equal(kind, "AWS::EC2::NetworkAcl") {
-        6
-    } else if text_equal(kind, "AWS::EC2::NetworkInterface") {
-        7
-    } else if text_equal(kind, "AWS::EC2::RouteTable") {
-        8
-    } else if text_equal(kind, "AWS::EC2::SecurityGroup") {
-        9
-    } else if text_equal(kind, "AWS::EC2::SecurityGroupVpcAssociation") {
-        10
-    } else if text_equal(kind, "AWS::EC2::Subnet") {
-        11
-    } else if text_equal(kind, "AWS::EC2::TransitGatewayVpcAttachment") {
-        12
-    } else if text_equal(kind, "AWS::EC2::VPCEndpoint") {
-        13
-    } else if text_equal(kind, "AWS::ElasticLoadBalancingV2::LoadBalancer") {
-        14
-    } else if text_equal(kind, "AWS::ElasticLoadBalancingV2::TargetGroup") {
-        15
-    } else if text_equal(kind, "AWS::RDS::ClusterSnapshot") {
-        16
-    } else if text_equal(kind, "AWS::RDS::DBProxy") {
-        17
-    } else if text_equal(kind, "AWS::RDS::DBProxyEndpoint") {
-        18
-    } else if text_equal(kind, "AWS::RDS::DBSubnetGroup") {
-        19
-    } else if text_equal(kind, "AWS::Route53Profiles::ProfileAssociation") {
-        20
-    } else if text_equal(kind, "AWS::Route53Resolver::FirewallRuleGroupAssociation") {
-        21
-    } else if text_equal(
+        return 1;
+    }
+    if text_equal(kind, "AWS::EC2::ClientVpnEndpoint") {
+        return 2;
+    }
+    if text_equal(kind, "AWS::EC2::InstanceConnectEndpoint") {
+        return 3;
+    }
+    if text_equal(kind, "AWS::EC2::LocalGatewayRouteTableVPCAssociation") {
+        return 4;
+    }
+    if text_equal(kind, "AWS::EC2::NatGateway") {
+        return 5;
+    }
+    if text_equal(kind, "AWS::EC2::NetworkAcl") {
+        return 6;
+    }
+    if text_equal(kind, "AWS::EC2::NetworkInterface") {
+        return 7;
+    }
+    if text_equal(kind, "AWS::EC2::RouteTable") {
+        return 8;
+    }
+    if text_equal(kind, "AWS::EC2::SecurityGroup") {
+        return 9;
+    }
+    if text_equal(kind, "AWS::EC2::SecurityGroupVpcAssociation") {
+        return 10;
+    }
+    if text_equal(kind, "AWS::EC2::Subnet") {
+        return 11;
+    }
+    if text_equal(kind, "AWS::EC2::TransitGatewayVpcAttachment") {
+        return 12;
+    }
+    if text_equal(kind, "AWS::EC2::VPCEndpoint") {
+        return 13;
+    }
+    if text_equal(kind, "AWS::ElasticLoadBalancingV2::LoadBalancer") {
+        return 14;
+    }
+    if text_equal(kind, "AWS::ElasticLoadBalancingV2::TargetGroup") {
+        return 15;
+    }
+    if text_equal(kind, "AWS::RDS::ClusterSnapshot") {
+        return 16;
+    }
+    if text_equal(kind, "AWS::RDS::DBProxy") {
+        return 17;
+    }
+    if text_equal(kind, "AWS::RDS::DBProxyEndpoint") {
+        return 18;
+    }
+    if text_equal(kind, "AWS::RDS::DBSubnetGroup") {
+        return 19;
+    }
+    if text_equal(kind, "AWS::Route53Profiles::ProfileAssociation") {
+        return 20;
+    }
+    if text_equal(kind, "AWS::Route53Resolver::FirewallRuleGroupAssociation") {
+        return 21;
+    }
+    if text_equal(
         kind,
         "AWS::Route53Resolver::ResolverQueryLoggingConfigAssociation",
     ) {
-        22
-    } else if text_equal(kind, "AWS::Route53Resolver::ResolverRuleAssociation") {
-        23
-    } else if text_equal(kind, "AWS::EKS::Cluster") {
-        24
-    } else if text_equal(kind, "AWS::EC2::EIP") {
-        25
-    } else if text_equal(kind, "AWS::EC2::TrafficMirrorSession") {
-        26
-    } else if text_equal(kind, "AWS::EC2::TrafficMirrorTarget") {
-        27
-    } else if text_equal(kind, "AWS::EC2::VerifiedAccessEndpoint") {
-        28
-    } else if text_equal(kind, "AWS::EC2::VPC") {
-        29
-    } else {
-        0
+        return 22;
     }
+    if text_equal(kind, "AWS::Route53Resolver::ResolverRuleAssociation") {
+        return 23;
+    }
+    if text_equal(kind, "AWS::EKS::Cluster") {
+        return 24;
+    }
+    if text_equal(kind, "AWS::EC2::EIP") {
+        return 25;
+    }
+    if text_equal(kind, "AWS::EC2::TrafficMirrorSession") {
+        return 26;
+    }
+    if text_equal(kind, "AWS::EC2::TrafficMirrorTarget") {
+        return 27;
+    }
+    if text_equal(kind, "AWS::EC2::VerifiedAccessEndpoint") {
+        return 28;
+    }
+    if text_equal(kind, "AWS::EC2::VPC") {
+        return 29;
+    }
+    0
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

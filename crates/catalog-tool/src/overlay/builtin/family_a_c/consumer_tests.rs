@@ -1,8 +1,8 @@
 use super::consumer_fixture::{TestResult, compile};
 use inventory_core::{
     catalog::runtime::{
-        BindingSource, BindingValue, IdentityPlan, ItemPlan, RelationScope, RuntimeCatalog,
-        TagPlan, TokenType,
+        BindingSource, BindingValue, IdentityFieldPlan, IdentityPlan, ItemPlan, RelationScope,
+        RuntimeCatalog, TagPlan, TokenType,
     },
     record::FieldId,
 };
@@ -96,6 +96,31 @@ fn given_items_only_smithy_pagination_when_compiled_and_decoded_then_all_eight_r
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum IdentityCase {
+    Arn(&'static str),
+    Key(&'static str),
+    Correlated(&'static str, &'static str),
+}
+
+fn expected_identity(
+    fields: &crate::smithy::Registry,
+    case: IdentityCase,
+) -> TestResult<IdentityPlan> {
+    let path = |name| field(fields, name).map(|id| vec![id].into_boxed_slice());
+    Ok(match case {
+        IdentityCase::Arn(name) => IdentityPlan::Arn(path(name)?),
+        IdentityCase::Key(name) => IdentityPlan::Key(vec![path(name)?].into_boxed_slice()),
+        IdentityCase::Correlated(request, selected) => IdentityPlan::CorrelatedKey(
+            vec![
+                IdentityFieldPlan::Request(path(request)?),
+                IdentityFieldPlan::Selected(path(selected)?),
+            ]
+            .into_boxed_slice(),
+        ),
+    })
+}
+
 #[test]
 fn given_domain_association_and_archive_views_when_compiled_then_each_pair_has_one_canonical_identity()
 -> TestResult {
@@ -105,61 +130,160 @@ fn given_domain_association_and_archive_views_when_compiled_then_each_pair_has_o
             "2018-11-29",
             "GetDomainNames",
             "GetDomainName",
-            "DomainNameArn",
+            IdentityCase::Arn("DomainNameArn"),
+            IdentityCase::Arn("DomainNameArn"),
+            "DomainName",
             "DomainName",
             "AWS::ApiGatewayV2::DomainName",
-            true,
+            "AWS::ApiGatewayV2::DomainName",
+            None,
         ),
         (
             "appconfig",
             "2019-10-09",
             "ListExtensionAssociations",
             "GetExtensionAssociation",
-            "Id",
+            IdentityCase::Key("Id"),
+            IdentityCase::Key("Id"),
+            "ExtensionAssociationId",
             "Id",
             "AWS::AppConfig::ExtensionAssociation",
-            false,
+            "AWS::AppConfig::ExtensionAssociation",
+            None,
         ),
         (
             "cloudwatch-events",
             "2015-10-07",
             "ListArchives",
             "DescribeArchive",
+            IdentityCase::Key("ArchiveName"),
+            IdentityCase::Key("ArchiveName"),
             "ArchiveName",
             "ArchiveName",
             "AWS::Events::Archive",
-            false,
+            "AWS::Events::Archive",
+            None,
+        ),
+        (
+            "amp",
+            "2020-08-01",
+            "ListWorkspaces",
+            "DescribeWorkspace",
+            IdentityCase::Arn("arn"),
+            IdentityCase::Arn("arn"),
+            "workspaceId",
+            "workspaceId",
+            "AWS::APS::Workspace",
+            "AWS::APS::Workspace",
+            Some("tags"),
+        ),
+        (
+            "bedrock-agent",
+            "2023-06-05",
+            "ListAgents",
+            "ListAgentAliases",
+            IdentityCase::Key("agentId"),
+            IdentityCase::Correlated("agentId", "agentAliasId"),
+            "agentId",
+            "agentId",
+            "AWS::Bedrock::Agent",
+            "AWS::Bedrock::AgentAlias",
+            None,
+        ),
+        (
+            "api-gateway",
+            "2015-07-09",
+            "GetRestApis",
+            "GetRestApi",
+            IdentityCase::Key("id"),
+            IdentityCase::Key("id"),
+            "restApiId",
+            "id",
+            "AWS::ApiGateway::RestApi",
+            "AWS::ApiGateway::RestApi",
+            Some("tags"),
+        ),
+        (
+            "api-gateway",
+            "2015-07-09",
+            "GetRestApis",
+            "GetAuthorizers",
+            IdentityCase::Key("id"),
+            IdentityCase::Correlated("restApiId", "id"),
+            "restApiId",
+            "id",
+            "AWS::ApiGateway::RestApi",
+            "AWS::ApiGateway::Authorizer",
+            None,
         ),
     ];
-    for (service, date, list, detail, identity, source, kind, arn) in cases {
+    for (
+        service,
+        date,
+        list,
+        detail,
+        root_identity,
+        expanded_identity,
+        binding_path,
+        source,
+        root_kind,
+        expanded_kind,
+        tag,
+    ) in cases
+    {
         let compiled = compile(service, date, &[list, detail])?;
         let catalog = RuntimeCatalog::from_bytes(&compiled.bytes)?;
         let root = catalog.lookup(service, list).ok_or("root missing")?;
         let expanded = catalog.lookup(service, detail).ok_or("detail missing")?;
-        let path = vec![field(&compiled.fields, identity)?].into_boxed_slice();
-        let expected = if arn {
-            IdentityPlan::Arn(path)
-        } else {
-            IdentityPlan::Key(vec![path].into_boxed_slice())
-        };
-        assert_eq!(root.identity(), &expected, "{service}.{list}");
-        assert_eq!(expanded.identity(), &expected, "{service}.{detail}");
+        assert_eq!(
+            root.identity(),
+            &expected_identity(&compiled.fields, root_identity)?,
+            "{service}.{list}"
+        );
+        assert_eq!(
+            expanded.identity(),
+            &expected_identity(&compiled.fields, expanded_identity)?,
+            "{service}.{detail}"
+        );
         assert_eq!(
             (root.kind().as_str(), expanded.kind().as_str()),
-            (kind, kind)
+            (root_kind, expanded_kind)
         );
         assert_eq!(
             catalog
                 .schemas()
                 .iter()
-                .filter(|schema| schema.kind().as_str() == kind)
+                .filter(|schema| schema.kind().as_str() == root_kind)
                 .count(),
             1
         );
+        if expanded_kind != root_kind {
+            assert_eq!(
+                catalog
+                    .schemas()
+                    .iter()
+                    .filter(|schema| schema.kind().as_str() == expanded_kind)
+                    .count(),
+                1
+            );
+        }
         let binding = expanded
             .bindings()
             .first()
             .ok_or("detail binding missing")?;
+        assert_eq!(
+            binding.path.as_ref(),
+            &[field(&compiled.fields, binding_path)?],
+            "{service}.{detail}"
+        );
+        if let Some(tag_name) = tag {
+            assert_eq!(
+                expanded.tags(),
+                Some(&TagPlan::Map {
+                    path: vec![field(&compiled.fields, tag_name)?].into_boxed_slice(),
+                })
+            );
+        }
         let source_field = field(&compiled.fields, source)?;
         assert!(
             matches!(&binding.source, BindingSource::Operation { service: parent_service, operation, path: next_path }

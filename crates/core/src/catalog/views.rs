@@ -111,7 +111,7 @@ impl<'a> Service<'a> {
         )
     }
     pub fn field_name(self, id: crate::record::FieldId) -> Result<&'a str, CatalogError> {
-        field_name(self.field_names, self.field_offsets, id)
+        wire::field_name(self.field_names, self.field_offsets, id)
     }
 
     pub fn protocols(

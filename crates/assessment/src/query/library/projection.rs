@@ -104,37 +104,37 @@ enum StateExtractor {
     },
 }
 
+#[derive(Clone, Copy)]
+struct StringLabel {
+    true_value: &'static str,
+    true_label: &'static str,
+    false_value: &'static str,
+    false_label: &'static str,
+}
+
 impl StateExtractor {
-    fn string_label(
-        path: Vec<FieldId>,
-        true_value: &'static str,
-        true_label: &'static str,
-        false_value: &'static str,
-        false_label: &'static str,
-    ) -> Self {
+    fn string_label(path: Vec<FieldId>, label: &StringLabel) -> Self {
         Self::StringLabel {
             path: path.into_boxed_slice(),
-            true_value,
-            true_label,
-            false_value,
-            false_label,
+            true_value: label.true_value,
+            true_label: label.true_label,
+            false_value: label.false_value,
+            false_label: label.false_label,
         }
     }
 
     fn named_string_label(
         parent_map_path: Vec<FieldId>,
         field_name: &'static str,
-        (true_value, true_label): (&'static str, &'static str),
-        false_value: &'static str,
-        false_label: &'static str,
+        label: &StringLabel,
     ) -> Self {
         Self::NamedStringLabel {
             parent_map_path: parent_map_path.into_boxed_slice(),
             field_name,
-            true_value,
-            true_label,
-            false_value,
-            false_label,
+            true_value: label.true_value,
+            true_label: label.true_label,
+            false_value: label.false_value,
+            false_label: label.false_label,
         }
     }
 }
@@ -151,7 +151,16 @@ impl SubjectFieldPath {
 
     #[must_use]
     pub fn queue_fifo(path: Vec<FieldId>) -> Self {
-        Self::string_label(Subject::Queues, path, "true", "fifo", "false", "standard")
+        Self::string_label(
+            Subject::Queues,
+            path,
+            &StringLabel {
+                true_value: "true",
+                true_label: "fifo",
+                false_value: "false",
+                false_label: "standard",
+            },
+        )
     }
 
     #[must_use]
@@ -162,9 +171,12 @@ impl SubjectFieldPath {
             extractor: StateExtractor::named_string_label(
                 parent_map_path,
                 "FifoQueue",
-                ("true", "fifo"),
-                "false",
-                "standard",
+                &StringLabel {
+                    true_value: "true",
+                    true_label: "fifo",
+                    false_value: "false",
+                    false_label: "standard",
+                },
             ),
         }
     }
@@ -177,31 +189,21 @@ impl SubjectFieldPath {
             extractor: StateExtractor::named_string_label(
                 parent_map_path,
                 "FifoTopic",
-                ("true", "fifo"),
-                "false",
-                "standard",
+                &StringLabel {
+                    true_value: "true",
+                    true_label: "fifo",
+                    false_value: "false",
+                    false_label: "standard",
+                },
             ),
         }
     }
 
-    fn string_label(
-        subject: Subject,
-        path: Vec<FieldId>,
-        true_value: &'static str,
-        true_label: &'static str,
-        false_value: &'static str,
-        false_label: &'static str,
-    ) -> Self {
+    fn string_label(subject: Subject, path: Vec<FieldId>, label: &StringLabel) -> Self {
         Self {
             subject,
             path: Box::new([]),
-            extractor: StateExtractor::string_label(
-                path,
-                true_value,
-                true_label,
-                false_value,
-                false_label,
-            ),
+            extractor: StateExtractor::string_label(path, label),
         }
     }
 
@@ -1001,13 +1003,13 @@ fn read_state<'a>(
             false_label,
         } => {
             let value = read_text_path(root, path)?;
-            let mapped = match value {
-                Some(text) if text.eq_ignore_ascii_case(true_value) => Some(*true_label),
-                Some(text) if text.eq_ignore_ascii_case(false_value) => Some(*false_label),
-                Some(_) | None => None,
+            let label = StringLabel {
+                true_value,
+                true_label,
+                false_value,
+                false_label,
             };
-            let observed = mapped.as_ref().is_some();
-            (mapped, observed)
+            string_label_state(value, &label, false)
         }
         StateExtractor::NamedStringLabel {
             parent_map_path,
@@ -1018,37 +1020,25 @@ fn read_state<'a>(
             false_label,
         } => {
             let value = read_named_text_path(root, parent_map_path, field_name)?;
-            let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
-            let observed = mapped.is_some()
-                || (value.is_none() && complete && field.subject == Subject::Topics);
-            (mapped, observed)
+            let label = StringLabel {
+                true_value,
+                true_label,
+                false_value,
+                false_label,
+            };
+            string_label_state(value, &label, complete && field.subject == Subject::Topics)
         }
         StateExtractor::EipAssociation {
             association_id,
             instance_id,
             network_interface_id,
-        } => {
-            let association_present =
-                read_text_path(root, association_id)?.is_some_and(|value| !value.is_empty());
-            let instance_present = !association_present
-                && read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty());
-            let interface_present = !association_present
-                && !instance_present
-                && read_text_path(root, network_interface_id)?
-                    .is_some_and(|value| !value.is_empty());
-            let associated = super::decision_core::eip_has_association_evidence(
-                association_present,
-                instance_present,
-                interface_present,
-            );
-            match super::decision_core::eip_association_state(associated, complete) {
-                super::decision_core::EipAssociationState::Associated => (Some("associated"), true),
-                super::decision_core::EipAssociationState::Unassociated => {
-                    (Some("unassociated"), true)
-                }
-                super::decision_core::EipAssociationState::Unknown => (None, false),
-            }
-        }
+        } => read_eip_association(
+            root,
+            association_id,
+            instance_id,
+            network_interface_id,
+            complete,
+        )?,
     };
     Ok(StateProjection {
         value: result,
@@ -1056,22 +1046,53 @@ fn read_state<'a>(
     })
 }
 
-fn map_string_label(
-    value: Option<&str>,
-    true_value: &str,
-    true_label: &'static str,
-    false_value: &str,
-    false_label: &'static str,
-) -> Option<&'static str> {
+fn map_string_label(value: Option<&str>, label: &StringLabel) -> Option<&'static str> {
     value.and_then(|text| {
-        if text.eq_ignore_ascii_case(true_value) {
-            Some(true_label)
-        } else if text.eq_ignore_ascii_case(false_value) {
-            Some(false_label)
+        if text.eq_ignore_ascii_case(label.true_value) {
+            Some(label.true_label)
+        } else if text.eq_ignore_ascii_case(label.false_value) {
+            Some(label.false_label)
         } else {
             None
         }
     })
+}
+
+fn string_label_state(
+    value: Option<&str>,
+    label: &StringLabel,
+    absent_observed: bool,
+) -> (Option<&'static str>, bool) {
+    let mapped = map_string_label(value, label);
+    let observed = mapped.is_some() || (absent_observed && value.is_none());
+    (mapped, observed)
+}
+
+fn read_eip_association<'a>(
+    root: MapRef<'a>,
+    association_id: &[FieldId],
+    instance_id: &[FieldId],
+    network_interface_id: &[FieldId],
+    complete: bool,
+) -> Result<(Option<&'a str>, bool), ProjectionError> {
+    let association_present =
+        read_text_path(root, association_id)?.is_some_and(|value| !value.is_empty());
+    let instance_present = !association_present
+        && read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty());
+    let interface_present = !association_present
+        && !instance_present
+        && read_text_path(root, network_interface_id)?.is_some_and(|value| !value.is_empty());
+    let associated = super::decision_core::eip_has_association_evidence(
+        association_present,
+        instance_present,
+        interface_present,
+    );
+    let state = match super::decision_core::eip_association_state(associated, complete) {
+        super::decision_core::EipAssociationState::Associated => (Some("associated"), true),
+        super::decision_core::EipAssociationState::Unassociated => (Some("unassociated"), true),
+        super::decision_core::EipAssociationState::Unknown => (None, false),
+    };
+    Ok(state)
 }
 
 fn descend_state_parent<'a>(

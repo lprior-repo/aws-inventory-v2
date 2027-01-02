@@ -102,8 +102,13 @@ impl ScopeFold {
 
     pub(crate) const fn finish(self, planned_key_missing: bool) -> Fold {
         if planned_key_missing {
-            Fold::MissingScope
-        } else if self.partial {
+            return Fold::MissingScope;
+        }
+        self.present()
+    }
+
+    const fn present(self) -> Fold {
+        if self.partial {
             Fold::Partial
         } else if self.other {
             Fold::Failed

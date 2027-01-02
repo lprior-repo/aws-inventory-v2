@@ -5,8 +5,8 @@ use crate::support::{
 use inventory_assessment::snapshot::s01::SectionKind;
 use inventory_assessment::snapshot::s05::{
     BoundContext, CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference,
-    ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceSection, ReferenceTerm,
-    Resolution, ResolutionStatus,
+    ReferenceGrantKey, ReferenceGrants, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    ReferenceSection, ReferenceTerm, Resolution, ResolutionStatus,
 };
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation, ResourceId};
@@ -24,7 +24,13 @@ fn claim<'a>(
     selector: Reference<'a>,
     to: Endpoint<'a>,
 ) -> Result<ReferenceOutcome<'a>, CodecError> {
-    ReferenceOutcome::resolved(from, relation, provenance, selector, to, KEYS)
+    ReferenceOutcome::resolved(
+        from,
+        &ReferenceRelation::new(relation, provenance),
+        selector,
+        to,
+        KEYS,
+    )
 }
 
 fn assert_edges(section: &ReferenceSection<'_>, from: Endpoint<'_>, expected: &[Endpoint<'_>]) {
@@ -228,8 +234,13 @@ fn snapshot_pins_bind_grants_and_edges_independently() -> TestResult {
     );
     assert_edges(&pins.reload(&directory, &file, &entries)?, from, &[to]);
 
-    let changed =
-        ReferenceOutcome::resolved(from, RELATION, SOURCE, reference()?, to, &["other-key"])?;
+    let changed = ReferenceOutcome::resolved(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        reference()?,
+        to,
+        &["other-key"],
+    )?;
     let changed_bytes = ReferenceSection::new(vec![changed])?.encode_to_vec()?;
     let (resolved_substitute, resolved_changed_file) =
         committed_snapshot(&entries, &grants, 1, &changed_bytes)?;
@@ -277,8 +288,7 @@ fn an_exact_edge_does_not_hide_the_wildcard_census() -> TestResult {
     let edge = claim(from, RELATION, SOURCE, selector.clone(), target)?;
     let ambiguity = ReferenceOutcome::ambiguous(
         from,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         selector,
         &[target, endpoint("i-y")?, endpoint("i-z")?],
         KEYS,
@@ -519,12 +529,10 @@ fn individually_verified_exact_sibling_cannot_be_projected_as_a_singleton() -> T
 
     let individually_verified = ReferenceOutcome::resolved_with_evidence(
         from,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         selector.clone(),
         competitor,
-        &evidence,
-        KEYS,
+        &(&evidence, KEYS),
     );
     assert_individual_not_projected(individually_verified)?;
 
@@ -680,8 +688,13 @@ fn wildcard_ambiguity_must_be_retained_and_complete() -> TestResult {
         kind_mask: 1,
         expected: &[None],
     }];
-    let ambiguous =
-        ReferenceOutcome::ambiguous(from, RELATION, SOURCE, selector.clone(), &candidates, KEYS)?;
+    let ambiguous = ReferenceOutcome::ambiguous(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        selector.clone(),
+        &candidates,
+        KEYS,
+    )?;
     let ambiguous_bytes = ReferenceSection::new(vec![ambiguous])?.encode_to_vec()?;
 
     let known_records = committed(&known_entries, &grants)?;
@@ -715,7 +728,12 @@ fn wildcard_ambiguity_must_be_retained_and_complete() -> TestResult {
     );
     assert!(next_outcome.edge().is_none());
 
-    let unresolved = ReferenceOutcome::unresolved(from, RELATION, SOURCE, selector.clone(), KEYS)?;
+    let unresolved = ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        selector.clone(),
+        KEYS,
+    )?;
     let unresolved_bytes = ReferenceSection::new(vec![unresolved])?.encode_to_vec()?;
     assert_eq!(
         ReferenceSection::decode_with_evidence(&unresolved_bytes, &known),
@@ -773,7 +791,12 @@ fn unresolved_claim_rejects_out_of_range_kinds_on_both_load_paths() -> TestResul
     let key = ReferenceGrantKey::new(from, RELATION, SOURCE, &selector)?;
     let missing = ResourceId::parse("i-missing")?;
     let expected = [Some(&missing)];
-    let unresolved = ReferenceOutcome::unresolved(from, RELATION, SOURCE, selector, KEYS)?;
+    let unresolved = ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        selector,
+        KEYS,
+    )?;
     let single = unresolved.encode_to_vec()?;
     let bytes = ReferenceSection::new(vec![unresolved])?.encode_to_vec()?;
     for kind_mask in [3, 7] {
@@ -833,8 +856,7 @@ fn exact_census_retains_ambiguous_kinds_beside_a_unique_sibling() -> TestResult 
     }];
     let ambiguous = ReferenceOutcome::ambiguous(
         from,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         selector.clone(),
         &[first, second],
         KEYS,
@@ -911,8 +933,7 @@ fn committed_snapshot_rejects_ambiguity_outside_exact_grant_kind_mask() -> TestR
 
     let ambiguous = ReferenceOutcome::ambiguous(
         from,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         selector,
         &[admitted, excluded],
         KEYS,
@@ -1014,16 +1035,14 @@ fn mixed_wildcard_and_exact_grants_preserve_cohorts_after_reload() -> TestResult
     let wildcard_candidates = [ambiguous_first, unique_y, unique_z, ambiguous_second];
     let exact_ambiguity = ReferenceOutcome::ambiguous(
         from,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         selector.clone(),
         &exact_candidates,
         KEYS,
     )?;
     let wildcard_ambiguity = ReferenceOutcome::ambiguous(
         from,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         selector.clone(),
         &wildcard_candidates,
         KEYS,
@@ -1153,7 +1172,12 @@ fn exact_grant_batch_may_omit_an_unrelated_key() -> TestResult {
     let singleton_bytes = subset.encode_to_vec()?;
     assert_eq!(singleton_bytes, bytes);
 
-    let unresolved = ReferenceOutcome::unresolved(other_from, RELATION, SOURCE, selector, KEYS)?;
+    let unresolved = ReferenceOutcome::unresolved(
+        other_from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        selector,
+        KEYS,
+    )?;
     let [standalone] = subset.entries() else {
         return Err("expected a verified singleton".into());
     };
@@ -1189,8 +1213,13 @@ fn assert_unverified_ambiguity(
     from: &Endpoint<'_>,
     candidates: &[Endpoint<'_>; 2],
 ) -> TestResult {
-    let ambiguous =
-        ReferenceOutcome::ambiguous(*from, RELATION, SOURCE, reference()?, candidates, KEYS)?;
+    let ambiguous = ReferenceOutcome::ambiguous(
+        *from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        reference()?,
+        candidates,
+        KEYS,
+    )?;
     let resolved_bytes = ReferenceSection::new(vec![ambiguous])?.encode_to_vec()?;
     let (resolved_directory, resolved_file) = committed_snapshot(entries, &[], 1, &resolved_bytes)?;
     let unverified = SnapshotPins::new(&resolved_directory)?.reload(
@@ -1225,9 +1254,7 @@ fn missing_grants_do_not_verify_native_claims_but_legacy_remains_readable() -> T
     let to = endpoint("i-target")?;
     let competitor = endpoint("i-competitor")?;
     let canonical = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -1249,7 +1276,12 @@ fn missing_grants_do_not_verify_native_claims_but_legacy_remains_readable() -> T
 
     assert_unverified_ambiguity(&entries, &from, &[competitor, to])?;
 
-    let unresolved = ReferenceOutcome::unresolved(from, RELATION, SOURCE, reference()?, KEYS)?;
+    let unresolved = ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        reference()?,
+        KEYS,
+    )?;
     let resolved_bytes = ReferenceSection::new(vec![unresolved])?.encode_to_vec()?;
     let (native_directory, native_file) = committed_snapshot(&entries, &[], 1, &resolved_bytes)?;
     let native =

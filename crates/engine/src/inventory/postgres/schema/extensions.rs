@@ -310,27 +310,8 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
         tx.commit().await?;
         return Ok(());
     }
-    sqlx::query(ACCOUNT_INDEX).execute(&mut *tx).await?;
-    sqlx::query(PENDING_ORDER_INDEX).execute(&mut *tx).await?;
-    sqlx::query(PENDING_INDEX).execute(&mut *tx).await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS tags_key_value ON inventory.tags(tag_key,tag_value)")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS edges_to_endpoint ON inventory.edges(to_account,to_region,to_kind,to_id)")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS resource_parents_child ON inventory.resource_parents(child_account,child_region,child_kind,child_id,scope_key)")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("CREATE INDEX IF NOT EXISTS resources_kind ON inventory.resources(kind)")
-        .execute(&mut *tx)
-        .await?;
-    let obsolete = sqlx::query_scalar::<_, String>(
-        "SELECT k.table_name FROM inventory.kinds k
-         JOIN pg_class c ON c.relname=k.table_name::name AND c.relnamespace='inventory'::regnamespace
-         JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='nested' AND NOT a.attisdropped
-         ORDER BY k.table_name",
-    ).fetch_all(&mut *tx).await?;
+    create_legacy_indexes(&mut tx).await?;
+    let obsolete = obsolete_nested_tables(&mut tx).await?;
     sqlx::query(super::super::fleet::CREATE)
         .execute(&mut *tx)
         .await?;
@@ -338,6 +319,34 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
     stream::iter(obsolete.into_iter().map(Ok))
         .try_for_each(|name| remove_nested(pool, name))
         .await
+}
+
+async fn create_legacy_indexes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<(), StoreError> {
+    for statement in [
+        ACCOUNT_INDEX,
+        PENDING_ORDER_INDEX,
+        PENDING_INDEX,
+        "CREATE INDEX IF NOT EXISTS tags_key_value ON inventory.tags(tag_key,tag_value)",
+        "CREATE INDEX IF NOT EXISTS edges_to_endpoint ON inventory.edges(to_account,to_region,to_kind,to_id)",
+        "CREATE INDEX IF NOT EXISTS resource_parents_child ON inventory.resource_parents(child_account,child_region,child_kind,child_id,scope_key)",
+        "CREATE INDEX IF NOT EXISTS resources_kind ON inventory.resources(kind)",
+    ] {
+        sqlx::query(statement).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+async fn obsolete_nested_tables(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+) -> Result<Vec<String>, StoreError> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT k.table_name FROM inventory.kinds k
+         JOIN pg_class c ON c.relname=k.table_name::name AND c.relnamespace='inventory'::regnamespace
+         JOIN pg_attribute a ON a.attrelid=c.oid AND a.attname='nested' AND NOT a.attisdropped
+         ORDER BY k.table_name",
+    ).fetch_all(&mut **tx).await?)
 }
 
 async fn remove_nested(pool: &PgPool, name: String) -> Result<(), StoreError> {
@@ -386,38 +395,51 @@ async fn ensure_columns(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     super::kinds::lock(&mut tx).await?;
     let ready = sqlx::query(READY).fetch_one(&mut *tx).await?;
-    if !ready.try_get::<bool, _>("authority_ready")? {
-        sqlx::query(
-            "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    if !ready.try_get::<bool, _>("miss_authority_ready")? {
-        sqlx::raw_sql(MISS_AUTHORITY_COLUMNS)
-            .execute(&mut *tx)
-            .await?;
-    }
-    if !ready.try_get::<bool, _>("tag_source_ready")? {
-        sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut *tx).await?;
-    }
+    install_missing_columns(&mut tx, &ready).await?;
     let add_bounds = !ready.try_get::<bool, _>("scope_bounds_ready")?;
     if add_bounds {
         sqlx::query(INSTALL_BOUNDS).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     if add_bounds {
-        let mut resolved_tx = pool.begin().await?;
-        super::kinds::lock(&mut resolved_tx).await?;
-        sqlx::query(
-            "ALTER TABLE inventory.work_queue
-            VALIDATE CONSTRAINT work_queue_admitted_by_scope_check,
-            VALIDATE CONSTRAINT work_queue_planned_root_scope_key_check",
-        )
-        .execute(&mut *resolved_tx)
-        .await?;
-        resolved_tx.commit().await?;
+        validate_scope_bounds(pool).await?;
     }
+    Ok(())
+}
+
+async fn install_missing_columns(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ready: &PgRow,
+) -> Result<(), StoreError> {
+    if !ready.try_get::<bool, _>("authority_ready")? {
+        sqlx::query(
+            "ALTER TABLE inventory.work_queue ADD COLUMN IF NOT EXISTS authority_key bytea",
+        )
+        .execute(&mut **tx)
+        .await?;
+    }
+    if !ready.try_get::<bool, _>("miss_authority_ready")? {
+        sqlx::raw_sql(MISS_AUTHORITY_COLUMNS)
+            .execute(&mut **tx)
+            .await?;
+    }
+    if !ready.try_get::<bool, _>("tag_source_ready")? {
+        sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+async fn validate_scope_bounds(pool: &PgPool) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    super::kinds::lock(&mut tx).await?;
+    sqlx::query(
+        "ALTER TABLE inventory.work_queue
+        VALIDATE CONSTRAINT work_queue_admitted_by_scope_check,
+        VALIDATE CONSTRAINT work_queue_planned_root_scope_key_check",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 

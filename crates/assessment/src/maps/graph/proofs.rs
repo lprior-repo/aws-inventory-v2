@@ -7,10 +7,38 @@ use super::{
     },
     node_identity,
 };
-use crate::evidence::fact::{AmountBasis, CoverageClass, Envelope, Finding, ReasonCode};
-use crate::snapshot::s05::{CodecError, Endpoint, Reference, ReferenceOutcome, Resolution};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EnvelopeInput, EvidenceContext,
+    EvidenceReference, Finding, FindingInput, ReasonCode,
+};
+use crate::snapshot::s05::{
+    CodecError, Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+    Resolution,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+
+fn expected_bounds_check(nodes: usize, edges: usize, evidence: usize) -> Result<(), GraphError> {
+    if nodes > MAX_GRAPH_NODES {
+        return Err(GraphError::NodeLimitExceeded {
+            actual: nodes,
+            limit: MAX_GRAPH_NODES,
+        });
+    }
+    if edges > MAX_GRAPH_EDGES {
+        return Err(GraphError::EdgeLimitExceeded {
+            actual: edges,
+            limit: MAX_GRAPH_EDGES,
+        });
+    }
+    if evidence > MAX_GRAPH_EVIDENCE {
+        return Err(GraphError::EvidenceLimitExceeded {
+            actual: evidence,
+            limit: MAX_GRAPH_EVIDENCE,
+        });
+    }
+    Ok(())
+}
 
 #[kani::proof]
 fn graph_bounds_admit_exactly_the_declared_limits() {
@@ -23,24 +51,7 @@ fn graph_bounds_admit_exactly_the_declared_limits() {
         nodes <= MAX_GRAPH_NODES && edges <= MAX_GRAPH_EDGES && evidence <= MAX_GRAPH_EVIDENCE
     );
     let checked = check_limits(nodes, edges, evidence);
-    let expected = if nodes > MAX_GRAPH_NODES {
-        Err(GraphError::NodeLimitExceeded {
-            actual: nodes,
-            limit: MAX_GRAPH_NODES,
-        })
-    } else if edges > MAX_GRAPH_EDGES {
-        Err(GraphError::EdgeLimitExceeded {
-            actual: edges,
-            limit: MAX_GRAPH_EDGES,
-        })
-    } else if evidence > MAX_GRAPH_EVIDENCE {
-        Err(GraphError::EvidenceLimitExceeded {
-            actual: evidence,
-            limit: MAX_GRAPH_EVIDENCE,
-        })
-    } else {
-        Ok(())
-    };
+    let expected = expected_bounds_check(nodes, edges, evidence);
     assert_eq!(checked, expected);
     kani::cover!(
         nodes == 0 && edges == 0 && evidence == 0 && checked == Ok(()),
@@ -274,9 +285,7 @@ fn endpoint(id: &'static str) -> Option<Endpoint<'static>> {
 
 fn reference(id: &'static str) -> Option<Reference<'static>> {
     Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         id,
@@ -382,8 +391,7 @@ fn valid_single_node_then_duplicate_returns_typed_error() {
 fn example_edges(unresolved_source: &'static str) -> Option<[ReferenceOutcome<'static>; 2]> {
     let resolved = ReferenceOutcome::resolved(
         endpoint("r1")?,
-        "attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attaches", EdgeSource::ReviewedRule),
         reference("r2")?,
         endpoint("r2")?,
         &["fact-1"],
@@ -391,8 +399,7 @@ fn example_edges(unresolved_source: &'static str) -> Option<[ReferenceOutcome<'s
     .ok()?;
     let unresolved = ReferenceOutcome::unresolved(
         endpoint(unresolved_source)?,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         reference("absent")?,
         &["fact-2"],
     )
@@ -401,50 +408,65 @@ fn example_edges(unresolved_source: &'static str) -> Option<[ReferenceOutcome<'s
 }
 
 fn finding() -> Option<Finding> {
-    let envelope = Envelope::new(
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_700_000_000_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 100 },
-    )
+    let envelope = Envelope::new(&EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012").ok()?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_700_000_000_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 100 },
+    })
     .ok()?;
-    Finding::new(b"rule", b"v1", b"subject", b"src", 7, envelope).ok()
+    Finding::new(&FindingInput {
+        rule_id: b"rule",
+        rule_version: b"v1",
+        subject_key: b"subject",
+        evidence_source: b"src",
+        evidence_reference: EvidenceReference::from_bytes([1; 32]),
+        period: 7,
+        envelope,
+    })
+    .ok()
 }
 
 fn finding_with_envelope(period: u64, envelope: Envelope) -> Option<Finding> {
-    Finding::new(b"rule", b"v1", b"subject", b"src", period, envelope).ok()
+    Finding::new(&FindingInput {
+        rule_id: b"rule",
+        rule_version: b"v1",
+        subject_key: b"subject",
+        evidence_source: b"src",
+        evidence_reference: EvidenceReference::from_bytes([1; 32]),
+        period,
+        envelope,
+    })
+    .ok()
 }
 
 fn multi_relationship_edges() -> Option<[ReferenceOutcome<'static>; 4]> {
     let later_source_later_relation = ReferenceOutcome::unresolved(
         endpoint("r2")?,
-        "z-references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("z-references", EdgeSource::Model),
         reference("target-r2-z")?,
         &["fact-r2-z-1", "fact-r2-z-2"],
     )
     .ok()?;
     let earlier_source_later_relation = ReferenceOutcome::unresolved(
         endpoint("r1")?,
-        "z-references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("z-references", EdgeSource::Model),
         reference("target-r1-z")?,
         &["fact-r1-z-1", "fact-r1-z-2"],
     )
     .ok()?;
     let later_source_earlier_relation = ReferenceOutcome::unresolved(
         endpoint("r2")?,
-        "a-attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("a-attaches", EdgeSource::ReviewedRule),
         reference("target-r2-a")?,
         &["fact-r2-a-1", "fact-r2-a-2"],
     )
     .ok()?;
     let earlier_source_earlier_relation = ReferenceOutcome::unresolved(
         endpoint("r1")?,
-        "a-attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("a-attaches", EdgeSource::ReviewedRule),
         reference("target-r1-a")?,
         &["fact-r1-a-1", "fact-r1-a-2"],
     )
@@ -520,24 +542,31 @@ fn multi_relationship_projection_preserves_source_order_and_keys() {
 #[kani::proof]
 #[kani::unwind(65)]
 fn partial_and_absent_envelopes_retain_period_identity_through_projection() {
-    let Some(partial_envelope) = Envelope::new(
-        CoverageClass::Partial,
-        ReasonCode::PartialCoverage,
-        100,
-        700,
-        AmountBasis::Incremental { usd_micros: 125 },
-    )
+    let Some(context) = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012").ok()
+    else {
+        assert!(false);
+        return;
+    };
+    let Some(partial_envelope) = Envelope::new(&EnvelopeInput {
+        context,
+        coverage_class: CoverageClass::Partial,
+        reason_code: ReasonCode::PartialCoverage,
+        observed_at_ms: 100,
+        confidence_permille: 700,
+        amount_basis: AmountBasis::Incremental { usd_micros: 125 },
+    })
     .ok() else {
         assert!(false);
         return;
     };
-    let Some(absent_envelope) = Envelope::new(
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
-        200,
-        0,
-        AmountBasis::Absent,
-    )
+    let Some(absent_envelope) = Envelope::new(&EnvelopeInput {
+        context,
+        coverage_class: CoverageClass::NoCoverage,
+        reason_code: ReasonCode::FieldAbsent,
+        observed_at_ms: 200,
+        confidence_permille: 0,
+        amount_basis: AmountBasis::Absent,
+    })
     .ok() else {
         assert!(false);
         return;
@@ -712,9 +741,7 @@ fn ambiguous_edge_and_candidates_are_retained() {
     let (Some(node), Some(target), Some(from), Some(candidate_a), Some(candidate_b)) = (
         key("r1"),
         Reference::new(
-            "123456789012",
-            "us-east-1",
-            "aws::ec2::instance",
+            &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
             RelationTargetMode::SelectedFields,
             &[1],
             "absent",
@@ -732,8 +759,7 @@ fn ambiguous_edge_and_candidates_are_retained() {
     let evidence_keys = ["fact-ambiguous"];
     let Some(edge) = ReferenceOutcome::ambiguous(
         from,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         target.clone(),
         &candidates,
         &evidence_keys,

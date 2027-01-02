@@ -93,32 +93,65 @@ fn roots(names: &[Name<'_>], selectors: &[String]) -> Result<Vec<bool>, RuntimeC
     }
     let mut selected = vec![false; names.len()];
     for selector in selectors.iter().map(String::as_str) {
-        let (service, operation) = selector
-            .split_once(':')
-            .map_or((selector, None), |(service, operation)| {
-                (service, Some(operation))
-            });
-        let mut found = false;
-        if let Some(present_operation) = operation {
-            if let Some(index) = by_operation.get(&(service, present_operation)) {
-                *selected
-                    .get_mut(*index)
-                    .ok_or(RuntimeCatalogError::Capability)? = true;
-                found = true;
-            }
-        } else if let Some(indices) = by_service.get(service) {
-            for index in indices {
-                *selected
-                    .get_mut(*index)
-                    .ok_or(RuntimeCatalogError::Capability)? = true;
-                found = true;
-            }
-        }
-        if !found {
-            return Err(RuntimeCatalogError::Selection(selector.into()));
-        }
+        select_root(&by_service, &by_operation, &mut selected, selector)?;
     }
     Ok(selected)
+}
+
+fn select_root(
+    by_service: &BTreeMap<&str, Vec<usize>>,
+    by_operation: &BTreeMap<(&str, &str), usize>,
+    selected: &mut [bool],
+    selector: &str,
+) -> Result<(), RuntimeCatalogError> {
+    let (service, operation) = selector
+        .split_once(':')
+        .map_or((selector, None), |(service, operation)| {
+            (service, Some(operation))
+        });
+    let found = match operation {
+        Some(present_operation) => {
+            select_operation(by_operation, selected, service, present_operation)?
+        }
+        None => select_service(by_service, selected, service)?,
+    };
+    if found {
+        return Ok(());
+    }
+    Err(RuntimeCatalogError::Selection(selector.into()))
+}
+
+fn select_operation(
+    by_operation: &BTreeMap<(&str, &str), usize>,
+    selected: &mut [bool],
+    service: &str,
+    operation: &str,
+) -> Result<bool, RuntimeCatalogError> {
+    let Some(index) = by_operation.get(&(service, operation)) else {
+        return Ok(false);
+    };
+    *selected
+        .get_mut(*index)
+        .ok_or(RuntimeCatalogError::Capability)? = true;
+    Ok(true)
+}
+
+fn select_service(
+    by_service: &BTreeMap<&str, Vec<usize>>,
+    selected: &mut [bool],
+    service: &str,
+) -> Result<bool, RuntimeCatalogError> {
+    let Some(indices) = by_service.get(service) else {
+        return Ok(false);
+    };
+    let mut found = false;
+    for index in indices {
+        *selected
+            .get_mut(*index)
+            .ok_or(RuntimeCatalogError::Capability)? = true;
+        found = true;
+    }
+    Ok(found)
 }
 
 struct PlanLinks {
@@ -213,16 +246,26 @@ fn closure(links: &PlanLinks, mut selected: Vec<bool>) -> Result<Vec<bool>, Runt
     }
     while let Some(index) = queue.pop_front() {
         for next in links.row(index).ok_or(RuntimeCatalogError::Capability)? {
-            let inner_selected = selected
-                .get_mut(*next)
-                .ok_or(RuntimeCatalogError::Capability)?;
-            if !*inner_selected {
-                *inner_selected = true;
-                queue.push_back(*next);
-            }
+            select_parent(&mut selected, &mut queue, *next)?;
         }
     }
     Ok(selected)
+}
+
+fn select_parent(
+    selected: &mut [bool],
+    queue: &mut VecDeque<usize>,
+    next: usize,
+) -> Result<(), RuntimeCatalogError> {
+    let inner_selected = selected
+        .get_mut(next)
+        .ok_or(RuntimeCatalogError::Capability)?;
+    if *inner_selected {
+        return Ok(());
+    }
+    *inner_selected = true;
+    queue.push_back(next);
+    Ok(())
 }
 
 #[cfg(test)]

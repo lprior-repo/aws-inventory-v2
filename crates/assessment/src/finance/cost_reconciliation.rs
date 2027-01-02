@@ -458,14 +458,15 @@ fn incomplete_delta(
 
 fn incomplete_reason(cur: &CurTotal<'_>, ce: &CeTotal<'_>) -> Option<IncompleteReason> {
     if cur.coverage != SourceCoverage::Complete {
-        Some(IncompleteReason::CurCoverage)
-    } else if ce.coverage != SourceCoverage::Complete {
-        Some(IncompleteReason::CostExplorerCoverage)
-    } else if ce.estimated {
-        Some(IncompleteReason::CostExplorerEstimated)
-    } else {
-        None
+        return Some(IncompleteReason::CurCoverage);
     }
+    if ce.coverage != SourceCoverage::Complete {
+        return Some(IncompleteReason::CostExplorerCoverage);
+    }
+    if ce.estimated {
+        return Some(IncompleteReason::CostExplorerEstimated);
+    }
+    None
 }
 
 fn missing_ce_reason(coverage: SourceCoverage) -> IncompleteReason {
@@ -505,16 +506,47 @@ fn incomplete_with_delta(
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReconciliationRequestInput<'a> {
+    pub cur_scope: ComparisonScope<'a>,
+    pub ce_scope: ComparisonScope<'a>,
+    pub cur_coverage: SourceCoverage,
+    pub cur_precision: SourcePrecision,
+    pub ce_precision: SourcePrecision,
+    pub policy: ComparisonPolicy,
+}
+
 record! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct ReconciliationRequest<'a> {
-        @new(pub const);
         cur_scope: ComparisonScope<'a>,
         ce_scope: ComparisonScope<'a>,
         cur_coverage: SourceCoverage,
         cur_precision: SourcePrecision,
         ce_precision: SourcePrecision,
         policy: ComparisonPolicy,
+    }
+}
+
+impl<'a> ReconciliationRequest<'a> {
+    #[must_use]
+    pub const fn new(input: ReconciliationRequestInput<'a>) -> Self {
+        let ReconciliationRequestInput {
+            cur_scope,
+            ce_scope,
+            cur_coverage,
+            cur_precision,
+            ce_precision,
+            policy,
+        } = input;
+        Self {
+            cur_scope,
+            ce_scope,
+            cur_coverage,
+            cur_precision,
+            ce_precision,
+            policy,
+        }
     }
 }
 
@@ -612,11 +644,10 @@ fn line_matches_scope(line: &Cur2Line<'_>, scope: &ComparisonScope<'_>) -> bool 
 fn linked_account<'a>(point: &CostPoint<'a>) -> Option<&'a str> {
     let mut account = None;
     for (dimension, value) in point.key().ordered() {
-        if dimension.kind() == DimensionKind::LinkedAccount {
-            if account.is_some() {
-                return None;
-            }
-            account = Some(value);
+        match dimension.kind() {
+            DimensionKind::LinkedAccount if account.is_some() => return None,
+            DimensionKind::LinkedAccount => account = Some(value),
+            _ => {}
         }
     }
     account

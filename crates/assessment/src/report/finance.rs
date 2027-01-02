@@ -8,7 +8,7 @@ use crate::finance::attribution_coverage::{
 };
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence};
 use crate::finance::cost_trend::{
-    CoverageEvidence, CoverageStatus, SourceCoverage, TrendScope, aggregate_trend,
+    CoverageEvidence, CoverageStatus, SourceCoverage, TrendScope, TrendScopeInput, aggregate_trend,
 };
 use crate::finance::cur_line::BillingPeriod;
 use crate::finance::gpu_sagemaker_spend::{
@@ -174,70 +174,17 @@ impl<'key> FinanceAttributionReport<'key> {
             return Err(inconsistent_source());
         }
         let complete_graph = coverage.graph_coverage() == SnapshotCoverage::Complete;
-        let mut keys = reserved(spend.totals().len())?;
-        let mut files = Vec::new();
-        // ComputeServiceTotals already owns one fallibly allocated source bucket
-        // per normalized key and product. Finalize it before combining currencies.
-        for total in spend.totals() {
-            let currency = total.key().currency().code();
-            for source in total.sources() {
-                if matches!(source.attribution(), ComputeSpendAttribution::NotProvided)
-                    || source.amount().currency().code() != currency
-                {
-                    return Err(inconsistent_source());
-                }
-                append_compute_source_file(&mut files, source)?;
-            }
-            let source_total = exact_compute_source_amounts(
-                total.sources(),
-                currency,
-                complete_graph,
-                |source| {
-                    (
-                        source.amount().scaled_units(),
-                        compute_source_is_matched(source, total.product()),
-                    )
-                },
-            )?;
-            if source_total.observed != total.spend().scaled_units()
-                || total.spend().currency().code() != currency
-            {
-                return Err(inconsistent_source());
-            }
-            keys.push(FinanceAttributionKey::from_compute_total(
-                &total.key(),
-                total.product(),
-                &source_total,
-            ));
-        }
+        let (keys, files) = collect_compute_totals(spend, complete_graph)?;
         let compute_totals = compute_currency_totals(&keys, complete_graph)?;
-        let mut observed_lines = 0usize;
-        let mut matched_lines = 0usize;
-        let mut unresolved_lines = 0usize;
-        for total in &compute_totals {
-            observed_lines = checked_report_count(observed_lines, total.observed_lines)?;
-            matched_lines = checked_report_count(matched_lines, total.matched_lines)?;
-            unresolved_lines = checked_report_count(unresolved_lines, total.unresolved_lines)?;
-        }
+        let (observed_lines, matched_lines, unresolved_lines) =
+            sum_compute_total_counts(&compute_totals)?;
         if observed_lines != coverage.observed_lines()
             || matched_lines != coverage.matched_lines()
             || unresolved_lines != coverage.unresolved_lines()
         {
             return Err(inconsistent_source());
         }
-        files.sort_unstable_by_key(|(file_index, _)| *file_index);
-        for (_, file) in &mut files {
-            file.source_rows.sort_unstable();
-            if file
-                .source_rows
-                .windows(2)
-                .any(|rows| rows.first() == rows.last())
-            {
-                return Err(inconsistent_source());
-            }
-        }
-        let mut source_files = reserved(files.len())?;
-        source_files.extend(files.into_iter().map(|(_, file)| file));
+        let source_files = finalize_compute_source_files(files)?;
         let state = attribution_state_for(complete_graph, observed_lines, unresolved_lines);
         Ok(FinanceAttributionReport {
             state,
@@ -315,15 +262,15 @@ fn annualize_observed_coverage<'source, 'rows, 'line>(
         }) {
             continue;
         }
-        let scope = TrendScope::new(
-            key.payer_account(),
-            key.usage_account(),
-            key.region(),
-            key.service(),
-            key.usage(),
-            key.resource_id(),
-            key.currency(),
-        );
+        let scope = TrendScope::new(TrendScopeInput {
+            payer_account: key.payer_account(),
+            usage_account: key.usage_account(),
+            region: key.region(),
+            service: key.service(),
+            usage: key.usage(),
+            resource_id: key.resource_id(),
+            currency: key.currency(),
+        });
         let status = if total.state() == AttributionCoverageState::Complete {
             CoverageStatus::Complete
         } else {
@@ -422,6 +369,99 @@ impl<'a> FinanceAttributionKey<'a> {
             unresolved: total.unresolved().scaled_units(),
         }
     }
+}
+
+type ComputeTotals<'line> = (
+    Vec<FinanceAttributionKey<'line>>,
+    Vec<(usize, FinanceSourceFile)>,
+);
+
+fn collect_compute_totals<'line, 'data>(
+    spend: &ComputeServiceTotals<'line, 'data>,
+    complete_graph: bool,
+) -> Result<ComputeTotals<'line>, FinanceAttributionReportError> {
+    let mut keys = reserved(spend.totals().len())?;
+    let mut files = Vec::new();
+    for total in spend.totals() {
+        let currency = total.key().currency().code();
+        append_compute_total_sources(&mut files, total.sources(), currency)?;
+        let source_total = exact_compute_total_for_total(total, currency, complete_graph)?;
+        keys.push(FinanceAttributionKey::from_compute_total(
+            &total.key(),
+            total.product(),
+            &source_total,
+        ));
+    }
+    Ok((keys, files))
+}
+
+fn append_compute_total_sources(
+    files: &mut Vec<(usize, FinanceSourceFile)>,
+    sources: &[ComputeSpendSource<'_>],
+    currency: [u8; 3],
+) -> Result<(), FinanceAttributionReportError> {
+    for source in sources {
+        if matches!(source.attribution(), ComputeSpendAttribution::NotProvided)
+            || source.amount().currency().code() != currency
+        {
+            return Err(inconsistent_source());
+        }
+        append_compute_source_file(files, source)?;
+    }
+    Ok(())
+}
+
+fn exact_compute_total_for_total(
+    total: &crate::finance::gpu_sagemaker_spend::ComputeSpendTotal<'_, '_>,
+    currency: [u8; 3],
+    complete_graph: bool,
+) -> Result<FinanceComputeTotal, FinanceAttributionReportError> {
+    let source_total =
+        exact_compute_source_amounts(total.sources(), currency, complete_graph, |source| {
+            (
+                source.amount().scaled_units(),
+                compute_source_is_matched(source, total.product()),
+            )
+        })?;
+    if source_total.observed != total.spend().scaled_units()
+        || total.spend().currency().code() != currency
+    {
+        return Err(inconsistent_source());
+    }
+    Ok(source_total)
+}
+
+fn sum_compute_total_counts(
+    totals: &[FinanceComputeTotal],
+) -> Result<(usize, usize, usize), FinanceAttributionReportError> {
+    let mut observed_lines = 0usize;
+    let mut matched_lines = 0usize;
+    let mut unresolved_lines = 0usize;
+    for total in totals {
+        observed_lines = checked_report_count(observed_lines, total.observed_lines)?;
+        matched_lines = checked_report_count(matched_lines, total.matched_lines)?;
+        unresolved_lines = checked_report_count(unresolved_lines, total.unresolved_lines)?;
+    }
+    Ok((observed_lines, matched_lines, unresolved_lines))
+}
+
+fn finalize_compute_source_files(
+    mut files: Vec<(usize, FinanceSourceFile)>,
+) -> Result<Vec<FinanceSourceFile>, FinanceAttributionReportError> {
+    files.sort_unstable_by_key(|(file_index, _)| *file_index);
+    for (_, file) in &mut files {
+        file.source_rows.sort_unstable();
+        if file
+            .source_rows
+            .windows(2)
+            .any(|rows| rows.first() == rows.last())
+        {
+            return Err(inconsistent_source());
+        }
+    }
+    let mut source_files = reserved(files.len())?;
+    source_files.extend(files.into_iter().map(|(_, file)| file));
+    Ok(source_files)
 }
 
 fn compute_source_is_matched(source: &ComputeSpendSource<'_>, product: ComputeProduct) -> bool {

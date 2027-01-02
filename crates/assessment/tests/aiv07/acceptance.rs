@@ -1,4 +1,5 @@
 use super::*;
+use inventory_assessment::snapshot::s05::{ReferenceRelation, ReferenceScope};
 
 #[test]
 fn verified_instance_volume_attachment_reaches_typed_presentation()
@@ -132,9 +133,7 @@ fn ambiguous_attachment_preserves_ordered_candidates_without_typed_success()
         "shared-target",
     )?;
     let target = Reference::new(
-        from.account(),
-        from.region(),
-        volume.kind(),
+        &ReferenceScope::new(from.account(), from.region(), volume.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         "shared-target",
@@ -143,8 +142,7 @@ fn ambiguous_attachment_preserves_ordered_candidates_without_typed_success()
     let candidates = [subnet, volume];
     let edge = ReferenceOutcome::ambiguous(
         from,
-        "attached-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attached-to", EdgeSource::Model),
         target,
         &candidates,
         &["ambiguous-proof"],

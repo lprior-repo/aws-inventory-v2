@@ -28,8 +28,8 @@ use inventory_assessment::report::filter::ReportFilter;
 use inventory_assessment::report::redaction::RedactionPolicy;
 use inventory_assessment::report::template::Template;
 use inventory_assessment::waste::wrds04::consumer::{
-    DeployedRdsEvidence, NoEconomicClaimReason, RdsRateQuery, RdsReportOutput, RdsSavingsCandidate,
-    SavingsProjectionError, compose_report_with_rds_savings,
+    DeployedRdsEvidence, NoEconomicClaimReason, RdsRateQuery, RdsReportInput, RdsReportOutput,
+    RdsSavingsCandidate, SavingsProjectionError, compose_report_with_rds_savings,
 };
 use inventory_assessment::waste::wrds04::{
     CheckId, NotAssessedReason, ObservationAggregation, WorkloadEvidence, WorkloadKind,
@@ -48,15 +48,15 @@ fn compose(
 ) -> Result<RdsReportOutput, SavingsProjectionError> {
     let template = Template::parse(&["findings"])?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    compose_report_with_rds_savings(
+    compose_report_with_rds_savings(RdsReportInput {
         view,
-        &template,
-        ReportFilter::default(),
-        &[],
-        &policy,
+        template: &template,
+        filter: ReportFilter::default(),
+        metadata: &[],
+        policy: &policy,
         index,
         candidates,
-    )
+    })
 }
 
 fn candidate<'a>(
@@ -143,23 +143,23 @@ fn exercise_public_boundary(check: CheckId, evidence_id: u8) -> Result<(), Box<d
         kind: Kind::parse(kind)?,
         id: ResourceId::parse(subject)?,
     };
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, DEPENDENCY_SCOPE)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    let finding = Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        key.id.as_str().as_bytes(),
-        policy_rule_for(check).aws_source.as_bytes(),
-        EvidenceReference::from_bytes([evidence_id; 32]),
-        202412,
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, DEPENDENCY_SCOPE)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: key.id.as_str().as_bytes(),
+        evidence_source: policy_rule_for(check).aws_source.as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes([evidence_id; 32]),
+        period: 202412,
         envelope,
-    )?;
+    })?;
     let findings = [&finding];
     let coverage = [ResourceCoverageEvidence::new(
         &key,

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 #[cfg(all(not(inventory_verus), not(flux)))]
 use crate::evidence::fact::{AmountBasis, Eligibility, Finding, StableId};
 #[cfg(all(not(inventory_verus), not(flux)))]
-use crate::evidence::view::{AssessmentView, FindingView, SectionStatus};
+use crate::evidence::view::{AssessmentView, FindingView, SectionStatus, SectionView};
 #[cfg(all(not(inventory_verus), not(flux)))]
 use crate::prices::p01::Currency;
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -278,14 +278,15 @@ pub(crate) fn profile_final_classification(
     retention_days: i128,
 ) -> Classification {
     if !scope_complete {
-        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-    } else if retention_days < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if protected || retention_days > 0 {
-        Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
-    } else {
-        Classification::HygieneOnly
+        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
     }
+    if retention_days < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if protected || retention_days > 0 {
+        return Classification::NotAssessed(NotAssessedReason::CleanupBlocked);
+    }
+    Classification::HygieneOnly
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(inventory_verus)]
@@ -1335,42 +1336,58 @@ fn build_section_index<'view>(
             resource_coverage: HashSet::new(),
         };
         if !section.findings().is_empty() {
-            evidence.source_links = section
-                .source_links()
-                .iter()
-                .map(|link| (link.resource(), link.evidence_source()))
-                .collect();
-            evidence.resource_coverage = section
-                .resource_coverage()
-                .iter()
-                .filter(|coverage| {
-                    coverage.eligibility() == Eligibility::Eligible && coverage.observed()
-                })
-                .map(|coverage| (coverage.resource(), coverage.evidence_source()))
-                .collect();
-            for candidate in section.findings() {
-                by_finding
-                    .entry(candidate.stable_id())
-                    .or_default()
-                    .push((position, candidate.finding()));
-            }
+            collect_section_evidence(&mut evidence, section, position, &mut by_finding);
         }
         sections.push(evidence);
     }
     let mut historical: HashMap<StableId, Vec<&'view Finding>> = HashMap::new();
     for section in view.historical_sections() {
-        for candidate in section.findings() {
-            historical
-                .entry(candidate.stable_id())
-                .or_default()
-                .push(candidate.finding());
-        }
+        collect_historical_findings(&mut historical, section);
     }
     Ok(SectionIndex {
         sections,
         by_finding,
         historical,
     })
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+fn collect_section_evidence<'view>(
+    evidence: &mut SectionEvidence<'view>,
+    section: &SectionView<'view>,
+    position: usize,
+    by_finding: &mut HashMap<StableId, Vec<(usize, &'view Finding)>>,
+) {
+    evidence.source_links = section
+        .source_links()
+        .iter()
+        .map(|link| (link.resource(), link.evidence_source()))
+        .collect();
+    evidence.resource_coverage = section
+        .resource_coverage()
+        .iter()
+        .filter(|coverage| coverage.eligibility() == Eligibility::Eligible && coverage.observed())
+        .map(|coverage| (coverage.resource(), coverage.evidence_source()))
+        .collect();
+    for candidate in section.findings() {
+        by_finding
+            .entry(candidate.stable_id())
+            .or_default()
+            .push((position, candidate.finding()));
+    }
+}
+
+#[cfg(all(not(inventory_verus), not(flux)))]
+fn collect_historical_findings<'view>(
+    historical: &mut HashMap<StableId, Vec<&'view Finding>>,
+    section: &SectionView<'view>,
+) {
+    for candidate in section.findings() {
+        historical
+            .entry(candidate.stable_id())
+            .or_default()
+            .push(candidate.finding());
+    }
 }
 
 #[cfg(all(not(inventory_verus), not(flux)))]
@@ -1531,22 +1548,13 @@ fn assess_with_rate_source(
             .iter()
             .find(|item| same_assessment_identity(item, obs))
         {
-            if existing.evidence != obs.evidence || existing.classification != classification {
-                return Err(NotAssessedReason::MissingObservation);
-            }
+            reject_conflicting_assessment(existing, obs, classification)?;
             continue;
         }
         if classification == Classification::NotEligible {
             continue;
         }
-        if let Classification::Priced {
-            monthly_savings_usd_scaled,
-        } = classification
-        {
-            total = total
-                .checked_add(monthly_savings_usd_scaled)
-                .ok_or(NotAssessedReason::ArithmeticOverflow)?;
-        }
+        total = accumulate_assessment_total(total, classification)?;
         items.push(AssessmentItem {
             check: obs.check,
             identity: obs.identity.clone(),
@@ -1559,6 +1567,32 @@ fn assess_with_rate_source(
         items,
         total_savings: total,
     })
+}
+
+fn reject_conflicting_assessment(
+    existing: &AssessmentItem,
+    obs: &Observation,
+    classification: Classification,
+) -> Result<(), NotAssessedReason> {
+    if existing.evidence == obs.evidence && existing.classification == classification {
+        return Ok(());
+    }
+    Err(NotAssessedReason::MissingObservation)
+}
+
+fn accumulate_assessment_total(
+    total: i128,
+    classification: Classification,
+) -> Result<i128, NotAssessedReason> {
+    let Classification::Priced {
+        monthly_savings_usd_scaled,
+    } = classification
+    else {
+        return Ok(total);
+    };
+    total
+        .checked_add(monthly_savings_usd_scaled)
+        .ok_or(NotAssessedReason::ArithmeticOverflow)
 }
 
 #[cfg(all(test, not(flux)))]

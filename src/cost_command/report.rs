@@ -7,6 +7,7 @@ use inventory_assessment::finance::account_allocation::{
 };
 use inventory_assessment::finance::bill::{BillExport, BillReconciliation, reconcile_bill_exports};
 use inventory_assessment::finance::charge_category::ChargeCategory;
+use inventory_assessment::finance::cur2_adapter::Cur2Line;
 use inventory_assessment::finance::region_allocation::{
     RegionAllocationError, RegionKind, RegionTotals, allocate_bill_regions,
 };
@@ -190,6 +191,20 @@ fn bump(
     Ok(())
 }
 
+fn append_categories(
+    currency: String,
+    slots: &[Sum; CATEGORY_COUNT],
+    currencies: &mut BTreeMap<String, CurrencyReport>,
+) {
+    let entry = currencies.entry(currency).or_default();
+    for (name, sum) in CATEGORY_NAMES.into_iter().zip(slots) {
+        if sum.lines == 0 {
+            continue;
+        }
+        entry.categories.insert(name, *sum);
+    }
+}
+
 fn add_categories(
     ledger: &Ledger<'_, '_>,
     currencies: &mut BTreeMap<String, CurrencyReport>,
@@ -208,12 +223,19 @@ fn add_categories(
         .ok_or_else(overflow)?;
     }
     for (currency, slots) in categories {
-        let entry = currencies.entry(currency).or_default();
-        for (name, sum) in CATEGORY_NAMES.into_iter().zip(slots) {
-            if sum.lines > 0 {
-                entry.categories.insert(name, sum);
-            }
-        }
+        append_categories(currency, &slots, currencies);
+    }
+    Ok(())
+}
+
+fn accumulate_contribution(
+    entry: &mut CurrencyReport,
+    line: &Cur2Line<'_>,
+    rounded: &BTreeSet<usize>,
+) -> Result<(), Refusal> {
+    entry.total = add(entry.total, line.amount().scaled_units(), 1).ok_or_else(overflow)?;
+    if rounded.contains(&line.row_number()) {
+        entry.rounded_lines = entry.rounded_lines.checked_add(1).ok_or_else(overflow)?;
     }
     Ok(())
 }
@@ -232,10 +254,7 @@ pub fn build_report(
         let entry = currencies
             .entry(currency_name(line.currency()))
             .or_default();
-        entry.total = add(entry.total, line.amount().scaled_units(), 1).ok_or_else(overflow)?;
-        if rounded.contains(&line.row_number()) {
-            entry.rounded_lines = entry.rounded_lines.checked_add(1).ok_or_else(overflow)?;
-        }
+        accumulate_contribution(entry, &line, rounded)?;
     }
     for total in ledger.accounts.accounts() {
         let entry = currencies
@@ -285,8 +304,8 @@ pub fn build_report(
 pub fn money_text(units: i128) -> String {
     const SCALE: u128 = 10_000_000_000;
     let magnitude = units.unsigned_abs();
-    let whole = magnitude.checked_div(SCALE).unwrap_or_default();
-    let fraction = magnitude.checked_rem(SCALE).unwrap_or_default();
+    let whole = magnitude / SCALE;
+    let fraction = magnitude % SCALE;
     let mut text = String::new();
     if units < 0 {
         text.push('-');
@@ -352,70 +371,131 @@ pub fn report_value(report: &Report) -> Value {
     })
 }
 
-pub fn render_csv(
-    report: &Report,
-) -> Result<String, inventory_assessment::report::csv::field::FieldError> {
-    use inventory_assessment::report::csv::field::{FieldError, append_field};
-    let mut text = String::from("section,currency,key,total,lines\n");
-    let mut row = |section: &str,
-                   currency: &str,
-                   key: &str,
-                   total: &str,
-                   lines: &str|
-     -> Result<(), FieldError> {
-        for field in [section, currency, key] {
-            append_field(&mut text, field)?;
-            text.push(',');
-        }
-        text.push_str(total);
+type CsvFieldError = inventory_assessment::report::csv::field::FieldError;
+
+struct CsvRow<'a> {
+    section: &'a str,
+    currency: &'a str,
+    key: &'a str,
+    total: &'a str,
+    lines: &'a str,
+}
+
+fn append_csv_row(text: &mut String, row: CsvRow<'_>) -> Result<(), CsvFieldError> {
+    use inventory_assessment::report::csv::field::append_field;
+    for field in [row.section, row.currency, row.key] {
+        append_field(text, field)?;
         text.push(',');
-        text.push_str(lines);
-        text.push('\n');
-        Ok(())
-    };
-    row("period", "", &report.period, "", "")?;
-    for (currency, totals) in &report.currencies {
-        row(
-            "currency",
-            currency,
-            "",
-            &money_text(totals.total.units),
-            &totals.total.lines.to_string(),
-        )?;
-        row(
-            "rounded_lines",
-            currency,
-            "",
-            "",
-            &totals.rounded_lines.to_string(),
-        )?;
-        for (section, map) in [("account", &totals.accounts), ("region", &totals.regions)] {
-            for (key, sum) in map {
-                row(
-                    section,
-                    currency,
-                    key,
-                    &money_text(sum.units),
-                    &sum.lines.to_string(),
-                )?;
-            }
-        }
-        for (key, sum) in &totals.categories {
-            row(
-                "category",
+    }
+    text.push_str(row.total);
+    text.push(',');
+    text.push_str(row.lines);
+    text.push('\n');
+    Ok(())
+}
+
+fn append_csv_map(
+    text: &mut String,
+    section: &str,
+    currency: &str,
+    map: &BTreeMap<String, Sum>,
+) -> Result<(), CsvFieldError> {
+    for (key, sum) in map {
+        append_csv_row(
+            text,
+            CsvRow {
+                section,
                 currency,
                 key,
-                &money_text(sum.units),
-                &sum.lines.to_string(),
-            )?;
-        }
+                total: &money_text(sum.units),
+                lines: &sum.lines.to_string(),
+            },
+        )?;
     }
-    if let Some(counts) = report.candidate {
-        for (label, count) in [("matched", counts.matched), ("unmatched", counts.unmatched)] {
-            row("candidate_match", "", label, "", &count.to_string())?;
-        }
-    } else {
-        row("candidate_match", "", "absent", "", "")?;
+    Ok(())
+}
+
+fn append_csv_category_map(
+    text: &mut String,
+    currency: &str,
+    map: &BTreeMap<&'static str, Sum>,
+) -> Result<(), CsvFieldError> {
+    for (key, sum) in map {
+        append_csv_row(
+            text,
+            CsvRow {
+                section: "category",
+                currency,
+                key,
+                total: &money_text(sum.units),
+                lines: &sum.lines.to_string(),
+            },
+        )?;
+    }
+    Ok(())
+}
+
+pub fn render_csv(report: &Report) -> Result<String, CsvFieldError> {
+    let mut text = String::from("section,currency,key,total,lines\n");
+    append_csv_row(
+        &mut text,
+        CsvRow {
+            section: "period",
+            currency: "",
+            key: &report.period,
+            total: "",
+            lines: "",
+        },
+    )?;
+    for (currency, totals) in &report.currencies {
+        append_csv_row(
+            &mut text,
+            CsvRow {
+                section: "currency",
+                currency,
+                key: "",
+                total: &money_text(totals.total.units),
+                lines: &totals.total.lines.to_string(),
+            },
+        )?;
+        append_csv_row(
+            &mut text,
+            CsvRow {
+                section: "rounded_lines",
+                currency,
+                key: "",
+                total: "",
+                lines: &totals.rounded_lines.to_string(),
+            },
+        )?;
+        append_csv_map(&mut text, "account", currency, &totals.accounts)?;
+        append_csv_map(&mut text, "region", currency, &totals.regions)?;
+        append_csv_category_map(&mut text, currency, &totals.categories)?;
+    }
+    let Some(counts) = report.candidate else {
+        append_csv_row(
+            &mut text,
+            CsvRow {
+                section: "candidate_match",
+                currency: "",
+                key: "absent",
+                total: "",
+                lines: "",
+            },
+        )?;
+        return Ok(text);
+    };
+    for (label, count) in [("matched", counts.matched), ("unmatched", counts.unmatched)] {
+        append_csv_row(
+            &mut text,
+            CsvRow {
+                section: "candidate_match",
+                currency: "",
+                key: label,
+                total: "",
+                lines: &count.to_string(),
+            },
+        )?;
     }
     Ok(text)
 }

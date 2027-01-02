@@ -190,7 +190,7 @@ fn page_size_value(
     } else {
         crate::overlay::FixedValue::Integer(value)
     };
-    super::fixed_input::compile(inputs.service, member.1.target, &literal, path)?;
+    super::fixed_input::compile(&inputs.service, member.1.target, &literal, path)?;
     let placement = placement(member.1, member.0, inputs.protocol)?;
     let fields = [
         (1, encode::path(inputs.services, path)?),

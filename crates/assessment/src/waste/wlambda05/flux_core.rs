@@ -73,7 +73,10 @@ verus! {
 )]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == discount_qualified_spec(x86, arm)))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "the guarded arithmetic mirrors the Flux and Verus specifications"
+)]
 pub(super) fn discount_qualified(x86: i128, arm: i128) -> bool {
     let result = if x86 <= 0 || arm < 0 || arm > x86 {
         false
@@ -127,7 +130,10 @@ pub(super) fn checked_difference(left: i128, right: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::sig(fn(raw: i128) -> i128[if raw >= 0 { raw / 100_000_000 } else { 0 - ((0 - (raw + 1)) / 100_000_000) - if ((0 - (raw + 1)) % 100_000_000 == 99_999_999) { 1 } else { 0 } }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == truncated_micros_spec(raw as int)))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "the bounded arithmetic mirrors the Flux and Verus specifications"
+)]
 pub(super) fn truncated_micros(raw: i128) -> i128 {
     if raw < 0 {
         let magnitude_minus_one = 0 - (raw + 1);

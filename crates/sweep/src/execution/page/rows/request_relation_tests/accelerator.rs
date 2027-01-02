@@ -3,6 +3,22 @@ use inventory_core::record::{Key, Record};
 use std::collections::BTreeMap;
 
 use super::*;
+
+async fn claim_child_lease(
+    store: &PgStore,
+    sweep: &SweepId,
+    child_operation: &str,
+) -> Result<WorkLease, Box<dyn std::error::Error>> {
+    let mut claimed = store.claim(sweep, 1002, 100_000).await?;
+    while let Some(lease) = claimed {
+        if lease.scope().operation().as_str() == child_operation {
+            return Ok(lease);
+        }
+        claimed = store.claim(sweep, 1002, 100_000).await?;
+    }
+    Err("generated listener lease absent".into())
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selected_parent_fields()
@@ -79,15 +95,7 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
                 observed_at_ms: 1001,
             })
             .await?;
-        let lease = loop {
-            let lease = store
-                .claim(&sweep, 1002, 100_000)
-                .await?
-                .ok_or("generated listener lease absent")?;
-            if lease.scope().operation().as_str() == child_operation {
-                break lease;
-            }
-        };
+        let lease = claim_child_lease(&store, &sweep, child_operation).await?;
         let request = actual_request(child, &lease)?;
         let next_ancestry = crate::execution::page::preparation::ancestry(
             lease.context(),
@@ -119,13 +127,15 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
         let request_region =
             routing::request_region(child, lease.scope().region(), &home, lease.scope().branch())?;
         let valid = references(
-            &catalog,
-            child,
-            &request_region,
+            &ReferenceScope {
+                catalog: &catalog,
+                plan: child,
+                home: &request_region,
+                request: &request,
+                parent: lease.scope().parent(),
+            },
             &rows,
             &observations,
-            &request,
-            lease.scope().parent(),
         )?;
         assert_eq!(valid.len(), 1);
         assert_eq!(
@@ -165,13 +175,15 @@ async fn ga_request_parent_relations_reject_hostile_scope_and_type_without_selec
             );
             assert!(
                 references(
-                    &catalog,
-                    child,
-                    &request_region,
+                    &ReferenceScope {
+                        catalog: &catalog,
+                        plan: child,
+                        home: &request_region,
+                        request: &hostile_request,
+                        parent: lease.scope().parent(),
+                    },
                     &rows,
                     &observations,
-                    &hostile_request,
-                    lease.scope().parent()
                 )
                 .is_err()
             );

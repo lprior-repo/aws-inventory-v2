@@ -21,19 +21,37 @@ macro_rules! classify_values_exec {
         classify_values_exec(ClassificationInput {
             check: $check,
             has_lookback: lookback.is_some(),
-            lookback_hours: lookback.unwrap_or(0i128),
+            lookback_hours: match lookback {
+                Some(hours) => hours,
+                None => 0i128,
+            },
             has_running: running.is_some(),
-            running_hours: running.unwrap_or(0i128),
+            running_hours: match running {
+                Some(hours) => hours,
+                None => 0i128,
+            },
             extended: $extended,
             generation: $generation,
             has_base: base.is_some(),
-            base_rate: base.unwrap_or(0i128),
+            base_rate: match base {
+                Some(rate) => rate,
+                None => 0i128,
+            },
             has_premium: premium.is_some(),
-            premium_rate: premium.unwrap_or(0i128),
+            premium_rate: match premium {
+                Some(rate) => rate,
+                None => 0i128,
+            },
             has_previous: previous.is_some(),
-            previous_rate: previous.unwrap_or(0i128),
+            previous_rate: match previous {
+                Some(rate) => rate,
+                None => 0i128,
+            },
             has_current: current.is_some(),
-            current_rate: current.unwrap_or(0i128),
+            current_rate: match current {
+                Some(rate) => rate,
+                None => 0i128,
+            },
             threshold: $threshold,
         })
     }};

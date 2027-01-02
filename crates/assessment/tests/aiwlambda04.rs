@@ -125,22 +125,24 @@ fn finding_for(
     evidence_reference: EvidenceReference,
 ) -> Result<Finding, Box<dyn Error>> {
     let scope = format!("aws/123456789012/{}", key.id.as_str());
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Uncertain { usd_micros: 0 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Uncertain { usd_micros: 0 },
+    })?;
     Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        key.id.as_str().as_bytes(),
-        source_for(check),
-        evidence_reference,
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: key.id.as_str().as_bytes(),
+            evidence_source: source_for(check),
+            evidence_reference,
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 

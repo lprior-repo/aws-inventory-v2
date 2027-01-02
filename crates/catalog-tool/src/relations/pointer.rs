@@ -64,7 +64,7 @@ pub(super) fn resolve(
         |(target, mut path, traversal), encoded| {
             let segment = decode(encoded)?;
             if segment == "*" {
-                let container = match shape(service, target) {
+                let container = match shape(&service, target) {
                     Ok(shape) => shape,
                     Err(Error::Invalid) => return Err(Error::Segment(segment.into_owned())),
                     Err(error) => return Err(error),
@@ -74,7 +74,7 @@ pub(super) fn resolve(
                     .map(|item_target| (item_target, path, Traversal::List))
                     .ok_or_else(|| Error::Segment(segment.into_owned()));
             }
-            let (resolved_target, crossed) = member(service, target, &segment)?;
+            let (resolved_target, crossed) = member(&service, target, &segment)?;
             if !path.is_empty() {
                 path.push('.');
             }
@@ -147,7 +147,7 @@ fn decode(segment: &str) -> Result<Cow<'_, str>, Error> {
     Ok(Cow::Owned(decoded))
 }
 
-fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, Error> {
+fn shape<'a>(service: &Service<'a>, target: Target) -> Result<Shape<'a>, Error> {
     let Target::Shape(index) = target else {
         return Err(Error::Invalid);
     };
@@ -158,7 +158,7 @@ fn shape(service: Service<'_>, target: Target) -> Result<Shape<'_>, Error> {
 }
 
 fn member(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     segment: &str,
 ) -> Result<(Target, Traversal), Error> {

@@ -30,21 +30,30 @@ fn empty_title(inventory_failed: bool) -> &'static str {
     }
 }
 
+pub(super) struct EmptyStatus<'a> {
+    pub text: &'a str,
+    pub loading: bool,
+    pub inventory_failed: bool,
+}
+
 pub(super) fn draw_empty(
     cx: &mut Cx2d,
     list: &mut PortalList,
-    status: &str,
-    loading: bool,
-    inventory_failed: bool,
+    status: EmptyStatus<'_>,
     table_height: f64,
 ) {
-    let mut drawn = false;
+    let EmptyStatus {
+        text,
+        loading,
+        inventory_failed,
+    } = status;
     let block_height = if loading {
         LOADING_BLOCK_HEIGHT
     } else {
         EMPTY_BLOCK_HEIGHT
     };
     let top = empty_block_top(table_height, block_height);
+    let mut drawn = false;
     while let Some(item_id) = list.next_visible_item(cx) {
         if std::mem::replace(&mut drawn, true) {
             continue;
@@ -60,11 +69,10 @@ pub(super) fn draw_empty(
         script_apply_eval!(cx, empty_block, {
             margin: mod.turtle.Inset{top: #(top) left: 0 right: 0 bottom: 0}
         });
-        item.label(cx, ids!(empty_text)).set_text(cx, status);
+        item.label(cx, ids!(empty_text)).set_text(cx, text);
         item.label(cx, ids!(table_empty_title))
             .set_text(cx, empty_title(inventory_failed));
-        item.label(cx, ids!(table_empty_detail))
-            .set_text(cx, status);
+        item.label(cx, ids!(table_empty_detail)).set_text(cx, text);
         item.draw_all_unscoped(cx);
     }
 }

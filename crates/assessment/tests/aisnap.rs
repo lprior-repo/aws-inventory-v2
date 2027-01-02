@@ -14,8 +14,9 @@
 )]
 
 use inventory_assessment::ownership::app::{
-    ApplicationId, ApplicationMatch, ApplicationMembershipInput, CatalogCoverage, CatalogEntry,
-    EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef,
+    ApplicationId, ApplicationMatch, ApplicationMembershipEvidence, ApplicationMembershipInput,
+    CatalogCoverage, CatalogEntry, EvidenceCoverage, ServiceCatalogId, ServiceCatalogRef,
+    ServiceId, SourceRef,
 };
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
 use inventory_assessment::snapshot::s01::{
@@ -27,8 +28,8 @@ use inventory_assessment::snapshot::s02::{
 use inventory_assessment::snapshot::s03::{ObservationHistory, ResourceIdentity};
 use inventory_assessment::snapshot::s04::{TagHistory, TagPair};
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceSection,
-    ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, ReferenceSection, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::{self, AuthoritySnapshot, RecordOutcome};
 use inventory_assessment::snapshot::s07::FrameValidationError;
@@ -479,9 +480,7 @@ fn edge_payload() -> TestResult<Vec<u8>> {
 
 fn edge_payload_for_regions(regions: [&str; 2]) -> TestResult<Vec<u8>> {
     let reference = Reference::new(
-        "123456789012",
-        regions[0],
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", regions[0], "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         "i-target",
@@ -489,8 +488,7 @@ fn edge_payload_for_regions(regions: [&str; 2]) -> TestResult<Vec<u8>> {
     )?;
     let edge = ReferenceOutcome::resolved(
         Endpoint::new("123456789012", regions[0], "aws::ec2::instance", "i-source")?,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         reference,
         Endpoint::new("123456789012", regions[1], "aws::ec2::instance", "i-target")?,
         &["history.content_hash"],
@@ -989,11 +987,13 @@ fn application_membership_inputs(
         ApplicationMembershipInput::new(
             resource,
             "compute-service".to_owned(),
-            vec![entry.clone()],
-            Vec::new(),
-            Vec::new(),
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                vec![entry.clone()],
+                Vec::new(),
+                Vec::new(),
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )
     };
     Ok((
@@ -1043,20 +1043,24 @@ fn assert_inventory_app_grouping_and_recovery(
         ApplicationMembershipInput::new(
             source_key.clone(),
             "compute-api".to_owned(),
-            vec![],
-            vec![],
-            vec![],
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                vec![],
+                vec![],
+                vec![],
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
         ApplicationMembershipInput::new(
             target_key.clone(),
             "compute_api".to_owned(),
-            vec![],
-            vec![],
-            vec![],
-            EvidenceCoverage::Complete,
-            EvidenceCoverage::Complete,
+            ApplicationMembershipEvidence::new(
+                vec![],
+                vec![],
+                vec![],
+                EvidenceCoverage::Complete,
+                EvidenceCoverage::Complete,
+            ),
         )?,
     ];
     let rejected = group_applications_with_inventory(

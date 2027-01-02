@@ -189,29 +189,29 @@ pub(crate) fn effective_interval_end(earlier: u64, later: u64) -> Option<u64> {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(prior_begin: i128, prior_end_is_infinite: bool, prior_end: i128, next_begin: i128, next_end_is_infinite: bool, next_end: i128) -> bool[(prior_end_is_infinite || next_begin < prior_end) && (next_end_is_infinite || prior_begin < next_end)]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(overlaps => ensures
-    overlaps == ((prior_end_is_infinite || next_begin < prior_end)
-        && (next_end_is_infinite || prior_begin < next_end)),
-))]
-pub(crate) fn tier_ranges_overlap(
-    prior_begin: i128,
-    prior_end_is_infinite: bool,
-    prior_end: i128,
-    next_begin: i128,
-    next_end_is_infinite: bool,
-    next_end: i128,
-) -> bool {
-    (prior_end_is_infinite || next_begin < prior_end)
-        && (next_end_is_infinite || prior_begin < next_end)
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct TierRange {
     pub(super) begin: i128,
     pub(super) end: Option<i128>,
+}
+
+#[cfg_attr(flux, flux::sig(fn(prior: &TierRange, next: &TierRange) -> bool[(prior.end.is_none() || next.begin < prior.end.unwrap()) && (next.end.is_none() || prior.begin < next.end.unwrap())]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(overlaps => ensures
+    overlaps == ((prior.end.is_none() || next.begin < prior.end.unwrap())
+        && (next.end.is_none() || prior.begin < next.end.unwrap())),
+))]
+pub(crate) fn tier_ranges_overlap(prior: &TierRange, next: &TierRange) -> bool {
+    let next_starts_inside = match prior.end {
+        Some(end) => next.begin < end,
+        None => true,
+    };
+    let prior_starts_inside = match next.end {
+        Some(end) => prior.begin < end,
+        None => true,
+    };
+    next_starts_inside && prior_starts_inside
 }
 
 impl TierRange {
@@ -220,15 +220,8 @@ impl TierRange {
         result == ((self.end.is_none() || other.begin < self.end.unwrap())
             && (other.end.is_none() || self.begin < other.end.unwrap())),
     ))]
-    pub(super) fn overlaps(self, other: Self) -> bool {
-        tier_ranges_overlap(
-            self.begin,
-            self.end.is_none(),
-            self.end.unwrap_or_default(),
-            other.begin,
-            other.end.is_none(),
-            other.end.unwrap_or_default(),
-        )
+    pub(super) fn overlaps(&self, other: &Self) -> bool {
+        tier_ranges_overlap(self, other)
     }
 }
 
@@ -255,8 +248,8 @@ impl TierRange {
 pub(super) fn close_rate_successor(
     rates: &mut [super::IndexedRate],
     prior_index: usize,
-    prior: TierRange,
-    next: TierRange,
+    prior: &TierRange,
+    next: &TierRange,
     successor: PriceInstant,
 ) -> Option<bool> {
     let rate = rates.get_mut(prior_index)?;

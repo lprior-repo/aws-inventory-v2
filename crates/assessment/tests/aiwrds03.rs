@@ -45,12 +45,14 @@ fn required_entry<T>(items: &[T]) -> Result<&T, Box<dyn Error>> {
 
 fn envelope() -> Result<Envelope, Box<dyn Error>> {
     Ok(Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
+        &inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        },
     )?)
 }
 
@@ -98,15 +100,15 @@ fn input(check: CheckId, subject: &str, evidence: RdsEvidence) -> Result<RdsInpu
         id: ResourceId::parse(subject)?,
     };
     let evidence_reference = evidence.evidence_reference(check, &resource);
-    let finding = Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject.as_bytes(),
-        SOURCE.as_bytes(),
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: subject.as_bytes(),
+        evidence_source: SOURCE.as_bytes(),
         evidence_reference,
         period,
-        envelope()?,
-    )?;
+        envelope: envelope()?,
+    })?;
     Ok(RdsInput {
         binding: RdsBinding {
             resource,
@@ -122,15 +124,15 @@ fn input(check: CheckId, subject: &str, evidence: RdsEvidence) -> Result<RdsInpu
 }
 
 fn finding_for(input: &RdsInput) -> Result<Finding, Box<dyn Error>> {
-    Finding::new(
-        input.check.finding_rule_id(),
-        b"1",
-        input.binding.resource.id.as_str().as_bytes(),
-        input.binding.source.as_bytes(),
-        input.binding.evidence_reference,
-        input.binding.period,
-        envelope()?,
-    )
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: input.check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: input.binding.resource.id.as_str().as_bytes(),
+        evidence_source: input.binding.source.as_bytes(),
+        evidence_reference: input.binding.evidence_reference,
+        period: input.binding.period,
+        envelope: envelope()?,
+    })
     .map_err(Into::into)
 }
 
@@ -259,7 +261,7 @@ fn bind_proxy_price_at_cost(
     )?;
     input
         .clone()
-        .with_proxy_item_price(quote, finding)
+        .with_proxy_item_price(&quote, &finding)
         .map_err(|error| std::io::Error::other(format!("{error:?}")).into())
 }
 

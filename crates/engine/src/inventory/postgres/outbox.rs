@@ -127,20 +127,28 @@ impl Pending {
             return;
         }
         for (key, deleted) in entries {
-            match self.entries.get_mut(*key) {
-                Some(current) => *current = *deleted,
-                None => {
-                    if i64::try_from(self.entries.len())
-                        .map_or(true, |count| count >= MAX_PROJECTION_ROWS)
-                    {
-                        self.entries.clear();
-                        self.full_rebuild = true;
-                        return;
-                    }
-                    self.entries.insert((*key).clone(), *deleted);
-                }
+            if self.enqueue_entry(key, *deleted) {
+                return;
             }
         }
+    }
+
+    fn enqueue_entry(&mut self, key: &ResourceKey, deleted: bool) -> bool {
+        if let Some(current) = self.entries.get_mut(key) {
+            *current = deleted;
+            return false;
+        }
+        if self.capacity_exhausted() {
+            self.entries.clear();
+            self.full_rebuild = true;
+            return true;
+        }
+        self.entries.insert(key.clone(), deleted);
+        false
+    }
+
+    fn capacity_exhausted(&self) -> bool {
+        i64::try_from(self.entries.len()).map_or(true, |count| count >= MAX_PROJECTION_ROWS)
     }
 
     pub(super) async fn flush(self, tx: &mut Transaction<'_, Postgres>) -> Result<(), StoreError> {

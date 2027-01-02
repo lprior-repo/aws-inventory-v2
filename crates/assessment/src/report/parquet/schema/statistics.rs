@@ -170,30 +170,7 @@ fn collect_statistics<T>(
             family,
             column: "row_count",
         })?;
-        for (index, column) in schema.columns().iter().enumerate() {
-            let Some(statistic) = columns.get_mut(index) else {
-                return Err(SchemaError::UnmappedColumn {
-                    family,
-                    column: column.name(),
-                });
-            };
-            let known =
-                is_known(&row, column.name()).ok_or_else(|| SchemaError::UnmappedColumn {
-                    family,
-                    column: column.name(),
-                })?;
-            let count = if known {
-                &mut statistic.known_rows
-            } else {
-                &mut statistic.null_rows
-            };
-            *count = count
-                .checked_add(1)
-                .ok_or_else(|| SchemaError::CountOverflow {
-                    family,
-                    column: column.name(),
-                })?;
-        }
+        accumulate_row(family, schema, &mut columns, &row, &is_known)?;
     }
     Ok(ParquetFamilyStatistics {
         family,
@@ -201,6 +178,39 @@ fn collect_statistics<T>(
         columns,
         column_count: schema.columns().len(),
     })
+}
+
+fn accumulate_row<T>(
+    family: SchemaFamily,
+    schema: &Schema<'static>,
+    columns: &mut [ColumnStatistics],
+    row: &T,
+    is_known: &impl Fn(&T, &str) -> Option<bool>,
+) -> Result<(), SchemaError> {
+    for (index, column) in schema.columns().iter().enumerate() {
+        let Some(statistic) = columns.get_mut(index) else {
+            return Err(SchemaError::UnmappedColumn {
+                family,
+                column: column.name(),
+            });
+        };
+        let known = is_known(row, column.name()).ok_or_else(|| SchemaError::UnmappedColumn {
+            family,
+            column: column.name(),
+        })?;
+        let count = if known {
+            &mut statistic.known_rows
+        } else {
+            &mut statistic.null_rows
+        };
+        *count = count
+            .checked_add(1)
+            .ok_or_else(|| SchemaError::CountOverflow {
+                family,
+                column: column.name(),
+            })?;
+    }
+    Ok(())
 }
 
 fn resource_column_known(row: &ParquetResourceRow<'_>, name: &str) -> Option<bool> {

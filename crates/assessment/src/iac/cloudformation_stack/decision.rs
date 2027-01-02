@@ -3,6 +3,38 @@ use super::{CapturedField, StackEvidence, StackId, StackParseError, StackStatus,
 use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy)]
+pub(super) struct SummaryFields<'a> {
+    pub(super) id_present: bool,
+    pub(super) raw_id: Option<&'a str>,
+    pub(super) status_present: bool,
+    pub(super) raw_status: Option<&'a str>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+impl<'a> SummaryFields<'a> {
+    #[cfg_attr(inventory_verus, verus_spec(fields => ensures
+        fields.id_present == id_present,
+        fields.raw_id == raw_id,
+        fields.status_present == status_present,
+        fields.raw_status == raw_status,
+    ))]
+    pub(super) fn new(
+        id_present: bool,
+        raw_id: Option<&'a str>,
+        status_present: bool,
+        raw_status: Option<&'a str>,
+    ) -> Self {
+        Self {
+            id_present,
+            raw_id,
+            status_present,
+            raw_status,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 pub(super) struct CapturedFields {
     pub(super) id: StackId,
     pub(super) status: StackStatus,
@@ -18,14 +50,14 @@ fn status_length_admissible(length: usize) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match (id_present, raw_id, status_present, raw_status) {
+    match (fields.id_present, fields.raw_id, fields.status_present, fields.raw_status) {
         (false, _, _, _) => result == Err(StackParseError::MissingStackId),
         (true, None, _, _) => result == Err(StackParseError::MalformedStackId),
         (true, Some(id), _, _) => {
             if !arn::valid_text(id, region) {
                 result == Err(StackParseError::MalformedStackId)
             } else {
-                match (status_present, raw_status) {
+                match (fields.status_present, fields.raw_status) {
                     (true, Some(status)) if 0 < status.len() <= 1024 =>
                         if id.len() + status.len() > available {
                             result == Err(StackParseError::TooManyStackSummaries)
@@ -43,13 +75,16 @@ fn status_length_admissible(length: usize) -> bool {
     },
 ))]
 pub(super) fn capture_fields(
-    id_present: bool,
-    raw_id: Option<&str>,
-    status_present: bool,
-    raw_status: Option<&str>,
+    fields: &SummaryFields<'_>,
     region: &str,
     available: usize,
 ) -> Result<CapturedFields, StackParseError> {
+    let SummaryFields {
+        id_present,
+        raw_id,
+        status_present,
+        raw_status,
+    } = *fields;
     if !id_present {
         return Err(StackParseError::MissingStackId);
     }

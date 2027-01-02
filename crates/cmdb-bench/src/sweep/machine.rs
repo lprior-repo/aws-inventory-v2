@@ -1,3 +1,4 @@
+use crate::error::{BenchResult, text};
 use sha2::{Digest, Sha256};
 use std::{io::Read, path::Path};
 pub(crate) fn headers(workspace: &Path) -> Vec<(String, String)> {
@@ -45,20 +46,22 @@ pub(crate) fn headers(workspace: &Path) -> Vec<(String, String)> {
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     base16ct::lower::encode_string(&Sha256::digest(bytes))
 }
-pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+pub(crate) fn sha256_file(path: &Path) -> BenchResult<String> {
+    let mut file = std::fs::File::open(path).map_err(text)?;
     let mut hash = Sha256::new();
     let mut buffer = [0_u8; 8_192];
-    loop {
-        let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
-        if count == 0 {
-            break;
-        }
+    while let Some(count) = read_chunk(&mut file, &mut buffer)? {
         let bytes = buffer.get(..count).ok_or("binary read exceeded buffer")?;
         hash.update(bytes);
     }
     Ok(base16ct::lower::encode_string(&hash.finalize()))
 }
+
+fn read_chunk(file: &mut std::fs::File, buffer: &mut [u8; 8_192]) -> BenchResult<Option<usize>> {
+    let count = file.read(buffer).map_err(text)?;
+    Ok((count != 0).then_some(count))
+}
+
 fn revision(workspace: &Path) -> (String, String) {
     let git = |arguments: &[&str]| {
         std::process::Command::new("git")

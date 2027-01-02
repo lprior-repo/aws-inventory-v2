@@ -221,7 +221,7 @@ impl SeedState {
             account,
             region,
             partition,
-            outputs: std::iter::repeat_with(|| None).take(step_count).collect(),
+            outputs: (0..step_count).map(|_| None).collect(),
         }
     }
 
@@ -290,18 +290,17 @@ async fn call_until_ready(
     context: &SeedContext<'_, '_>,
     inputs: &[(Vec<FieldId>, Value)],
 ) -> Result<Record, SeedError> {
-    let mut attempt = 1;
-    loop {
+    for attempt in 1..READY_ATTEMPTS {
         match call_step(step, context, inputs).await {
             Err(SeedError::Rejected { code, .. })
                 if ready_retry(attempt, code.as_str(), step.retry_on.as_deref()) =>
             {
-                attempt = attempt.saturating_add(1);
                 tokio::time::sleep(READY_DELAY).await;
             }
             result => return result,
         }
     }
+    call_step(step, context, inputs).await
 }
 
 async fn call_step(

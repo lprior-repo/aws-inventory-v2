@@ -254,24 +254,24 @@ fn validated_duplicate_outcome(
     if !finding_has_scope(existing, &cloudwatch_scope(observation.resource)) {
         return Err(CloudWatchIntakeError::ScopeConflict);
     }
-    let validated = Envelope::new(
-        input.context,
-        input.coverage_class,
-        input.reason_code,
-        input.observed_at_ms,
-        input.confidence_permille,
-        input.amount_basis,
-    )
+    let validated = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: input.context,
+        coverage_class: input.coverage_class,
+        reason_code: input.reason_code,
+        observed_at_ms: input.observed_at_ms,
+        confidence_permille: input.confidence_permille,
+        amount_basis: input.amount_basis,
+    })
     .and_then(|envelope| {
-        Finding::new(
-            input.rule_id,
-            input.rule_version,
-            input.subject_key,
-            input.evidence_source,
-            input.evidence_reference,
-            input.period,
+        Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: input.rule_id,
+            rule_version: input.rule_version,
+            subject_key: input.subject_key,
+            evidence_source: input.evidence_source,
+            evidence_reference: input.evidence_reference,
+            period: input.period,
             envelope,
-        )
+        })
     });
     if validated.is_err() {
         return Ok(None);
@@ -550,39 +550,40 @@ fn append_usd(text: &mut String, usd_micros: u64) -> Result<(), CloudWatchProjec
     let whole = usd_micros / MICROS_PER_UNIT;
     let fraction = usd_micros % MICROS_PER_UNIT;
     push_digits(text, whole);
-    if fraction != 0 {
-        text.push('.');
-        let mut digits = [b'0'; 6];
-        let mut remaining = fraction;
-        for slot in digits.iter_mut().rev() {
-            *slot = match remaining % 10 {
-                0 => b'0',
-                1 => b'1',
-                2 => b'2',
-                3 => b'3',
-                4 => b'4',
-                5 => b'5',
-                6 => b'6',
-                7 => b'7',
-                8 => b'8',
-                9 => b'9',
-                _ => b'0',
-            };
-            remaining /= 10;
-        }
-        let significant = digits
-            .iter()
-            .rev()
-            .take_while(|digit| **digit == b'0')
-            .count();
-        let inner_significant = FRACTION_DIGITS.saturating_sub(significant);
-        if let Some(bytes) = digits.get(..inner_significant) {
-            for byte in bytes {
-                text.push(char::from(*byte));
-            }
+    append_fraction(text, fraction);
+    Ok(())
+}
+
+fn append_fraction(text: &mut String, fraction: u64) {
+    const FRACTION_DIGITS: usize = 6;
+    if fraction == 0 {
+        return;
+    }
+    text.push('.');
+    let mut digits = [b'0'; FRACTION_DIGITS];
+    let mut remaining = fraction;
+    for slot in digits.iter_mut().rev() {
+        *slot = byte_for_digit(remaining % 10);
+        remaining /= 10;
+    }
+    let significant = digits
+        .iter()
+        .rev()
+        .take_while(|digit| **digit == b'0')
+        .count();
+    let inner_significant = FRACTION_DIGITS.saturating_sub(significant);
+    if let Some(bytes) = digits.get(..inner_significant) {
+        for byte in bytes {
+            text.push(char::from(*byte));
         }
     }
-    Ok(())
+}
+
+fn byte_for_digit(digit: u64) -> u8 {
+    match u8::try_from(digit) {
+        Ok(digit) if digit <= 9 => b'0'.saturating_add(digit),
+        _ => b'0',
+    }
 }
 
 fn push_digits(text: &mut String, value: u64) {

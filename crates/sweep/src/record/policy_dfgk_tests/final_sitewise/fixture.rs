@@ -60,8 +60,19 @@ const SERVICES: &[(&str, &str, &[&str])] = &[
         ],
     ),
 ];
-static CATALOG: LazyLock<Result<Vec<u8>, String>> =
-    LazyLock::new(|| compile().map_err(|error| error.to_string()));
+#[derive(Debug)]
+struct CatalogCompileError(String);
+
+impl std::fmt::Display for CatalogCompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CatalogCompileError {}
+
+static CATALOG: LazyLock<Result<Vec<u8>, CatalogCompileError>> =
+    LazyLock::new(|| compile().map_err(|error| CatalogCompileError(error.to_string())));
 
 pub(super) fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     match &*CATALOG {
@@ -148,20 +159,30 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 )?])
                 .await?;
         } else {
-            for branch in plan.branches() {
-                if input::requires_parent_branch(plan, Some(branch)) {
-                    continue;
-                }
-                let base = routing::branch_bindings(plan, branch, &self.account, &region)?;
-                self.store
-                    .seed_works(&[WorkSpec::new(
-                        self.sweep.clone(),
-                        scope.clone().with_branch(branch.discriminator.clone())?,
-                        None,
-                        base.into_bytes(),
-                    )?])
-                    .await?;
+            self.seed_branch_works(plan, &scope, &region).await?;
+        }
+        Ok(())
+    }
+
+    async fn seed_branch_works(
+        &self,
+        plan: &CallablePlan<'_>,
+        scope: &ScopeKey,
+        region: &Region,
+    ) -> TestResult {
+        for branch in plan.branches() {
+            if input::requires_parent_branch(plan, Some(branch)) {
+                continue;
             }
+            let base = routing::branch_bindings(plan, branch, &self.account, region)?;
+            self.store
+                .seed_works(&[WorkSpec::new(
+                    self.sweep.clone(),
+                    scope.clone().with_branch(branch.discriminator.clone())?,
+                    None,
+                    base.into_bytes(),
+                )?])
+                .await?;
         }
         Ok(())
     }

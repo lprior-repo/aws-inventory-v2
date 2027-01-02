@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::{env, fs, io, path::PathBuf, process::Command};
 
 const VERUS_SHA256: &str = "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8";
@@ -19,6 +20,12 @@ fn verify_tool(tool: &std::path::Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn emit_log(log: &str) {
+    if let Err(error) = io::stdout().lock().write_all(log.as_bytes()) {
+        panic!("failed printing to stdout: {error}");
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -52,7 +59,7 @@ fn main() -> io::Result<()> {
         .output()?;
     let mut log = String::from_utf8_lossy(&result.stdout).into_owned();
     log.push_str(&String::from_utf8_lossy(&result.stderr));
-    print!("{log}");
+    emit_log(&log);
     let verified = log.lines().any(|line| {
         line.split_once("verification results:: ")
             .and_then(|(_, details)| details.strip_suffix(" verified, 0 errors"))

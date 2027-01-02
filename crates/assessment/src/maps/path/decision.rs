@@ -193,22 +193,24 @@ decision_item! {
 #[cfg_attr(inventory_verus, verus_spec(actual => ensures actual == edge_decision_spec(*input)))]
 pub(crate) fn decide_resolved_edge(input: &EdgeDecisionInput) -> EdgeDecision {
     if input.cycle {
-        EdgeDecision::SkipCycle
-    } else if input.depth >= input.max_depth {
-        if input.has_outgoing || input.reaches_target {
-            EdgeDecision::DepthLimit
-        } else {
-            EdgeDecision::SkipDepth
-        }
-    } else if input.new_node && input.visited_nodes >= input.max_nodes {
-        EdgeDecision::NodeLimit
-    } else if input.reaches_target && input.results >= input.max_results {
-        EdgeDecision::ResultLimit
-    } else if input.reaches_target {
-        EdgeDecision::RecordPath
-    } else {
-        EdgeDecision::Descend
+        return EdgeDecision::SkipCycle;
     }
+    if input.depth >= input.max_depth {
+        if input.has_outgoing || input.reaches_target {
+            return EdgeDecision::DepthLimit;
+        }
+        return EdgeDecision::SkipDepth;
+    }
+    if input.new_node && input.visited_nodes >= input.max_nodes {
+        return EdgeDecision::NodeLimit;
+    }
+    if input.reaches_target && input.results >= input.max_results {
+        return EdgeDecision::ResultLimit;
+    }
+    if input.reaches_target {
+        return EdgeDecision::RecordPath;
+    }
+    EdgeDecision::Descend
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -892,14 +894,15 @@ pub(crate) fn classify_claim(
     verified_ambiguous: bool,
 ) -> ClaimDecision {
     if resolved && verified_resolved {
-        ClaimDecision::Resolved
-    } else if ambiguous && verified_ambiguous {
-        ClaimDecision::Ambiguous
-    } else if resolved || ambiguous {
-        ClaimDecision::Unverified
-    } else {
-        ClaimDecision::Unresolved
+        return ClaimDecision::Resolved;
     }
+    if ambiguous && verified_ambiguous {
+        return ClaimDecision::Ambiguous;
+    }
+    if resolved || ambiguous {
+        return ClaimDecision::Unverified;
+    }
+    ClaimDecision::Unresolved
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -36,12 +36,14 @@ impl Synthesis<'_, '_> {
             path: String::new(),
         })];
         let mut values = Vec::new();
-        std::iter::from_fn(|| {
-            let task = tasks.pop()?;
-            Some(self.advance(task, &mut tasks, &mut values))
-        })
-        .take(MAX_NODES)
-        .try_for_each(|result| result)?;
+        let mut visited = 0_usize;
+        while let Some(task) = tasks.pop() {
+            if visited >= MAX_NODES {
+                return Err(SeedError::Invalid("draft input exceeds node budget"));
+            }
+            visited = visited.saturating_add(1);
+            self.advance(task, &mut tasks, &mut values)?;
+        }
         if !tasks.is_empty() || values.len() != 1 {
             return Err(SeedError::Invalid("draft input exceeds node budget"));
         }
@@ -435,7 +437,7 @@ fn string_template(
     let prefix = size.saturating_sub(1);
     let text = base
         .chars()
-        .chain(std::iter::repeat(filler))
+        .chain(std::iter::repeat_n(filler, prefix))
         .take(prefix)
         .map(|c| if allowed.contains(&c) { c } else { filler })
         .collect::<String>();
@@ -522,21 +524,22 @@ fn class_atoms(class: &str) -> Result<Vec<Atom>, SeedError> {
         ));
     }
     let mut chars = class.chars();
-    let tokens = std::iter::from_fn(|| {
-        chars.next().map(|character| {
-            if character != '\\' {
-                return Ok(Atom::Literal(character));
+    let mut tokens = Vec::new();
+    while let Some(character) = chars.next() {
+        if character != '\\' {
+            tokens.push(Atom::Literal(character));
+            continue;
+        }
+        match chars.next() {
+            Some('w') => tokens.push(Atom::Word),
+            Some('d') => tokens.push(Atom::Digit),
+            Some('s') => tokens.push(Atom::Space),
+            Some(value) if value.is_ascii_punctuation() => {
+                tokens.push(Atom::Escaped(value));
             }
-            match chars.next() {
-                Some('w') => Ok(Atom::Word),
-                Some('d') => Ok(Atom::Digit),
-                Some('s') => Ok(Atom::Space),
-                Some(value) if value.is_ascii_punctuation() => Ok(Atom::Escaped(value)),
-                _ => Err(SeedError::Invalid("draft pattern escape is unsupported")),
-            }
-        })
-    })
-    .collect::<Result<Vec<_>, _>>()?;
+            _ => return Err(SeedError::Invalid("draft pattern escape is unsupported")),
+        }
+    }
     tokens
         .iter()
         .enumerate()

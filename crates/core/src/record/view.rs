@@ -7,7 +7,9 @@ pub trait RecordRead: Sync {
 
 impl RecordRead for Record {
     fn root(&self) -> MapRef<'_> {
-        self.root()
+        MapRef {
+            bytes: self.as_bytes(),
+        }
     }
 }
 

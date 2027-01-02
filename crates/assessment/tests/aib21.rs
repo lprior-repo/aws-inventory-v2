@@ -15,11 +15,12 @@
 
 use inventory_assessment::finance::annualized_cost::{
     Annualization, AnnualizationUnavailable, FxRate, FxRateError, FxRateVerifier,
-    ObservationWindow, RegionalFxRate, SeriesAnnualization, SeriesUnavailable, annualize,
+    ObservationWindow, RegionalFxRate, RegionalFxRateInput, SeriesAnnualization, SeriesUnavailable,
+    annualize,
 };
 use inventory_assessment::finance::bill::{BillFile, reconcile_bill};
 use inventory_assessment::finance::cost_trend::{
-    CoverageEvidence, CoverageStatus, SourceCoverage, TrendScope, aggregate_trend,
+    CoverageEvidence, CoverageStatus, SourceCoverage, TrendScope, TrendScopeInput, aggregate_trend,
 };
 use inventory_assessment::finance::cur_line::BillingPeriod;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
@@ -155,15 +156,15 @@ fn trend_with_coverage<'a>(
 ) -> TestResult<inventory_assessment::finance::cost_trend::CostTrend<'a>> {
     let file = BillFile::ingest("aib21-cur", rows)?;
     let ledger = reconcile_bill(&[file])?;
-    let scope = TrendScope::new(
-        "123456789012",
-        Some("210987654321"),
-        "us-east-1",
-        "AmazonEC2",
-        "Compute",
-        None,
+    let scope = TrendScope::new(TrendScopeInput {
+        payer_account: "123456789012",
+        usage_account: Some("210987654321"),
+        region: "us-east-1",
+        service: "AmazonEC2",
+        usage: "Compute",
+        resource_id: None,
         currency,
-    );
+    });
     let coverage: Vec<_> = periods
         .iter()
         .copied()
@@ -230,14 +231,14 @@ fn verified_currency_and_zero_converted_amount_have_exact_results() -> TestResul
     let window = ObservationWindow::new(periods[0], periods[11]);
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
     let cost = trend(&rows, &periods, Currency::EUR)?;
-    let tiny_rate = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "0.0000000001",
-    )?;
+    let tiny_rate = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "0.0000000001",
+    })?;
     let rates = [tiny_rate];
     require_eq(
         &estimate(&annualize(
@@ -255,14 +256,14 @@ fn verified_currency_and_zero_converted_amount_have_exact_results() -> TestResul
         "same-currency annualization",
     )?;
     require_error(
-        verifier.seal(
-            "us-east-1",
-            Currency::EUR,
-            Currency::USD,
-            periods[0],
-            periods[11],
-            "0",
-        ),
+        verifier.seal(&RegionalFxRateInput {
+            region: "us-east-1",
+            source: Currency::EUR,
+            destination: Currency::USD,
+            effective_start: periods[0],
+            effective_end: periods[11],
+            exact_decimal: "0",
+        }),
         FxRateError::InvalidRate,
         "zero rate rejection",
     )?;
@@ -365,14 +366,14 @@ fn unsupported_currency_is_unavailable_through_ledger_trend_and_consumer() -> Te
         ),
         "unsupported destination is unavailable",
     )?;
-    let unknown_destination = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        unsupported,
-        periods[0],
-        periods[11],
-        "1",
-    )?;
+    let unknown_destination = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: unsupported,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "1",
+    })?;
     require(
         matches!(
             annualize(
@@ -550,22 +551,22 @@ fn verified_period_rates_are_applied_per_month_and_require_full_coverage() -> Te
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
     let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let first_half = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[5],
-        "2",
-    )?;
-    let second_half = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[6],
-        periods[11],
-        "1",
-    )?;
+    let first_half = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[5],
+        exact_decimal: "2",
+    })?;
+    let second_half = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[6],
+        effective_end: periods[11],
+        exact_decimal: "1",
+    })?;
     let rates = [first_half, second_half];
     require_eq(
         &estimate(&annualize(
@@ -577,14 +578,14 @@ fn verified_period_rates_are_applied_per_month_and_require_full_coverage() -> Te
         &Money::new(1_800_000_000_000, Currency::USD),
         "monthly verified rates",
     )?;
-    let expired = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[10],
-        "2",
-    )?;
+    let expired = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[10],
+        exact_decimal: "2",
+    })?;
     require(
         matches!(annualize(&cost, &window, &FxRate::verified(&[expired], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
@@ -600,14 +601,14 @@ fn conversion_rounds_once_symmetrically_to_nearest_even() -> TestResult {
     let verifier = FxRateVerifier::new([7; 32]);
     let periods = month_set()?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let rate = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "0.5",
-    )?;
+    let rate = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "0.5",
+    })?;
     let rates = [rate];
     for (amount, expected) in [
         ("0.0000000001", 0),
@@ -739,14 +740,14 @@ fn invalid_fx_scope_and_conversion_overflow_are_unavailable() -> TestResult {
     let window = ObservationWindow::new(periods[0], periods[11]);
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
     let cost = trend(&rows, &periods, Currency::EUR)?;
-    let wrong_region = verifier.seal(
-        "eu-west-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "1",
-    )?;
+    let wrong_region = verifier.seal(&RegionalFxRateInput {
+        region: "eu-west-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "1",
+    })?;
     require(
         matches!(annualize(&cost, &window, &FxRate::verified(&[wrong_region], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
@@ -769,14 +770,14 @@ fn invalid_fx_scope_and_conversion_overflow_are_unavailable() -> TestResult {
         })
         .collect();
     let overflow = trend(&overflow_rows, &periods, Currency::EUR)?;
-    let huge = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "10",
-    )?;
+    let huge = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "10",
+    })?;
     require(
         matches!(annualize(&overflow, &window, &FxRate::verified(&[huge], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
@@ -793,15 +794,15 @@ fn empty_trend_and_oversized_series_are_explicitly_unavailable() -> TestResult {
     let observed_rows = [row(1, 1, "0", "USD")];
     let file = BillFile::ingest("empty-trend", &observed_rows)?;
     let ledger = reconcile_bill(&[file])?;
-    let scope = TrendScope::new(
-        "123456789012",
-        Some("210987654321"),
-        "us-east-1",
-        "AmazonEC2",
-        "Compute",
-        None,
-        Currency::USD,
-    );
+    let scope = TrendScope::new(TrendScopeInput {
+        payer_account: "123456789012",
+        usage_account: Some("210987654321"),
+        region: "us-east-1",
+        service: "AmazonEC2",
+        usage: "Compute",
+        resource_id: None,
+        currency: Currency::USD,
+    });
     let coverage: Vec<_> = periods
         .iter()
         .copied()
@@ -839,14 +840,14 @@ fn regional_rates_must_cover_the_exact_window_and_oversized_inputs_are_rejected(
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
     let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let too_late = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        period("2026-02")?,
-        periods[11],
-        "1",
-    )?;
+    let too_late = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: period("2026-02")?,
+        effective_end: periods[11],
+        exact_decimal: "1",
+    })?;
     require(
         matches!(annualize(&cost, &window, &FxRate::verified(&[too_late], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
@@ -856,14 +857,14 @@ fn regional_rates_must_cover_the_exact_window_and_oversized_inputs_are_rejected(
     )?;
     let mut too_many = Vec::new();
     for _ in 0..=inventory_assessment::finance::annualized_cost::MAX_FX_RATES {
-        too_many.push(verifier.seal(
-            "us-east-1",
-            Currency::EUR,
-            Currency::USD,
-            periods[0],
-            periods[11],
-            "1",
-        )?);
+        too_many.push(verifier.seal(&RegionalFxRateInput {
+            region: "us-east-1",
+            source: Currency::EUR,
+            destination: Currency::USD,
+            effective_start: periods[0],
+            effective_end: periods[11],
+            exact_decimal: "1",
+        })?);
     }
     require(
         matches!(
@@ -882,22 +883,22 @@ fn conflicting_fx_and_invalid_rate_declarations_are_not_comparable() -> TestResu
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
     let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let first = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "2",
-    )?;
-    let second = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "3",
-    )?;
+    let first = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "2",
+    })?;
+    let second = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "3",
+    })?;
     let conflicting = [first, second];
     require(
         matches!(annualize(&cost, &window, &FxRate::verified(&conflicting, &verifier)),
@@ -907,14 +908,14 @@ fn conflicting_fx_and_invalid_rate_declarations_are_not_comparable() -> TestResu
         "conflicting verified rates are incomparable",
     )?;
     require_error(
-        verifier.seal(
-            "us-east-1",
-            Currency::EUR,
-            Currency::USD,
-            periods[2],
-            periods[1],
-            "2",
-        ),
+        verifier.seal(&RegionalFxRateInput {
+            region: "us-east-1",
+            source: Currency::EUR,
+            destination: Currency::USD,
+            effective_start: periods[2],
+            effective_end: periods[1],
+            exact_decimal: "2",
+        }),
         FxRateError::InvalidInterval,
         "reversed rate interval",
     )?;
@@ -929,21 +930,23 @@ fn converted_estimates_require_authentic_rate_evidence_under_the_trusted_key() -
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
     let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let authenticated = verifier.seal(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "2",
-    )?;
+    let authenticated = verifier.seal(&RegionalFxRateInput {
+        region: "us-east-1",
+        source: Currency::EUR,
+        destination: Currency::USD,
+        effective_start: periods[0],
+        effective_end: periods[11],
+        exact_decimal: "2",
+    })?;
     let tampered = RegionalFxRate::new(
-        "us-east-1",
-        Currency::EUR,
-        Currency::USD,
-        periods[0],
-        periods[11],
-        "3",
+        &RegionalFxRateInput {
+            region: "us-east-1",
+            source: Currency::EUR,
+            destination: Currency::USD,
+            effective_start: periods[0],
+            effective_end: periods[11],
+            exact_decimal: "3",
+        },
         authenticated.authenticator(),
     )?;
     require(

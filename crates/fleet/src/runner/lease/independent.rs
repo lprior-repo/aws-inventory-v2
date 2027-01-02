@@ -1,17 +1,18 @@
-use super::{RunFailure, cadence, finish, incomplete, renewal::Renewal};
-use inventory_engine::inventory::{FleetLease, PgStore};
+use super::{Maintenance, RunFailure, cadence, finish, incomplete, renewal::Renewal};
 use inventory_fleet_core::AccountReport;
 use std::{future::Future, time::Duration};
-use tokio_util::sync::CancellationToken;
 
 pub(in crate::runner) async fn maintain(
-    store: &PgStore,
-    lease: &FleetLease,
-    lease_ms: i64,
+    maintenance: Maintenance<'_>,
     work: impl Future<Output = Result<AccountReport, RunFailure>>,
-    cancel: CancellationToken,
-    grace: Duration,
 ) -> Result<AccountReport, RunFailure> {
+    let Maintenance {
+        store,
+        lease,
+        lease_ms,
+        cancel,
+        grace,
+    } = maintenance;
     let renewal = Renewal::start(
         store.fleet_renewal(lease),
         lease_ms,

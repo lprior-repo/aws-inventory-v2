@@ -85,13 +85,19 @@ fn upstream(sim: &mut turmoil::Sim<'_>) -> mpsc::UnboundedReceiver<Vec<u8>> {
         async move {
             let listener =
                 turmoil::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, UPSTREAM_PORT)).await?;
-            loop {
-                let (socket, _peer) = listener.accept().await?;
+            while let Some((socket, _peer)) = accept(&listener).await? {
                 drop(tokio::task::spawn_local(echo(socket, seen_copy.clone())));
             }
+            Ok(())
         }
     });
     requests
+}
+
+async fn accept(
+    listener: &turmoil::net::TcpListener,
+) -> SimResult<Option<(turmoil::net::TcpStream, std::net::SocketAddr)>> {
+    listener.accept().await.map(Some).map_err(Into::into)
 }
 
 async fn echo(socket: turmoil::net::TcpStream, seen: mpsc::UnboundedSender<Vec<u8>>) -> SimResult {
@@ -139,19 +145,41 @@ fn front(
     (started, outcome)
 }
 
+enum HeadLine {
+    More,
+    Complete,
+    Closed,
+}
+
+async fn read_head_line<R: AsyncBufRead + Unpin>(
+    reader: &mut R,
+    head: &mut Vec<u8>,
+) -> io::Result<HeadLine> {
+    let start = head.len();
+    if reader.read_until(b'\n', head).await? == 0 {
+        return Ok(HeadLine::Closed);
+    }
+    if head.get(start..) == Some(b"\r\n".as_slice()) {
+        return Ok(HeadLine::Complete);
+    }
+    Ok(HeadLine::More)
+}
+
+fn closed_head(head: Vec<u8>) -> io::Result<Option<Vec<u8>>> {
+    if head.is_empty() {
+        Ok(None)
+    } else {
+        Err(io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
 async fn read_head<R: AsyncBufRead + Unpin>(reader: &mut R) -> io::Result<Option<Vec<u8>>> {
     let mut head = Vec::new();
     for _ in 0..MAX_HEAD_LINES {
-        let start = head.len();
-        if reader.read_until(b'\n', &mut head).await? == 0 {
-            return if head.is_empty() {
-                Ok(None)
-            } else {
-                Err(io::ErrorKind::UnexpectedEof.into())
-            };
-        }
-        if head.get(start..) == Some(b"\r\n".as_slice()) {
-            return Ok(Some(head));
+        match read_head_line(reader, &mut head).await? {
+            HeadLine::More => {}
+            HeadLine::Complete => return Ok(Some(head)),
+            HeadLine::Closed => return closed_head(head),
         }
     }
     Err(io::Error::other("HTTP head too long"))

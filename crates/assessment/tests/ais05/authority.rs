@@ -5,7 +5,8 @@ use crate::support::{
 };
 use inventory_assessment::snapshot::s01::{DirectoryError, SectionDirectory, SectionKind};
 use inventory_assessment::snapshot::s05::{
-    CodecError, Endpoint, EndpointEvidence, ReferenceOutcome, ReferenceSection, ResolutionStatus,
+    CodecError, Endpoint, EndpointEvidence, ReferenceOutcome, ReferenceRelation, ReferenceSection,
+    ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06;
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome, ResourceScope};
@@ -519,8 +520,7 @@ fn assert_mixed_authority_rejected(
 fn resolved_claim_bytes() -> Result<Vec<u8>, CodecError> {
     let claim = ReferenceOutcome::resolved(
         endpoint("i-source")?,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference()?,
         endpoint("i-target")?,
         KEYS,

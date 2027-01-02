@@ -34,20 +34,13 @@ pub(super) struct Call<'a, 'catalog> {
 
 struct ScopeTimingObserver<'a> {
     metrics: &'a crate::metrics::Accumulators,
-    service: &'a str,
-    operation: &'a str,
-    region: &'a str,
+    scope: crate::lookup::Key<'a>,
 }
 
 impl ScopeTimingObserver<'_> {
     fn record(&self, phase: crate::metrics::PhaseKind, elapsed: std::time::Duration) {
-        self.metrics.record_scope_phase(
-            self.service,
-            self.operation,
-            self.region,
-            phase,
-            crate::metrics::duration_ns(elapsed),
-        );
+        self.metrics
+            .record_scope_phase(self.scope, phase, crate::metrics::duration_ns(elapsed));
     }
 }
 
@@ -82,9 +75,10 @@ fn endpoint_url<'a>(
     explicit_endpoint: Option<&'a str>,
     routed_endpoint: &'a str,
 ) -> &'a str {
-    endpoint_override
-        .or(explicit_endpoint)
-        .unwrap_or(routed_endpoint)
+    match endpoint_override.or(explicit_endpoint) {
+        Some(endpoint) => endpoint,
+        None => routed_endpoint,
+    }
 }
 
 struct AttemptInputs<'a> {
@@ -298,9 +292,11 @@ impl Call<'_, '_> {
         let mut attempts = 0_u64;
         let observer = ScopeTimingObserver {
             metrics: self.metrics,
-            service: self.plan.service_name(),
-            operation: self.plan.operation_name(),
-            region: self.scope.as_str(),
+            scope: crate::lookup::Key(
+                self.plan.service_name(),
+                self.plan.operation_name(),
+                self.scope.as_str(),
+            ),
         };
         let response = self
             .executor
@@ -355,9 +351,11 @@ impl Call<'_, '_> {
 
     fn record_call(&self, started: Instant, attempts: u64, pages: u64) {
         self.metrics.record_scope_call(
-            self.plan.service_name(),
-            self.plan.operation_name(),
-            self.scope.as_str(),
+            crate::lookup::Key(
+                self.plan.service_name(),
+                self.plan.operation_name(),
+                self.scope.as_str(),
+            ),
             crate::metrics::elapsed_ns(started),
             pages,
             attempts.saturating_sub(1),

@@ -51,18 +51,27 @@ impl Decimal {
                 Style::Cents | Style::WholeCents => return emit(format_args!("{sign}{whole}.00")),
                 Style::Fixed => {}
             }
-        } else if matches!(style, Style::Compact | Style::Cents) {
-            let minimum = if matches!(style, Style::Cents) { 2 } else { 1 };
-            while width > minimum && fraction.is_multiple_of(10) {
-                fraction /= 10;
-                width = width.saturating_sub(1);
-            }
         }
+        trim_trailing_zeros(style, &mut fraction, &mut width);
         if negative {
             emit(format_args!("-{whole}.{fraction:0width$}"))
         } else {
             emit(format_args!("{whole}.{fraction:0width$}"))
         }
+    }
+}
+
+fn trim_trailing_zeros(style: Style, fraction: &mut u128, width: &mut usize) {
+    if !matches!(style, Style::Compact | Style::Cents) {
+        return;
+    }
+    let minimum = if matches!(style, Style::Cents) { 2 } else { 1 };
+    for _ in minimum..*width {
+        if !fraction.is_multiple_of(10) {
+            break;
+        }
+        *fraction /= 10;
+        *width = width.saturating_sub(1);
     }
 }
 

@@ -346,6 +346,37 @@ fn category_kind(provider: CloudProvider, kind: &str) -> &str {
     .unwrap_or(kind)
 }
 
+fn rejection_reason(
+    scope_complete: bool,
+    tags_complete: bool,
+    native_fields_absent: bool,
+    application_present: bool,
+) -> Option<UnassignedReason> {
+    if scope_complete && tags_complete && native_fields_absent && application_present {
+        return None;
+    }
+    Some(
+        match (scope_complete, tags_complete, native_fields_absent) {
+            (false, _, _) => UnassignedReason::IncompleteScope,
+            (true, false, _) => UnassignedReason::IncompleteTags,
+            (true, true, false) => UnassignedReason::NativeFieldsPresent,
+            (true, true, true) => UnassignedReason::MissingApplicationTag,
+        },
+    )
+}
+
+fn record_rejection(
+    resource: NativeResourceFacet,
+    reason: UnassignedReason,
+    unassigned: &mut Vec<UnassignedFacet>,
+    unmapped: &mut Vec<NativeUnmappedFacet>,
+) {
+    if reason == UnassignedReason::MissingApplicationTag {
+        unmapped.push(unmapped_facet(&resource, UnmappedReason::MissingGroupTag));
+    }
+    unassigned.push(UnassignedFacet { reason, resource });
+}
+
 fn project_resource(
     resource: NativeResourceFacet,
     snapshot: &CloudFacetSnapshot,
@@ -375,43 +406,29 @@ fn project_resource(
         ));
     }
     let application = app_value(&resource, application_tag_key);
-    if !decision::facet_inputs_admitted(
+    let admitted = decision::facet_inputs_admitted(
         scope_complete,
         tags_complete,
         native_fields_absent,
         category.is_some(),
         application.is_some(),
-    ) {
-        if !scope_complete {
-            unassigned.push(UnassignedFacet {
-                reason: UnassignedReason::IncompleteScope,
-                resource,
-            });
-        } else if !tags_complete {
-            unassigned.push(UnassignedFacet {
-                reason: UnassignedReason::IncompleteTags,
-                resource,
-            });
-        } else if !native_fields_absent {
-            unassigned.push(UnassignedFacet {
-                reason: UnassignedReason::NativeFieldsPresent,
-                resource,
-            });
-        } else {
-            unmapped.push(unmapped_facet(&resource, UnmappedReason::MissingGroupTag));
-            unassigned.push(UnassignedFacet {
-                reason: UnassignedReason::MissingApplicationTag,
-                resource,
-            });
-        }
-        return;
-    }
-    if let Some(present_application) = application {
+    );
+    if admitted && let Some(present_application) = application {
         groups
             .entry((present_application.to_owned(), category_value))
             .or_default()
             .push(resource);
+        return;
     }
+    let Some(reason) = rejection_reason(
+        scope_complete,
+        tags_complete,
+        native_fields_absent,
+        application.is_some(),
+    ) else {
+        return;
+    };
+    record_rejection(resource, reason, unassigned, unmapped);
 }
 
 pub fn group_application_facets(

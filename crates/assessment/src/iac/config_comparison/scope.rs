@@ -30,34 +30,21 @@ enum SourceArnScope {
 
 pub(super) fn declaration_scope_decision(
     preview: &DeclaredConfigPreview,
-    input: Option<DeclaredConfigPreviewInput<'_>>,
+    input: &Option<DeclaredConfigPreviewInput<'_>>,
     capture: Option<&CloudFormationTemplateCapture>,
     cdk_scopes: Option<&BTreeMap<String, DeclaredEnvironment>>,
-    endpoint: Endpoint<'_>,
+    endpoint: &Endpoint<'_>,
 ) -> DeploymentScopeDecision {
     if let Some(present_capture) = capture {
-        return compare_scope(&present_capture.account, &present_capture.region, &endpoint);
+        return compare_scope(&present_capture.account, &present_capture.region, endpoint);
     }
-    let mut declared = cdk_environment(preview, input, cdk_scopes);
+    let declared = cdk_environment(preview, input, cdk_scopes);
     if matches!(declared, EnvironmentDecision::Invalid) {
         return DeploymentScopeDecision::Invalid;
     }
-    if !matches!(input, Some(DeclaredConfigPreviewInput::CloudFormation(_))) {
-        match source_arn_scope(preview, &endpoint) {
-            SourceArnScope::Bound(account, region) => {
-                if let EnvironmentDecision::Bound(declared_account, declared_region) = &declared
-                    && (declared_account != &account || declared_region != &region)
-                {
-                    return DeploymentScopeDecision::Invalid;
-                }
-                declared = EnvironmentDecision::Bound(account, region);
-            }
-            SourceArnScope::Invalid => return DeploymentScopeDecision::Invalid,
-            SourceArnScope::Absent => {}
-        }
-    }
+    let declared = scoped_environment(preview, input, endpoint, declared);
     match declared {
-        EnvironmentDecision::Bound(account, region) => compare_scope(&account, &region, &endpoint),
+        EnvironmentDecision::Bound(account, region) => compare_scope(&account, &region, endpoint),
         EnvironmentDecision::Unbound => DeploymentScopeDecision::Unbound,
         EnvironmentDecision::Invalid => DeploymentScopeDecision::Invalid,
     }
@@ -69,9 +56,43 @@ enum EnvironmentDecision {
     Invalid,
 }
 
+fn scoped_environment(
+    preview: &DeclaredConfigPreview,
+    input: &Option<DeclaredConfigPreviewInput<'_>>,
+    endpoint: &Endpoint<'_>,
+    declared: EnvironmentDecision,
+) -> EnvironmentDecision {
+    if matches!(input, Some(DeclaredConfigPreviewInput::CloudFormation(_))) {
+        return declared;
+    }
+    match source_arn_scope(preview, endpoint) {
+        SourceArnScope::Bound(account, region) => {
+            if declared_scope_conflict(&declared, &account, &region) {
+                return EnvironmentDecision::Invalid;
+            }
+            EnvironmentDecision::Bound(account, region)
+        }
+        SourceArnScope::Invalid => EnvironmentDecision::Invalid,
+        SourceArnScope::Absent => declared,
+    }
+}
+
+fn declared_scope_conflict(
+    declared: &EnvironmentDecision,
+    account: &AccountId,
+    region: &Region,
+) -> bool {
+    match declared {
+        EnvironmentDecision::Bound(declared_account, declared_region) => {
+            declared_account != account || declared_region != region
+        }
+        EnvironmentDecision::Unbound | EnvironmentDecision::Invalid => false,
+    }
+}
+
 fn cdk_environment(
     preview: &DeclaredConfigPreview,
-    input: Option<DeclaredConfigPreviewInput<'_>>,
+    input: &Option<DeclaredConfigPreviewInput<'_>>,
     scopes: Option<&BTreeMap<String, DeclaredEnvironment>>,
 ) -> EnvironmentDecision {
     let Some(DeclaredConfigPreviewInput::Cdk { .. }) = input else {

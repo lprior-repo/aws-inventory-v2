@@ -29,7 +29,8 @@ use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, Snapsh
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s18::CompleteInventory;
 use inventory_assessment::snapshot::snap;
@@ -132,20 +133,16 @@ fn ambiguous_reference<'a>(
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     Ok(ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::SelectedFields,
             &[101],
             "target-value",
             &[KIND],
         )?,
         candidates,
-        census,
-        EVIDENCE_KEY,
+        &(census, EVIDENCE_KEY),
     )?)
 }
 
@@ -229,9 +226,7 @@ fn inventory_attribution_rejects_index_from_a_distinct_same_node_graph()
     let supplied_references: [ReferenceOutcome<'_>; 0] = [];
     let source = observed;
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedFields,
         &[101],
         "i-inventory",
@@ -239,8 +234,7 @@ fn inventory_attribution_rejects_index_from_a_distinct_same_node_graph()
     )?;
     let indexed_references = [ReferenceOutcome::resolved(
         source,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         target,
         source,
         EVIDENCE_KEY,
@@ -418,9 +412,7 @@ fn verified_ambiguous_relationship_never_arbitrarily_attributes() -> Result<(), 
     let ambiguous = ambiguous_reference(source, &candidates, &census)?;
     check_eq!(ambiguous.resolution(), ResolutionStatus::VerifiedAmbiguous);
     let candidate_target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         "i-source",
@@ -428,12 +420,10 @@ fn verified_ambiguous_relationship_never_arbitrarily_attributes() -> Result<(), 
     )?;
     let candidate_reference = ReferenceOutcome::resolved_with_evidence(
         candidate_a,
-        "parent",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("parent", EdgeSource::ReviewedRule),
         candidate_target,
         source,
-        &census,
-        EVIDENCE_KEY,
+        &(&census, EVIDENCE_KEY),
     )?;
     check_eq!(
         candidate_reference.resolution(),
@@ -645,20 +635,16 @@ fn resolved_reference<'a>(
 ) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
     Ok(ReferenceOutcome::resolved_with_evidence(
         target,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::SelectedFields,
             &[101],
             ID,
             &[KIND],
         )?,
         target,
-        census,
-        EVIDENCE_KEY,
+        &(census, EVIDENCE_KEY),
     )?)
 }
 

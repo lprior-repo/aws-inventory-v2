@@ -1,5 +1,6 @@
 use super::*;
 use crate::worker::DEFAULT_GRAPH_LIMITS;
+use crate::worker::WorkerError;
 use crate::worker::tests::isolation::supervised;
 use crate::worker::tests::real::fixtures::everything_deployed;
 use crate::worker::tests::real::fixtures::{
@@ -356,7 +357,7 @@ fn given_full_queue_when_refresh_is_rejected_then_real_runner_commits_accepted_s
                 query: "rejected".into(),
                 ..Filter::default()
             }),
-            Err("inventory worker queue is full".to_owned())
+            Err(WorkerError::new("inventory worker queue is full"))
         );
         worker.invalidate_graph()?;
         let command = runner.commands.try_recv()?;
@@ -408,7 +409,7 @@ fn given_full_queue_when_expansion_is_rejected_then_real_graph_is_delivered_unti
             worker.expand(a.clone())?;
             assert_eq!(
                 worker.expand(b),
-                Err("inventory worker queue is full".to_owned())
+                Err(WorkerError::new("inventory worker queue is full"))
             );
             let command = runner.commands.try_recv()?;
             assert!(runner.process(command, &runtime, &mut state));

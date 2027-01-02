@@ -210,34 +210,41 @@ fn cursor_sources_remain_distinct_at_adjacent_and_invalid_boundaries() {
     if first_source == 0 {
         assert_eq!(first, Err(CursorError::InvalidSource));
         kani::cover!(first_source == 0, "zero source identifier rejected");
-    } else if let Ok(first_cursor) = first {
-        kani::cover!(first_source == 1, "lowest valid source identifier");
-        if second_source == 0 {
-            assert_eq!(second, Err(CursorError::InvalidSource));
-            kani::cover!(second_source == 0, "second zero source identifier rejected");
-        } else if let Ok(second_cursor) = second {
-            assert_eq!(
-                first_cursor.same_source(&second_cursor),
-                first_source == second_source
-            );
-            if first_source != second_source {
-                assert!(!first_cursor.same_source(&second_cursor));
-            }
-            if second_source > first_source {
-                assert!(second_cursor.is_after(&first_cursor));
-            } else if second_source < first_source {
-                assert!(!second_cursor.is_after(&first_cursor));
-            }
-            kani::cover!(
-                first_source == 1
-                    && second_source == 2
-                    && !first_cursor.same_source(&second_cursor)
-                    && second_cursor.is_after(&first_cursor),
-                "adjacent source identifiers remain distinct"
-            );
-        }
     }
+    let Ok(first_cursor) = first else {
+        return check_cursor_ordering();
+    };
+    kani::cover!(first_source == 1, "lowest valid source identifier");
+    if second_source == 0 {
+        assert_eq!(second, Err(CursorError::InvalidSource));
+        kani::cover!(second_source == 0, "second zero source identifier rejected");
+    }
+    let Ok(second_cursor) = second else {
+        return check_cursor_ordering();
+    };
+    assert_eq!(
+        first_cursor.same_source(&second_cursor),
+        first_source == second_source
+    );
+    if first_source != second_source {
+        assert!(!first_cursor.same_source(&second_cursor));
+    }
+    if second_source > first_source {
+        assert!(second_cursor.is_after(&first_cursor));
+    } else if second_source < first_source {
+        assert!(!second_cursor.is_after(&first_cursor));
+    }
+    kani::cover!(
+        first_source == 1
+            && second_source == 2
+            && !first_cursor.same_source(&second_cursor)
+            && second_cursor.is_after(&first_cursor),
+        "adjacent source identifiers remain distinct"
+    );
+    check_cursor_ordering();
+}
 
+fn check_cursor_ordering() {
     let earlier = Cursor::new(7, 1);
     let later = Cursor::new(7, 2);
     assert!(matches!((earlier, later), (Ok(a), Ok(b)) if b.is_after(&a)));

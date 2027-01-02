@@ -2,7 +2,7 @@ use sqlx::{Postgres, Row, Transaction};
 
 use super::{
     Claim, ClaimProgress, ControlStore, Lease,
-    admission::{Admission, admission_decision},
+    admission::{Admission, AdmissionInput, admission_decision},
     rows,
 };
 use crate::{Error, Id, Job, JobState, Report, Result, model};
@@ -61,14 +61,14 @@ impl ControlStore {
         let pending: i64 = row.try_get("pending")?;
         let retained: i64 = row.try_get("retained")?;
         let terminal_available: bool = row.try_get("terminal_available")?;
-        let decision = admission_decision(
+        let decision = admission_decision(&AdmissionInput {
             accepting,
             pending,
             retained,
-            i64::from(self.options.spec().queue_capacity),
-            i64::from(self.options.spec().retained_jobs),
+            queue_capacity: i64::from(self.options.spec().queue_capacity),
+            retained_bound: i64::from(self.options.spec().retained_jobs),
             terminal_available,
-        )?;
+        })?;
         if decision == Admission::EvictOldestTerminal {
             let removed = sqlx::query("DELETE FROM inventory.fleet_control_jobs WHERE sequence=(SELECT sequence FROM inventory.fleet_control_jobs WHERE service=$1 AND state>=2 ORDER BY sequence LIMIT 1)")
                 .bind(self.name.as_str()).execute(&mut **tx).await?.rows_affected();

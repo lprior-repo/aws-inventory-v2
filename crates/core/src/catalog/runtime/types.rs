@@ -12,6 +12,7 @@ use crate::{inventory::Kind, record::FieldId};
 pub use capabilities::{
     ArnOwnerRule, ArnRegionRule, KindClassificationPlan, ReferenceOwnerRule, ResourceProjectionPlan,
 };
+pub(crate) use emission::PrimaryEmissionInput;
 pub use emission::ResourceEmissionPlan;
 pub use emissions::ResourceEmissions;
 pub use fixed_input::BindingValue;

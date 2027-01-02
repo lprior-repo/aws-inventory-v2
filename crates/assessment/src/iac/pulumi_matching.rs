@@ -140,9 +140,11 @@ fn collect_pulumi_matches<'declaration, 'inventory, 'scope, 'provider>(
 ) -> Result<Vec<PulumiResourceMatch<'declaration, 'inventory>>, PulumiMatchError> {
     let mut results = crate::try_vec_exact(export.resources().len(), PulumiMatchError::Allocation)?;
     try_visit_pulumi_matches_from_rows(
-        export,
-        graph,
-        provider_scopes,
+        &PulumiMatchInput {
+            export,
+            graph,
+            provider_scopes,
+        },
         inventory_rows,
         inventory_count,
         |result| {
@@ -164,9 +166,11 @@ pub fn try_visit_pulumi_matches<'declaration, 'inventory, 'scope, 'provider, E>(
     visit: impl FnMut(PulumiResourceMatch<'declaration, 'inventory>) -> Result<(), E>,
 ) -> Result<(), MatchVisitError<E>> {
     try_visit_pulumi_matches_from_rows(
-        export,
-        graph,
-        provider_scopes,
+        &PulumiMatchInput {
+            export,
+            graph,
+            provider_scopes,
+        },
         graph.nodes().iter().copied(),
         graph.nodes().len(),
         visit,
@@ -181,23 +185,35 @@ pub fn try_visit_pulumi_matches_with_candidates<'declaration, 'inventory, 'scope
     visit: impl FnMut(PulumiResourceMatch<'declaration, 'inventory>) -> Result<(), E>,
 ) -> Result<(), MatchVisitError<E>> {
     try_visit_pulumi_matches_from_rows(
-        export,
-        graph,
-        provider_scopes,
+        &PulumiMatchInput {
+            export,
+            graph,
+            provider_scopes,
+        },
         candidates.rows.iter(),
         candidates.rows.len(),
         visit,
     )
 }
 
-fn try_visit_pulumi_matches_from_rows<'declaration, 'inventory, 'scope, 'provider, E>(
+#[derive(Clone, Copy)]
+struct PulumiMatchInput<'declaration, 'graph, 'inventory, 'scope, 'provider> {
     export: &'declaration PulumiExport,
-    graph: &CanonicalGraph<'inventory>,
+    graph: &'graph CanonicalGraph<'inventory>,
     provider_scopes: &'scope [PulumiProviderScope<'provider>],
+}
+
+fn try_visit_pulumi_matches_from_rows<'declaration, 'inventory, 'scope, 'provider, E>(
+    input: &PulumiMatchInput<'declaration, '_, 'inventory, 'scope, 'provider>,
     inventory_rows: impl Iterator<Item = &'inventory ResourceKey>,
     inventory_count: usize,
     mut visit: impl FnMut(PulumiResourceMatch<'declaration, 'inventory>) -> Result<(), E>,
 ) -> Result<(), MatchVisitError<E>> {
+    let PulumiMatchInput {
+        export,
+        graph,
+        provider_scopes,
+    } = *input;
     if provider_scopes.len() > MAX_PROVIDER_SCOPES {
         return Err(MatchVisitError::Matching(PulumiMatchError::ScopeLimit));
     }
@@ -312,14 +328,14 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
         .copied();
     let resource = candidate.flatten();
     let exact_identity_matches = resource.is_some_and(|inner_resource| {
-        decision::exact_scoped_identity(
-            id,
-            inner_resource.id.as_str(),
-            account,
-            inner_resource.account.as_str(),
-            region,
-            inner_resource.region.as_str(),
-        )
+        decision::exact_scoped_identity(&decision::ScopedIdentity {
+            expected_id: id,
+            candidate_id: inner_resource.id.as_str(),
+            expected_account: account,
+            candidate_account: inner_resource.account.as_str(),
+            expected_region: region,
+            candidate_region: inner_resource.region.as_str(),
+        })
     });
     let kind_matches = resource.is_some_and(|inner_resource| {
         decision::aws_resource_type_matches_kind(
@@ -330,14 +346,14 @@ fn match_scoped_candidate<'declaration, 'inventory, 'data>(
     let ambiguous = candidate.is_some_and(|inner_candidate| inner_candidate.is_none());
     let edge = resource
         .and_then(|inner_resource| inventory.verified_edges.get(&node_identity(inner_resource)));
-    let decision = decision::resolve_candidate(
-        inventory.scoped_ids.contains(&(account, region, id)),
+    let decision = decision::resolve_candidate(decision::CandidateFacts {
+        id_in_scope: inventory.scoped_ids.contains(&(account, region, id)),
         exact_identity_matches,
         kind_matches,
-        ambiguous,
-        edge.is_some(),
-        graph.coverage() == SnapshotCoverage::Partial,
-    );
+        identity_ambiguous: ambiguous,
+        has_verified_edge: edge.is_some(),
+        inventory_partial: graph.coverage() == SnapshotCoverage::Partial,
+    });
     publish_candidate(declaration, decision, resource, edge)
 }
 
@@ -431,19 +447,29 @@ fn index_inventory_nodes<'inventory>(
                 entry.insert(Some(key));
             }
             std::collections::hash_map::Entry::Occupied(mut entry) => {
-                let prior = if entry.get().is_some() {
-                    decision::IdentityObservation::Unique
-                } else {
-                    decision::IdentityObservation::Ambiguous
-                };
-                if matches!(
-                    decision::observe_identity(prior),
-                    decision::IdentityObservation::Ambiguous
-                ) {
-                    let _ = entry.insert(None);
-                }
+                update_ambiguous_entry(&mut entry);
             }
         }
+    }
+}
+
+fn update_ambiguous_entry<'inventory>(
+    entry: &mut std::collections::hash_map::OccupiedEntry<
+        '_,
+        ProviderTypeIdentity<'inventory>,
+        Option<&'inventory ResourceKey>,
+    >,
+) {
+    let prior = if entry.get().is_some() {
+        decision::IdentityObservation::Unique
+    } else {
+        decision::IdentityObservation::Ambiguous
+    };
+    if matches!(
+        decision::observe_identity(prior),
+        decision::IdentityObservation::Ambiguous
+    ) {
+        let _ = entry.insert(None);
     }
 }
 

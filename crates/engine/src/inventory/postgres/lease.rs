@@ -8,6 +8,23 @@ mod claim;
 pub(in crate::inventory::postgres) use claim::STANDALONE_CLAIM;
 
 const INDEXED_CLAIM_LIMIT: i64 = 256;
+
+#[derive(Clone, Copy)]
+pub(super) struct LeaseInterval {
+    pub(super) now_ms: i64,
+    pub(super) lease_ms: i64,
+}
+
+struct ClaimBatchOptions {
+    limit: u16,
+    with_depth: bool,
+}
+
+struct ClaimBatchRequest<'a> {
+    interval: LeaseInterval,
+    options: ClaimBatchOptions,
+    guard: Option<&'a fleet::FleetLease>,
+}
 macro_rules! claim_query {
     ($filter:literal, $depth:literal) => {
         concat!(
@@ -53,7 +70,7 @@ impl PgStore {
         lease_ms: i64,
         limit: u16,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        self.claim_batch_guarded(sweep, now_ms, lease_ms, limit, None)
+        self.claim_batch_guarded(sweep, LeaseInterval { now_ms, lease_ms }, limit, None)
             .await
     }
     pub async fn claim_batch_with_depth(
@@ -63,60 +80,79 @@ impl PgStore {
         lease_ms: i64,
         limit: u16,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        self.claim_batch_with_depth_guarded(sweep, now_ms, lease_ms, limit, None)
+        self.claim_batch_with_depth_guarded(sweep, LeaseInterval { now_ms, lease_ms }, limit, None)
             .await
     }
 
     pub(super) async fn claim_batch_guarded(
         &self,
         sweep: &SweepId,
-        now_ms: i64,
-        lease_ms: i64,
+        interval: LeaseInterval,
         limit: u16,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        self.claim_batch_inner(sweep, (now_ms, lease_ms), limit, guard, false)
-            .await
+        self.claim_batch_inner(
+            sweep,
+            ClaimBatchRequest {
+                interval,
+                options: ClaimBatchOptions {
+                    limit,
+                    with_depth: false,
+                },
+                guard,
+            },
+        )
+        .await
     }
 
     pub(super) async fn claim_batch_with_depth_guarded(
         &self,
         sweep: &SweepId,
-        now_ms: i64,
-        lease_ms: i64,
+        interval: LeaseInterval,
         limit: u16,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        self.claim_batch_inner(sweep, (now_ms, lease_ms), limit, guard, true)
-            .await
+        self.claim_batch_inner(
+            sweep,
+            ClaimBatchRequest {
+                interval,
+                options: ClaimBatchOptions {
+                    limit,
+                    with_depth: true,
+                },
+                guard,
+            },
+        )
+        .await
     }
 
     async fn claim_batch_inner(
         &self,
         sweep: &SweepId,
-        (now_ms, lease_ms): (i64, i64),
-        limit: u16,
-        guard: Option<&fleet::FleetLease>,
-        with_depth: bool,
+        request: ClaimBatchRequest<'_>,
     ) -> Result<Vec<WorkLease>, StoreError> {
+        let ClaimBatchRequest {
+            interval,
+            options,
+            guard,
+        } = request;
+        let LeaseInterval { now_ms, lease_ms } = interval;
+        let ClaimBatchOptions { limit, with_depth } = options;
         if limit == 0 {
             return Err(StoreError::Invalid("claim batch limit is zero"));
         }
         validate_interval(now_ms, lease_ms)?;
         let mut tx = self.pool.begin().await?;
+        let options = claim::ClaimRowOptions {
+            lease_ms,
+            limit: i64::from(limit),
+            with_depth,
+        };
         let (leases, pending_depth) = if let Some(present_guard) = guard {
             authorize_fleet(&mut tx, sweep, present_guard).await?;
-            claim_rows(
-                &mut tx,
-                sweep,
-                lease_ms,
-                i64::from(limit),
-                present_guard,
-                with_depth,
-            )
-            .await?
+            claim_rows(&mut tx, sweep, &options, present_guard).await?
         } else {
-            claim::standalone_rows(&mut tx, sweep, lease_ms, i64::from(limit), with_depth).await?
+            claim::standalone_rows(&mut tx, sweep, &options).await?
         };
         tx.commit().await?;
         Ok(finish_claim_batch(leases, pending_depth))
@@ -128,19 +164,28 @@ impl PgStore {
         now_ms: i64,
         lease_ms: i64,
     ) -> Result<Option<WorkLease>, StoreError> {
-        self.claim_with_depth_guarded(sweep, now_ms, lease_ms, None)
+        self.claim_with_depth_guarded(sweep, LeaseInterval { now_ms, lease_ms }, None)
             .await
     }
 
     pub(super) async fn claim_with_depth_guarded(
         &self,
         sweep: &SweepId,
-        now_ms: i64,
-        lease_ms: i64,
+        interval: LeaseInterval,
         guard: Option<&fleet::FleetLease>,
     ) -> Result<Option<WorkLease>, StoreError> {
         let mut leases = self
-            .claim_batch_inner(sweep, (now_ms, lease_ms), 1, guard, true)
+            .claim_batch_inner(
+                sweep,
+                ClaimBatchRequest {
+                    interval,
+                    options: ClaimBatchOptions {
+                        limit: 1,
+                        with_depth: true,
+                    },
+                    guard,
+                },
+            )
             .await?;
         Ok(leases.pop())
     }
@@ -164,11 +209,14 @@ async fn authorize_fleet(
 async fn claim_rows(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
-    lease_ms: i64,
-    limit: i64,
+    options: &claim::ClaimRowOptions,
     guard: &fleet::FleetLease,
-    with_depth: bool,
 ) -> Result<(Vec<WorkLease>, Option<u64>), StoreError> {
+    let claim::ClaimRowOptions {
+        lease_ms,
+        limit,
+        with_depth,
+    } = *options;
     let statement = match (limit <= INDEXED_CLAIM_LIMIT, with_depth) {
         (true, false) => CLAIM,
         (false, false) => CLAIM_BULK,

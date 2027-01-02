@@ -161,22 +161,26 @@ fn given_named_kind_when_owned_row_is_assembled_then_nonempty_name_matches_legac
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     let context = DiscoveryContext::empty();
     let legacy = observation(
-        &catalog,
-        identity(),
-        plan,
-        &region,
+        IdentityScope {
+            catalog: &catalog,
+            identity_context: identity(),
+            plan,
+            region: &region,
+            request: &request,
+        },
         row.clone(),
-        &request,
         &context,
     )?;
     assert_eq!(legacy.name(), Some("owned portal"));
     let prepared = identities(
-        &catalog,
-        identity(),
-        plan,
-        &region,
+        IdentityScope {
+            catalog: &catalog,
+            identity_context: identity(),
+            plan,
+            region: &region,
+            request: &request,
+        },
         &rows,
-        &request,
         &[context],
     )?;
     let moved = observations(

@@ -224,13 +224,15 @@ async fn given_two_memberships_tables_models_and_namespaces_when_association_pag
             assert!(children.is_empty());
             let selected = record::item_records(&response, plan.items())?;
             let references = rows::references(
-                &catalog,
-                plan,
-                &home,
+                &rows::ReferenceScope {
+                    catalog: &catalog,
+                    plan,
+                    home: &home,
+                    request: &actual,
+                    parent: None,
+                },
                 &selected,
                 &observations,
-                &actual,
-                None,
             )?;
             assert_eq!(
                 references.len(),

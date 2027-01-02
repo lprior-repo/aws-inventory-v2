@@ -117,12 +117,13 @@ async fn respond<N: Network>(
     if matches!(transport, TransportDisposition::Handled) {
         return Ok(Connection::Close);
     }
-    if let Some(response) = errors::canned(decision, context.config.style(&request.scope), ordinal)?
+    if let Some(response) =
+        errors::canned(&decision, context.config.style(&request.scope), ordinal)?
     {
-        reply::canned(client, context, &response, &request, decision).await?;
+        reply::canned(client, context, &response, &request, &decision).await?;
         return Ok(request.connection);
     }
-    let close = forward::<N>(client, upstream, context, &request, decision).await?;
+    let close = forward::<N>(client, upstream, context, &request, &decision).await?;
     Ok(close.combine(request.connection))
 }
 
@@ -154,7 +155,7 @@ async fn forward<N: Network>(
     upstream: &mut Option<BufReader<Socket<N::Stream>>>,
     context: &Context,
     request: &http::Request,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<Connection, ProxyError> {
     let response = match fetch_response::<N>(upstream, context, request, decision).await {
         Ok(response) => response,
@@ -172,7 +173,7 @@ async fn fetch_response<N: Network>(
     upstream: &mut Option<BufReader<Socket<N::Stream>>>,
     context: &Context,
     request: &http::Request,
-    decision: Decision,
+    decision: &Decision,
 ) -> Result<response::Response, ProxyError> {
     if upstream.is_none() {
         *upstream = Some(context.target.connect::<N>().await?);

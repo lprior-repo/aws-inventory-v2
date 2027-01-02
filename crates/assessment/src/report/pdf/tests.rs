@@ -256,10 +256,10 @@ fn finding_limit_uses_rank_then_resource_identifier_then_local_id() -> Result<()
         next_action: "review",
     };
     let mut findings = Vec::new();
-    super::retain_key_finding(&mut findings, finding(1, "zeta", 1), 1)?;
-    super::retain_key_finding(&mut findings, finding(1, "alpha", 2), 1)?;
-    super::retain_key_finding(&mut findings, finding(2, "aardvark", 3), 1)?;
-    super::retain_key_finding(&mut findings, finding(1, "alpha", 4), 1)?;
+    super::retain_key_finding(&mut findings, &finding(1, "zeta", 1), 1)?;
+    super::retain_key_finding(&mut findings, &finding(1, "alpha", 2), 1)?;
+    super::retain_key_finding(&mut findings, &finding(2, "aardvark", 3), 1)?;
+    super::retain_key_finding(&mut findings, &finding(1, "alpha", 4), 1)?;
     assert_eq!(
         findings.first().map(|row| (row.resource_id, row.local_id)),
         Some(("alpha", 2))

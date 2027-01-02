@@ -15,11 +15,13 @@
 
 use inventory_assessment::{
     evidence::e03::{
-        self, PageQuery, PageQueryStatus, PageReader, ReadBudget, ReadConsent, ReadNeed,
+        self, PageQuery, PageQueryStatus, PageReader, PageRequest, ReadBudget, ReadConsent,
         SourceFailure, SourcePage, SourceProvenance,
     },
     ops::{
-        health_change::{HealthEventCategory, HealthEventRecord, HealthEventStatus},
+        health_change::{
+            HealthEventCategory, HealthEventRecord, HealthEventRecordInput, HealthEventStatus,
+        },
         o22::{
             ENTITIES_OPERATION, EVENTS_OPERATION, MAX_ORGANIZATION_HEALTH_PAGES,
             OrganizationHealthError, OrganizationHealthOperation, OrganizationHealthQuery,
@@ -37,7 +39,6 @@ use inventory_core::inventory::{
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use std::{collections::VecDeque, future::Future, time::Duration};
-use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 const ACCOUNT: &str = "111111111111";
@@ -126,15 +127,15 @@ fn event(status: HealthEventStatus) -> HealthEventRecord {
 }
 
 fn event_with_arn(arn: &str, region: &str, status: HealthEventStatus) -> HealthEventRecord {
-    HealthEventRecord::new(
-        String::from(arn),
-        String::from("health:scheduled-events"),
-        HealthEventCategory::ScheduledChange,
+    HealthEventRecord::new(HealthEventRecordInput {
+        event_arn: String::from(arn),
+        source_id: String::from("health:scheduled-events"),
+        category: HealthEventCategory::ScheduledChange,
         status,
-        Region::parse(region).unwrap(),
-        String::from("2030-01-01T00:00:00Z"),
-        Some(String::from("2030-01-01T01:00:00Z")),
-    )
+        region: Region::parse(region).unwrap(),
+        start: String::from("2030-01-01T00:00:00Z"),
+        end: Some(String::from("2030-01-01T01:00:00Z")),
+    })
     .unwrap()
 }
 
@@ -197,13 +198,16 @@ impl PageReader<OrganizationHealthQuery> for ScriptedReader {
 
     fn read_page<'a>(
         &'a mut self,
-        needs: &'a [ReadNeed<OrganizationHealthQuery>],
-        next_token: Option<&'a str>,
-        max_bytes: usize,
-        _deadline: Instant,
-        _cancel: &'a CancellationToken,
+        request: PageRequest<'a, OrganizationHealthQuery>,
     ) -> impl Future<Output = Result<SourcePage<Self::Value>, SourceFailure>> + 'a {
         async move {
+            let PageRequest {
+                needs,
+                next_token,
+                max_bytes,
+                deadline: _,
+                cancel: _,
+            } = request;
             if max_bytes < 64 {
                 return Err(SourceFailure::Failed);
             }

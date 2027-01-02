@@ -2,7 +2,9 @@ use std::borrow::Cow;
 
 use aws_smithy_json::deserialize::error::DeserializeError;
 use aws_smithy_json::deserialize::token::skip_value;
-use aws_smithy_json::deserialize::{EscapeError, EscapedStr, Token, json_token_iter};
+use aws_smithy_json::deserialize::{
+    EscapeError, EscapedStr, JsonTokenIterator, Token, json_token_iter,
+};
 use aws_smithy_types::error::ErrorMetadata;
 use aws_smithy_types::error::metadata::Builder;
 
@@ -61,21 +63,30 @@ fn envelope(bytes: &[u8], strict: bool) -> Result<Envelope<'_>, Fault> {
         return Ok(found);
     }
     loop {
-        match tokens.next().transpose().map_err(Fault::Token)? {
-            Some(Token::EndObject { .. }) => break,
-            Some(Token::ObjectKey { key, .. }) => {
-                if let Some(Ok(Token::ValueString { value, .. })) = tokens.peek() {
-                    found.assign(key.as_escaped_str(), *value)?;
-                }
-                skip_value(&mut tokens).map_err(Fault::Skip)?;
-            }
-            _ => return Err(Fault::Unexpected),
+        let token = tokens.next().transpose().map_err(Fault::Token)?;
+        if matches!(token, Some(Token::EndObject { .. })) {
+            break;
         }
+        assign_token(&mut found, &mut tokens, token)?;
     }
     if strict && tokens.next().is_some() {
         return Err(Fault::Trailing);
     }
     Ok(found)
+}
+
+fn assign_token<'a>(
+    found: &mut Envelope<'a>,
+    tokens: &mut std::iter::Peekable<JsonTokenIterator<'a>>,
+    token: Option<Token<'a>>,
+) -> Result<(), Fault> {
+    let Some(Token::ObjectKey { key, .. }) = token else {
+        return Err(Fault::Unexpected);
+    };
+    if let Some(Ok(Token::ValueString { value, .. })) = tokens.peek() {
+        found.assign(key.as_escaped_str(), *value)?;
+    }
+    skip_value(tokens).map_err(Fault::Skip)
 }
 
 pub fn legacy(body: &[u8], header: Option<&str>) -> Option<Builder> {

@@ -218,12 +218,12 @@ impl DynamoDbRates {
     pub(super) const fn from_resolved_quote(
         read_rate_per_unit_hour: Option<i128>,
         write_rate_per_unit_hour: Option<i128>,
-        authority: RateAuthority,
+        authority: &RateAuthority,
     ) -> Self {
         Self {
             read_rate_per_unit_hour,
             write_rate_per_unit_hour,
-            authority: Some(authority),
+            authority: Some(*authority),
         }
     }
 }
@@ -559,21 +559,21 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(ev, policy, rates, threshold),
+    result == priced_gate_spec(*ev, *policy, *rates, threshold),
 ))]
 fn priced_gate(
-    ev: DynamoDbEvidence,
-    policy: DynamoDbPolicy,
-    rates: DynamoDbRates,
+    ev: &DynamoDbEvidence,
+    policy: &DynamoDbPolicy,
+    rates: &DynamoDbRates,
     threshold: i128,
 ) -> Classification {
     #[cfg(inventory_verus)]
     proof! {
-        rate_projections_match_fields(rates);
+        rate_projections_match_fields(*rates);
         assert((ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour)
-            == (ev.read_capacity_unit_hours, read_rate(rates)));
+            == (ev.read_capacity_unit_hours, read_rate(*rates)));
         assert((ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour)
-            == (ev.write_capacity_unit_hours, write_rate(rates)));
+            == (ev.write_capacity_unit_hours, write_rate(*rates)));
     }
     let result = if !policy_valid_native(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -597,28 +597,15 @@ fn priced_gate(
     } else if ev.age_days < policy.retention_days {
         Classification::NotEligible
     } else {
-        let read_cost = match (ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour) {
-            (None, None) => Some(0),
-            (Some(quantity), Some(rate)) => quantity.checked_mul(rate),
-            _ => None,
-        };
-        let write_cost = match (ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour) {
-            (None, None) => Some(0),
-            (Some(quantity), Some(rate)) => quantity.checked_mul(rate),
-            _ => None,
-        };
-        match (read_cost, write_cost) {
-            (Some(read), Some(write)) => match read.checked_add(write) {
-                Some(raw) => threshold_classification(truncated_micros(raw), threshold),
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            },
-            _ => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+        match capacity_cost_native(ev, rates) {
+            Some(raw) => threshold_classification(raw, threshold),
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
         }
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(ev, policy, rates, threshold)) by {
-            rate_projections_match_fields(rates);
+        assert(result == priced_gate_spec(*ev, *policy, *rates, threshold)) by {
+            rate_projections_match_fields(*rates);
             reveal(priced_gate_spec);
 
             reveal(capacity_cost_spec);
@@ -631,9 +618,44 @@ fn priced_gate(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == policy_valid(policy),
+    result == capacity_cost_spec(*ev, *rates),
 ))]
-fn policy_valid_native(policy: DynamoDbPolicy) -> bool {
+fn capacity_cost_native(ev: &DynamoDbEvidence, rates: &DynamoDbRates) -> Option<i128> {
+    let read_cost = match (ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour) {
+        (None, None) => Some(0),
+        (Some(quantity), Some(rate)) => quantity.checked_mul(rate),
+        _ => None,
+    };
+    let write_cost = match (ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour) {
+        (None, None) => Some(0),
+        (Some(quantity), Some(rate)) => quantity.checked_mul(rate),
+        _ => None,
+    };
+    let raw_cost = match (read_cost, write_cost) {
+        (Some(read), Some(write)) => read.checked_add(write),
+        _ => None,
+    };
+    let mut result = None;
+    if let Some(raw) = raw_cost {
+        result = Some(truncated_micros(raw));
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == capacity_cost_spec(*ev, *rates)) by {
+            rate_projections_match_fields(*rates);
+            reveal(capacity_cost_spec);
+            reveal(checked_product_spec);
+        }
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == policy_valid(*policy),
+@@
+))]
+fn policy_valid_native(policy: &DynamoDbPolicy) -> bool {
     policy.idle_read_threshold >= 0
         && policy.min_lookback_hours >= 0
         && policy.retention_days >= 0
@@ -683,12 +705,12 @@ pub(crate) const fn unused_index_candidate_admitted(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_idle_table_spec(ev, policy, rates),
+    result == classify_idle_table_spec(*ev, *policy, *rates),
 ))]
 fn classify_idle_table(
-    ev: DynamoDbEvidence,
-    policy: DynamoDbPolicy,
-    rates: DynamoDbRates,
+    ev: &DynamoDbEvidence,
+    policy: &DynamoDbPolicy,
+    rates: &DynamoDbRates,
 ) -> Classification {
     match (ev.resource_kind, ev.billing_mode) {
         (ResourceKind::Table, BillingMode::ProvisionedOnly) => {
@@ -721,10 +743,10 @@ fn classify_idle_table(
             };
             #[cfg(inventory_verus)]
             proof! {
-                assert(policy_is_valid == policy_valid(policy));
-                rate_projections_match_fields(rates);
+                assert(policy_is_valid == policy_valid(*policy));
+                rate_projections_match_fields(*rates);
                 reveal(checked_product_spec);
-                assert(result == classify_idle_table_spec(ev, policy, rates));
+                assert(result == classify_idle_table_spec(*ev, *policy, *rates));
             }
             result
         }
@@ -732,7 +754,7 @@ fn classify_idle_table(
             #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_idle_table_spec);
-                assert(Classification::NotEligible == classify_idle_table_spec(ev, policy, rates));
+                assert(Classification::NotEligible == classify_idle_table_spec(*ev, *policy, *rates));
             }
             Classification::NotEligible
         }
@@ -741,12 +763,12 @@ fn classify_idle_table(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_unused_index_spec(ev, policy, rates),
+    result == classify_unused_index_spec(*ev, *policy, *rates),
 ))]
 fn classify_unused_index(
-    ev: DynamoDbEvidence,
-    policy: DynamoDbPolicy,
-    rates: DynamoDbRates,
+    ev: &DynamoDbEvidence,
+    policy: &DynamoDbPolicy,
+    rates: &DynamoDbRates,
 ) -> Classification {
     match (ev.resource_kind, ev.billing_mode) {
         (ResourceKind::SecondaryIndex, BillingMode::ProvisionedOnly) => {
@@ -783,10 +805,10 @@ fn classify_unused_index(
             };
             #[cfg(inventory_verus)]
             proof! {
-                assert(policy_is_valid == policy_valid(policy));
-                rate_projections_match_fields(rates);
+                assert(policy_is_valid == policy_valid(*policy));
+                rate_projections_match_fields(*rates);
                 reveal(checked_product_spec);
-                assert(result == classify_unused_index_spec(ev, policy, rates));
+                assert(result == classify_unused_index_spec(*ev, *policy, *rates));
             }
             result
         }
@@ -794,7 +816,7 @@ fn classify_unused_index(
             #[cfg(inventory_verus)]
             proof! {
                 reveal(classify_unused_index_spec);
-                assert(Classification::NotEligible == classify_unused_index_spec(ev, policy, rates));
+                assert(Classification::NotEligible == classify_unused_index_spec(*ev, *policy, *rates));
             }
             Classification::NotEligible
         }
@@ -860,8 +882,8 @@ pub fn classify(
         Some(_) => match quantities_are_valid {
             false => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
             true => match check {
-                CheckId::IdleProvisionedTable => classify_idle_table(ev, policy, rates),
-                CheckId::UnusedSecondaryIndex => classify_unused_index(ev, policy, rates),
+                CheckId::IdleProvisionedTable => classify_idle_table(&ev, &policy, &rates),
+                CheckId::UnusedSecondaryIndex => classify_unused_index(&ev, &policy, &rates),
             },
         },
     };

@@ -81,23 +81,25 @@ fn candidate_work(candidate: &Value) -> TestResult<(f64, usize)> {
     Ok((examined, sorts))
 }
 
-async fn explain(url: &str, count: i64, mixed: bool, statement: &str) -> TestResult<Value> {
-    let mut connection = PgConnection::connect(url).await?;
-    let mut tx = connection.begin().await?;
+async fn prepare_dense_queue(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    count: i64,
+    mixed: bool,
+) -> TestResult {
     sqlx::query("CREATE SCHEMA inventory")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    shared::create(&mut tx).await?;
+    shared::create(tx).await?;
     sqlx::query("SET LOCAL search_path=inventory")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query("SET LOCAL plan_cache_mode=force_generic_plan")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     sqlx::query(
         "INSERT INTO sweeps(sweep_id,account,started_at) VALUES('dense-claim','123456789012',0)",
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query(
         "INSERT INTO work_queue(sweep_id,scope_key,bindings,state,generation,lease_until,last_complete) \
@@ -106,8 +108,15 @@ async fn explain(url: &str, count: i64, mixed: bool, statement: &str) -> TestRes
          CASE WHEN NOT $2::bool THEN 0 WHEN i%4=3 THEN 9223372036854775807 WHEN i%4=2 THEN 10 ELSE 0 END,\
          i%17 FROM generate_series(1,$1::bigint) g(i)",
     )
-    .bind(count).bind(mixed).execute(&mut *tx).await?;
-    sqlx::query("ANALYZE work_queue").execute(&mut *tx).await?;
+    .bind(count).bind(mixed).execute(&mut **tx).await?;
+    sqlx::query("ANALYZE work_queue").execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn explain(url: &str, count: i64, mixed: bool, statement: &str) -> TestResult<Value> {
+    let mut connection = PgConnection::connect(url).await?;
+    let mut tx = connection.begin().await?;
+    prepare_dense_queue(&mut tx, count, mixed).await?;
     let mut expected: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT scope_key FROM work_queue WHERE sweep_id='dense-claim' \
          AND (state=0 OR (state=1 AND lease_until<=1000)) ORDER BY last_complete,early_start DESC,md5(scope_key)::uuid,scope_key LIMIT $1",

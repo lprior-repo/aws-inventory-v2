@@ -10,8 +10,10 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    future::Future,
     io::Write,
     path::{Path, PathBuf},
+    pin::Pin,
     process::{ExitCode, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -449,51 +451,61 @@ fn validate_request(request: &Request) -> SuiteResult {
     Ok(())
 }
 
-async fn measurements(request: &Request, context: &RunContext) -> SuiteResult<Vec<Observation>> {
-    let total = request
-        .options
-        .samples
-        .checked_add(request.options.warmup)
-        .ok_or("sample count overflow")?;
-    let samples: Vec<Observation> = stream::iter(0..total)
-        .then(|index| async move {
-            let sample = observe(&request.entry.workload, context).await?;
-            sample.validate()?;
-            super::budget::validate_observation(&request.entry.workload, &sample)?;
-            Ok::<_, Box<dyn std::error::Error + Send + Sync>>((index, sample))
-        })
-        .try_filter_map(|(index, sample)| async move {
-            Ok((index >= request.options.warmup).then_some(sample))
-        })
-        .try_collect()
-        .await?;
-    validate_case_work(&request.entry, &samples)?;
-    Ok(samples)
+fn measurements<'a>(
+    request: &'a Request,
+    context: &'a RunContext,
+) -> Pin<Box<dyn Future<Output = SuiteResult<Vec<Observation>>> + 'a>> {
+    Box::pin(async move {
+        let total = request
+            .options
+            .samples
+            .checked_add(request.options.warmup)
+            .ok_or("sample count overflow")?;
+        let samples: Vec<Observation> = stream::iter(0..total)
+            .then(|index| async move {
+                let sample = observe(&request.entry.workload, context).await?;
+                sample.validate()?;
+                super::budget::validate_observation(&request.entry.workload, &sample)?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((index, sample))
+            })
+            .try_filter_map(|(index, sample)| async move {
+                Ok((index >= request.options.warmup).then_some(sample))
+            })
+            .try_collect()
+            .await?;
+        validate_case_work(&request.entry, &samples)?;
+        Ok(samples)
+    })
 }
 
-async fn observe(workload: &Workload, context: &RunContext) -> SuiteResult<Observation> {
-    match workload {
-        Workload::Cpu(case) => {
-            let case_copy = case.clone();
-            let inner_context = RunContext {
-                seed: context.seed,
-                catalog: context.catalog.clone(),
-                postgres_admin: None,
-                scratch: context.scratch.clone(),
-            };
-            tokio::task::spawn_blocking(move || super::cpu::run(&case_copy, &inner_context))
-                .await
-                .map_err(|error| {
-                    if error.is_panic() {
-                        "CPU worker panicked"
-                    } else {
-                        "CPU worker cancelled"
-                    }
-                })?
+fn observe<'a>(
+    workload: &'a Workload,
+    context: &'a RunContext,
+) -> Pin<Box<dyn Future<Output = SuiteResult<Observation>> + 'a>> {
+    Box::pin(async move {
+        match workload {
+            Workload::Cpu(case) => {
+                let case_copy = case.clone();
+                let inner_context = RunContext {
+                    seed: context.seed,
+                    catalog: context.catalog.clone(),
+                    postgres_admin: None,
+                    scratch: context.scratch.clone(),
+                };
+                tokio::task::spawn_blocking(move || super::cpu::run(&case_copy, &inner_context))
+                    .await
+                    .map_err(|error| {
+                        if error.is_panic() {
+                            "CPU worker panicked"
+                        } else {
+                            "CPU worker cancelled"
+                        }
+                    })?
+            }
+            Workload::Network(case) => super::network::run(case, context).await,
+            Workload::Database(case) => super::database::run(case, context).await,
         }
-        Workload::Network(case) => super::network::run(case, context).await,
-        Workload::Database(case) => super::database::run(case, context).await,
-    }
+    })
 }
 
 fn redact(reason: &str, admin_url: Option<&str>) -> String {

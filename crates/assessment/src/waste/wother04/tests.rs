@@ -1644,28 +1644,28 @@ fn finding_for(assessment: &Assessment<'_>, usd_micros: u64) -> crate::evidence:
         scope,
     )
     .expect("scope");
-    let envelope = crate::evidence::fact::Envelope::new(
+    let envelope = crate::evidence::fact::Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        crate::evidence::fact::CoverageClass::Fresh,
-        crate::evidence::fact::ReasonCode::None,
-        1_800_000_000_000,
-        crate::evidence::fact::MAX_CONFIDENCE_PERMILLE,
-        crate::evidence::fact::AmountBasis::Gross { usd_micros },
-    )
+        coverage_class: crate::evidence::fact::CoverageClass::Fresh,
+        reason_code: crate::evidence::fact::ReasonCode::None,
+        observed_at_ms: 1_800_000_000_000,
+        confidence_permille: crate::evidence::fact::MAX_CONFIDENCE_PERMILLE,
+        amount_basis: crate::evidence::fact::AmountBasis::Gross { usd_micros },
+    })
     .expect("envelope");
-    crate::evidence::fact::Finding::new(
-        assessment.check.as_str().as_bytes(),
-        b"v1",
-        assessment.subject.as_bytes(),
-        EVIDENCE_SOURCE,
-        crate::evidence::fact::EvidenceReference::from_bytes(
+    crate::evidence::fact::Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: assessment.check.as_str().as_bytes(),
+        rule_version: b"v1",
+        subject_key: assessment.subject.as_bytes(),
+        evidence_source: EVIDENCE_SOURCE,
+        evidence_reference: crate::evidence::fact::EvidenceReference::from_bytes(
             assessment
                 .evidence_reference
                 .expect("fixture evidence reference"),
         ),
-        assessment.period.expect("fixture evidence period"),
+        period: assessment.period.expect("fixture evidence period"),
         envelope,
-    )
+    })
     .expect("finding")
 }
 

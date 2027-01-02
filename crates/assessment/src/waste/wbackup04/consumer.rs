@@ -3,16 +3,16 @@ use std::collections::{HashMap, hash_map::Entry};
 use inventory_core::inventory::ResourceKey;
 
 use super::{
-    CheckId, Classification, Protection, WARM_TIER_AGE_DAYS, WARM_TIER_MIN_MONTHLY,
-    WarmTierEvidence, classify_for_publication, publication_monthly_savings,
+    CheckId, Classification, ClassificationInput, Protection, WARM_TIER_AGE_DAYS,
+    WARM_TIER_MIN_MONTHLY, WarmTierEvidence, classify_for_publication, publication_monthly_savings,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, ReasonCode, StableId,
 };
 use crate::evidence::view::{
-    FindingResourceBinding, FindingView, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
+    AssessmentView, FindingResourceBinding, FindingView, ResourceCoverageEvidence,
+    ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -161,7 +161,7 @@ fn bounded_vec<T>(capacity: usize) -> Result<Vec<T>, PublishError> {
 }
 
 fn economic_effect(
-    classification: Classification,
+    classification: &Classification,
 ) -> Result<(AmountBasis, CoverageClass, ReasonCode, Option<String>), PublishError> {
     let monthly_savings = match publication_monthly_savings(classification) {
         Some(value) => value,
@@ -190,21 +190,21 @@ fn economic_effect(
     ))
 }
 
-fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>>, PublishError> {
+fn prepare<'a>(observation: &BackupObservation<'a>) -> Result<Option<Prepared<'a>>, PublishError> {
     let policy = policy(observation.check);
     if observation.resource.kind.as_str() != policy.eligible_kind {
         return Ok(None);
     }
     let threshold = policy.threshold_minor_units.unwrap_or_default();
 
-    let classification = classify_for_publication(
-        observation.check,
-        observation.evidence,
-        None,
-        observation.protection,
-        observation.lookback_days,
+    let classification = classify_for_publication(&ClassificationInput {
+        check: observation.check,
+        evidence: observation.evidence,
+        warm_rate: None,
+        protection: observation.protection,
+        lookback_days: observation.lookback_days,
         threshold,
-    );
+    });
     if classification == Classification::NotEligible {
         return Ok(None);
     }
@@ -215,7 +215,7 @@ fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>
     if scope.strip_prefix(b"aws/") != Some(account) {
         return Err(PublishError::DependencyScopeMismatch);
     }
-    let (basis, coverage, reason, amount) = economic_effect(classification)?;
+    let (basis, coverage, reason, amount) = economic_effect(&classification)?;
     let source = match observation.check {
         CheckId::UnneededWarmTier
             if observation.source == WARM_TIER_POLICY.aws_source.as_bytes() =>
@@ -231,26 +231,26 @@ fn prepare<'a>(observation: BackupObservation<'a>) -> Result<Option<Prepared<'a>
             return Err(PublishError::EvidenceSourceMismatch);
         }
     };
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        coverage,
-        reason,
-        observation.observed_at_ms,
-        1000,
-        basis,
-    )?;
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: observation.observed_at_ms,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
     let resource = observation.resource;
-    let finding = Finding::new(
-        observation.check.as_str().as_bytes(),
-        b"1",
-        resource.id.as_str().as_bytes(),
-        source,
-        observation.evidence_reference,
-        observation.period,
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: observation.check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: resource.id.as_str().as_bytes(),
+        evidence_source: source,
+        evidence_reference: observation.evidence_reference,
+        period: observation.period,
         envelope,
-    )?;
+    })?;
     Ok(Some(Prepared {
-        observation,
+        observation: *observation,
         classification,
         finding,
         amount,
@@ -277,23 +277,40 @@ pub fn publish<'a>(
             return Err(PublishError::ConflictingDuplicate);
         }
         seen.insert(key, observation);
-        if let Some(item) = prepare(observation)? {
+        if let Some(item) = prepare(&observation)? {
             prepared.push(item);
         }
     }
     publish_prepared(prepared, redaction)
 }
 
-fn publish_prepared<'a>(
-    prepared: Vec<Prepared<'a>>,
-    redaction: &RedactionPolicy<'_>,
-) -> Result<BackupPublication<'a>, PublishError> {
+fn push_coverage<'a>(
+    coverage: &mut Vec<ResourceCoverageEvidence<'a>>,
+    observation: &BackupObservation<'a>,
+) {
+    if coverage
+        .iter()
+        .any(|entry| entry.resource() == observation.resource)
+    {
+        return;
+    }
+    coverage.push(ResourceCoverageEvidence::new(
+        observation.resource,
+        Eligibility::Eligible,
+        true,
+        observation.source,
+    ));
+}
+
+fn build_view<'view, 'data: 'view>(
+    prepared: &'view [Prepared<'data>],
+) -> Result<AssessmentView<'view>, PublishError> {
     let mut builder = ViewBuilder::new();
     let observed_at_ms = prepared.iter().fold(0, |latest, item| {
         latest.max(item.observation.observed_at_ms)
     });
     for check in CheckId::ALL {
-        let policy_items: Vec<&Prepared<'a>> = prepared
+        let policy_items: Vec<&Prepared<'data>> = prepared
             .iter()
             .filter(|item| item.observation.check == check)
             .collect();
@@ -302,27 +319,17 @@ fn publish_prepared<'a>(
         }
         let mut findings = bounded_vec(policy_items.len())?;
         let mut bindings = bounded_vec(policy_items.len())?;
-        let mut coverage: Vec<ResourceCoverageEvidence<'a>> = bounded_vec(policy_items.len())?;
+        let mut coverage: Vec<ResourceCoverageEvidence<'view>> = bounded_vec(policy_items.len())?;
         let mut source_links = bounded_vec(policy_items.len())?;
         for item in policy_items {
-            let observation = item.observation;
+            let observation = &item.observation;
             findings.push(&item.finding);
             bindings.push(FindingResourceBinding::new(
                 &item.finding,
                 observation.resource,
             ));
             source_links.push((observation.resource, observation.source));
-            if !coverage
-                .iter()
-                .any(|entry| entry.resource() == observation.resource)
-            {
-                coverage.push(ResourceCoverageEvidence::new(
-                    observation.resource,
-                    Eligibility::Eligible,
-                    true,
-                    observation.source,
-                ));
-            }
+            push_coverage(&mut coverage, observation);
         }
         let eligible =
             u32::try_from(coverage.len()).map_err(|_| PublishError::TooManyObservations)?;
@@ -353,10 +360,16 @@ fn publish_prepared<'a>(
             &bindings,
         )?;
     }
-    let view = builder.finish();
-    let mut finding_index: HashMap<StableId, Vec<FindingView<'_>>> = HashMap::new();
+    Ok(builder.finish())
+}
+
+fn index_findings<'a>(
+    view: &AssessmentView<'a>,
+    capacity: usize,
+) -> Result<HashMap<StableId, Vec<FindingView<'a>>>, PublishError> {
+    let mut finding_index = HashMap::<StableId, Vec<FindingView<'a>>>::new();
     finding_index
-        .try_reserve(prepared.len())
+        .try_reserve(capacity)
         .map_err(|_| PublishError::Allocation)?;
     for candidate in view.findings() {
         match finding_index.entry(candidate.stable_id()) {
@@ -374,8 +387,17 @@ fn publish_prepared<'a>(
             }
         }
     }
+    Ok(finding_index)
+}
+
+fn encode_publication_savings<'a>(
+    view: &AssessmentView<'a>,
+    prepared: &[Prepared<'a>],
+    finding_index: &HashMap<StableId, Vec<FindingView<'a>>>,
+    redaction: &RedactionPolicy<'_>,
+) -> Result<String, PublishError> {
     let mut recommendations = bounded_vec(prepared.len())?;
-    for item in &prepared {
+    for item in prepared {
         let bound = finding_index
             .get(&item.finding.stable_id())
             .into_iter()
@@ -392,12 +414,11 @@ fn publish_prepared<'a>(
             BillingPeriod::Monthly,
         )?);
     }
-    let safe = share_view(&view, redaction)?;
-    let savings_csv = encode_savings_csv(&view, &safe, &recommendations)?;
-    drop(recommendations);
-    drop(safe);
-    drop(view);
+    let safe = share_view(view, redaction)?;
+    encode_savings_csv(view, &safe, &recommendations).map_err(PublishError::from)
+}
 
+fn materialize_items<'a>(prepared: Vec<Prepared<'a>>) -> Result<Vec<BackupItem<'a>>, PublishError> {
     let mut items = bounded_vec(prepared.len())?;
     for item in prepared {
         let policy = policy(item.observation.check);
@@ -420,5 +441,17 @@ fn publish_prepared<'a>(
             policy,
         });
     }
+    Ok(items)
+}
+
+fn publish_prepared<'a>(
+    prepared: Vec<Prepared<'a>>,
+    redaction: &RedactionPolicy<'_>,
+) -> Result<BackupPublication<'a>, PublishError> {
+    let view = build_view(&prepared)?;
+    let finding_index = index_findings(&view, prepared.len())?;
+    let savings_csv = encode_publication_savings(&view, &prepared, &finding_index, redaction)?;
+    drop(view);
+    let items = materialize_items(prepared)?;
     Ok(BackupPublication { items, savings_csv })
 }

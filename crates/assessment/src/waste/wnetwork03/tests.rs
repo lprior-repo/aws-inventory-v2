@@ -122,8 +122,8 @@ fn rate() -> ProvenRate {
     )
 }
 
-fn priced(request: Request) -> Option<(i128, i128, i128, EvidenceSource, Provenance, [u8; 3])> {
-    match assess(request).savings {
+fn priced(request: &Request) -> Option<(i128, i128, i128, EvidenceSource, Provenance, [u8; 3])> {
+    match assess(*request).savings {
         Savings::Priced(amount) => Some((
             amount.minor(),
             amount.rate_scaled(),
@@ -202,7 +202,7 @@ proptest::proptest! {
 #[test]
 fn real_assess_derives_minor_from_quantity_and_proven_rate() {
     assert_eq!(
-        priced(Request::new(
+        priced(&Request::new(
             observation(PolicyId::EmptyTransitGateway),
             Some(rate()),
         )),
@@ -249,7 +249,7 @@ fn rejected_arithmetic_is_preserved_through_public_assessment() {
     );
 
     assert_eq!(
-        priced(Request::new(
+        priced(&Request::new(
             observation(PolicyId::EmptyTransitGateway),
             Some(rate()),
         ))
@@ -349,7 +349,7 @@ fn consumer_keeps_two_policy_findings_with_the_same_subject() {
             .iter()
             .find(|item| item.policy == policy)
             .unwrap();
-        assert_priced(*publication, policy);
+        assert_priced(publication, policy);
     }
 }
 
@@ -728,7 +728,7 @@ fn apply_one(consumer: &mut ReportConsumer, request: ReportRequest) -> Publicati
     output.remove(0)
 }
 
-fn assert_priced(publication: Publication, policy: PolicyId) {
+fn assert_priced(publication: &Publication, policy: PolicyId) {
     assert_eq!(publication.policy, policy);
     assert_eq!(publication.decision, Decision::Match);
     let evidence = publication.evidence.unwrap();
@@ -867,7 +867,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
                 submitted_series
             );
         }
-        assert_priced(publication, policy);
+        assert_priced(&publication, policy);
         assert!(matches!(
             publication.savings,
             Savings::Priced(amount)
@@ -885,14 +885,14 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
 
         if policy == PolicyId::VpnSustainedIdle {
             assert_invalid_vpn_signal(&mut consumer, policy, &resource)?;
-            assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+            assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
             assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         }
 
         assert_protected_report(&mut consumer, policy, &resource)?;
 
         let publication_copy = apply_one(&mut consumer, valid.clone());
-        assert_priced(publication_copy, policy);
+        assert_priced(&publication_copy, policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer
@@ -906,7 +906,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         assert_locked_report(&mut consumer, policy, &resource)?;
 
         let next_publication = apply_one(&mut consumer, valid);
-        assert_priced(next_publication, policy);
+        assert_priced(&next_publication, policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer
@@ -929,7 +929,7 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<()
         let resource = resource_for(policy, id);
         let mut consumer = ReportConsumer::new();
         let valid = report_request(policy, resource.clone());
-        assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+        assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
         let stable_id = consumer
             .finding_ids()
             .unwrap()
@@ -962,7 +962,7 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<()
             stable_id
         );
 
-        assert_priced(apply_one(&mut consumer, valid), policy);
+        assert_priced(&apply_one(&mut consumer, valid), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer
@@ -1063,7 +1063,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
         let resource = resource_for(policy, id);
         let mut consumer = ReportConsumer::new();
         let valid = report_request(policy, resource.clone());
-        assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+        assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
         let stable_id = consumer
             .finding_ids()
             .unwrap()
@@ -1072,7 +1072,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
 
         assert_missing_interval_report(&mut consumer, policy, &resource)?;
 
-        assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+        assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer
@@ -1084,7 +1084,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
         );
 
         assert_missing_scope_report(&mut consumer, policy, &resource)?;
-        assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+        assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer
@@ -1097,7 +1097,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
 
         assert_active_report(&mut consumer, policy, &resource)?;
 
-        assert_priced(apply_one(&mut consumer, valid), policy);
+        assert_priced(&apply_one(&mut consumer, valid), policy);
         assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
         assert_eq!(
             consumer
@@ -1446,7 +1446,7 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() -> Resul
     let resource = resource_for(policy, "tgw-report-threshold");
     let valid = report_request(policy, resource.clone());
     let mut consumer = ReportConsumer::new();
-    assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+    assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
     assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
 
     let (mut observation, rate) = report_evidence(policy, &resource);
@@ -1458,7 +1458,7 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() -> Resul
     assert_eq!(publication.savings, Savings::NoMatch);
     assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), [""]);
 
-    assert_priced(apply_one(&mut consumer, valid), policy);
+    assert_priced(&apply_one(&mut consumer, valid), policy);
     assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
     Ok(())
 }

@@ -18,8 +18,8 @@ use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution,
-    ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, Resolution, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -70,8 +70,7 @@ fn missing_resolved_claim_edge()
     let to = endpoint("222222222222", "eu-west-1", "aws::ec2::volume", "missing")?;
     ReferenceOutcome::resolved(
         from,
-        "attaches",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attaches", EdgeSource::Model),
         reference("222222222222", "eu-west-1", "aws::ec2::volume", "missing")?,
         to,
         &["unknown-target-fixture"],
@@ -84,8 +83,7 @@ fn cross_region_edge()
     let to = endpoint("210987654321", "us-east-1", "aws::ec2::volume", "target")?;
     ReferenceOutcome::resolved(
         from,
-        "attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attaches", EdgeSource::ReviewedRule),
         reference("210987654321", "us-east-1", "aws::ec2::volume", "target")?,
         to,
         &["cross-region-fixture"],
@@ -100,9 +98,7 @@ fn verified_same_region_edge() -> Result<ReferenceOutcome<'static>, Box<dyn std:
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     let to = endpoint("123456789012", "us-west-2", "aws::ec2::volume", "target")?;
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         "target-value",
@@ -139,12 +135,10 @@ fn verified_same_region_edge() -> Result<ReferenceOutcome<'static>, Box<dyn std:
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        "attaches",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attaches", EdgeSource::ReviewedRule),
         target,
         to,
-        &evidence,
-        &["same-region-fixture"],
+        &(&evidence, &["same-region-fixture"]),
     )?)
 }
 
@@ -176,12 +170,10 @@ fn verified_ambiguous_edge(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::ambiguous_with_evidence(
         from,
-        "attaches",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attaches", EdgeSource::Model),
         target,
         candidates,
-        &evidence,
-        &["ambiguous-target-fixture"],
+        &(&evidence, &["ambiguous-target-fixture"]),
     )?)
 }
 
@@ -192,9 +184,7 @@ fn verified_cross_region_edge_with(
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     let to = endpoint("210987654321", "us-east-1", "aws::ec2::volume", "target")?;
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         "target-value",
@@ -231,12 +221,10 @@ fn verified_cross_region_edge_with(
     let evidence = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         to,
-        &evidence,
-        &[evidence_key],
+        &(&evidence, &[evidence_key]),
     )?)
 }
 
@@ -245,8 +233,7 @@ fn unknown_edge()
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     ReferenceOutcome::unresolved(
         from,
-        "attaches",
-        EdgeSource::Model,
+        &ReferenceRelation::new("attaches", EdgeSource::Model),
         reference("222222222222", "eu-west-1", "aws::ec2::volume", "missing")?,
         &["unknown-target-fixture"],
     )

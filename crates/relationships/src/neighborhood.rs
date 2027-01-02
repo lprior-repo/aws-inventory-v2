@@ -48,6 +48,17 @@ fn automatic_center(model: &OntologyModel) -> Option<&KindNode> {
         .map(|(node, _)| node)
 }
 
+fn relation_other<'a>(relation: &'a KindRelation, kind: &str) -> Option<&'a str> {
+    let other = if relation.from_kind == kind {
+        &relation.to_kind
+    } else if relation.to_kind == kind {
+        &relation.from_kind
+    } else {
+        return None;
+    };
+    Some(other.as_str())
+}
+
 #[derive(Debug)]
 pub struct Neighborhood<'a> {
     pub center: &'a KindNode,
@@ -61,11 +72,7 @@ impl<'a> Neighborhood<'a> {
         let mut related = BTreeMap::<&str, usize>::new();
         let mut relations = Vec::new();
         for (index, relation) in model.relations.iter().enumerate() {
-            let other = if relation.from_kind == center.kind {
-                &relation.to_kind
-            } else if relation.to_kind == center.kind {
-                &relation.from_kind
-            } else {
+            let Some(other) = relation_other(relation, &center.kind) else {
                 continue;
             };
             relations.push((index, relation));
@@ -80,7 +87,7 @@ impl<'a> Neighborhood<'a> {
         neighbors.sort_by_key(|node| {
             (
                 node.service != center.service,
-                Reverse(related.get(node.kind.as_str()).copied().unwrap_or_default()),
+                Reverse(related.get(node.kind.as_str()).copied().unwrap_or(0)),
                 &node.kind,
             )
         });

@@ -2,11 +2,13 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
+type SendError = Box<dyn std::error::Error + Send + Sync>;
+
 pub(crate) struct FaultableEndpoint {
     pub endpoint: String,
     online: Arc<AtomicBool>,
     stop: Option<tokio::sync::oneshot::Sender<()>>,
-    thread: Option<JoinHandle<Result<(), String>>>,
+    thread: Option<JoinHandle<Result<(), SendError>>>,
 }
 
 impl FaultableEndpoint {
@@ -22,14 +24,15 @@ impl FaultableEndpoint {
         let online = Arc::new(AtomicBool::new(true));
         let mode = Arc::clone(&online);
         let (stop, stopped) = tokio::sync::oneshot::channel();
-        let thread = thread::spawn(move || {
+        let thread = thread::spawn(move || -> Result<(), SendError> {
             let runtime = Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?;
             runtime
                 .block_on(serve(listener, target, mode, stopped))
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            Ok(())
         });
         Ok(Self {
             endpoint,
@@ -49,7 +52,8 @@ impl FaultableEndpoint {
             .take()
             .ok_or("native graph proxy thread missing")?
             .join()
-            .map_err(|_| "native graph proxy panicked")??;
+            .map_err(|_| "native graph proxy panicked")?
+            .map_err(|error| error.to_string())?;
         Ok(())
     }
 
@@ -57,7 +61,7 @@ impl FaultableEndpoint {
         if let Some(stop) = self.stop.take()
             && stop.send(()).is_err()
         {
-            eprintln!("native graph proxy already stopped");
+            crate::output::stderr(format_args!("native graph proxy already stopped\n"));
         }
     }
 }
@@ -68,8 +72,12 @@ impl Drop for FaultableEndpoint {
         if let Some(thread) = self.thread.take() {
             match thread.join() {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => eprintln!("native graph proxy cleanup failed: {error}"),
-                Err(_) => eprintln!("native graph proxy panicked during cleanup"),
+                Ok(Err(error)) => crate::output::stderr(format_args!(
+                    "native graph proxy cleanup failed: {error}\n"
+                )),
+                Err(_) => crate::output::stderr(format_args!(
+                    "native graph proxy panicked during cleanup\n"
+                )),
             }
         }
     }

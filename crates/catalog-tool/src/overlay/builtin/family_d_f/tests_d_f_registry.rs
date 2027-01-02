@@ -1,7 +1,7 @@
-use crate::overlay::{self, OverlayClass};
+use crate::overlay::{self, OperationOverlay, OverlayClass};
 use crate::overlay::{OperationName, ServiceOverlay};
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn operation<'a>(
     policies: &'a [ServiceOverlay],
@@ -18,21 +18,37 @@ fn operation<'a>(
 #[test]
 fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -> TestResult {
     let policies = overlay::embedded()?;
+    let mut diagnostics = Vec::new();
     const FLEET_ADVISOR_RETIRED: &str = "Not a reviewed resource-enumeration policy; the operation remains noncallable rather than implying complete collection. Pinned operation: End of support notice: On May 20, 2026, Amazon Web Services will end support for Amazon Web Services DMS Fleet Advisor;.";
     for name in [
         "DescribeFleetAdvisorCollectors",
         "DescribeFleetAdvisorDatabases",
     ] {
-        let plan = operation(&policies, "database-migration-service", name)?;
-        assert_eq!(plan.class, Some(OverlayClass::Defer), "{name}");
-        assert_eq!(
-            plan.defer_reason.as_deref(),
-            Some(FLEET_ADVISOR_RETIRED),
-            "{name}"
-        );
-        assert_eq!(plan.items, None, "{name}");
-        assert_eq!(plan.identity, None, "{name}");
+        assert_fleet_advisor_retired(&policies, name, FLEET_ADVISOR_RETIRED)?;
     }
+    let (total, callable) = check_pinned_services(&policies, &mut diagnostics)?;
+    assert_eq!(total, 2077);
+    assert_eq!(callable, 244, "{diagnostics:?}");
+    Ok(())
+}
+
+fn assert_fleet_advisor_retired(
+    policies: &[ServiceOverlay],
+    name: &str,
+    retired: &str,
+) -> TestResult {
+    let plan = operation(policies, "database-migration-service", name)?;
+    assert_eq!(plan.class, Some(OverlayClass::Defer), "{name}");
+    assert_eq!(plan.defer_reason.as_deref(), Some(retired), "{name}");
+    assert_eq!(plan.items, None, "{name}");
+    assert_eq!(plan.identity, None, "{name}");
+    Ok(())
+}
+
+fn check_pinned_services(
+    policies: &[ServiceOverlay],
+    diagnostics: &mut Vec<String>,
+) -> TestResult<(usize, usize)> {
     let mut total = 0;
     let mut callable = 0;
     for (service, expected_count) in [
@@ -91,35 +107,60 @@ fn public_registry_dispositions_cover_every_pinned_d_f_service_and_operation() -
             .ok_or(service)?;
         assert_eq!(policy.operations().len(), expected_count, "{service}");
         total += policy.operations().len();
-        for (operation, plan) in policy.operations().iter() {
-            match plan.class {
-                Some(OverlayClass::Enumerate | OverlayClass::Expand) => {
-                    callable += 1;
-                    if plan.items.is_none() {
-                        eprintln!("DMS missing items: {operation}");
-                    }
-                    assert_ne!(plan.items, None);
-                    if plan.identity.is_none() {
-                        eprintln!("DMS missing identity: {operation}");
-                    }
-                    assert_ne!(plan.identity, None);
-                    if plan.paginator.is_none() {
-                        eprintln!("DMS missing paginator: {operation}");
-                    }
-                    assert_ne!(plan.paginator, None);
-                    assert_ne!(plan.scope, None);
-                }
-                Some(OverlayClass::Deny(_)) => assert_eq!(plan.items, None),
-                Some(OverlayClass::Defer) => {
-                    assert_ne!(plan.defer_reason.as_deref().unwrap_or_default(), "");
-                    assert_eq!(plan.items, None);
-                    assert_eq!(plan.identity, None);
-                }
-                other => return Err(format!("unexpected {service} disposition: {other:?}").into()),
-            }
-        }
+        callable += check_dispositions(policy, service, diagnostics)?;
     }
-    assert_eq!(total, 2077);
-    assert_eq!(callable, 244);
-    Ok(())
+    Ok((total, callable))
+}
+
+fn check_dispositions(
+    policy: &ServiceOverlay,
+    service: &str,
+    diagnostics: &mut Vec<String>,
+) -> TestResult<usize> {
+    let mut callable = 0;
+    for (operation, plan) in policy.operations().iter() {
+        callable += check_disposition(service, operation, plan, diagnostics)?;
+    }
+    Ok(callable)
+}
+
+fn check_disposition(
+    service: &str,
+    operation: &OperationName,
+    plan: &OperationOverlay,
+    diagnostics: &mut Vec<String>,
+) -> TestResult<usize> {
+    match plan.class {
+        Some(OverlayClass::Enumerate | OverlayClass::Expand) => {
+            if plan.items.is_none() {
+                diagnostics.push(format!("DMS missing items: {operation}"));
+            }
+            assert_ne!(plan.items, None);
+            if plan.identity.is_none() {
+                diagnostics.push(format!("DMS missing identity: {operation}"));
+            }
+            assert_ne!(plan.identity, None);
+            if plan.paginator.is_none() {
+                diagnostics.push(format!("DMS missing paginator: {operation}"));
+            }
+            assert_ne!(plan.paginator, None);
+            assert_ne!(plan.scope, None);
+            Ok(1)
+        }
+        Some(OverlayClass::Deny(_)) => {
+            assert_eq!(plan.items, None);
+            Ok(0)
+        }
+        Some(OverlayClass::Defer) => {
+            assert!(
+                plan.defer_reason
+                    .as_deref()
+                    .is_some_and(|reason| !reason.is_empty())
+            );
+            assert_eq!(plan.items, None);
+            assert_eq!(plan.identity, None);
+            Ok(0)
+        }
+        other => Err(format!("unexpected {service} disposition: {other:?}").into()),
+    }
 }

@@ -77,9 +77,9 @@ fn networking_price(
 fn proven_price(
     observation: &NetworkingObservation<'_>,
     index: &PriceIndex,
-    input: Option<NetworkingEvidence<'_>>,
+    input: &Option<NetworkingEvidence<'_>>,
 ) -> Option<NetworkPricing> {
-    let resolved_input = input?;
+    let resolved_input = (*input)?;
     if resolved_input.at != observation.at {
         return None;
     }
@@ -161,7 +161,7 @@ pub fn assess_networking(
     input: Option<NetworkingEvidence<'_>>,
 ) -> Assessment {
     let proven = if assessment_time_matches(&observation) {
-        proven_price(&observation, index, input)
+        proven_price(&observation, index, &input)
     } else {
         None
     };
@@ -175,29 +175,39 @@ fn canonicalize<'a>(
     let mut resource_subjects = BTreeMap::new();
     for observation in evidence {
         let subject = observation.evidence.subject;
-        if let Some(previous_subject) = resource_subjects.get(observation.resource).copied() {
-            if previous_subject != subject {
+        match resource_subjects.get(observation.resource).copied() {
+            Some(previous_subject) if previous_subject != subject => {
                 subjects.insert(previous_subject, None);
                 subjects.insert(subject, None);
                 continue;
             }
-        } else {
-            resource_subjects.insert(observation.resource, subject);
+            Some(_) => {}
+            None => {
+                resource_subjects.insert(observation.resource, subject);
+            }
         }
-        subjects
-            .entry(subject)
-            .and_modify(|current| {
-                if current.is_some_and(|previous| {
-                    previous.evidence != observation.evidence
-                        || previous.resource != observation.resource
-                        || previous.at != observation.at
-                }) {
-                    *current = None;
-                }
-            })
-            .or_insert_with(|| Some(*observation));
+        merge_subject(&mut subjects, subject, observation);
     }
     subjects
+}
+
+fn merge_subject<'a>(
+    subjects: &mut BTreeMap<u64, Option<NetworkingObservation<'a>>>,
+    subject: u64,
+    observation: &NetworkingObservation<'a>,
+) {
+    subjects
+        .entry(subject)
+        .and_modify(|current| {
+            if current.is_some_and(|previous| {
+                previous.evidence != observation.evidence
+                    || previous.resource != observation.resource
+                    || previous.at != observation.at
+            }) {
+                *current = None;
+            }
+        })
+        .or_insert_with(|| Some(*observation));
 }
 
 record! {
@@ -244,7 +254,7 @@ impl<'a> NetworkWasteReport<'a> {
 
 fn assess_batch_item<'a>(
     subject: u64,
-    observation: Option<NetworkingObservation<'a>>,
+    observation: &Option<NetworkingObservation<'a>>,
     index: &PriceIndex,
     inputs: &BTreeMap<ResourceKey, NetworkingEvidence<'_>>,
 ) -> NetworkWasteReportItem<'a> {
@@ -253,7 +263,7 @@ fn assess_batch_item<'a>(
             subject,
             resource: Some(present_observation.resource),
             assessment: assess_networking(
-                present_observation,
+                *present_observation,
                 index,
                 inputs.get(present_observation.resource).copied(),
             ),
@@ -279,7 +289,7 @@ fn assess_canonical<'a>(
         .map(|(subject, observation)| {
             (
                 subject,
-                assess_batch_item(subject, observation, index, inputs),
+                assess_batch_item(subject, &observation, index, inputs),
             )
         })
         .collect()

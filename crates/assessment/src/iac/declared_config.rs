@@ -287,14 +287,15 @@ impl RawAggregateBudget {
             .saturating_add(value.bytes);
         self.depth = self.depth.max(value.depth.saturating_add(1));
         if self.nodes > MAX_NORMALIZED_NODES || self.bytes > MAX_VALUE_BYTES {
-            Err(UnknownReason::ValueLimitExceeded)
-        } else if self.depth >= MAX_NESTING {
-            Err(UnknownReason::NestingLimitExceeded)
-        } else if let RawValueKind::Invalid(reason) = &value.kind {
-            Err(reason.clone())
-        } else {
-            Ok(())
+            return Err(UnknownReason::ValueLimitExceeded);
         }
+        if self.depth >= MAX_NESTING {
+            return Err(UnknownReason::NestingLimitExceeded);
+        }
+        if let RawValueKind::Invalid(reason) = &value.kind {
+            return Err(reason.clone());
+        }
+        Ok(())
     }
 
     fn finish(self, kind: RawValueKind) -> RawValue {
@@ -426,116 +427,145 @@ fn validate_terraform_expression_encoding(expression: &str) -> Result<(), Unknow
     let mut remaining = expression.as_bytes();
     let mut found_expression = false;
     let mut frames = [TerraformFrame::EMPTY_EXPRESSION; MAX_TERRAFORM_EXPRESSION_FRAMES];
-    loop {
-        remaining = match remaining {
-            [b'$', b'$', b'{', rest @ ..] | [b'%', b'%', b'{', rest @ ..] => rest,
-            [b'$' | b'%', b'{', body @ ..] => {
+    while let [byte, rest @ ..] = remaining {
+        remaining = match (byte, rest) {
+            (b'$', [b'$', b'{', tail @ ..]) | (b'%', [b'%', b'{', tail @ ..]) => tail,
+            (b'$' | b'%', [b'{', body @ ..]) => {
                 let rest = after_terraform_expression(body, &mut frames)?;
                 found_expression = true;
                 rest
             }
-            [_, rest @ ..] => rest,
-            [] => {
-                return found_expression
-                    .then_some(())
-                    .ok_or(UnknownReason::InvalidDeclaration);
-            }
+            _ => rest,
         };
     }
+    found_expression
+        .then_some(())
+        .ok_or(UnknownReason::InvalidDeclaration)
 }
 
 fn after_terraform_expression<'a>(
     mut body: &'a [u8],
     frames: &mut [TerraformFrame],
 ) -> Result<&'a [u8], UnknownReason> {
-    use TerraformFrame::{Expression, QuotedTemplate};
     use UnknownReason::{InvalidDeclaration, NestingLimitExceeded};
 
     *frames.first_mut().ok_or(NestingLimitExceeded)? = TerraformFrame::EMPTY_EXPRESSION;
     let mut depth = 0usize;
     while let [byte, rest @ ..] = body {
-        let frame = frames.get_mut(depth).ok_or(NestingLimitExceeded)?;
-        body = match (frame, *byte, rest) {
-            (QuotedTemplate, b'\\', [_, tail @ ..])
-            | (QuotedTemplate, b'$', [b'$', b'{', tail @ ..])
-            | (QuotedTemplate, b'%', [b'%', b'{', tail @ ..]) => tail,
-            (QuotedTemplate, b'$' | b'%', [b'{', tail @ ..]) => {
-                depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
-                *frames.get_mut(depth).ok_or(NestingLimitExceeded)? =
-                    TerraformFrame::EMPTY_EXPRESSION;
-                tail
-            }
-            (QuotedTemplate, b'"', _) => {
-                depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
-                rest
-            }
-            (QuotedTemplate, _, _) => rest,
-            (Expression { .. }, b'#', tail) | (Expression { .. }, b'/', [b'/', tail @ ..]) => {
-                let end = tail
-                    .iter()
-                    .position(|&item_byte| item_byte == b'\n')
-                    .ok_or(InvalidDeclaration)?;
-                tail.get(end..).ok_or(InvalidDeclaration)?
-            }
-            (Expression { .. }, b'/', [b'*', tail @ ..]) => {
-                let end = tail
-                    .windows(2)
-                    .position(|pair| pair == b"*/")
-                    .ok_or(InvalidDeclaration)?;
-                tail.get(end.checked_add(2).ok_or(InvalidDeclaration)?..)
-                    .ok_or(InvalidDeclaration)?
-            }
-            (Expression { nonempty, .. }, b'"', _) => {
-                *nonempty = true;
-                depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
-                *frames.get_mut(depth).ok_or(NestingLimitExceeded)? = QuotedTemplate;
-                rest
-            }
-            (
-                Expression {
-                    nested_braces: 0,
-                    nonempty,
-                },
-                b'}',
-                _,
-            ) => {
-                if !*nonempty {
-                    return Err(InvalidDeclaration);
-                }
-                if depth == 0 {
-                    return Ok(rest);
-                }
-                depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
-                rest
-            }
-            (
-                Expression {
-                    nested_braces,
-                    nonempty,
-                },
-                inner_byte,
-                _,
-            ) => {
-                *nested_braces = match inner_byte {
-                    b'{' => nested_braces.checked_add(1).ok_or(InvalidDeclaration)?,
-                    b'}' => nested_braces.checked_sub(1).ok_or(InvalidDeclaration)?,
-                    _ => *nested_braces,
-                };
-                *nonempty |= !inner_byte.is_ascii_whitespace();
-                rest
-            }
-        };
+        match terraform_expression_step(frames, &mut depth, *byte, rest)? {
+            TerraformStep::Continue(remaining) => body = remaining,
+            TerraformStep::Finish(remaining) => return Ok(remaining),
+        }
     }
     Err(InvalidDeclaration)
 }
 
+enum TerraformStep<'a> {
+    Continue(&'a [u8]),
+    Finish(&'a [u8]),
+}
+
+fn terraform_expression_step<'a>(
+    frames: &mut [TerraformFrame],
+    depth: &mut usize,
+    byte: u8,
+    rest: &'a [u8],
+) -> Result<TerraformStep<'a>, UnknownReason> {
+    use TerraformFrame::{Expression, QuotedTemplate};
+    use UnknownReason::{InvalidDeclaration, NestingLimitExceeded};
+
+    let frame = frames.get_mut(*depth).ok_or(NestingLimitExceeded)?;
+    let remaining = match (frame, byte, rest) {
+        (QuotedTemplate, b'\\', [_, tail @ ..])
+        | (QuotedTemplate, b'$', [b'$', b'{', tail @ ..])
+        | (QuotedTemplate, b'%', [b'%', b'{', tail @ ..]) => tail,
+        (QuotedTemplate, b'$' | b'%', [b'{', tail @ ..]) => {
+            *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
+            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = TerraformFrame::EMPTY_EXPRESSION;
+            tail
+        }
+        (QuotedTemplate, b'"', _) => {
+            *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
+            rest
+        }
+        (QuotedTemplate, _, _) => rest,
+        (Expression { .. }, b'#', tail) | (Expression { .. }, b'/', [b'/', tail @ ..]) => {
+            let end = tail
+                .iter()
+                .position(|&item_byte| item_byte == b'\n')
+                .ok_or(InvalidDeclaration)?;
+            tail.get(end..).ok_or(InvalidDeclaration)?
+        }
+        (Expression { .. }, b'/', [b'*', tail @ ..]) => {
+            let end = tail
+                .windows(2)
+                .position(|pair| pair == b"*/")
+                .ok_or(InvalidDeclaration)?;
+            tail.get(end.checked_add(2).ok_or(InvalidDeclaration)?..)
+                .ok_or(InvalidDeclaration)?
+        }
+        (Expression { nonempty, .. }, b'"', _) => {
+            *nonempty = true;
+            *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
+            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = QuotedTemplate;
+            rest
+        }
+        (
+            Expression {
+                nested_braces: 0,
+                nonempty,
+            },
+            b'}',
+            _,
+        ) if !*nonempty => {
+            return Err(InvalidDeclaration);
+        }
+        (
+            Expression {
+                nested_braces: 0, ..
+            },
+            b'}',
+            _,
+        ) if *depth == 0 => {
+            return Ok(TerraformStep::Finish(rest));
+        }
+        (
+            Expression {
+                nested_braces: 0, ..
+            },
+            b'}',
+            _,
+        ) => {
+            *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
+            rest
+        }
+        (
+            Expression {
+                nested_braces,
+                nonempty,
+            },
+            inner_byte,
+            _,
+        ) => {
+            *nested_braces = match inner_byte {
+                b'{' => nested_braces.checked_add(1).ok_or(InvalidDeclaration)?,
+                b'}' => nested_braces.checked_sub(1).ok_or(InvalidDeclaration)?,
+                _ => *nested_braces,
+            };
+            *nonempty |= !inner_byte.is_ascii_whitespace();
+            rest
+        }
+    };
+    Ok(TerraformStep::Continue(remaining))
+}
+
 fn valid_secretsmanager_fields<'a>(mut fields: impl Iterator<Item = &'a str>) -> bool {
-    let format = fields.next().unwrap_or_default();
+    let format = fields.next();
     let _json_key = fields.next();
-    let stage = fields.next().unwrap_or_default();
-    let version_id = fields.next().unwrap_or_default();
-    matches!(format, "" | "SecretString")
-        && (stage.is_empty() || version_id.is_empty())
+    let stage = fields.next();
+    let version_id = fields.next();
+    matches!(format, None | Some("" | "SecretString"))
+        && (stage.is_none_or(str::is_empty) || version_id.is_none_or(str::is_empty))
         && fields.next().is_none()
 }
 
@@ -854,16 +884,6 @@ fn valid_resource_type(resource_type: &str) -> bool {
     if resource_type.contains(':') {
         return pulumi_export::valid_custom_type(resource_type);
     }
-    fn identifier_character(character: char) -> bool {
-        character == '_'
-            || character.is_ascii_alphanumeric()
-            || unicode_ident::is_xid_continue(character)
-    }
-
-    fn separator(character: char) -> bool {
-        matches!(character, ':' | '.' | '/' | '-' | '@')
-    }
-
     let mut characters = resource_type.chars().peekable();
     let Some(first) = characters.next() else {
         return false;
@@ -873,37 +893,58 @@ fn valid_resource_type(resource_type: &str) -> bool {
     }
     let mut previous = first;
     while let Some(character) = characters.next() {
-        if identifier_character(character) {
-            if separator(previous)
-                && !(character == '_'
-                    || character.is_ascii_alphanumeric()
-                    || unicode_ident::is_xid_start(character))
-            {
-                return false;
-            }
-            previous = character;
-            continue;
+        if !identifier_step(character, &mut previous, &mut characters) {
+            return false;
         }
-        if character == ':' {
-            if separator(previous) {
-                return false;
-            }
-            let _ = characters.next_if_eq(&':');
-            if characters.peek().is_none_or(|next| separator(*next)) {
-                return false;
-            }
-            previous = ':';
-            continue;
-        }
-        if !matches!(character, '.' | '/' | '-' | '@')
-            || separator(previous)
-            || characters.peek().is_none_or(|next| separator(*next))
+    }
+    identifier_character(previous)
+}
+
+fn identifier_step(
+    character: char,
+    previous: &mut char,
+    characters: &mut std::iter::Peekable<std::str::Chars<'_>>,
+) -> bool {
+    if identifier_character(character) {
+        if separator(*previous)
+            && !(character == '_'
+                || character.is_ascii_alphanumeric()
+                || unicode_ident::is_xid_start(character))
         {
             return false;
         }
-        previous = character;
+        *previous = character;
+        return true;
     }
-    identifier_character(previous)
+    if character == ':' {
+        if separator(*previous) {
+            return false;
+        }
+        let _ = characters.next_if_eq(&':');
+        if characters.peek().is_none_or(|next| separator(*next)) {
+            return false;
+        }
+        *previous = ':';
+        return true;
+    }
+    if !matches!(character, '.' | '/' | '-' | '@')
+        || separator(*previous)
+        || characters.peek().is_none_or(|next| separator(*next))
+    {
+        return false;
+    }
+    *previous = character;
+    true
+}
+
+fn identifier_character(character: char) -> bool {
+    character == '_'
+        || character.is_ascii_alphanumeric()
+        || unicode_ident::is_xid_continue(character)
+}
+
+fn separator(character: char) -> bool {
+    matches!(character, ':' | '.' | '/' | '-' | '@')
 }
 
 fn validate_resource_type_for_source(
@@ -1123,22 +1164,41 @@ fn explicit_null_through_sensitive_wrappers(value: &RawValue) -> bool {
 }
 
 fn inspect_raw(value: &RawValue, depth: usize) -> Result<(), UnknownReason> {
-    if let RawValueKind::Invalid(reason) = &value.kind {
+    let mut pending: Vec<(&RawValue, usize)> = vec![(value, depth)];
+    while let Some((current, current_depth)) = pending.pop() {
+        inspect_raw_step(&mut pending, current, current_depth)?;
+    }
+    Ok(())
+}
+
+fn inspect_raw_step<'a>(
+    pending: &mut Vec<(&'a RawValue, usize)>,
+    current: &'a RawValue,
+    current_depth: usize,
+) -> Result<(), UnknownReason> {
+    if let RawValueKind::Invalid(reason) = &current.kind {
         return Err(reason.clone());
     }
-    if decision::depth_exceeded(depth, MAX_NESTING) {
+    if decision::depth_exceeded(current_depth, MAX_NESTING) {
         return Err(UnknownReason::NestingLimitExceeded);
     }
-    match &value.kind {
+    match &current.kind {
         RawValueKind::Null | RawValueKind::Scalar(_) => Ok(()),
-        RawValueKind::Array(values) => values
-            .iter()
-            .try_for_each(|item_value| inspect_raw(item_value, depth.saturating_add(1))),
-        RawValueKind::Object(values) => values
-            .values()
-            .try_for_each(|item_value| inspect_raw(item_value, depth.saturating_add(1))),
+        RawValueKind::Array(values) => {
+            for item_value in values.iter().rev() {
+                pending.push((item_value, current_depth.saturating_add(1)));
+            }
+            Ok(())
+        }
+        RawValueKind::Object(values) => {
+            for item_value in values.values().rev() {
+                pending.push((item_value, current_depth.saturating_add(1)));
+            }
+            Ok(())
+        }
         RawValueKind::Sensitive(sensitive_value) => {
-            inspect_raw(sensitive_value, depth.saturating_add(1))
+            pending.push((sensitive_value, current_depth.saturating_add(1)));
+            Ok(())
         }
         RawValueKind::UnsupportedExpression => Err(UnknownReason::UnsupportedExpression),
         RawValueKind::UnresolvedExpression(reason) | RawValueKind::Invalid(reason) => {

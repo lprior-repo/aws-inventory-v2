@@ -154,15 +154,15 @@ pub enum PricingGateError {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quote_request_details_match_spec(
-        expected_price_identity,
-        request_price_identity,
+        *expected_price_identity,
+        *request_price_identity,
         unique_offer_matches,
         supported_scope,
     ),
 ))]
 pub(crate) fn quote_request_details_match(
-    expected_price_identity: Option<[u8; 32]>,
-    request_price_identity: Option<[u8; 32]>,
+    expected_price_identity: &Option<[u8; 32]>,
+    request_price_identity: &Option<[u8; 32]>,
     unique_offer_matches: bool,
     supported_scope: bool,
 ) -> bool {
@@ -173,8 +173,8 @@ pub(crate) fn quote_request_details_match(
     #[cfg(inventory_verus)]
     proof! {
         assert(result == quote_request_details_match_spec(
-            expected_price_identity,
-            request_price_identity,
+            *expected_price_identity,
+            *request_price_identity,
             unique_offer_matches,
             supported_scope,
         )) by { reveal(quote_request_details_match_spec); }
@@ -185,7 +185,7 @@ pub(crate) fn quote_request_details_match(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == pricing_request_gate_spec(
-        evidence,
+        *evidence,
         request_resource_digest,
         currency_is_usd,
         expected_price_identity,
@@ -195,7 +195,7 @@ pub(crate) fn quote_request_details_match(
     ),
 ))]
 pub(crate) fn pricing_request_gate(
-    evidence: RdsEvidence,
+    evidence: &RdsEvidence,
     request_resource_digest: [u8; 32],
     currency_is_usd: bool,
     expected_price_identity: Option<[u8; 32]>,
@@ -204,156 +204,70 @@ pub(crate) fn pricing_request_gate(
     supported_scope: bool,
 ) -> Result<(), PricingGateError> {
     let quote_details_match = quote_request_details_match(
-        expected_price_identity,
-        request_price_identity,
+        &expected_price_identity,
+        &request_price_identity,
         unique_offer_matches,
         supported_scope,
     );
-    match evidence.deployed_resource_digest {
-        None => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(pricing_request_gate_spec(
-                    evidence,
-                    request_resource_digest,
-                    currency_is_usd,
-                    expected_price_identity,
-                    request_price_identity,
-                    unique_offer_matches,
-                    supported_scope,
-                ) == Err(PricingGateError::PriceResourceMismatch)) by {
-                    reveal(pricing_request_gate_spec);
-                }
-            }
-            Err(PricingGateError::PriceResourceMismatch)
-        }
+    let result = match evidence.deployed_resource_digest {
+        None => Err(PricingGateError::PriceResourceMismatch),
         Some(digest) => {
             if digest != request_resource_digest {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(pricing_request_gate_spec(
-                        evidence,
-                        request_resource_digest,
-                        currency_is_usd,
-                        expected_price_identity,
-                        request_price_identity,
-                        unique_offer_matches,
-                        supported_scope,
-                    ) == Err(PricingGateError::PriceResourceMismatch)) by {
-                        reveal(pricing_request_gate_spec);
-                    }
-                }
                 Err(PricingGateError::PriceResourceMismatch)
             } else {
-                match evidence.kind {
-                    ResourceKind::ReaderInstance => match evidence.is_reader {
-                        Some(true) if currency_is_usd && quote_details_match => {
-                            #[cfg(inventory_verus)]
-                            proof! {
-                                assert(evidence.deployed_resource_digest == Some(request_resource_digest));
-                                assert(quote_details_match == quote_request_details_match_spec(
-                                    expected_price_identity,
-                                    request_price_identity,
-                                    unique_offer_matches,
-                                    supported_scope,
-                                )) by { reveal(quote_request_details_match_spec); }
-                                assert(pricing_request_gate_spec(
-                                    evidence,
-                                    request_resource_digest,
-                                    currency_is_usd,
-                                    expected_price_identity,
-                                    request_price_identity,
-                                    unique_offer_matches,
-                                    supported_scope,
-                                ) == Ok(())) by {
-                                    reveal(pricing_request_gate_spec);
-                                    reveal(quote_request_details_match_spec);
-                                }
-                            }
-                            Ok(())
-                        }
-                        Some(true) => {
-                            #[cfg(inventory_verus)]
-                            proof! {
-                                assert(evidence.deployed_resource_digest == Some(request_resource_digest));
-                                assert(!(currency_is_usd && quote_request_details_match_spec(
-                                    expected_price_identity,
-                                    request_price_identity,
-                                    unique_offer_matches,
-                                    supported_scope,
-                                ))) by {
-                                    reveal(quote_request_details_match_spec);
-                                }
-                                assert(pricing_request_gate_spec(
-                                    evidence,
-                                    request_resource_digest,
-                                    currency_is_usd,
-                                    expected_price_identity,
-                                    request_price_identity,
-                                    unique_offer_matches,
-                                    supported_scope,
-                                ) == Err(PricingGateError::PriceQuoteUnavailable)) by {
-                                    reveal(pricing_request_gate_spec);
-                                    reveal(quote_request_details_match_spec);
-                                }
-                            }
-                            Err(PricingGateError::PriceQuoteUnavailable)
-                        }
-                        _ => {
-                            #[cfg(inventory_verus)]
-                            proof! {
-                                assert(evidence.deployed_resource_digest == Some(request_resource_digest));
-                                assert(pricing_request_gate_spec(
-                                    evidence,
-                                    request_resource_digest,
-                                    currency_is_usd,
-                                    expected_price_identity,
-                                    request_price_identity,
-                                    unique_offer_matches,
-                                    supported_scope,
-                                ) == Err(PricingGateError::MissingReaderRole)) by {
-                                    reveal(pricing_request_gate_spec);
-                                }
-                            }
-                            Err(PricingGateError::MissingReaderRole)
-                        }
-                    },
-                    ResourceKind::Proxy | ResourceKind::Other => {
-                        #[cfg(inventory_verus)]
-                        proof! {
-                            assert(evidence.deployed_resource_digest == Some(request_resource_digest));
-                            assert(pricing_request_gate_spec(
-                                evidence,
-                                request_resource_digest,
-                                currency_is_usd,
-                                expected_price_identity,
-                                request_price_identity,
-                                unique_offer_matches,
-                                supported_scope,
-                            ) == Err(PricingGateError::PriceQuoteUnavailable)) by {
-                                reveal(pricing_request_gate_spec);
-                            }
-                        }
+                match (evidence.kind, evidence.is_reader) {
+                    (ResourceKind::ReaderInstance, Some(true))
+                        if currency_is_usd && quote_details_match =>
+                    {
+                        Ok(())
+                    }
+                    (ResourceKind::ReaderInstance, Some(true)) => {
+                        Err(PricingGateError::PriceQuoteUnavailable)
+                    }
+                    (ResourceKind::ReaderInstance, _) => Err(PricingGateError::MissingReaderRole),
+                    (ResourceKind::Proxy | ResourceKind::Other, _) => {
                         Err(PricingGateError::PriceQuoteUnavailable)
                     }
                 }
             }
         }
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(quote_details_match == quote_request_details_match_spec(
+            expected_price_identity,
+            request_price_identity,
+            unique_offer_matches,
+            supported_scope,
+        ));
+        assert(result == pricing_request_gate_spec(
+            *evidence,
+            request_resource_digest,
+            currency_is_usd,
+            expected_price_identity,
+            request_price_identity,
+            unique_offer_matches,
+            supported_scope,
+        )) by {
+            reveal(pricing_request_gate_spec);
+            reveal(quote_request_details_match_spec);
+        }
     }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == finding_binding_matches_spec(
         check,
-        evidence,
+        *evidence,
         finding_resource_digest,
         finding_kind,
     ),
 ))]
 pub(crate) fn finding_binding_matches(
     check: CheckId,
-    evidence: RdsEvidence,
+    evidence: &RdsEvidence,
     finding_resource_digest: [u8; 32],
     finding_kind: ResourceKind,
 ) -> bool {
@@ -379,25 +293,25 @@ pub(crate) fn finding_binding_matches(
                 assert(result == (evidence.deployed_resource_digest == Some(finding_resource_digest)));
                 assert(finding_binding_matches_spec(
                     check,
-                    evidence,
+                    *evidence,
                     finding_resource_digest,
                     finding_kind,
                 ) == (evidence.deployed_resource_digest == Some(finding_resource_digest))) by {
                     reveal(finding_binding_matches_spec);
                 }
-                assert(result == finding_binding_matches_spec(
-                    check,
-                    evidence,
-                    finding_resource_digest,
-                    finding_kind,
-                ));
+        assert(result == finding_binding_matches_spec(
+            check,
+            *evidence,
+            finding_resource_digest,
+            finding_kind,
+        ));
             },
             _ => {
                 assert(!kind_matches);
                 assert(!result);
                 assert(!finding_binding_matches_spec(
                     check,
-                    evidence,
+                    *evidence,
                     finding_resource_digest,
                     finding_kind,
                 )) by { reveal(finding_binding_matches_spec); }
@@ -819,6 +733,42 @@ pub open spec fn classification_amount_spec(classification: Classification) -> i
     }
 }
 
+pub open spec fn classify_connections_spec(
+    check: CheckId,
+    e: RdsEvidence,
+    rate: MonthlyRate,
+    savings_threshold: i128,
+) -> Classification {
+    if e.connections_in_window.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingConnections)
+    } else if e.lookback_hours.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
+    } else if !idle_spec(e) {
+        Classification::BelowThreshold { delta: 0 }
+    } else if check == CheckId::IdleReader && !reader_duties_clear_spec(e) {
+        Classification::BelowThreshold { delta: 0 }
+    } else if check == CheckId::UnusedProxy
+        && (e.backend_connections_in_window != Some(0)
+            || e.has_registered_consumer != Some(false)
+            || e.has_latent_consumer != Some(false)
+            || e.has_dr_consumer != Some(false))
+    {
+        Classification::BelowThreshold { delta: 0 }
+    } else if check == CheckId::UnusedProxy && e.owner_confirmed_no_consumer != Some(true) {
+        Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
+    } else if e.protection.is_some() {
+        Classification::NotAssessed(NotAssessedReason::RetentionProtected)
+    } else if check == CheckId::UnusedProxy {
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
+    } else {
+        match rate.usd_micros_per_month {
+            None => Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate),
+            Some(r) if r < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            Some(savings) => threshold_classification_spec(savings, savings_threshold),
+        }
+    }
+}
+
 pub open spec fn classify_spec(
     check: CheckId,
     e: RdsEvidence,
@@ -888,9 +838,9 @@ pub open spec fn classify_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == !quantities_valid_spec(e),
+    result == !quantities_valid_spec(*e),
 ))]
-fn quantities_are_invalid(e: RdsEvidence) -> bool {
+fn quantities_are_invalid(e: &RdsEvidence) -> bool {
     matches!(e.connections_in_window, Some(connections) if connections < 0)
         || matches!(e.backend_connections_in_window, Some(connections) if connections < 0)
         || matches!(e.billed_reader_hours_scaled, Some(hours) if hours < 0)
@@ -957,12 +907,12 @@ pub(crate) fn priced_amount_from_hours(product: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_spec(check, e, rate, savings_threshold),
+    result == classify_spec(check, *e, *rate, savings_threshold),
 ))]
 pub(crate) fn classify(
     check: CheckId,
-    e: RdsEvidence,
-    rate: MonthlyRate,
+    e: &RdsEvidence,
+    rate: &MonthlyRate,
     savings_threshold: i128,
 ) -> Classification {
     let eligible = eligible_kind(check, e.kind);
@@ -1002,52 +952,13 @@ pub(crate) fn classify(
     } else if quantities_invalid {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
-        match e.connections_in_window {
-            None => Classification::NotAssessed(NotAssessedReason::MissingConnections),
-            Some(_) if e.lookback_hours.is_none() => {
-                Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
-            }
-            Some(connections) if connections != 0 => Classification::BelowThreshold { delta: 0 },
-            Some(_)
-                if matches!(check, CheckId::IdleReader)
-                    && (e.no_failover_duty != Some(true)
-                        || e.no_read_capacity_duty != Some(true)) =>
-            {
-                Classification::BelowThreshold { delta: 0 }
-            }
-            Some(_)
-                if matches!(check, CheckId::UnusedProxy)
-                    && (e.backend_connections_in_window != Some(0)
-                        || e.has_registered_consumer != Some(false)
-                        || e.has_latent_consumer != Some(false)
-                        || e.has_dr_consumer != Some(false)) =>
-            {
-                Classification::BelowThreshold { delta: 0 }
-            }
-            Some(_)
-                if matches!(check, CheckId::UnusedProxy)
-                    && e.owner_confirmed_no_consumer != Some(true) =>
-            {
-                Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
-            }
-            Some(_) if e.protection.is_some() => {
-                Classification::NotAssessed(NotAssessedReason::RetentionProtected)
-            }
-            Some(_) if matches!(check, CheckId::UnusedProxy) => {
-                Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
-            }
-            Some(_) => match rate.usd_micros_per_month {
-                None => Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate),
-                Some(r) if r < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
-                Some(savings) => threshold_classification(savings, savings_threshold),
-            },
-        }
+        classify_connections(check, e, rate, savings_threshold)
     };
     #[cfg(inventory_verus)]
     proof! {
         assert(eligible == eligible_kind_spec(check, e.kind));
-        assert(quantities_invalid == !quantities_valid_spec(e));
-        assert(result == classify_spec(check, e, rate, savings_threshold)) by {
+        assert(quantities_invalid == !quantities_valid_spec(*e));
+        assert(result == classify_spec(check, *e, *rate, savings_threshold)) by {
             reveal(classify_spec);
             reveal(eligible_kind_spec);
             reveal(reader_role_valid_spec);
@@ -1055,7 +966,59 @@ pub(crate) fn classify(
             reveal(opt_nonneg_spec);
             reveal(idle_spec);
             reveal(threshold_classification_spec);
+            reveal(classify_connections_spec);
         }
     }
     result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_connections_spec(check, *e, *rate, savings_threshold),
+))]
+fn classify_connections(
+    check: CheckId,
+    e: &RdsEvidence,
+    rate: &MonthlyRate,
+    savings_threshold: i128,
+) -> Classification {
+    match e.connections_in_window {
+        None => Classification::NotAssessed(NotAssessedReason::MissingConnections),
+        Some(_) if e.lookback_hours.is_none() => {
+            Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
+        }
+        Some(connections) if connections != 0 => Classification::BelowThreshold { delta: 0 },
+        Some(_)
+            if matches!(check, CheckId::IdleReader)
+                && (e.no_failover_duty != Some(true) || e.no_read_capacity_duty != Some(true)) =>
+        {
+            Classification::BelowThreshold { delta: 0 }
+        }
+        Some(_)
+            if matches!(check, CheckId::UnusedProxy)
+                && (e.backend_connections_in_window != Some(0)
+                    || e.has_registered_consumer != Some(false)
+                    || e.has_latent_consumer != Some(false)
+                    || e.has_dr_consumer != Some(false)) =>
+        {
+            Classification::BelowThreshold { delta: 0 }
+        }
+        Some(_)
+            if matches!(check, CheckId::UnusedProxy)
+                && e.owner_confirmed_no_consumer != Some(true) =>
+        {
+            Classification::NotAssessed(NotAssessedReason::MissingProxyConsumerEvidence)
+        }
+        Some(_) if e.protection.is_some() => {
+            Classification::NotAssessed(NotAssessedReason::RetentionProtected)
+        }
+        Some(_) if matches!(check, CheckId::UnusedProxy) => {
+            Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
+        }
+        Some(_) => match rate.usd_micros_per_month {
+            None => Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate),
+            Some(r) if r < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            Some(savings) => threshold_classification(savings, savings_threshold),
+        },
+    }
 }

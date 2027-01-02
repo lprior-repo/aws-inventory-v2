@@ -36,27 +36,7 @@ async fn given_standard_and_custom_accelerators_when_bound_child_pages_resume_th
         let plan = fixture::plan(&catalog, "global-accelerator", &operation)?;
         let (request, wire) = scenario.request(plan, &lease).await?;
         let second_page = lease.token().is_some();
-        if operation.ends_with("Listeners") || operation.ends_with("EndpointGroups") {
-            assert_eq!(
-                wire.get("NextToken").and_then(Json::as_str),
-                second_page.then_some("same-next-token")
-            );
-            let parent = lease
-                .scope()
-                .parent()
-                .ok_or("accelerator descendant lost parent")?;
-            let field = if operation.ends_with("Listeners") {
-                "AcceleratorArn"
-            } else {
-                "ListenerArn"
-            };
-            assert_eq!(text(&wire, field)?, parent.id.as_str());
-            assert!(requests.insert((
-                operation.clone(),
-                parent.id.as_str().to_owned(),
-                second_page
-            )));
-        }
+        assert_descendant(&operation, &wire, &lease, second_page, &mut requests)?;
         let body = response(&operation, &wire, second_page)?;
         scenario
             .apply(&catalog, plan, lease, &request, body)
@@ -85,6 +65,42 @@ async fn given_standard_and_custom_accelerators_when_bound_child_pages_resume_th
     drop(reader);
     drop(database);
     Ok(())
+}
+
+fn assert_descendant(
+    operation: &str,
+    wire: &Json,
+    lease: &WorkLease,
+    second_page: bool,
+    requests: &mut BTreeSet<(String, String, bool)>,
+) -> TestResult {
+    if !operation.ends_with("Listeners") && !operation.ends_with("EndpointGroups") {
+        return Ok(());
+    }
+    assert_eq!(
+        wire.get("NextToken").and_then(Json::as_str),
+        second_page.then_some("same-next-token")
+    );
+    let parent = lease
+        .scope()
+        .parent()
+        .ok_or("accelerator descendant lost parent")?;
+    let field = descendant_field(operation);
+    assert_eq!(text(wire, field)?, parent.id.as_str());
+    assert!(requests.insert((
+        operation.to_owned(),
+        parent.id.as_str().to_owned(),
+        second_page
+    )));
+    Ok(())
+}
+
+fn descendant_field(operation: &str) -> &'static str {
+    if operation.ends_with("Listeners") {
+        "AcceleratorArn"
+    } else {
+        "ListenerArn"
+    }
 }
 
 fn response(operation: &str, wire: &Json, second: bool) -> TestResult<Json> {
@@ -151,30 +167,15 @@ async fn assert_persisted(reader: &sqlx::PgPool) -> TestResult {
     let mut expected_edges = BTreeSet::new();
     for (family, accelerator_kind, listener_kind, group_kind) in FAMILIES {
         for name in ["a", "b"] {
-            let accelerator = accelerator(family, name);
-            expected_nodes.insert(((*accelerator_kind).to_owned(), accelerator.clone()));
-            for listener_page in ["first", "second"] {
-                let listener = format!("{accelerator}/listener/{listener_page}");
-                expected_nodes.insert(((*listener_kind).to_owned(), listener.clone()));
-                expected_edges.insert((
-                    (*listener_kind).to_owned(),
-                    listener.clone(),
-                    (*accelerator_kind).to_owned(),
-                    accelerator.clone(),
-                    "IN_ACCELERATOR".to_owned(),
-                ));
-                for group_page in ["first", "second"] {
-                    let group = format!("{listener}/endpoint-group/{group_page}");
-                    expected_nodes.insert(((*group_kind).to_owned(), group.clone()));
-                    expected_edges.insert((
-                        (*group_kind).to_owned(),
-                        group,
-                        (*listener_kind).to_owned(),
-                        listener.clone(),
-                        "IN_LISTENER".to_owned(),
-                    ));
-                }
-            }
+            insert_accelerator_expected(
+                &mut expected_nodes,
+                &mut expected_edges,
+                family,
+                name,
+                accelerator_kind,
+                listener_kind,
+                group_kind,
+            );
         }
     }
     let nodes: Vec<(String, String)> =
@@ -190,4 +191,55 @@ async fn assert_persisted(reader: &sqlx::PgPool) -> TestResult {
             .await?;
     assert_eq!(regions, vec![Region::Global.as_str().to_owned()]);
     Ok(())
+}
+
+fn insert_accelerator_expected(
+    expected_nodes: &mut BTreeSet<(String, String)>,
+    expected_edges: &mut BTreeSet<StoredEdge>,
+    family: &str,
+    name: &str,
+    accelerator_kind: &str,
+    listener_kind: &str,
+    group_kind: &str,
+) {
+    let accelerator = accelerator(family, name);
+    expected_nodes.insert((accelerator_kind.to_owned(), accelerator.clone()));
+    for listener_page in ["first", "second"] {
+        let listener = format!("{accelerator}/listener/{listener_page}");
+        expected_nodes.insert((listener_kind.to_owned(), listener.clone()));
+        expected_edges.insert((
+            listener_kind.to_owned(),
+            listener.clone(),
+            accelerator_kind.to_owned(),
+            accelerator.clone(),
+            "IN_ACCELERATOR".to_owned(),
+        ));
+        insert_group_pages(
+            expected_nodes,
+            expected_edges,
+            listener_kind,
+            group_kind,
+            &listener,
+        );
+    }
+}
+
+fn insert_group_pages(
+    expected_nodes: &mut BTreeSet<(String, String)>,
+    expected_edges: &mut BTreeSet<StoredEdge>,
+    listener_kind: &str,
+    group_kind: &str,
+    listener: &str,
+) {
+    for group_page in ["first", "second"] {
+        let group = format!("{listener}/endpoint-group/{group_page}");
+        expected_nodes.insert((group_kind.to_owned(), group.clone()));
+        expected_edges.insert((
+            group_kind.to_owned(),
+            group,
+            listener_kind.to_owned(),
+            listener.to_owned(),
+            "IN_LISTENER".to_owned(),
+        ));
+    }
 }

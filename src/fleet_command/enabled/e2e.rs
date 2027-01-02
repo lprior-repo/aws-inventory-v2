@@ -20,6 +20,24 @@ pub(crate) fn run(
     Box::pin(run_owned(options))
 }
 
+fn final_status(cancelled: bool, result: &Result<()>, collection_complete: bool) -> Status {
+    match (cancelled, result.is_err(), collection_complete) {
+        (true, _, _) => Status::Cancelled,
+        (false, true, _) => Status::Failed,
+        (false, false, true) => Status::Complete,
+        (false, false, false) => Status::Partial,
+    }
+}
+
+fn exit_code(status: Status) -> ExitCode {
+    match status {
+        Status::Complete => ExitCode::SUCCESS,
+        Status::Partial => ExitCode::from(2),
+        Status::Cancelled => ExitCode::from(130),
+        Status::Running | Status::Failed => ExitCode::FAILURE,
+    }
+}
+
 async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let prepared = Prepared::new(&options).await?;
@@ -29,15 +47,7 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
     let work = Box::pin(execute(options, &prepared, &cancel, started, &mut report));
     let result = super::with_signal(&cancel, work).await;
     report.phases.total_ms = super::elapsed_ms(started);
-    report.status = if cancel.is_cancelled() {
-        Status::Cancelled
-    } else if result.is_err() {
-        Status::Failed
-    } else if report.collection_complete {
-        Status::Complete
-    } else {
-        Status::Partial
-    };
+    report.status = final_status(cancel.is_cancelled(), &result, report.collection_complete);
     if result.is_ok() {
         report.failed_phase = None;
     }
@@ -53,12 +63,7 @@ async fn run_owned(options: FleetE2eArgs) -> Result<ExitCode> {
         );
     }
     published?;
-    Ok(match report.status {
-        Status::Complete => ExitCode::SUCCESS,
-        Status::Partial => ExitCode::from(2),
-        Status::Cancelled => ExitCode::from(130),
-        Status::Running | Status::Failed => ExitCode::FAILURE,
-    })
+    Ok(exit_code(report.status))
 }
 
 struct Prepared {
@@ -79,19 +84,32 @@ impl Prepared {
         .validate()?;
         let defaults = ExportOptions::default();
         let export = ExportOptions {
-            projection: match options.export_projection.unwrap_or(ReadProjection::Records) {
-                ReadProjection::Headers => ExportProjection::Headers,
-                ReadProjection::Records => ExportProjection::Records,
+            projection: match options.export_projection {
+                Some(ReadProjection::Headers) => ExportProjection::Headers,
+                Some(ReadProjection::Records) | None => ExportProjection::Records,
             },
             page: PageBudget {
-                max_rows: options.export_page_rows.unwrap_or(defaults.page.max_rows),
-                max_bytes: options.export_page_bytes.unwrap_or(defaults.page.max_bytes),
+                max_rows: match options.export_page_rows {
+                    Some(rows) => rows,
+                    None => defaults.page.max_rows,
+                },
+                max_bytes: match options.export_page_bytes {
+                    Some(bytes) => bytes,
+                    None => defaults.page.max_bytes,
+                },
             },
-            max_rows: options.export_max_rows.unwrap_or(defaults.max_rows),
-            max_bytes: options.export_max_bytes.unwrap_or(defaults.max_bytes),
-            max_record_bytes: options
-                .export_max_record_bytes
-                .unwrap_or(defaults.max_record_bytes),
+            max_rows: match options.export_max_rows {
+                Some(rows) => rows,
+                None => defaults.max_rows,
+            },
+            max_bytes: match options.export_max_bytes {
+                Some(bytes) => bytes,
+                None => defaults.max_bytes,
+            },
+            max_record_bytes: match options.export_max_record_bytes {
+                Some(bytes) => bytes,
+                None => defaults.max_record_bytes,
+            },
             ..defaults
         }
         .validate()?;

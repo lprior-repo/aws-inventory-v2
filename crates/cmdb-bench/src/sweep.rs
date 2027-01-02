@@ -12,6 +12,7 @@ mod signals;
 mod summary;
 mod table;
 use crate::compare::{Row, Table};
+use crate::error::{BenchError, BenchResult, text};
 use args::SweepArgs;
 use futures_util::{StreamExt, TryStreamExt, stream};
 use inventory_harness::{
@@ -20,7 +21,7 @@ use inventory_harness::{
 };
 use report::{
     append_proxy_headers, cold_scope_coverage_passed, collector_command, combine, database_budget,
-    extra_rows, matching_writer_setting, ordinary_pass, text, unavailable_headers, within_budget,
+    extra_rows, matching_writer_setting, ordinary_pass, unavailable_headers, within_budget,
 };
 use sqlx::Connection;
 use std::path::{Path, PathBuf};
@@ -41,12 +42,12 @@ struct RegionalStack {
     regions: Vec<(String, inventory_harness::emulator::Emulator)>,
 }
 impl RegionalStack {
-    fn finish(self) -> Result<(), String> {
+    fn finish(self) -> BenchResult {
         let mut regions = self.regions;
         stop_regional(&mut regions)
     }
 
-    async fn start(stack: &Stack, work: &Path) -> Result<Self, String> {
+    async fn start(stack: &Stack, work: &Path) -> BenchResult<Self> {
         let binary = inventory_harness::e2e::stack::binary(
             "INVENTORY_EMULATOR_BINARY",
             ".local/runtime/unpacked/opt/aws-emulator/bin/aws-emulator",
@@ -79,10 +80,10 @@ impl RegionalStack {
     }
 }
 
-fn regional_start_error(error: String, cleanup: Result<(), String>) -> String {
+fn regional_start_error(error: BenchError, cleanup: BenchResult) -> BenchError {
     match cleanup {
         Ok(()) => error,
-        Err(failure) => format!("{error}; cleanup: {failure}"),
+        Err(failure) => format!("{error}; cleanup: {failure}").into(),
     }
 }
 
@@ -116,7 +117,7 @@ fn uses_regional_emulators(args: &SweepArgs) -> bool {
 
 fn stop_regional(
     regions: &mut Vec<(String, inventory_harness::emulator::Emulator)>,
-) -> Result<(), String> {
+) -> BenchResult {
     let mut failures = Vec::new();
     for (_, emulator) in regions.drain(..) {
         if let Err(error) = emulator.stop().map_err(text) {
@@ -126,7 +127,12 @@ fn stop_regional(
     match failures.len() {
         0 => Ok(()),
         1 => Err(failures.remove(0)),
-        _ => Err(failures.join("; ")),
+        _ => Err(failures
+            .iter()
+            .map(|error| error.to_string())
+            .collect::<Vec<_>>()
+            .join("; ")
+            .into()),
     }
 }
 
@@ -135,14 +141,14 @@ struct Run {
     extras: proxy::Extra,
     settings: Vec<(String, String)>,
     success: bool,
-    cold_scope_coverage: Result<(), String>,
-    cold_parity: Result<(), String>,
-    warm_edge_parity: Result<(), String>,
-    applicable_parity: Result<(), String>,
-    seed_parity: Result<(), String>,
+    cold_scope_coverage: BenchResult,
+    cold_parity: BenchResult,
+    warm_edge_parity: BenchResult,
+    applicable_parity: BenchResult,
+    seed_parity: BenchResult,
 }
 
-pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
+pub(crate) async fn run(mut args: SweepArgs) -> BenchResult<bool> {
     args.collector = args.collector.canonicalize().map_err(text)?;
     let collector_sha256 = machine::sha256_file(&args.collector)?;
     args.catalog = args.catalog.canonicalize().map_err(text)?;
@@ -185,7 +191,7 @@ pub(crate) async fn run(mut args: SweepArgs) -> Result<bool, String> {
         })
         .await
 }
-fn temporary_work() -> Result<tempfile::TempDir, String> {
+fn temporary_work() -> BenchResult<tempfile::TempDir> {
     let home =
         std::env::var_os("HOME").ok_or("HOME required for default benchmark scratch directory")?;
     let cache = PathBuf::from(home).join(".cache/cmdb-bench");
@@ -196,14 +202,14 @@ fn temporary_work() -> Result<tempfile::TempDir, String> {
         .map_err(text)
 }
 
-fn snapshot_catalog(source: &Path, work: &Path) -> Result<(PathBuf, String), String> {
+fn snapshot_catalog(source: &Path, work: &Path) -> BenchResult<(PathBuf, String)> {
     use std::io::{Read, Write};
 
     let destination = work.join("catalog.snapshot");
     let mut input = std::fs::File::open(source).map_err(text)?;
     let mut output = tempfile::NamedTempFile::new_in(work).map_err(text)?;
     let limit = u64::try_from(inventory_core::catalog::MAX_CATALOG_BYTES)
-        .map_err(|error| error.to_string())?
+        .map_err(text)?
         .saturating_add(1);
     let copied = std::io::copy(
         &mut std::io::Read::by_ref(&mut input).take(limit),
@@ -215,9 +221,7 @@ fn snapshot_catalog(source: &Path, work: &Path) -> Result<(PathBuf, String), Str
     }
     output.as_file_mut().flush().map_err(text)?;
     let digest = machine::sha256_file(output.path())?;
-    output
-        .persist_noclobber(&destination)
-        .map_err(|error| error.to_string())?;
+    output.persist_noclobber(&destination).map_err(text)?;
     Ok((destination, digest))
 }
 
@@ -227,7 +231,7 @@ async fn drive(
     catalog_sha256: &str,
     (stack, work, admin): (&Stack, &Path, &str),
     cancel: &CancellationToken,
-) -> Result<bool, String> {
+) -> BenchResult<bool> {
     if cancel.is_cancelled() {
         return Err("benchmark cancelled before seed".into());
     }
@@ -262,7 +266,7 @@ async fn prepare_baseline(
     work: &Path,
     admin: &str,
     cancel: &CancellationToken,
-) -> Result<e2e::verify::Baseline, String> {
+) -> BenchResult<e2e::verify::Baseline> {
     let database = TestDatabase::create(admin).await.map_err(text)?;
     let outcome = async {
         server::enforce_synchronous_commit(admin, database.name()).await?;
@@ -293,7 +297,7 @@ async fn collect_regional_baseline(
     (stack, database): (&Stack, &TestDatabase),
     work: &Path,
     cancel: &CancellationToken,
-) -> Result<(), String> {
+) -> BenchResult {
     let regional = RegionalStack::start(stack, &work.join("baseline-regional-emulators")).await?;
     let upstreams = regional_routes(stack, &regional);
     let spec = args

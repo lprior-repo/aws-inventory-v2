@@ -562,27 +562,7 @@ pub(super) fn project_rows<'a, T, F: Fn(&'a T) -> i128>(
     proof_decl! { let ghost collected = rows@; }
     sort_rows(rows.as_mut_slice());
     #[cfg(inventory_verus)]
-    proof! {
-        if no_matches(stamp, input, start, end) {
-            empty_projection(stamp, input, start, end, input.len());
-            vstd::seq_lib::to_multiset_len(collected);
-            vstd::seq_lib::to_multiset_len(rows@);
-        }
-        assert(rows@.to_multiset() == projection(stamp, input, start, end, input.len()).to_multiset());
-        sorted_timestamps(rows@);
-        assert(input.len() <= usize::MAX as nat);
-        rows_projection_entries(stamp, input, start, end, rows@, input.len());
-        assert forall|i: int| #![trigger rows@[i]] 0 <= i < rows@.len() implies {
-            let row = rows@[i];
-            let source = row.key.source_index as int;
-            &&& source < input.len()
-            &&& row.point == input[source]
-            &&& row.key.timestamp_ns == timestamp_at(stamp, input, source)
-            &&& in_window(row.key.timestamp_ns, start, end)
-        } by {
-            assert(projection_entry(stamp, input, start, end, rows@[i]));
-        }
-    }
+    proof! { if no_matches(stamp, input, start, end) { empty_projection(stamp, input, start, end, input.len()); vstd::seq_lib::to_multiset_len(collected); vstd::seq_lib::to_multiset_len(rows@); } assert(rows@.to_multiset() == projection(stamp, input, start, end, input.len()).to_multiset()); sorted_timestamps(rows@); assert(input.len() <= usize::MAX as nat); rows_projection_entries(stamp, input, start, end, rows@, input.len()); assert forall|i: int| #![trigger rows@[i]] 0 <= i < rows@.len() implies { let row = rows@[i]; let source = row.key.source_index as int; &&& source < input.len() &&& row.point == input[source] &&& row.key.timestamp_ns == timestamp_at(stamp, input, source) &&& in_window(row.key.timestamp_ns, start, end) } by { assert(projection_entry(stamp, input, start, end, rows@[i])); } }
     Ok(rows)
 }
 
@@ -725,13 +705,7 @@ fn sift_down<T>(rows: &mut [IndexedRow<'_, T>], first: usize, end: usize) {
             return;
         };
         #[cfg(inventory_verus)]
-        proof! {
-            assert(root < child < end && parent(child as int) == root);
-            assert forall|i: int| 0 < i < end && parent(i) == root implies
-                key_le(#[trigger] rows@[i].key, child_key) by {
-                assert(i == left || i == right);
-            }
-        }
+        proof! { assert(root < child < end && parent(child as int) == root); assert forall|i: int| 0 < i < end && parent(i) == root implies key_le(#[trigger] rows@[i].key, child_key) by { assert(i == left || i == right); } }
         if !matches!(key_order(root_row.key, child_key), Ordering::Less) {
             #[cfg(inventory_verus)]
             proof! {

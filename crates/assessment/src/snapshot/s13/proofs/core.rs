@@ -944,8 +944,12 @@ fn checked_restore_compacts_inflated_checkpoint_capacities() {
         checkpoint.history = inflated_capacity(checkpoint.history);
         checkpoint
     });
-    let restored =
-        QueueState::restore_checked(SWEEP, 1, 1, manifest.logical_bytes, manifest, checkpoints);
+    let restored = QueueState::restore_checked(
+        SWEEP,
+        QueueLimits::new(1, 1, manifest.logical_bytes),
+        manifest,
+        checkpoints,
+    );
     assert!(restored.is_ok());
     let restored = match restored {
         Ok(queue) => queue,

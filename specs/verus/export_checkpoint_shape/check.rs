@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::os::unix::fs::DirBuilderExt;
 use std::{
     error::Error,
@@ -57,8 +58,17 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("failed to remove owned proof directory: {error}");
+            let _ = writeln!(
+                io::stderr().lock(),
+                "failed to remove owned proof directory: {error}"
+            );
         }
+    }
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
     }
 }
 
@@ -219,7 +229,9 @@ fn check(repo: &Path) -> Checked<()> {
     if !v.contains("1 verified, 0 errors") || !f.contains("1 checked; 0 trusted; 0 ignored") {
         return Err(format!("actual checkpoint shape guard was not verified\n{v}\n{f}").into());
     }
-    println!("12 native shape cases; Verus and Flux verified the actual source");
+    emit(format_args!(
+        "12 native shape cases; Verus and Flux verified the actual source"
+    ));
     const BODY: &str = "    has_next == (!complete && rows > 0)\n}";
     for (name, replacement) in [
         (
@@ -246,7 +258,7 @@ fn check(repo: &Path) -> Checked<()> {
         {
             return Err(format!("{name}: wrong verifier rejection\n{v}\n{f}").into());
         }
-        println!("{name}: both verifiers rejected the mutation");
+        emit(format_args!("{name}: both verifiers rejected the mutation"));
     }
     Ok(())
 }

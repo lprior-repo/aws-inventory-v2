@@ -259,18 +259,20 @@ impl BoundSignal {
         volume.kind.as_str() == "AWS::EC2::Volume" && !volume.id.as_str().is_empty()
     }
 
-    fn valid_interval(window: Option<i128>, observed: Option<i128>) -> bool {
+    fn valid_interval(window: &Option<i128>, observed: &Option<i128>) -> bool {
         match (window, observed) {
             (Some(present_window), Some(present_observed)) => {
-                present_window > 0 && present_observed >= 0 && present_observed <= present_window
+                *present_window > 0
+                    && *present_observed >= 0
+                    && *present_observed <= *present_window
             }
-            (Some(present_window), None) => present_window > 0,
-            (None, Some(present_observed)) => present_observed >= 0,
+            (Some(present_window), None) => *present_window > 0,
+            (None, Some(present_observed)) => *present_observed >= 0,
             (None, None) => true,
         }
     }
 
-    fn valid_reference(reference: crate::evidence::fact::EvidenceReference) -> bool {
+    fn valid_reference(reference: &crate::evidence::fact::EvidenceReference) -> bool {
         !reference.as_bytes().iter().all(|byte| *byte == 0)
     }
 
@@ -290,12 +292,12 @@ impl BoundSignal {
         if instance.account != volume.account || instance.region != volume.region {
             return Err(BoundSignalError::AttachmentScopeMismatch);
         }
-        if !Self::valid_reference(reference) || observation.observed_at_ms == 0 {
+        if !Self::valid_reference(&reference) || observation.observed_at_ms == 0 {
             return Err(BoundSignalError::InvalidReference);
         }
         if !Self::valid_interval(
-            observation.observation_window_days,
-            observation.observed_days,
+            &observation.observation_window_days,
+            &observation.observed_days,
         ) {
             return Err(BoundSignalError::InvalidObservation);
         }
@@ -332,12 +334,12 @@ impl BoundSignal {
         {
             return Err(BoundSignalError::InvalidClaimIdentity);
         }
-        if !Self::valid_reference(reference) || observation.observed_at_ms == 0 {
+        if !Self::valid_reference(&reference) || observation.observed_at_ms == 0 {
             return Err(BoundSignalError::InvalidReference);
         }
         if !Self::valid_interval(
-            observation.observation_window_days,
-            observation.observed_days,
+            &observation.observation_window_days,
+            &observation.observed_days,
         ) {
             return Err(BoundSignalError::InvalidObservation);
         }
@@ -731,12 +733,12 @@ fn unpriced(check: CheckId, observed_days: i128, reason: Unpriced) -> Outcome {
 
 #[cfg(not(inventory_verus))]
 #[cfg(test)]
-pub(crate) fn classify(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
+pub(crate) fn classify(check: CheckId, ev: &Evidence, region: &Region) -> Outcome {
     classify_for_resource(check, ev, region)
 }
 
 #[cfg(not(inventory_verus))]
-pub(crate) fn classify_for_resource(check: CheckId, ev: Evidence, region: &Region) -> Outcome {
+pub(crate) fn classify_for_resource(check: CheckId, ev: &Evidence, region: &Region) -> Outcome {
     if ev.protected {
         return Outcome::NoMatch(Exclusion::Protected);
     }
@@ -746,22 +748,22 @@ pub(crate) fn classify_for_resource(check: CheckId, ev: Evidence, region: &Regio
     if ev.resource_kind != ResourceKind::EbsVolume {
         return Outcome::NoMatch(Exclusion::WrongKind);
     }
-    if let Some(outcome) = attachment_gate(check, &ev) {
+    if let Some(outcome) = attachment_gate(check, ev) {
         return outcome;
     }
-    if let Some(outcome) = kubernetes_reference_gate(check, &ev) {
+    if let Some(outcome) = kubernetes_reference_gate(check, ev) {
         return outcome;
     }
-    if let Some(outcome) = signal_gate(check, &ev) {
+    if let Some(outcome) = signal_gate(check, ev) {
         return outcome;
     }
-    if let Some(outcome) = interval_gate(check, &ev) {
+    if let Some(outcome) = interval_gate(check, ev) {
         return outcome;
     }
-    if let Some(outcome) = scope_gate(&ev) {
+    if let Some(outcome) = scope_gate(ev) {
         return outcome;
     }
-    if let Some(outcome) = threshold_gate(check, &ev) {
+    if let Some(outcome) = threshold_gate(check, ev) {
         return outcome;
     }
     let observed = match ev.observed_days {
@@ -773,7 +775,7 @@ pub(crate) fn classify_for_resource(check: CheckId, ev: Evidence, region: &Regio
     {
         return Outcome::NotAssessed(Unknown::PriceRegionMismatch);
     }
-    match price(check, &ev, observed) {
+    match price(check, ev, observed) {
         Ok(outcome) => outcome,
         Err(reason) => Outcome::NotAssessed(reason),
     }

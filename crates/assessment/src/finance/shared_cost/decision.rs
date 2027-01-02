@@ -109,8 +109,8 @@ fn text_matches(candidate: &str, expected: &str) -> bool {
             expected_bytes@ =~= expected.spec_bytes(),
         decreases candidate_bytes.len() - index,
     ))]
-    while index < candidate_bytes.len() {
-        if candidate_bytes.get(index) != expected_bytes.get(index) {
+    while let (Some(left), Some(right)) = (candidate_bytes.get(index), expected_bytes.get(index)) {
+        if left != right {
             #[cfg(inventory_verus)]
             proof! {
                 assert(candidate_bytes[index as int] != expected_bytes[index as int]);

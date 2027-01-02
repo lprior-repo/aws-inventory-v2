@@ -1,4 +1,4 @@
-use cmdb_ui::freshness::FreshnessPanel;
+use cmdb_ui::freshness::{FreshnessPanel, FreshnessRow};
 use cmdb_ui::naming::grouped;
 use cmdb_view::{Database, ScopeOutcome};
 use inventory_read::model::{
@@ -6,14 +6,14 @@ use inventory_read::model::{
 };
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use makepad_widgets::{
-    Actions, Apply, Area, ButtonAction, ButtonRef, ButtonWidgetExt, Cx, Cx2d, DVec2, DrawStep,
-    DrawStepApi, Event, LabelRef, LabelWidgetExt, LabelWidgetRefExt, LiveId, NextFrame, PortalList,
-    PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker,
-    ScriptHook, ScriptMod, ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue,
-    ScriptVm, ScriptVmCx, TextInputWidgetExt, Vec2d, View, ViewRef, ViewWidgetExt,
-    ViewWidgetRefExt, Walk, Widget, WidgetActionsApi, WidgetNode, WidgetRef, WidgetRegister,
-    WidgetUid, dvec2, id, ids, live_id, register_widget, script_apply_eval, script_proto_build_c,
-    script_proto_inner, script_type_check_c,
+    ActionTrait, Actions, Apply, Area, ButtonAction, ButtonRef, ButtonWidgetExt, Cx, Cx2d, DVec2,
+    DrawStep, DrawStepApi, Event, LabelRef, LabelWidgetExt, LabelWidgetRefExt, LiveId, NextFrame,
+    PortalList, PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply,
+    ScriptDeriveMarker, ScriptHook, ScriptMod, ScriptNew, ScriptObject, ScriptTypeId,
+    ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx, TextInputWidgetExt, Vec2d, View, ViewRef,
+    ViewWidgetExt, ViewWidgetRefExt, Walk, Widget, WidgetActionsApi, WidgetNode, WidgetRef,
+    WidgetRegister, WidgetUid, dvec2, id, ids, live_id, register_widget, script_apply_eval,
+    script_proto_build_c, script_proto_inner, script_type_check_c,
 };
 #[cfg(test)]
 use makepad_widgets::{
@@ -100,6 +100,79 @@ pub enum OperationsAction {
 struct ScopeClick {
     epoch: u64,
     action: OperationsAction,
+}
+
+struct FootprintText {
+    resources: String,
+    accounts_regions: String,
+    edges: String,
+    connected: String,
+    isolated: String,
+}
+
+impl FootprintText {
+    fn new(
+        deployed: Option<DeployedFootprint>,
+        report: Option<&OperationsReport>,
+        deployed_mode: bool,
+    ) -> Self {
+        if deployed_mode {
+            return Self::deployed(deployed);
+        }
+        Self::stored(report)
+    }
+
+    fn deployed(deployed: Option<DeployedFootprint>) -> Self {
+        let number = |value: fn(DeployedFootprint) -> Option<u64>| {
+            deployed
+                .and_then(value)
+                .map_or_else(|| NO_FIGURE.to_owned(), grouped)
+        };
+        Self {
+            resources: number(|value| value.resources),
+            accounts_regions: format!(
+                "{} / {}",
+                number(|value| value.accounts),
+                number(|value| value.regions)
+            ),
+            edges: number(|value| value.relationships),
+            connected: number(|value| value.connected),
+            isolated: number(|value| value.isolated),
+        }
+    }
+
+    fn stored(report: Option<&OperationsReport>) -> Self {
+        let number = |value: fn(&OperationsReport) -> u64| {
+            report.map_or_else(|| NO_FIGURE.to_owned(), |report| grouped(value(report)))
+        };
+        Self {
+            resources: number(|report| report.counts.resources),
+            accounts_regions: report.map_or_else(
+                || format!("{NO_FIGURE} / {NO_FIGURE}"),
+                |report| format!("{} / {}", report.counts.accounts, report.counts.regions),
+            ),
+            edges: number(|report| report.lod.edges),
+            connected: number(|report| report.lod.connected_resources),
+            isolated: number(|report| report.lod.isolated_resources),
+        }
+    }
+
+    fn title(deployed: Option<DeployedFootprint>, deployed_mode: bool) -> &'static str {
+        if !deployed_mode {
+            "STORED RECORDS"
+        } else if deployed.is_some_and(|footprint| footprint.partial) {
+            "PARTIAL DEPLOYED ESTATE"
+        } else {
+            "DEPLOYED ESTATE"
+        }
+    }
+}
+
+struct QueueRow<'a> {
+    id: usize,
+    row: &'a FreshnessRow,
+    existed: bool,
+    epoch: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -372,6 +445,9 @@ fn deployed_footprint(estate: &crate::data::Estate, errored: bool) -> DeployedFo
     }
 }
 
+#[cfg(test)]
+const WORKER_STOP_POLLS: usize = 400;
+
 impl OperationsPanel {
     #[cfg(test)]
     fn start_worker_for_test(&mut self, stack: usize) -> Result<(), String> {
@@ -392,7 +468,10 @@ impl OperationsPanel {
             mpsc::sync_channel::<Command>(1).0,
         ));
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while !worker.is_finished() && std::time::Instant::now() < deadline {
+        for _ in 0..WORKER_STOP_POLLS {
+            if worker.is_finished() || std::time::Instant::now() >= deadline {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(5));
         }
         worker.is_finished()
@@ -549,6 +628,11 @@ impl OperationsPanel {
         if !self.technical {
             return None;
         }
+        self.sync_queue_view(cx, actions);
+        self.queue_action(cx, actions)
+    }
+
+    fn sync_queue_view(&mut self, cx: &mut Cx, actions: &Actions) {
         if let Some(search) = self.view.text_input(cx, ids!(ops_search)).changed(actions) {
             self.set_view(
                 cx,
@@ -581,32 +665,44 @@ impl OperationsPanel {
                 },
             );
         }
+    }
+
+    fn queue_action(&self, cx: &mut Cx, actions: &Actions) -> Option<OperationsAction> {
         let queue = self.view.portal_list(cx, ids!(queue));
         queue
             .items_with_actions(actions)
             .into_iter()
-            .find_map(|(item_id, item)| {
-                queue.drawn_slot(item_id)?;
-                let button = item.widget(cx, ids!(open_scope));
-                let click = actions.find_widget_action(button.widget_uid())?;
-                if !matches!(click.cast(), ButtonAction::Clicked(_)) {
-                    return None;
-                }
-                let captured = click
-                    .data
-                    .as_ref()?
-                    .downcast_ref::<Option<ScopeClick>>()?
-                    .as_ref()?;
-                let current = button.action_data()?;
+            .find_map(|(item_id, item)| self.clicked_scope_action(cx, actions, item_id, &item))
+    }
 
-                if self.click_epoch == u64::MAX
-                    || captured.epoch != self.click_epoch
-                    || current.downcast_ref::<Option<ScopeClick>>()?.as_ref() != Some(captured)
-                {
-                    return None;
-                }
-                Some(captured.action.clone())
-            })
+    fn clicked_scope_action(
+        &self,
+        cx: &mut Cx,
+        actions: &Actions,
+        item_id: usize,
+        item: &WidgetRef,
+    ) -> Option<OperationsAction> {
+        let queue = self.view.portal_list(cx, ids!(queue));
+        queue.drawn_slot(item_id)?;
+        let button = item.widget(cx, ids!(open_scope));
+        let click = actions.find_widget_action(button.widget_uid())?;
+        if !matches!(click.cast(), ButtonAction::Clicked(_)) {
+            return None;
+        }
+        let captured = click
+            .data
+            .as_ref()?
+            .downcast_ref::<Option<ScopeClick>>()?
+            .as_ref()?;
+        let current = button.action_data()?;
+        self.valid_scope_click(captured, current.as_ref())?;
+        Some(captured.action.clone())
+    }
+
+    fn valid_scope_click(&self, captured: &ScopeClick, current: &dyn ActionTrait) -> Option<()> {
+        let current = current.downcast_ref::<Option<ScopeClick>>()?.as_ref()?;
+        (self.click_epoch != u64::MAX && captured.epoch == self.click_epoch && current == captured)
+            .then_some(())
     }
 
     fn set_technical(&mut self, cx: &mut Cx, technical: bool) {
@@ -653,20 +749,7 @@ impl OperationsPanel {
                 None | Some(Ok(None)) => return,
                 Some(Ok(Some(event))) => event,
                 Some(Err(())) => {
-                    self.worker = None;
-                    self.in_flight = None;
-                    self.loading = false;
-                    if self.refresh_deferred {
-                        self.refresh(cx);
-                        return;
-                    }
-                    self.loaded = true;
-                    self.state = OperationsState::Error("Operations worker stopped".to_owned());
-                    self.sync(cx);
-
-                    if std::mem::take(&mut self.refresh_after_current) {
-                        self.refresh(cx);
-                    }
+                    self.worker_stopped(cx);
                     return;
                 }
             };
@@ -675,6 +758,23 @@ impl OperationsPanel {
             } else {
                 self.apply_result(cx, event);
             }
+        }
+    }
+
+    fn worker_stopped(&mut self, cx: &mut Cx) {
+        self.worker = None;
+        self.in_flight = None;
+        self.loading = false;
+        if self.refresh_deferred {
+            self.refresh(cx);
+            return;
+        }
+        self.loaded = true;
+        self.state = OperationsState::Error("Operations worker stopped".to_owned());
+        self.sync(cx);
+
+        if std::mem::take(&mut self.refresh_after_current) {
+            self.refresh(cx);
         }
     }
 
@@ -744,44 +844,10 @@ impl OperationsPanel {
             .and_then(|report| check_summary(&report.freshness));
         let total = summary.as_ref().map(|s| s.checks.total_scopes);
         let inner_summary = summary.filter(|s| s.checks.total_scopes > 0);
-        let status = self.view.label(cx, ids!(ops_summary_status));
-        if let Some(current) = &inner_summary {
-            let n = current.checks.total_scopes;
-            let unit = if n == 1 { "check" } else { "checks" };
-            status.set_text(
-                cx,
-                &format!(
-                    "Saved results for {} service {unit}. Reloading does not start a new scan.",
-                    grouped(n)
-                ),
-            );
-        } else {
-            status.set_text(
-                cx,
-                "Reloading reads saved results. It does not start a new scan.",
-            );
-        }
-        let notice = match self.state {
-            OperationsState::Error(_) if inner_summary.is_some() => {
-                "Could not reload. Showing the last results we could load."
-            }
-            OperationsState::Error(_) => {
-                "Could not load saved results. Check your connection to the inventory and try again."
-            }
-            OperationsState::Loading if inner_summary.is_some() => {
-                "Showing previous results while reloading."
-            }
-            OperationsState::Loading | OperationsState::Unconfigured => {
-                "Waiting for saved results…"
-            }
-            OperationsState::Ready if total.is_none() => {
-                "The saved counts do not add up. Ask the inventory owner to review them."
-            }
-            OperationsState::Ready if total == Some(0) => {
-                "No checks have been saved yet. Ask the inventory owner when collection will run."
-            }
-            OperationsState::Ready => "",
-        };
+        self.view
+            .label(cx, ids!(ops_summary_status))
+            .set_text(cx, &summary_status(inner_summary.as_ref()));
+        let notice = summary_notice(&self.state, total, inner_summary.is_some());
         let message = self.view.widget(cx, ids!(ops_summary_notice));
         message.set_text(cx, notice);
         message.set_visible(cx, !notice.is_empty());
@@ -791,6 +857,11 @@ impl OperationsPanel {
         let Some(present_summary) = inner_summary else {
             return;
         };
+        self.sync_summary_totals(cx, &present_summary);
+        self.sync_breakdown(cx, &present_summary);
+    }
+
+    fn sync_summary_totals(&self, cx: &mut Cx, present_summary: &CheckSummary<'_>) {
         let checks = present_summary.checks;
         for (id, count) in [
             (ids!(ops_incomplete_count), present_summary.incomplete),
@@ -829,6 +900,10 @@ impl OperationsPanel {
         self.view
             .widget(cx, ids!(ops_next_steps))
             .set_visible(cx, present_summary.incomplete > 0);
+    }
+
+    fn sync_breakdown(&self, cx: &mut Cx, present_summary: &CheckSummary<'_>) {
+        let checks = present_summary.checks;
         for (row, label, count) in [
             (
                 ids!(ops_denied),
@@ -905,7 +980,7 @@ impl OperationsPanel {
             return;
         };
         let target =
-            OUTCOME_CARDS.map(|(filter, _)| outcome_count(report.freshness.counts, filter));
+            OUTCOME_CARDS.map(|(filter, _)| outcome_count(&report.freshness.counts, filter));
         let sweeps = self.displayed.is_none();
         let from = self.displayed.unwrap_or([0; 6]);
         if self.reduced_motion || (!sweeps && from == target) {
@@ -915,7 +990,7 @@ impl OperationsPanel {
             return;
         }
         self.displayed = Some(from);
-        self.reveal = Some(Reveal::new(from, target, sweeps));
+        self.reveal = Some(Reveal::new(&from, &target, sweeps));
         self.next_frame = cx.new_next_frame();
     }
 
@@ -954,145 +1029,68 @@ impl OperationsPanel {
             },
         );
         self.view.label(cx, ids!(ring_total)).set_text(cx, &total);
-        let fractions = shown.map_or([0.0; 6], ring_fractions);
+        let fractions = shown.map_or([0.0; 6], |counts| ring_fractions(&counts));
         let sweep = self.reveal.as_ref().map_or(1.0, Reveal::sweep);
         if let Some(mut ring) = self
             .view
             .widget(cx, ids!(outcome_ring))
             .borrow_mut::<OutcomeRing>()
         {
-            ring.set_shape(cx, fractions, sweep);
+            ring.set_shape(cx, &fractions, sweep);
         }
         self.view.redraw(cx);
     }
 
     fn sync_footprint(&self, cx: &mut Cx, report: Option<&OperationsReport>) {
         let deployed_mode = crate::data::deployed_only();
-        let (resources, accounts_regions, edges, connected, isolated) = if deployed_mode {
-            let footprint = self.deployed_footprint;
-            (
-                footprint
-                    .and_then(|value| value.resources)
-                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
-                format!(
-                    "{} / {}",
-                    footprint
-                        .and_then(|value| value.accounts)
-                        .map_or_else(|| NO_FIGURE.to_owned(), grouped),
-                    footprint
-                        .and_then(|value| value.regions)
-                        .map_or_else(|| NO_FIGURE.to_owned(), grouped)
-                ),
-                footprint
-                    .and_then(|value| value.relationships)
-                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
-                footprint
-                    .and_then(|value| value.connected)
-                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
-                footprint
-                    .and_then(|value| value.isolated)
-                    .map_or_else(|| NO_FIGURE.to_owned(), grouped),
-            )
-        } else {
-            (
-                report.map_or_else(
-                    || NO_FIGURE.to_owned(),
-                    |item_report| grouped(item_report.counts.resources),
-                ),
-                report.map_or_else(
-                    || format!("{NO_FIGURE} / {NO_FIGURE}"),
-                    |item_report| {
-                        format!(
-                            "{} / {}",
-                            item_report.counts.accounts, item_report.counts.regions
-                        )
-                    },
-                ),
-                report.map_or_else(
-                    || NO_FIGURE.to_owned(),
-                    |item_report| grouped(item_report.lod.edges),
-                ),
-                report.map_or_else(
-                    || NO_FIGURE.to_owned(),
-                    |item_report| grouped(item_report.lod.connected_resources),
-                ),
-                report.map_or_else(
-                    || NO_FIGURE.to_owned(),
-                    |item_report| grouped(item_report.lod.isolated_resources),
-                ),
-            )
-        };
+        let footprint = FootprintText::new(self.deployed_footprint, report, deployed_mode);
         self.view.label(cx, ids!(ops_footprint_title)).set_text(
             cx,
-            if deployed_mode {
-                if self
-                    .deployed_footprint
-                    .is_some_and(|footprint| footprint.partial)
-                {
-                    "PARTIAL DEPLOYED ESTATE"
-                } else {
-                    "DEPLOYED ESTATE"
-                }
-            } else {
-                "STORED RECORDS"
-            },
+            FootprintText::title(self.deployed_footprint, deployed_mode),
         );
-        self.view.label(cx, ids!(ops_resources_label)).set_text(
-            cx,
-            if deployed_mode {
-                "Deployed resources"
-            } else {
-                "All records"
-            },
-        );
-        self.view.label(cx, ids!(ops_relation_title)).set_text(
-            cx,
-            if deployed_mode {
-                "DEPLOYED RELATIONSHIPS"
-            } else {
-                "RELATIONSHIP MODEL"
-            },
-        );
-        self.view.label(cx, ids!(ops_edges_label)).set_text(
-            cx,
-            if deployed_mode {
-                "Deployed relationships"
-            } else {
-                "Relationships"
-            },
-        );
-        self.view.label(cx, ids!(ops_connected_label)).set_text(
-            cx,
-            if deployed_mode {
-                "Connected resources"
-            } else {
-                "Connected records"
-            },
-        );
-        self.view.label(cx, ids!(ops_isolated_label)).set_text(
-            cx,
-            if deployed_mode {
-                "Isolated resources"
-            } else {
-                "Isolated records"
-            },
-        );
+        for (id, deployed, stored) in [
+            (
+                ids!(ops_resources_label),
+                "Deployed resources",
+                "All records",
+            ),
+            (
+                ids!(ops_relation_title),
+                "DEPLOYED RELATIONSHIPS",
+                "RELATIONSHIP MODEL",
+            ),
+            (
+                ids!(ops_edges_label),
+                "Deployed relationships",
+                "Relationships",
+            ),
+            (
+                ids!(ops_connected_label),
+                "Connected resources",
+                "Connected records",
+            ),
+            (
+                ids!(ops_isolated_label),
+                "Isolated resources",
+                "Isolated records",
+            ),
+        ] {
+            self.view
+                .label(cx, id)
+                .set_text(cx, if deployed_mode { deployed } else { stored });
+        }
         self.view
             .widget(cx, ids!(ops_accounts_regions_row))
             .set_visible(cx, true);
-        self.view
-            .label(cx, ids!(ops_resources))
-            .set_text(cx, &resources);
-        self.view
-            .label(cx, ids!(ops_accounts_regions))
-            .set_text(cx, &accounts_regions);
-        self.view.label(cx, ids!(ops_edges)).set_text(cx, &edges);
-        self.view
-            .label(cx, ids!(ops_connected))
-            .set_text(cx, &connected);
-        self.view
-            .label(cx, ids!(ops_isolated))
-            .set_text(cx, &isolated);
+        for (id, value) in [
+            (ids!(ops_resources), footprint.resources),
+            (ids!(ops_accounts_regions), footprint.accounts_regions),
+            (ids!(ops_edges), footprint.edges),
+            (ids!(ops_connected), footprint.connected),
+            (ids!(ops_isolated), footprint.isolated),
+        ] {
+            self.view.label(cx, id).set_text(cx, &value);
+        }
     }
 
     fn draw_queue(&mut self, cx: &mut Cx2d, list: &mut PortalList) {
@@ -1101,17 +1099,7 @@ impl OperationsPanel {
             .as_ref()
             .map_or(&[][..], |report| report.freshness.rows.as_slice());
         if rows.is_empty() {
-            list.set_item_range(cx, 0, 1);
-
-            while let Some(item_id) = list.next_visible_item(cx) {
-                if item_id != 0 {
-                    continue;
-                }
-                let item = list.item(cx, item_id, id!(Empty));
-                item.label(cx, ids!(empty_message))
-                    .set_text(cx, &self.empty_text());
-                item.draw_all_unscoped(cx);
-            }
+            self.draw_empty_queue(cx, list);
             return;
         }
         let epoch = self
@@ -1125,41 +1113,82 @@ impl OperationsPanel {
                 continue;
             };
             let (item, existed) = list.item_with_existed(cx, item_id, id!(ScopeRow));
-            item.widget(cx, ids!(open_scope))
-                .set_action_data(epoch.map(|item_epoch| ScopeClick {
-                    epoch: item_epoch,
-                    action: OperationsAction::OpenScope {
-                        account: row.account.clone(),
-                        region: row.region.clone(),
-                        service: row.service.clone(),
-                        operation: row.operation.clone(),
-                    },
-                }));
-            item.label(cx, ids!(scope_title)).set_text(cx, &row.scope);
-            let meta = if row.last_complete == "never" {
-                format!("Never completed · {}", row.sweep_id)
-            } else {
-                format!(
-                    "Last completed {} ago · {}",
-                    row.last_complete, row.sweep_id
-                )
-            };
-            item.label(cx, ids!(scope_meta)).set_text(cx, &meta);
-            let issue = item.widget(cx, ids!(issue_label));
-            let issue_text = row.issue.as_deref().unwrap_or_default();
-            issue.set_text(cx, issue_text);
-            issue.set_visible(cx, row.issue.is_some());
-            let outcome = item.label(cx, ids!(outcome_label));
-            outcome.set_text(cx, &sentence_case(row.outcome));
+            Self::draw_queue_item(
+                &mut self.painted_outcome,
+                cx,
+                &item,
+                QueueRow {
+                    id: item_id,
+                    row,
+                    existed,
+                    epoch,
+                },
+            );
+        }
+    }
 
-            let painted = self.painted_outcome.get(item_id).copied().flatten();
-            if !existed || painted != Some(row.outcome) {
-                let pill = item.view(cx, ids!(outcome_pill));
-                style_outcome(cx, outcome, pill, row.outcome);
-                crate::investigate::remember_slot(&mut self.painted_outcome, item_id, row.outcome);
+    fn draw_queue_item(
+        painted_outcome: &mut Vec<Option<&'static str>>,
+        cx: &mut Cx2d,
+        item: &WidgetRef,
+        queue_row: QueueRow<'_>,
+    ) {
+        let QueueRow {
+            id,
+            row,
+            existed,
+            epoch,
+        } = queue_row;
+        item.widget(cx, ids!(open_scope))
+            .set_action_data(epoch.map(|item_epoch| ScopeClick {
+                epoch: item_epoch,
+                action: OperationsAction::OpenScope {
+                    account: row.account.clone(),
+                    region: row.region.clone(),
+                    service: row.service.clone(),
+                    operation: row.operation.clone(),
+                },
+            }));
+        item.label(cx, ids!(scope_title)).set_text(cx, &row.scope);
+        item.label(cx, ids!(scope_meta))
+            .set_text(cx, &Self::queue_meta(row));
+        let issue = item.widget(cx, ids!(issue_label));
+        issue.set_text(cx, row.issue.as_deref().unwrap_or(""));
+        issue.set_visible(cx, row.issue.is_some());
+        let outcome = item.label(cx, ids!(outcome_label));
+        outcome.set_text(cx, &sentence_case(row.outcome));
+        let painted = painted_outcome.get(id).copied().flatten();
+        if !existed || painted != Some(row.outcome) {
+            let pill = item.view(cx, ids!(outcome_pill));
+            style_outcome(cx, outcome, pill, row.outcome);
+            crate::investigate::remember_slot(painted_outcome, id, row.outcome);
+        }
+        item.label(cx, ids!(age_label))
+            .set_text(cx, &format!("{} ago", row.age));
+        item.draw_all_unscoped(cx);
+    }
+
+    fn queue_meta(row: &FreshnessRow) -> String {
+        if row.last_complete == "never" {
+            format!("Never completed · {}", row.sweep_id)
+        } else {
+            format!(
+                "Last completed {} ago · {}",
+                row.last_complete, row.sweep_id
+            )
+        }
+    }
+
+    fn draw_empty_queue(&self, cx: &mut Cx2d, list: &mut PortalList) {
+        list.set_item_range(cx, 0, 1);
+
+        while let Some(item_id) = list.next_visible_item(cx) {
+            if item_id != 0 {
+                continue;
             }
-            item.label(cx, ids!(age_label))
-                .set_text(cx, &format!("{} ago", row.age));
+            let item = list.item(cx, item_id, id!(Empty));
+            item.label(cx, ids!(empty_message))
+                .set_text(cx, &self.empty_text());
             item.draw_all_unscoped(cx);
         }
     }
@@ -1300,6 +1329,38 @@ fn empty_queue(report: &OperationsReport) -> String {
     }
 }
 
+fn summary_status(summary: Option<&CheckSummary<'_>>) -> String {
+    let Some(current) = summary else {
+        return "Reloading reads saved results. It does not start a new scan.".to_owned();
+    };
+    let n = current.checks.total_scopes;
+    let unit = if n == 1 { "check" } else { "checks" };
+    format!(
+        "Saved results for {} service {unit}. Reloading does not start a new scan.",
+        grouped(n)
+    )
+}
+
+fn summary_notice(state: &OperationsState, total: Option<u64>, has_summary: bool) -> &'static str {
+    match state {
+        OperationsState::Error(_) if has_summary => {
+            "Could not reload. Showing the last results we could load."
+        }
+        OperationsState::Error(_) => {
+            "Could not load saved results. Check your connection to the inventory and try again."
+        }
+        OperationsState::Loading if has_summary => "Showing previous results while reloading.",
+        OperationsState::Loading | OperationsState::Unconfigured => "Waiting for saved results…",
+        OperationsState::Ready if total.is_none() => {
+            "The saved counts do not add up. Ask the inventory owner to review them."
+        }
+        OperationsState::Ready if total == Some(0) => {
+            "No checks have been saved yet. Ask the inventory owner when collection will run."
+        }
+        OperationsState::Ready => "",
+    }
+}
+
 struct CheckSummary<'a> {
     checks: &'a FreshnessPanel,
     incomplete: u64,
@@ -1393,7 +1454,7 @@ fn style_choice(cx: &mut Cx, mut button: ButtonRef, selected: bool) {
     }
 }
 
-const fn outcome_count(counts: ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
+const fn outcome_count(counts: &ScopeOutcomeCounts, filter: OutcomeFilter) -> u64 {
     match filter {
         OutcomeFilter::Complete => counts.complete,
         OutcomeFilter::Partial => counts.partial,

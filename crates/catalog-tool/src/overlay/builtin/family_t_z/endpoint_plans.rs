@@ -163,34 +163,44 @@ fn waf(service: &mut ServiceOverlay) -> Result<(), NameError> {
     ] {
         waf_operation_pair(
             service,
-            (list, items),
-            (get, selected),
-            "ARN",
-            &[("Name", "Name"), ("Id", "Id")],
-            true,
+            WafOperationPair {
+                list: (list, items),
+                detail: (get, selected),
+                arn: "ARN",
+                fields: &[("Name", "Name"), ("Id", "Id")],
+                bind_detail_scope: true,
+            },
         )?;
     }
     waf_operation_pair(
         service,
-        ("ListLoggingConfigurations", "LoggingConfigurations"),
-        ("GetLoggingConfiguration", "LoggingConfiguration"),
-        "ResourceArn",
-        &[("ResourceArn", "ResourceArn")],
-        false,
+        WafOperationPair {
+            list: ("ListLoggingConfigurations", "LoggingConfigurations"),
+            detail: ("GetLoggingConfiguration", "LoggingConfiguration"),
+            arn: "ResourceArn",
+            fields: &[("ResourceArn", "ResourceArn")],
+            bind_detail_scope: false,
+        },
     )
+}
+
+struct WafOperationPair<'a> {
+    list: (&'a str, &'a str),
+    detail: (&'a str, &'a str),
+    arn: &'a str,
+    fields: &'a [(&'a str, &'a str)],
+    bind_detail_scope: bool,
 }
 
 fn waf_operation_pair(
     service: &mut ServiceOverlay,
-    (list, list_items): (&str, &str),
-    (get, detail_item): (&str, &str),
-    arn: &str,
-    detail_fields: &[(&str, &str)],
-    bind_detail_scope: bool,
+    pair: WafOperationPair<'_>,
 ) -> Result<(), NameError> {
+    let (list, list_items) = pair.list;
+    let (get, detail_item) = pair.detail;
     let mut enumerator = inventory(
         list_items,
-        Identity::Arn(path(arn)?),
+        Identity::Arn(path(pair.arn)?),
         token("NextMarker", "NextMarker")?,
         Scope::Region,
     )?;
@@ -199,12 +209,12 @@ fn waf_operation_pair(
 
     let mut detail = inventory(
         detail_item,
-        Identity::Arn(path(arn)?),
+        Identity::Arn(path(pair.arn)?),
         Paginator::None,
         Scope::Region,
     )?;
     detail.class = Some(OverlayClass::Expand);
-    detail.branches = detail_branches(list, detail_fields, bind_detail_scope)?;
+    detail.branches = detail_branches(list, pair.fields, pair.bind_detail_scope)?;
     service.operations.insert(name(get)?, detail);
     Ok(())
 }

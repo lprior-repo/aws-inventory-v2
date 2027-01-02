@@ -55,7 +55,7 @@ pub(super) fn projection(
     let Some(value) = fields.get(20)? else {
         return Ok(ContextProjectionPlan::default());
     };
-    let map = super::map(value)?;
+    let map = super::map(&value)?;
     metadata::only_fields(map, &[1, 2, 3])?;
     Ok(ContextProjectionPlan {
         selected: paths(map, 1)?,
@@ -67,7 +67,7 @@ pub(super) fn projection(
 fn paths(map: MapRef<'_>, field: u32) -> Result<Box<[Box<[FieldId]>]>, RuntimeCatalogError> {
     metadata::bounded(
         metadata::list(map, field)?,
-        |value| metadata::selected_path(super::super::list_value(*value)?),
+        |value| metadata::selected_path(super::super::list_value(value)?),
         256,
     )
     .map(Vec::into_boxed_slice)
@@ -101,7 +101,7 @@ pub(super) fn source(tag: i64) -> Result<ContextSource, RuntimeCatalogError> {
 
 fn nested_source(fields: MapRef<'_>) -> Result<super::BindingPlan, RuntimeCatalogError> {
     let value = metadata::field(fields, 3)?;
-    let inner = super::map(value)?;
+    let inner = super::map(&value)?;
     let source_type = metadata::integer(inner, 2)?;
     if !matches!(source_type, 4..=8) {
         return Err(RuntimeCatalogError::Capability);

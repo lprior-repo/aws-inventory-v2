@@ -84,9 +84,9 @@ fn given_repeated_matching_rejections_when_ready_policy_runs_then_calls_stop_at_
     let code = "RequestLimitExceeded";
     let mut calls = 0_u32;
     let mut attempt = 1_u32;
-    loop {
+    for current in 1..=READY_ATTEMPTS {
         calls = calls.saturating_add(1);
-        if ready_retry(attempt, code, Some(code)) {
+        if ready_retry(current, code, Some(code)) {
             attempt = attempt.saturating_add(1);
         } else {
             break;

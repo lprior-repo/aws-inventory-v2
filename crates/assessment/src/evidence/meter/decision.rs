@@ -454,73 +454,99 @@ pub(crate) fn classify_summary(
     trusted: bool,
 ) -> Option<(u32, u32)> {
     let missing = expected.checked_sub(summary.present)?;
-    let late = if !trusted {
-        false
-    } else if missing == 0 {
-        last_included < watermark.checked_sub(lag)?.checked_sub(1)?
-    } else {
-        match summary.latest {
-            Some(last) => last < watermark.checked_sub(lag)?,
-            None => false,
-        }
-    };
-    Some((
-        classify_code(
+    if !trusted {
+        let code = classify_code(&CodeInputs {
             trusted,
-            late,
+            lagging: false,
             missing,
-            summary.present,
-            !summary.nonzero,
+            present: summary.present,
+            all_zero: !summary.nonzero,
             watermark,
             last_included,
-        ),
+        });
+        return Some((code, missing));
+    }
+    let late = if missing == 0 {
+        last_included < watermark.checked_sub(lag)?.checked_sub(1)?
+    } else if let Some(last) = summary.latest {
+        last < watermark.checked_sub(lag)?
+    } else {
+        false
+    };
+    Some((
+        classify_code(&CodeInputs {
+            trusted,
+            lagging: late,
+            missing,
+            present: summary.present,
+            all_zero: !summary.nonzero,
+            watermark,
+            last_included,
+        }),
         missing,
     ))
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(trusted: bool, lagging: bool, missing: int, present: int, all_zero: bool, watermark: int, last_included: int))]
+#[derive(Clone, Copy)]
+struct CodeInputs {
+    #[cfg_attr(flux, flux::field(bool[trusted]))]
+    trusted: bool,
+    #[cfg_attr(flux, flux::field(bool[lagging]))]
+    lagging: bool,
+    #[cfg_attr(flux, flux::field(u32[missing]))]
+    missing: u32,
+    #[cfg_attr(flux, flux::field(u32[present]))]
+    present: u32,
+    #[cfg_attr(flux, flux::field(bool[all_zero]))]
+    all_zero: bool,
+    #[cfg_attr(flux, flux::field(i64[watermark]))]
+    watermark: i64,
+    #[cfg_attr(flux, flux::field(i64[last_included]))]
+    last_included: i64,
+}
+
 #[cfg_attr(flux, flux::sig(
-    fn(trusted: bool, lagging: bool, missing: u32, present: u32, all_zero: bool,
-        watermark: i64, last_included: i64)
-        -> u32[if !trusted { 5 }
-            else if lagging { 0 }
-            else if present == 0 { 1 }
-            else if missing > 0 || (all_zero && watermark <= last_included) { 2 }
-            else if all_zero { 3 }
+    fn(input: &CodeInputs[@t, @l, @m, @p, @z, @w, @i])
+        -> u32[if !t { 5 }
+            else if l { 0 }
+            else if p == 0 { 1 }
+            else if m > 0 || (z && w <= i) { 2 }
+            else if z { 3 }
             else { 4 }]
 ))]
 #[cfg_attr(inventory_verus, verus_spec(code => ensures
     code <= CODE_UNVERIFIED,
-    (code == CODE_UNVERIFIED <==> !trusted),
-    (code == CODE_DELAYED <==> trusted && lagging),
-    (code == CODE_MISSING <==> trusted && !lagging && present == 0),
-    (code == CODE_PARTIAL <==> trusted && !lagging && present > 0
-        && (missing > 0 || (all_zero && watermark <= last_included))),
-    (code == CODE_IDLE_ZERO <==> trusted && !lagging && present > 0 && missing == 0
-        && all_zero && watermark > last_included),
-    (code == CODE_ACTIVE <==> trusted && !lagging && present > 0 && missing == 0 && !all_zero),
+    (code == CODE_UNVERIFIED <==> !input.trusted),
+    (code == CODE_DELAYED <==> input.trusted && input.lagging),
+    (code == CODE_MISSING <==> input.trusted && !input.lagging && input.present == 0),
+    (code == CODE_PARTIAL <==> input.trusted && !input.lagging && input.present > 0
+        && (input.missing > 0 || (input.all_zero && input.watermark <= input.last_included))),
+    (code == CODE_IDLE_ZERO <==> input.trusted && !input.lagging && input.present > 0
+        && input.missing == 0 && input.all_zero && input.watermark > input.last_included),
+    (code == CODE_ACTIVE <==> input.trusted && !input.lagging && input.present > 0
+        && input.missing == 0 && !input.all_zero),
 ))]
-fn classify_code(
-    trusted: bool,
-    lagging: bool,
-    missing: u32,
-    present: u32,
-    all_zero: bool,
-    watermark: i64,
-    last_included: i64,
-) -> u32 {
-    if !trusted {
-        CODE_UNVERIFIED
-    } else if lagging {
-        CODE_DELAYED
-    } else if present == 0 {
-        CODE_MISSING
-    } else if missing > 0 || (all_zero && !watermark_closes_window(watermark, last_included)) {
-        CODE_PARTIAL
-    } else if all_zero {
-        CODE_IDLE_ZERO
-    } else {
-        CODE_ACTIVE
+fn classify_code(input: &CodeInputs) -> u32 {
+    if !input.trusted {
+        return CODE_UNVERIFIED;
     }
+    if input.lagging {
+        return CODE_DELAYED;
+    }
+    if input.present == 0 {
+        return CODE_MISSING;
+    }
+    if input.missing > 0
+        || (input.all_zero && !watermark_closes_window(input.watermark, input.last_included))
+    {
+        return CODE_PARTIAL;
+    }
+    if input.all_zero {
+        return CODE_IDLE_ZERO;
+    }
+    CODE_ACTIVE
 }
 
 #[cfg_attr(

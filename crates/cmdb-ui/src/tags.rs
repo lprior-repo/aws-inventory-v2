@@ -5,7 +5,7 @@ use cmdb_ui::naming::{grouped, items};
 use inventory_read::model::TagFilter;
 use makepad_widgets::{
     Actions, Animate, Apply, Area, ButtonAction, ButtonWidgetExt, CheckBoxWidgetExt, Cx, Cx2d,
-    DVec2, DrawStep, DrawStepApi, Event, LabelWidgetExt, LabelWidgetRefExt, LiveId,
+    DVec2, DrawStep, DrawStepApi, Event, LabelWidgetExt, LabelWidgetRefExt, LiveId, PortalList,
     PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply, ScriptDeriveMarker,
     ScriptHook, ScriptNew, ScriptObject, ScriptTypeId, ScriptTypeProps, ScriptValue, ScriptVm,
     ScriptVmCx, TextInputWidgetExt, Vec2d, View, Walk, Widget, WidgetActionsApi, WidgetNode,
@@ -23,19 +23,27 @@ pub(crate) fn counts<'a>(
 ) -> impl Iterator<Item = ((&'a str, &'a str), usize)> {
     let mut counts = HashMap::<(&str, &str), (usize, usize)>::new();
     for (index, row) in rows.enumerate() {
-        for tag in &row.tags {
-            if tag.key.is_empty() {
-                continue;
-            }
-            let pair = (tag.key.as_str(), tag.value.as_str());
-            let (count, last) = counts.entry(pair).or_insert((0, usize::MAX));
-            if *last != index {
-                *count = count.saturating_add(1);
-                *last = index;
-            }
-        }
+        count_row_tags(&mut counts, index, &row.tags);
     }
     counts.into_iter().map(|(pair, (count, _))| (pair, count))
+}
+
+fn count_row_tags<'a>(
+    counts: &mut HashMap<(&'a str, &'a str), (usize, usize)>,
+    index: usize,
+    tags: &'a [inventory_read::model::ResourceTag],
+) {
+    for tag in tags {
+        if tag.key.is_empty() {
+            continue;
+        }
+        let pair = (tag.key.as_str(), tag.value.as_str());
+        let (count, last) = counts.entry(pair).or_insert((0, usize::MAX));
+        if *last != index {
+            *count = count.saturating_add(1);
+            *last = index;
+        }
+    }
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -138,6 +146,13 @@ pub struct TagsPanel {
     unavailable: Option<&'static str>,
 }
 
+struct TagSummary {
+    filtered: bool,
+    tagged: usize,
+    incomplete: bool,
+    visible: usize,
+}
+
 impl TagsPanel {
     pub(crate) fn sync_table(&mut self, cx: &mut Cx, table: &ResourceTable) {
         let filter = table.filter();
@@ -146,43 +161,23 @@ impl TagsPanel {
         self.view
             .button(cx, ids!(tags_show_all))
             .set_visible(cx, filtered);
-        self.unavailable = if table.inventory_error().is_some()
-            || (!table.can_drill() && table.estate_error().is_some())
-        {
-            Some("Couldn’t load tags. Refresh the inventory to try again.")
-        } else if !table.can_drill() || table.more_pending() {
-            Some("Loading tags from inventory…")
-        } else if !filter.class.is_deployment_scope() {
-            Some("Choose Resources to browse tags.")
-        } else {
-            None
-        };
+        self.unavailable = unavailable_reason(table, &filter);
         let mut tagged = 0_usize;
         let mut incomplete = false;
         if self.unavailable.is_none() {
             let rows = table.display_rows().inspect(|row| {
-                if row.tags.iter().any(|tag| !tag.key.is_empty()) {
-                    tagged = tagged.saturating_add(1);
-                }
-                incomplete |= row.tags_truncated
-                    || row.tag_observation.as_ref().is_none_or(|observation| {
-                        observation.coverage != cmdb_view::TagCoverage::Complete
-                    });
+                tagged = tagged.saturating_add(usize::from(row_has_tag_key(row)));
+                incomplete |= row_tags_incomplete(row);
             });
             self.directory.replace(rows);
-            let total = items(table.visible_len(), "resource", "resources");
-            let scope = if filtered { " in this view" } else { "" };
-            let note = if incomplete {
-                "  ·  Some tags may be missing."
-            } else {
-                ""
-            };
-            self.view.label(cx, ids!(tags_summary)).set_text(
+            self.write_tag_summary(
                 cx,
-                &format!(
-                    "Tags recorded on {} of {total}{scope}.{note}",
-                    number(tagged)
-                ),
+                TagSummary {
+                    filtered,
+                    tagged,
+                    incomplete,
+                    visible: table.visible_len(),
+                },
             );
         } else {
             self.directory.rows.clear();
@@ -191,6 +186,29 @@ impl TagsPanel {
             .label(cx, ids!(tags_summary))
             .set_visible(cx, self.unavailable.is_none());
         self.refresh(cx);
+    }
+
+    fn write_tag_summary(&mut self, cx: &mut Cx, summary: TagSummary) {
+        let TagSummary {
+            filtered,
+            tagged,
+            incomplete,
+            visible,
+        } = summary;
+        let total = items(visible, "resource", "resources");
+        let scope = if filtered { " in this view" } else { "" };
+        let note = if incomplete {
+            "  ·  Some tags may be missing."
+        } else {
+            ""
+        };
+        self.view.label(cx, ids!(tags_summary)).set_text(
+            cx,
+            &format!(
+                "Tags recorded on {} of {total}{scope}.{note}",
+                number(tagged)
+            ),
+        );
     }
 
     fn refresh(&mut self, cx: &mut Cx) {
@@ -226,14 +244,12 @@ impl TagsPanel {
         let empty = self.view.label(cx, ids!(tags_empty));
         empty.set_visible(cx, matches == 0);
         if matches == 0 {
-            empty.set_text(
-                cx,
-                self.unavailable.unwrap_or(if total == 0 {
-                    "No tags were recorded for these resources."
-                } else {
-                    "No matching tags. Try another name or value, or clear the search."
-                }),
-            );
+            let message = match self.unavailable {
+                Some(reason) => reason,
+                None if total == 0 => "No tags were recorded for these resources.",
+                None => "No matching tags. Try another name or value, or clear the search.",
+            };
+            empty.set_text(cx, message);
         }
         let list = self.view.portal_list(cx, ids!(tag_list));
         list.stop_scrolling();
@@ -275,15 +291,18 @@ impl TagsPanel {
             self.refresh(cx);
             return None;
         }
-        if let Some(only_blank) = blank.changed(actions) {
+        let refresh = if let Some(only_blank) = blank.changed(actions) {
             if only_blank {
                 value.set_text(cx, "");
             }
-            self.refresh(cx);
+            true
         } else if value.changed(actions).is_some() {
             blank.set_active(cx, false, Animate::No);
-            self.refresh(cx);
-        } else if name.changed(actions).is_some() {
+            true
+        } else {
+            name.changed(actions).is_some()
+        };
+        if refresh {
             self.refresh(cx);
         }
         if name.returned(actions).is_some() || value.returned(actions).is_some() {
@@ -307,6 +326,31 @@ impl TagsPanel {
     }
 }
 
+fn row_has_tag_key(row: &Row) -> bool {
+    row.tags.iter().any(|tag| !tag.key.is_empty())
+}
+
+fn row_tags_incomplete(row: &Row) -> bool {
+    row.tags_truncated
+        || row
+            .tag_observation
+            .as_ref()
+            .is_none_or(|observation| observation.coverage != cmdb_view::TagCoverage::Complete)
+}
+
+fn unavailable_reason(table: &ResourceTable, filter: &crate::data::Filter) -> Option<&'static str> {
+    if table.inventory_error().is_some() || (!table.can_drill() && table.estate_error().is_some()) {
+        return Some("Couldn’t load tags. Refresh the inventory to try again.");
+    }
+    if !table.can_drill() || table.more_pending() {
+        return Some("Loading tags from inventory…");
+    }
+    if !filter.class.is_deployment_scope() {
+        return Some("Choose Resources to browse tags.");
+    }
+    None
+}
+
 // Keep the empty-value chip distinct from real values without changing ordinary labels.
 fn tag_value_text(value: &str) -> std::borrow::Cow<'_, str> {
     if value == "No value"
@@ -324,6 +368,28 @@ fn number(value: usize) -> String {
     grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
 
+impl TagsPanel {
+    fn draw_tag_rows(&self, cx: &mut Cx2d, list: &mut PortalList) {
+        while let Some(position) = list.next_visible_item(cx) {
+            let Some(entry) = self.directory.entry(position) else {
+                continue;
+            };
+            let item = list.item(cx, position, id!(TagRow));
+            item.label(cx, ids!(tag_name)).set_text(cx, &entry.name);
+            let value = item.label(cx, ids!(tag_value));
+            value.set_visible(cx, !entry.value.is_empty());
+            value.set_text(cx, &tag_value_text(&entry.value));
+            item.widget(cx, ids!(tag_blank))
+                .set_visible(cx, entry.value.is_empty());
+            item.label(cx, ids!(tag_count))
+                .set_text(cx, &number(entry.count));
+            item.widget(cx, ids!(view_tag_resources))
+                .set_action_data((self.generation, position));
+            item.draw_all_unscoped(cx);
+        }
+    }
+}
+
 impl Widget for TagsPanel {
     fn draw_walk(&mut self, cx: &mut Cx2d, scope: &mut Scope, walk: Walk) -> DrawStep {
         while let Some(step) = self.view.draw_walk(cx, scope, walk).step() {
@@ -332,23 +398,7 @@ impl Widget for TagsPanel {
                 continue;
             };
             list.set_item_range(cx, 0, self.directory.matches.len());
-            while let Some(position) = list.next_visible_item(cx) {
-                let Some(entry) = self.directory.entry(position) else {
-                    continue;
-                };
-                let item = list.item(cx, position, id!(TagRow));
-                item.label(cx, ids!(tag_name)).set_text(cx, &entry.name);
-                let value = item.label(cx, ids!(tag_value));
-                value.set_visible(cx, !entry.value.is_empty());
-                value.set_text(cx, &tag_value_text(&entry.value));
-                item.widget(cx, ids!(tag_blank))
-                    .set_visible(cx, entry.value.is_empty());
-                item.label(cx, ids!(tag_count))
-                    .set_text(cx, &number(entry.count));
-                item.widget(cx, ids!(view_tag_resources))
-                    .set_action_data((self.generation, position));
-                item.draw_all_unscoped(cx);
-            }
+            self.draw_tag_rows(cx, &mut list);
         }
         DrawStep::done()
     }

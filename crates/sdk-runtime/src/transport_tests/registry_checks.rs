@@ -311,55 +311,66 @@ proptest::proptest! {
     }
 }
 
+struct EvictionCancelOnWake {
+    active: Arc<RequestActivity>,
+    called: AtomicBool,
+}
+
+impl std::task::Wake for EvictionCancelOnWake {
+    fn wake(self: Arc<Self>) {
+        if self.active.registry.all_shards_available() {
+            self.active.finish();
+            self.called.store(true, Ordering::Release);
+        }
+    }
+}
+
 #[test]
 fn eviction_wakers_can_synchronously_cancel_another_request() -> TestResult {
-    struct CancelOnWake {
-        active: Arc<RequestActivity>,
-        called: AtomicBool,
-    }
-    impl std::task::Wake for CancelOnWake {
-        fn wake(self: Arc<Self>) {
-            if self.active.registry.all_shards_available() {
-                self.active.finish();
-                self.called.store(true, Ordering::Release);
-            }
-        }
-    }
-
     for cap in [Some(1), Some(64)] {
         for stale in [false, true] {
-            let telemetry = Arc::new(SocketTelemetry::default());
-            let registry = Arc::new(IdleRegistry::new(cap, Arc::downgrade(&telemetry)));
-            let _telemetry_owner = telemetry;
-            let callback = Arc::new(CancelOnWake {
-                active: registry.begin_request("https://active.example".into()),
-                called: AtomicBool::new(false),
-            });
-            let waker = Waker::from(Arc::clone(&callback));
-            if stale {
-                let mut waiting = std::pin::pin!(registry.wait_for_idle());
-                let mut cx = TaskContext::from_waker(&waker);
-                ensure(
-                    waiting.as_mut().poll(&mut cx).is_pending(),
-                    "unexpected signal",
-                )?;
-                let error = registry
-                    .evict_one(Some("https://cancelled.example"), None)
-                    .err()
-                    .ok_or("stale admission should fail")?;
-                crate::check_eq(error.kind(), io::ErrorKind::Interrupted)?;
-            } else {
-                let socket = Arc::new(ConnectionState::new());
-                *lock(&socket.read_waker) = Some(waker);
-                registry.register_connection("https://idle.example".into(), &socket);
-                ensure(registry.evict_one(None, None)?, "expected idle socket")?;
-            }
-            ensure(
-                callback.called.load(Ordering::Acquire),
-                "wake was missed or occurred under a registry lock",
-            )?;
+            check_eviction_wake(cap, stale)?;
         }
     }
+    Ok(())
+}
+
+fn check_eviction_wake(cap: Option<usize>, stale: bool) -> TestResult {
+    let telemetry = Arc::new(SocketTelemetry::default());
+    let registry = Arc::new(IdleRegistry::new(cap, Arc::downgrade(&telemetry)));
+    let _telemetry_owner = telemetry;
+    let callback = Arc::new(EvictionCancelOnWake {
+        active: registry.begin_request("https://active.example".into()),
+        called: AtomicBool::new(false),
+    });
+    let waker = Waker::from(Arc::clone(&callback));
+    if stale {
+        check_stale_admission_wake(&registry, &waker)?;
+    } else {
+        let socket = Arc::new(ConnectionState::new());
+        *lock(&socket.read_waker) = Some(waker);
+        registry.register_connection("https://idle.example".into(), &socket);
+        ensure(registry.evict_one(None, None)?, "expected idle socket")?;
+    }
+    ensure(
+        callback.called.load(Ordering::Acquire),
+        "wake was missed or occurred under a registry lock",
+    )?;
+    Ok(())
+}
+
+fn check_stale_admission_wake(registry: &Arc<IdleRegistry>, waker: &Waker) -> TestResult {
+    let mut waiting = std::pin::pin!(registry.wait_for_idle());
+    let mut cx = TaskContext::from_waker(waker);
+    ensure(
+        waiting.as_mut().poll(&mut cx).is_pending(),
+        "unexpected signal",
+    )?;
+    let error = registry
+        .evict_one(Some("https://cancelled.example"), None)
+        .err()
+        .ok_or("stale admission should fail")?;
+    crate::check_eq(error.kind(), io::ErrorKind::Interrupted)?;
     Ok(())
 }
 

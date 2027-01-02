@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::BTreeSet,
     env,
@@ -29,8 +30,18 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not remove {}: {error}", self.0.display());
+            let _ = writeln!(
+                io::stderr().lock(),
+                "could not remove {}: {error}",
+                self.0.display()
+            );
         }
+    }
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
     }
 }
 
@@ -125,6 +136,17 @@ fn change(text: &str, before: &str, after: &str) -> Result<String> {
     )?;
     Ok(text.replacen(before, after, 1))
 }
+fn collect(log: &str, projection: &mut Rows) -> Result {
+    for line in log
+        .lines()
+        .filter_map(|l| l.strip_prefix("<<\"REBUILD_PROBE\", "))
+    {
+        let body = line.strip_suffix(">>").ok_or("bad TLC row")?;
+        add(projection, &format!("2,{}", body.replace(", ", ",")))?;
+    }
+    Ok(())
+}
+
 fn model(here: &Path, work: &Path, jar: &Path) -> Result<Rows> {
     let name = "RebuildProbeReceipt.tla";
     fs::copy(here.join(name), work.join(name))?;
@@ -158,18 +180,12 @@ fn model(here: &Path, work: &Path, jar: &Path) -> Result<Rows> {
                         && l.ends_with("distinct states found, 0 states left on queue.")
                 })
                 .ok_or("missing TLC state count")?;
-            for line in log
-                .lines()
-                .filter_map(|l| l.strip_prefix("<<\"REBUILD_PROBE\", "))
-            {
-                let body = line.strip_suffix(">>").ok_or("bad TLC row")?;
-                add(&mut projection, &format!("2,{}", body.replace(", ", ",")))?;
-            }
+            collect(&log, &mut projection)?;
             need(projection.len() == 11, "expected eleven TLC receipts")?;
-            println!("TLC: {count}");
+            emit(format_args!("TLC: {count}"));
         } else {
             need(log.contains("Invariant ExactDecision is violated."), log)?;
-            println!("TLC rejected {variant}");
+            emit(format_args!("TLC rejected {variant}"));
         }
     }
     Ok(projection)
@@ -222,7 +238,7 @@ fn native(
     )?;
     fs::copy(root.join("Cargo.lock"), project.join("Cargo.lock"))?;
     fs::copy(here.join("native.rs"), src.join("main.rs"))?;
-    let native = |program| {
+    let toolchain = |program| {
         let mut cmd = bounded(&project, program);
         cmd.env("RUSTUP_TOOLCHAIN", "1.100.0")
             .env("CARGO_INCREMENTAL", "0")
@@ -232,7 +248,7 @@ fn native(
         cmd
     };
     run(
-        native("cargo").args(["update", "--offline", "--workspace"]),
+        toolchain("cargo").args(["update", "--offline", "--workspace"]),
         0,
     )?;
     let deps = lock(&project.join("Cargo.lock"))?;
@@ -241,10 +257,10 @@ fn native(
         "native lock drift",
     )?;
     need(
-        run(native("rustc").arg("--version"), 0)?.starts_with("rustc 1.100.0 "),
+        run(toolchain("rustc").arg("--version"), 0)?.starts_with("rustc 1.100.0 "),
         "native version drift",
     )?;
-    println!("Native lock identities: {}", deps.len());
+    emit(format_args!("Native lock identities: {}", deps.len()));
     let observe = |budget: u32, body: &str| -> Result<Rows> {
         fs::write(
             src.join("budget.rs"),
@@ -252,7 +268,7 @@ fn native(
         )?;
         fs::write(src.join("exact.rs"), body)?;
         rows(&run(
-            native("cargo").args(["run", "--quiet", "--offline", "--locked"]),
+            toolchain("cargo").args(["run", "--quiet", "--offline", "--locked"]),
             0,
         )?)
     };
@@ -278,7 +294,9 @@ fn native(
             && bad.difference(model).count() == 3,
         "skip-probe must disagree on the three bounded probe cases only",
     )?;
-    println!("Native rejects skip-probe: three receipt mismatches");
+    emit(format_args!(
+        "Native rejects skip-probe: three receipt mismatches"
+    ));
     Ok((bounded, production))
 }
 fn verus(here: &Path, work: &Path, verifier: &Path, bounded_rows: &Rows, prod: &Rows) -> Result {
@@ -324,7 +342,9 @@ fn verus(here: &Path, work: &Path, verifier: &Path, bounded_rows: &Rows, prod: &
     )?;
     let output = run(verify().arg(mutant), 1)?;
     need(output.contains("postcondition not satisfied"), output)?;
-    println!("Verus rejects swallow-error: exact receipt postcondition");
+    emit(format_args!(
+        "Verus rejects swallow-error: exact receipt postcondition"
+    ));
     Ok(())
 }
 fn main() -> Result {
@@ -382,8 +402,10 @@ fn main() -> Result {
     let (bounded, prod) = native(&root, &here, &tmp.0, &exactly, &projection)?;
     verus(&here, &tmp.0, &tool, &bounded, &prod)?;
     for row in prod {
-        println!("{row}");
+        emit(format_args!("{row}"));
     }
-    println!("11 exact Rust/TLC/Verus receipts; seven production-budget Rust/Verus receipts");
+    emit(format_args!(
+        "11 exact Rust/TLC/Verus receipts; seven production-budget Rust/Verus receipts"
+    ));
     Ok(())
 }

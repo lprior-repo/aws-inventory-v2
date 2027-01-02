@@ -1,6 +1,7 @@
 use super::{Path, Row, Run, Stack, SweepArgs, TestDatabase, args, plan, proxy, table};
 #[cfg(test)]
 use super::{machine, snapshot_catalog, uses_regional_emulators};
+use crate::error::BenchResult;
 
 pub(super) fn cold_scope_coverage_passed(
     profile: args::Profile,
@@ -180,7 +181,7 @@ mod regional_baseline_command_tests {
 
     #[test]
     fn strict_baseline_uses_same_regional_proxy_path_and_diagnostics_stay_single_home()
-    -> Result<(), String> {
+    -> BenchResult {
         let strict = args::parse(
             &mut [
                 "--collector".to_owned(),
@@ -260,9 +261,10 @@ pub(super) fn collector_command(
 #[cfg(test)]
 mod snapshot_tests {
     use super::snapshot_catalog;
+    use crate::error::{BenchResult, text};
 
     #[test]
-    fn the_digest_and_later_inputs_use_the_same_catalog_snapshot() -> Result<(), String> {
+    fn the_digest_and_later_inputs_use_the_same_catalog_snapshot() -> BenchResult {
         let directory = tempfile::tempdir().map_err(text)?;
         let source = directory.path().join("source.catalog");
         let work = directory.path().join("work");
@@ -277,10 +279,6 @@ mod snapshot_tests {
         assert_eq!(std::fs::read(&snapshot).map_err(text)?, b"catalog bytes");
         assert_eq!(super::machine::sha256_file(&snapshot)?, digest);
         Ok(())
-    }
-
-    fn text(error: impl std::fmt::Display) -> String {
-        error.to_string()
     }
 }
 
@@ -315,7 +313,7 @@ pub(super) fn unavailable_headers(runs: &[Run]) -> Vec<(String, String)> {
         (missing != 0).then(|| (format!("unavailable.{name}"), format!("{missing} runs: insufficient window, no request decisions, or threshold not reached")))
     }).collect()
 }
-pub(super) fn extra_rows(runs: &[Run]) -> Result<Vec<Row>, String> {
+pub(super) fn extra_rows(runs: &[Run]) -> BenchResult<Vec<Row>> {
     let names = runs
         .first()
         .ok_or("no runs")?
@@ -339,16 +337,12 @@ pub(super) fn extra_rows(runs: &[Run]) -> Result<Vec<Row>, String> {
         })
         .collect()
 }
-pub(super) fn combine<T>(
-    outcome: Result<T, String>,
-    cleanup: Result<(), String>,
-) -> Result<T, String> {
+pub(super) fn combine<T>(outcome: BenchResult<T>, cleanup: BenchResult) -> BenchResult<T> {
     match (outcome, cleanup) {
         (Ok(value), Ok(())) => Ok(value),
         (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(failed_cleanup)) => Err(format!("{error}; cleanup: {failed_cleanup}")),
+        (Err(error), Err(failed_cleanup)) => {
+            Err(format!("{error}; cleanup: {failed_cleanup}").into())
+        }
     }
-}
-pub(super) fn text(error: impl std::fmt::Display) -> String {
-    error.to_string()
 }

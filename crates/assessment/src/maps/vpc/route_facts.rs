@@ -317,7 +317,7 @@ impl RouteTableFields {
             )?;
         }
         if let Some(present_routes) = routes {
-            parse_routes(self, present_routes, row_budget, &mut route_rows)?;
+            parse_routes(&self, present_routes, row_budget, &mut route_rows)?;
         }
         Ok((
             associations_collection,
@@ -332,7 +332,7 @@ impl RouteTableFields {
 }
 
 impl<'a> RouteItemEvidence<'a> {
-    pub fn extract(fields: RouteTableFields, item: MapRef<'a>) -> Self {
+    pub fn extract(fields: &RouteTableFields, item: MapRef<'a>) -> Self {
         Self {
             destination: unique_route_text(item, &fields.destination),
             target: unique_route_target(item, &fields.target),
@@ -378,7 +378,7 @@ impl<'a> RouteItemEvidence<'a> {
 }
 
 impl<'a> RouteAssociationItemEvidence<'a> {
-    pub fn extract(fields: RouteTableFields, item: MapRef<'a>) -> Self {
+    pub fn extract(fields: &RouteTableFields, item: MapRef<'a>) -> Self {
         Self {
             main: route_bool(item, fields.main),
             association_state: association_state(item, fields.association_state, fields.state),
@@ -475,31 +475,47 @@ fn route_text<'a>(map: MapRef<'a>, field: Option<FieldId>) -> RouteTextEvidence<
     }
 }
 
+fn accumulate_route_text<'a>(
+    map: MapRef<'a>,
+    field: FieldId,
+    count: &mut usize,
+    invalid: &mut bool,
+    found: &mut Option<&'a str>,
+) -> Option<RouteTextEvidence<'a>> {
+    match route_text(map, Some(field)) {
+        RouteTextEvidence::Missing => None,
+        RouteTextEvidence::Malformed => Some(RouteTextEvidence::Malformed),
+        RouteTextEvidence::Invalid => {
+            if *count > 0 || *invalid {
+                return Some(RouteTextEvidence::Ambiguous);
+            }
+            *invalid = true;
+            None
+        }
+        RouteTextEvidence::Ambiguous => Some(RouteTextEvidence::Ambiguous),
+        RouteTextEvidence::Value(value) => {
+            if *invalid {
+                return Some(RouteTextEvidence::Ambiguous);
+            }
+            *count = count.saturating_add(1);
+            *found = Some(value);
+            if *count > 1 {
+                return Some(RouteTextEvidence::Ambiguous);
+            }
+            None
+        }
+    }
+}
+
 fn unique_route_text<'a>(map: MapRef<'a>, fields: &[Option<FieldId>]) -> RouteTextEvidence<'a> {
     let mut found = None;
     let mut count = 0usize;
     let mut invalid = false;
     for field in fields.iter().flatten() {
-        match route_text(map, Some(*field)) {
-            RouteTextEvidence::Missing => {}
-            RouteTextEvidence::Malformed => return RouteTextEvidence::Malformed,
-            RouteTextEvidence::Invalid => {
-                if count > 0 || invalid {
-                    return RouteTextEvidence::Ambiguous;
-                }
-                invalid = true;
-            }
-            RouteTextEvidence::Ambiguous => return RouteTextEvidence::Ambiguous,
-            RouteTextEvidence::Value(value) => {
-                if invalid {
-                    return RouteTextEvidence::Ambiguous;
-                }
-                count = count.saturating_add(1);
-                found = Some(value);
-            }
-        }
-        if count > 1 {
-            return RouteTextEvidence::Ambiguous;
+        if let Some(ambiguous) =
+            accumulate_route_text(map, *field, &mut count, &mut invalid, &mut found)
+        {
+            return ambiguous;
         }
     }
     match (count, invalid, found) {
@@ -517,40 +533,71 @@ fn instance_with_its_interface(first: &str, second: &str) -> bool {
     )
 }
 
-fn unique_route_target<'a>(
-    map: MapRef<'a>,
-    fields: &[Option<(FieldId, &'static str)>],
-) -> RouteTargetEvidence<'a> {
-    let mut found: Option<(&'static str, &'a str)> = None;
-    let mut paired: Option<(&'static str, &'a str)> = None;
-    let mut invalid = false;
-    for (field, kind) in fields.iter().flatten() {
-        match route_text(map, Some(*field)) {
-            RouteTextEvidence::Missing => {}
-            RouteTextEvidence::Malformed => return RouteTargetEvidence::Malformed,
+struct RouteTargetAccumulator<'a> {
+    found: Option<(&'static str, &'a str)>,
+    paired: Option<(&'static str, &'a str)>,
+    invalid: bool,
+}
+
+impl<'a> RouteTargetAccumulator<'a> {
+    fn accumulate(
+        &mut self,
+        map: MapRef<'a>,
+        field: FieldId,
+        kind: &'static str,
+    ) -> Option<RouteTargetEvidence<'a>> {
+        match route_text(map, Some(field)) {
+            RouteTextEvidence::Missing => None,
+            RouteTextEvidence::Malformed => Some(RouteTargetEvidence::Malformed),
             RouteTextEvidence::Invalid => {
-                if found.is_some() || invalid {
-                    return RouteTargetEvidence::Ambiguous;
+                if self.found.is_some() || self.invalid {
+                    return Some(RouteTargetEvidence::Ambiguous);
                 }
-                invalid = true;
+                self.invalid = true;
+                None
             }
-            RouteTextEvidence::Ambiguous => return RouteTargetEvidence::Ambiguous,
+            RouteTextEvidence::Ambiguous => Some(RouteTargetEvidence::Ambiguous),
             RouteTextEvidence::Value(id) => {
-                if invalid {
-                    return RouteTargetEvidence::Ambiguous;
+                if self.invalid {
+                    return Some(RouteTargetEvidence::Ambiguous);
                 }
-                match found {
-                    None => found = Some((*kind, id)),
-                    Some((first, _))
-                        if paired.is_none() && instance_with_its_interface(first, kind) =>
-                    {
-                        paired = Some((*kind, id));
+                match self.found {
+                    None => {
+                        self.found = Some((kind, id));
+                        None
                     }
-                    Some(_) => return RouteTargetEvidence::Ambiguous,
+                    Some((first, _))
+                        if self.paired.is_none() && instance_with_its_interface(first, kind) =>
+                    {
+                        self.paired = Some((kind, id));
+                        None
+                    }
+                    Some(_) => Some(RouteTargetEvidence::Ambiguous),
                 }
             }
         }
     }
+}
+
+fn unique_route_target<'a>(
+    map: MapRef<'a>,
+    fields: &[Option<(FieldId, &'static str)>],
+) -> RouteTargetEvidence<'a> {
+    let mut accumulator = RouteTargetAccumulator {
+        found: None,
+        paired: None,
+        invalid: false,
+    };
+    for (field, kind) in fields.iter().flatten() {
+        if let Some(ambiguous) = accumulator.accumulate(map, *field, kind) {
+            return ambiguous;
+        }
+    }
+    let RouteTargetAccumulator {
+        found,
+        paired,
+        invalid,
+    } = accumulator;
     match (found, paired, invalid) {
         (None, _, false) => RouteTargetEvidence::Missing,
         (_, _, true) => RouteTargetEvidence::Invalid,
@@ -651,44 +698,54 @@ fn parse_associations<'a>(
         .try_reserve(count)
         .map_err(|_| RouteFactReason::RouteItemLimit)?;
     for item in items.try_iter().map_err(record_error)? {
-        let ValueRef::Map(map_item) = item.map_err(record_error)? else {
-            return Err(RouteFactReason::UnexpectedFieldType);
-        };
-        let evidence = RouteAssociationItemEvidence::extract(*fields, map_item);
-        validate_non_authoritative_association(&evidence)?;
-        match evidence.main_association()? {
-            Some(MainAssociation::Main) => {
-                if *main == MainAssociation::Main {
-                    return Err(RouteFactReason::MainAssociationAmbiguous);
-                }
-                *main = MainAssociation::Main;
-                continue;
-            }
-            Some(MainAssociation::NotMain) if *main == MainAssociation::Unobserved => {
-                *main = MainAssociation::NotMain;
-            }
-            Some(MainAssociation::NotMain) => {}
-            Some(MainAssociation::Unobserved) | None => continue,
-        }
-        let Some(association) = evidence.subnet_association()? else {
-            continue;
-        };
-        if output
-            .iter()
-            .any(|existing| existing.subnet_id == association.subnet_id)
-        {
-            return Err(RouteFactReason::DuplicateSubnetAssociation);
-        }
-        output
-            .try_reserve(1)
-            .map_err(|_| RouteFactReason::RouteItemLimit)?;
-        output.push(association);
+        parse_association_item(fields, item, main, output)?;
     }
     Ok(())
 }
 
+fn parse_association_item<'a>(
+    fields: &RouteTableFields,
+    item: Result<ValueRef<'a>, RecordError>,
+    main: &mut MainAssociation,
+    output: &mut Vec<SubnetAssociation<'a>>,
+) -> Result<(), RouteFactReason> {
+    let ValueRef::Map(map_item) = item.map_err(record_error)? else {
+        return Err(RouteFactReason::UnexpectedFieldType);
+    };
+    let evidence = RouteAssociationItemEvidence::extract(fields, map_item);
+    validate_non_authoritative_association(&evidence)?;
+    match evidence.main_association()? {
+        Some(MainAssociation::Main) => {
+            if *main == MainAssociation::Main {
+                return Err(RouteFactReason::MainAssociationAmbiguous);
+            }
+            *main = MainAssociation::Main;
+            return Ok(());
+        }
+        Some(MainAssociation::NotMain) if *main == MainAssociation::Unobserved => {
+            *main = MainAssociation::NotMain;
+        }
+        Some(MainAssociation::NotMain) => {}
+        Some(MainAssociation::Unobserved) | None => return Ok(()),
+    }
+    let Some(association) = evidence.subnet_association()? else {
+        return Ok(());
+    };
+    if output
+        .iter()
+        .any(|existing| existing.subnet_id == association.subnet_id)
+    {
+        return Err(RouteFactReason::DuplicateSubnetAssociation);
+    }
+    output
+        .try_reserve(1)
+        .map_err(|_| RouteFactReason::RouteItemLimit)?;
+    output.push(association);
+    Ok(())
+}
+
 fn parse_routes<'a>(
-    fields: RouteTableFields,
+    fields: &RouteTableFields,
     items: inventory_core::record::ListRef<'a>,
     row_budget: &mut usize,
     output: &mut Vec<VpcRoute<'a>>,

@@ -282,15 +282,20 @@ impl Control {
         } else {
             0
         };
+        self.verdict_from_counters(stalled)
+    }
+
+    fn verdict_from_counters(&self, stalled: u32) -> Verdict {
         if stalled >= STALL_FLOOR {
-            Verdict::Stalled
-        } else if self.lossy >= LOSS_EPOCHS {
-            Verdict::Lossy
-        } else if self.lagging >= LAG_EPOCHS {
-            Verdict::Behind
-        } else {
-            Verdict::Clear
+            return Verdict::Stalled;
         }
+        if self.lossy >= LOSS_EPOCHS {
+            return Verdict::Lossy;
+        }
+        if self.lagging >= LAG_EPOCHS {
+            return Verdict::Behind;
+        }
+        Verdict::Clear
     }
 
     fn adjust_clear(&mut self, flow: u64, delta: Option<&TcpCounters>) {
@@ -308,13 +313,10 @@ impl Control {
 
     pub(super) fn adjust(&mut self, now: Instant, sample: Sample, waiting: usize) {
         let previous = self.rate;
-        let delta = match (self.base, sample.tcp) {
-            (Some(base), Some(tcp)) => Some(TcpCounters {
-                out_segments: tcp.out_segments.saturating_sub(base.out_segments),
-                retransmitted: tcp.retransmitted.saturating_sub(base.retransmitted),
-            }),
-            _ => None,
-        };
+        let delta = self.base.zip(sample.tcp).map(|(base, tcp)| TcpCounters {
+            out_segments: tcp.out_segments.saturating_sub(base.out_segments),
+            retransmitted: tcp.retransmitted.saturating_sub(base.retransmitted),
+        });
         let first = !self.primed;
         self.base = sample.tcp;
         self.primed = true;

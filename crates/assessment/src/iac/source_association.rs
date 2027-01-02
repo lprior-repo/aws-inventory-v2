@@ -37,11 +37,11 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'declaration, 'artifact, D> ArtifactDeclaration<'declaration, 'artifact, D> {
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result.payload() == (declaration, key, kind),))]
-    fn bind(declaration: &'declaration D, key: SourceKey<'artifact>, kind: SourceKind) -> Self {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result.payload() == (declaration, *key, kind),))]
+    fn bind(declaration: &'declaration D, key: &SourceKey<'artifact>, kind: SourceKind) -> Self {
         Self {
             declaration,
-            key,
+            key: *key,
             kind,
         }
     }
@@ -193,7 +193,7 @@ pub fn visit_cdk_associations<'artifact, 'source>(
             .and_then(|index| indexed_provenance.get(index))
             .and_then(|(_, source)| source.as_ref());
         let artifact =
-            ArtifactDeclaration::bind(declaration.resource, artifact_key, SourceKind::Cdk);
+            ArtifactDeclaration::bind(declaration.resource, &artifact_key, SourceKind::Cdk);
         visit(associate_artifact(artifact, source));
     }
     Ok(report)
@@ -214,7 +214,7 @@ pub fn visit_cloudformation_associations<'artifact, 'source>(
     };
     for declaration in declarations.iter() {
         let artifact =
-            ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::CloudFormation);
+            ArtifactDeclaration::bind(declaration, &artifact_key, SourceKind::CloudFormation);
         visit(associate_artifact(artifact, provenance));
     }
     Ok(())
@@ -269,7 +269,7 @@ fn visit_terraform_associations_with_kind<'artifact, 'source>(
 ) -> Result<(), TfStateError> {
     let captured = TfCapturedState::parse(bytes)?;
     for declaration in captured.state().resources() {
-        let artifact = ArtifactDeclaration::bind(declaration, *artifact_key, kind);
+        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, kind);
         visit(associate_artifact(artifact, provenance));
     }
     Ok(())
@@ -335,7 +335,7 @@ pub(crate) fn visit_parsed_pulumi_associations<'artifact, 'source>(
     mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, PulumiResource>),
 ) {
     for declaration in parsed.export.resources() {
-        let artifact = ArtifactDeclaration::bind(declaration, parsed.source, SourceKind::Pulumi);
+        let artifact = ArtifactDeclaration::bind(declaration, &parsed.source, SourceKind::Pulumi);
         visit(associate_artifact(artifact, parsed.provenance));
     }
 }
@@ -423,7 +423,7 @@ pub fn try_visit_pulumi_matches_with<'artifact, 'source, 'inventory, E>(
             | PulumiResourceMatch::Unresolved { declaration, .. }
             | PulumiResourceMatch::NonCloud { declaration } => declaration,
         };
-        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
+        let artifact = ArtifactDeclaration::bind(declaration, &artifact_key, SourceKind::Pulumi);
         visit((associate_artifact(artifact, provenance), matched))
     })
     .map_err(|error| match error {
@@ -485,7 +485,7 @@ pub fn try_visit_pulumi_matches_with_candidates<
             | PulumiResourceMatch::Unresolved { declaration, .. }
             | PulumiResourceMatch::NonCloud { declaration } => declaration,
         };
-        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
+        let artifact = ArtifactDeclaration::bind(declaration, &artifact_key, SourceKind::Pulumi);
         visit((associate_artifact(artifact, provenance), matched))
     })
     .map_err(|error| match error {

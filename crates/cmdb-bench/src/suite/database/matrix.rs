@@ -22,11 +22,7 @@ pub(crate) fn cases(profile: Profile) -> Vec<Case> {
 }
 
 fn single_sweep_measurements(output: &mut Vec<Case>) {
-    for rows in 255..=257 {
-        for barrier in [Barrier::None, Barrier::Tags, Barrier::Fanout] {
-            output.push(Case::Grouped { rows, barrier });
-        }
-    }
+    append_grouped_measurements(output);
     for (shape, batch_pages) in [
         (
             Shape {
@@ -53,114 +49,119 @@ fn single_sweep_measurements(output: &mut Vec<Case>) {
             33,
         ),
     ] {
-        for tagged in [false, true] {
-            output.push(Case::Write(WriteCase {
-                shape,
-                phase: Phase::Insert,
-                strategy: Strategy::Batch { batch_pages },
-                copy_min_rows: 256,
-                pool: 8,
-                layout: SweepLayout::OneSweep,
-                tagged,
-            }));
-        }
+        append_batch_tag_variants(shape, batch_pages, output);
     }
     let independent = Shape {
         rows: 8,
         pages: 1,
         scopes: 32,
     };
-    for batch_pages in [1, 8, 32] {
-        for tagged in [false, true] {
-            output.push(Case::Write(WriteCase {
-                shape: independent,
-                phase: Phase::Insert,
-                strategy: Strategy::Batch { batch_pages },
-                copy_min_rows: 256,
-                pool: 8,
-                layout: SweepLayout::OneSweep,
-                tagged,
-            }));
+    append_independent_batches(independent, output);
+    append_flush_measurements(independent, output);
+    append_dependent_measurements(
+        Shape {
+            rows: 8,
+            pages: 4,
+            scopes: 1,
+        },
+        output,
+    );
+}
+
+fn append_grouped_measurements(output: &mut Vec<Case>) {
+    for rows in 255..=257 {
+        for barrier in [Barrier::None, Barrier::Tags, Barrier::Fanout] {
+            output.push(Case::Grouped { rows, barrier });
         }
-        output.push(Case::Write(WriteCase {
-            shape: independent,
-            phase: Phase::Insert,
-            strategy: Strategy::Buffered {
+    }
+}
+
+fn one_sweep_write(shape: Shape, strategy: &Strategy, tagged: bool) -> Case {
+    Case::Write(WriteCase {
+        shape,
+        phase: Phase::Insert,
+        strategy: *strategy,
+        copy_min_rows: 256,
+        pool: 8,
+        layout: SweepLayout::OneSweep,
+        tagged,
+    })
+}
+
+fn append_batch_tag_variants(shape: Shape, batch_pages: u16, output: &mut Vec<Case>) {
+    let strategy = Strategy::Batch { batch_pages };
+    for tagged in [false, true] {
+        output.push(one_sweep_write(shape, &strategy, tagged));
+    }
+}
+
+fn append_independent_batches(shape: Shape, output: &mut Vec<Case>) {
+    for batch_pages in [1, 8, 32] {
+        append_batch_tag_variants(shape, batch_pages, output);
+        output.push(one_sweep_write(
+            shape,
+            &Strategy::Buffered {
                 arrival_us: None,
                 concurrency: 32,
                 lanes: 2,
                 batch_pages,
                 flush_us: 500,
             },
-            copy_min_rows: 256,
-            pool: 8,
-            layout: SweepLayout::OneSweep,
-            tagged: false,
-        }));
+            false,
+        ));
     }
+}
+
+fn append_flush_measurements(shape: Shape, output: &mut Vec<Case>) {
     for flush_us in [0, 500, 1_000, 5_000] {
-        for arrival_us in [0, 2_000] {
-            output.push(Case::Write(WriteCase {
-                shape: independent,
-                phase: Phase::Insert,
-                strategy: Strategy::Buffered {
-                    concurrency: independent.scopes,
-                    lanes: 2,
-                    batch_pages: 32,
-                    flush_us,
-                    arrival_us: Some(arrival_us),
-                },
-                copy_min_rows: 256,
-                pool: 8,
-                layout: SweepLayout::OneSweep,
-                tagged: false,
-            }));
-        }
-        output.push(Case::Write(WriteCase {
-            shape: independent,
-            phase: Phase::Insert,
-            strategy: Strategy::Buffered {
+        append_arrival_measurements(shape, flush_us, output);
+        output.push(one_sweep_write(
+            shape,
+            &Strategy::Buffered {
                 arrival_us: None,
                 concurrency: 2,
                 lanes: 2,
                 batch_pages: 32,
                 flush_us,
             },
-            copy_min_rows: 256,
-            pool: 8,
-            layout: SweepLayout::OneSweep,
-            tagged: false,
-        }));
+            false,
+        ));
     }
-    let dependent = Shape {
-        rows: 8,
-        pages: 4,
-        scopes: 1,
-    };
-    output.push(Case::Write(WriteCase {
-        shape: dependent,
-        phase: Phase::Insert,
-        strategy: Strategy::Batch { batch_pages: 1 },
-        copy_min_rows: 256,
-        pool: 8,
-        layout: SweepLayout::OneSweep,
-        tagged: false,
-    }));
-    output.push(Case::Write(WriteCase {
-        shape: dependent,
-        phase: Phase::Insert,
-        strategy: Strategy::Buffered {
+}
+
+fn append_arrival_measurements(shape: Shape, flush_us: u64, output: &mut Vec<Case>) {
+    for arrival_us in [0, 2_000] {
+        output.push(one_sweep_write(
+            shape,
+            &Strategy::Buffered {
+                concurrency: shape.scopes,
+                lanes: 2,
+                batch_pages: 32,
+                flush_us,
+                arrival_us: Some(arrival_us),
+            },
+            false,
+        ));
+    }
+}
+
+fn append_dependent_measurements(shape: Shape, output: &mut Vec<Case>) {
+    output.push(one_sweep_write(
+        shape,
+        &Strategy::Batch { batch_pages: 1 },
+        false,
+    ));
+    output.push(one_sweep_write(
+        shape,
+        &Strategy::Buffered {
             arrival_us: None,
             concurrency: 1,
             lanes: 2,
             batch_pages: 1,
             flush_us: 500,
         },
-        copy_min_rows: 256,
-        pool: 8,
-        layout: SweepLayout::OneSweep,
-        tagged: false,
-    }));
+        false,
+    ));
 }
 
 fn smoke() -> Vec<Case> {
@@ -169,7 +170,16 @@ fn smoke() -> Vec<Case> {
         pages: 2,
         scopes: 2,
     };
-    vec![
+    let mut cases = Vec::new();
+    cases.extend(smoke_writes(shape));
+    cases.extend(smoke_reads(shape));
+    cases.extend(smoke_exports(shape));
+    cases.extend(smoke_lifecycle(shape));
+    cases
+}
+
+fn smoke_writes(shape: Shape) -> [Case; 3] {
+    [
         Case::Write(WriteCase {
             shape,
             phase: Phase::Insert,
@@ -206,6 +216,11 @@ fn smoke() -> Vec<Case> {
             layout: SweepLayout::PerScope,
             tagged: true,
         }),
+    ]
+}
+
+fn smoke_reads(shape: Shape) -> [Case; 2] {
+    [
         Case::Read(ReadCase {
             shape,
             page_rows: 3,
@@ -220,6 +235,11 @@ fn smoke() -> Vec<Case> {
             filter: Filter::Account,
             access: Access::Deep,
         }),
+    ]
+}
+
+fn smoke_exports(shape: Shape) -> [Case; 2] {
+    [
         Case::Export(ExportCase {
             shape,
             page_rows: 3,
@@ -234,6 +254,11 @@ fn smoke() -> Vec<Case> {
             records: false,
             live: true,
         }),
+    ]
+}
+
+fn smoke_lifecycle(shape: Shape) -> [Case; 4] {
+    [
         Case::Ready(shape),
         Case::Retirement(RetirementCase {
             shape,
@@ -252,7 +277,7 @@ fn smoke() -> Vec<Case> {
     ]
 }
 
-fn writes(profile: Profile, output: &mut Vec<Case>) {
+fn write_dimensions(profile: Profile) -> (&'static [u16], &'static [u16], &'static [u16]) {
     let rows: &[u16] = match profile {
         Profile::Standard => &[0, 1, 16, 256],
         Profile::Full => &[0, 1, 16, 64, 256],
@@ -271,44 +296,64 @@ fn writes(profile: Profile, output: &mut Vec<Case>) {
     } else {
         &[1, 8, 32]
     };
-    for current_rows in rows {
-        for pages in depths {
-            for current_scopes in scopes {
-                append_writes(
-                    Shape {
-                        rows: *current_rows,
-                        pages: *pages,
-                        scopes: *current_scopes,
-                    },
-                    output,
-                );
-            }
+    (rows, depths, scopes)
+}
+
+fn append_write_depths(rows: u16, depths: &[u16], scopes: &[u16], output: &mut Vec<Case>) {
+    for pages in depths {
+        for current_scopes in scopes {
+            append_writes(
+                Shape {
+                    rows,
+                    pages: *pages,
+                    scopes: *current_scopes,
+                },
+                output,
+            );
         }
+    }
+}
+
+fn writes(profile: Profile, output: &mut Vec<Case>) {
+    let (rows, depths, scopes) = write_dimensions(profile);
+    for current_rows in rows {
+        append_write_depths(*current_rows, depths, scopes, output);
+    }
+}
+
+fn write_phases() -> [Phase; 3] {
+    [Phase::Insert, Phase::TagUpdate, Phase::Replay]
+}
+
+fn copy_min_rows(shape: Shape, phase: Phase) -> &'static [u16] {
+    if shape.rows > 0 && phase == Phase::Insert {
+        &[1, 65_535]
+    } else {
+        &[256]
+    }
+}
+
+fn append_write_cases(shape: Shape, phase: Phase, strategy: Strategy, output: &mut Vec<Case>) {
+    for copy_min_rows in copy_min_rows(shape, phase) {
+        if shape.rows == 0 && phase != Phase::Insert {
+            continue;
+        }
+        output.push(Case::Write(WriteCase {
+            shape,
+            phase,
+            strategy,
+            copy_min_rows: *copy_min_rows,
+            pool: strategy.pool(),
+            layout: SweepLayout::PerScope,
+            tagged: true,
+        }));
     }
 }
 
 fn append_writes(shape: Shape, output: &mut Vec<Case>) {
     for strategy in strategies(shape) {
-        for phase in [Phase::Insert, Phase::TagUpdate, Phase::Replay] {
-            let thresholds: &[u16] = if shape.rows > 0 && phase == Phase::Insert {
-                &[1, 65_535]
-            } else {
-                &[256]
-            };
-            for copy_min_rows in thresholds {
-                if shape.rows == 0 && phase != Phase::Insert {
-                    continue;
-                }
-                output.push(Case::Write(WriteCase {
-                    shape,
-                    phase,
-                    strategy,
-                    copy_min_rows: *copy_min_rows,
-                    pool: strategy.pool(),
-                    layout: SweepLayout::PerScope,
-                    tagged: true,
-                }));
-            }
+        for phase in write_phases() {
+            append_write_cases(shape, phase, strategy, output);
         }
     }
 }
@@ -388,20 +433,59 @@ fn read_shapes(profile: Profile) -> Vec<Shape> {
     shapes
 }
 
-fn reads(profile: Profile, output: &mut Vec<Case>) {
-    let page_sizes: &[u16] = if profile == Profile::Standard {
+fn read_page_sizes(profile: Profile) -> &'static [u16] {
+    if profile == Profile::Standard {
         &[16, 256]
     } else {
         &[1, 16, 256, 1_000]
-    };
+    }
+}
+
+fn append_read_states(shape: Shape, page_rows: u16, output: &mut Vec<Case>) {
+    for state in [State::Loaded, State::Analyzed, State::Vacuumed] {
+        append_reads(shape, page_rows, state, output);
+    }
+}
+
+fn append_read_page_sizes(shape: Shape, page_sizes: &[u16], output: &mut Vec<Case>) {
+    for page_rows in page_sizes {
+        if *page_rows == 1 && shape.resources().is_ok_and(|rows| rows > 4_096) {
+            continue;
+        }
+        append_read_states(shape, *page_rows, output);
+    }
+}
+
+fn reads(profile: Profile, output: &mut Vec<Case>) {
     for shape in read_shapes(profile) {
-        for page_rows in page_sizes {
-            if *page_rows == 1 && shape.resources().is_ok_and(|rows| rows > 4_096) {
-                continue;
-            }
-            for state in [State::Loaded, State::Analyzed, State::Vacuumed] {
-                append_reads(shape, *page_rows, state, output);
-            }
+        append_read_page_sizes(shape, read_page_sizes(profile), output);
+    }
+}
+
+fn append_read_cases(
+    shape: Shape,
+    page_rows: u16,
+    state: State,
+    filter: Filter,
+    output: &mut Vec<Case>,
+) {
+    for access in [Access::First, Access::Deep, Access::All] {
+        if access == Access::All
+            && filter
+                .expected(shape)
+                .is_ok_and(|rows| rows <= usize::from(page_rows))
+        {
+            continue;
+        }
+        let case = Case::Read(ReadCase {
+            shape,
+            page_rows,
+            state,
+            filter,
+            access,
+        });
+        if case.validate().is_ok() {
+            output.push(case);
         }
     }
 }
@@ -411,79 +495,92 @@ fn append_reads(shape: Shape, page_rows: u16, state: State, output: &mut Vec<Cas
         if shape.scopes == 1 && filter == Filter::Account {
             continue;
         }
-        for access in [Access::First, Access::Deep, Access::All] {
-            if access == Access::All
-                && filter
-                    .expected(shape)
-                    .is_ok_and(|rows| rows <= usize::from(page_rows))
-            {
-                continue;
-            }
-            let case = Case::Read(ReadCase {
+        append_read_cases(shape, page_rows, state, filter, output);
+    }
+}
+
+fn export_states() -> [State; 3] {
+    [State::Loaded, State::Analyzed, State::Vacuumed]
+}
+
+fn append_export_variants(shape: Shape, page_rows: u16, state: State, output: &mut Vec<Case>) {
+    for records in [false, true] {
+        for live in [false, true] {
+            output.push(Case::Export(ExportCase {
                 shape,
                 page_rows,
                 state,
-                filter,
-                access,
-            });
-            if case.validate().is_ok() {
-                output.push(case);
-            }
+                records,
+                live,
+            }));
+        }
+    }
+}
+
+fn export_page_sizes(profile: Profile) -> &'static [u16] {
+    if profile == Profile::Standard {
+        &[256]
+    } else {
+        &[16, 256, 1_000]
+    }
+}
+
+fn append_export_page_sizes(shape: Shape, page_sizes: &[u16], output: &mut Vec<Case>) {
+    for page_rows in page_sizes {
+        for state in export_states() {
+            append_export_variants(shape, *page_rows, state, output);
         }
     }
 }
 
 fn exports(profile: Profile, output: &mut Vec<Case>) {
-    let page_sizes: &[u16] = if profile == Profile::Standard {
-        &[256]
-    } else {
-        &[16, 256, 1_000]
-    };
     for shape in read_shapes(profile) {
-        for page_rows in page_sizes {
-            for state in [State::Loaded, State::Analyzed, State::Vacuumed] {
-                for records in [false, true] {
-                    for live in [false, true] {
-                        output.push(Case::Export(ExportCase {
-                            shape,
-                            page_rows: *page_rows,
-                            state,
-                            records,
-                            live,
-                        }));
-                    }
-                }
-            }
+        append_export_page_sizes(shape, export_page_sizes(profile), output);
+    }
+}
+
+fn retirement_terminals() -> [Terminal; 4] {
+    [
+        Terminal::EmptyOnce,
+        Terminal::EmptyTwice,
+        Terminal::Failed,
+        Terminal::Inaccessible,
+    ]
+}
+
+fn append_overlap_cases(shape: Shape, readers: u8, output: &mut Vec<Case>) {
+    for page_rows in [16, 256] {
+        append_overlap_widths(shape, readers, page_rows, output);
+    }
+}
+
+fn append_overlap_widths(shape: Shape, readers: u8, page_rows: u16, output: &mut Vec<Case>) {
+    for writer_concurrency in [1, 8] {
+        let case = Case::Overlap(OverlapCase {
+            shape,
+            readers,
+            page_rows,
+            writer_concurrency,
+        });
+        if case.validate().is_ok() {
+            output.push(case);
         }
+    }
+}
+
+fn append_retirements(shape: Shape, output: &mut Vec<Case>) {
+    for terminal in retirement_terminals() {
+        output.push(Case::Retirement(RetirementCase { shape, terminal }));
     }
 }
 
 fn lifecycle(profile: Profile, output: &mut Vec<Case>) {
     for shape in read_shapes(profile) {
         if shape.resources().is_ok_and(|rows| rows <= 32_768) {
-            for terminal in [
-                Terminal::EmptyOnce,
-                Terminal::EmptyTwice,
-                Terminal::Failed,
-                Terminal::Inaccessible,
-            ] {
-                output.push(Case::Retirement(RetirementCase { shape, terminal }));
-            }
+            append_retirements(shape, output);
         }
         for readers in [1, 2, 8] {
-            for page_rows in [16, 256] {
-                for writer_concurrency in [1, 8] {
-                    let case = Case::Overlap(OverlapCase {
-                        shape,
-                        readers,
-                        page_rows,
-                        writer_concurrency,
-                    });
-                    if case.validate().is_ok() {
-                        output.push(case);
-                    }
-                }
-            }
+            append_overlap_cases(shape, readers, output);
         }
     }
 }

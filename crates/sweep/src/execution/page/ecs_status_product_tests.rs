@@ -1,6 +1,6 @@
 use super::*;
 use crate::execution::{
-    draining::append_plan_work,
+    draining::{RootScopeInput, append_plan_work},
     test_catalog,
     test_transport::{Resources, TestResult, serve_task_definition_pages},
 };
@@ -63,11 +63,13 @@ async fn seed_branches(
     let home = RegionId::parse(REGION)?;
     let mut work = Vec::new();
     append_plan_work(
-        &account,
-        &home,
-        sweep,
+        &RootScopeInput {
+            account: &account,
+            home: &home,
+            sweep,
+            regions: &[Region::Regional(home.clone())],
+        },
         plan,
-        &[Region::Regional(home.clone())],
         &mut work,
     )?;
     assert_eq!(work.len(), STATUSES.len());

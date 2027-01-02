@@ -238,75 +238,116 @@ impl EndpointCache {
                 return Err(ApiError::Cancelled.into());
             }
             let now = Instant::now();
+            let mut completed = None;
             match self.claim_borrowed(key, now) {
                 CacheClaim::Ready(url) => return Ok(url),
                 CacheClaim::Busy {
                     mut changed,
-                    retry_at: Some(retry_at),
+                    retry_at,
                 } => {
-                    tokio::select! {
-                        result = changed.changed() => result.map_err(|_| SweepError::Operation("endpoint cache closed"))?,
-                        () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
-                        () = tokio::time::sleep_until(retry_at) => {}
-                    }
-                }
-                CacheClaim::Busy {
-                    mut changed,
-                    retry_at: None,
-                } => {
-                    tokio::select! {
-                        result = changed.changed() => result.map_err(|_| SweepError::Operation("endpoint cache closed"))?,
-                        () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
-                    }
+                    Self::wait_for_change(&mut changed, retry_at, cancel).await?;
                 }
                 CacheClaim::RetryAfter(retry_at) => {
-                    tokio::select! {
-                        biased;
-                        () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
-                        () = tokio::time::sleep_until(retry_at) => {}
-                    }
+                    Self::wait_until(retry_at, cancel).await?;
                 }
                 CacheClaim::Waiter(mut ready) => {
-                    tokio::select! {
-                        result = ready.changed() => result.map_err(|_| SweepError::Operation("endpoint discovery flight closed"))?,
-                        () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
-                    }
-                    match ready.borrow().clone() {
-                        Some(DiscoveryOutcome::Ready(lease)) if lease.expires > Instant::now() => {
-                            return Ok(lease.endpoint);
-                        }
-                        Some(DiscoveryOutcome::Failed(error)) => {
-                            return Err(error.into_sweep_error());
-                        }
-                        _ => {}
-                    }
+                    let outcome = Self::await_flight(&mut ready, cancel).await?;
+                    completed = Self::completed_flight(outcome);
                 }
-                CacheClaim::Leader(mut guard) => {
-                    let result = tokio::select! {
-                        biased;
-                        () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
-                        result = discover() => result,
-                    };
-                    let inner_result = result.and_then(|(url, ttl)| {
-                        let expires = now
-                            .checked_add(ttl)
-                            .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
-                        if expires <= Instant::now() {
-                            return Err(SweepError::Operation("endpoint expired during discovery"));
-                        }
-                        Ok(Lease {
-                            endpoint: Arc::from(url),
-                            expires,
-                        })
-                    });
-                    guard.finish(match &inner_result {
-                        Ok(lease) => DiscoveryOutcome::Ready(lease.clone()),
-                        Err(error) => DiscoveryOutcome::Failed(DiscoveryFailure::capture(error)),
-                    });
-                    return inner_result.map(|lease| lease.endpoint);
+                CacheClaim::Leader(guard) => {
+                    return Self::resolve_leader(guard, now, cancel, discover).await;
+                }
+            }
+            if let Some(result) = completed {
+                return result;
+            }
+        }
+    }
+
+    async fn wait_for_change(
+        changed: &mut watch::Receiver<()>,
+        retry_at: Option<Instant>,
+        cancel: &CancellationToken,
+    ) -> Result<(), SweepError> {
+        match retry_at {
+            Some(retry_at) => {
+                tokio::select! {
+                    result = changed.changed() => result.map_err(|_| SweepError::Operation("endpoint cache closed"))?,
+                    () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
+                    () = tokio::time::sleep_until(retry_at) => {}
+                }
+            }
+            None => {
+                tokio::select! {
+                    result = changed.changed() => result.map_err(|_| SweepError::Operation("endpoint cache closed"))?,
+                    () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
                 }
             }
         }
+        Ok(())
+    }
+
+    async fn wait_until(retry_at: Instant, cancel: &CancellationToken) -> Result<(), SweepError> {
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(ApiError::Cancelled.into()),
+            () = tokio::time::sleep_until(retry_at) => Ok(()),
+        }
+    }
+
+    async fn await_flight(
+        ready: &mut watch::Receiver<Option<DiscoveryOutcome>>,
+        cancel: &CancellationToken,
+    ) -> Result<Option<DiscoveryOutcome>, SweepError> {
+        tokio::select! {
+            result = ready.changed() => result.map_err(|_| SweepError::Operation("endpoint discovery flight closed"))?,
+            () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
+        }
+        Ok(ready.borrow().clone())
+    }
+
+    fn completed_flight(outcome: Option<DiscoveryOutcome>) -> Option<Result<Arc<str>, SweepError>> {
+        match outcome {
+            Some(DiscoveryOutcome::Ready(lease)) if lease.expires > Instant::now() => {
+                Some(Ok(lease.endpoint))
+            }
+            Some(DiscoveryOutcome::Failed(error)) => Some(Err(error.into_sweep_error())),
+            _ => None,
+        }
+    }
+
+    async fn resolve_leader<F, Fut>(
+        mut guard: DiscoveryGuard<'_>,
+        now: Instant,
+        cancel: &CancellationToken,
+        discover: F,
+    ) -> Result<Arc<str>, SweepError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(String, Duration), SweepError>>,
+    {
+        let result = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ApiError::Cancelled.into()),
+            result = discover() => result,
+        };
+        let inner_result = result.and_then(|(url, ttl)| {
+            let expires = now
+                .checked_add(ttl)
+                .ok_or(SweepError::Operation("endpoint lease expiry overflow"))?;
+            if expires <= Instant::now() {
+                return Err(SweepError::Operation("endpoint expired during discovery"));
+            }
+            Ok(Lease {
+                endpoint: Arc::from(url),
+                expires,
+            })
+        });
+        guard.finish(match &inner_result {
+            Ok(lease) => DiscoveryOutcome::Ready(lease.clone()),
+            Err(error) => DiscoveryOutcome::Failed(DiscoveryFailure::capture(error)),
+        });
+        inner_result.map(|lease| lease.endpoint)
     }
 }
 

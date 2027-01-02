@@ -16,11 +16,13 @@ impl Scenario {
         for plan in catalog.plans() {
             if plan.service_name() == service {
                 draining::append_plan_work(
-                    &account,
-                    &home,
-                    &sweep,
+                    &draining::RootScopeInput {
+                        account: &account,
+                        home: &home,
+                        sweep: &sweep,
+                        regions: &[Region::Regional(home.clone())],
+                    },
                     plan,
-                    &[Region::Regional(home.clone())],
                     &mut work,
                 )?;
             }

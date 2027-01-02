@@ -100,25 +100,33 @@ fn backup_report_finding_in_region(
     let scope = scope_id.to_string();
     let key = backup_resource_key(evidence, region)?;
     let envelope = inventory_assessment::evidence::fact::Envelope::new(
-        inventory_assessment::evidence::fact::EvidenceContext::known(
-            inventory_assessment::evidence::fact::Eligibility::Eligible,
-            scope.as_bytes(),
-        )?,
-        inventory_assessment::evidence::fact::CoverageClass::Fresh,
-        inventory_assessment::evidence::fact::ReasonCode::None,
-        1_735_689_600_000,
-        inventory_assessment::evidence::fact::MAX_CONFIDENCE_PERMILLE,
-        inventory_assessment::evidence::fact::AmountBasis::Uncertain { usd_micros: 0 },
+        &inventory_assessment::evidence::fact::EnvelopeInput {
+            context: inventory_assessment::evidence::fact::EvidenceContext::known(
+                inventory_assessment::evidence::fact::Eligibility::Eligible,
+                scope.as_bytes(),
+            )?,
+            coverage_class: inventory_assessment::evidence::fact::CoverageClass::Fresh,
+            reason_code: inventory_assessment::evidence::fact::ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: inventory_assessment::evidence::fact::MAX_CONFIDENCE_PERMILLE,
+            amount_basis: inventory_assessment::evidence::fact::AmountBasis::Uncertain {
+                usd_micros: 0,
+            },
+        },
     )?;
     let subject = key.id.as_str().as_bytes();
     let finding = inventory_assessment::evidence::fact::Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        &subject,
-        SOURCE,
-        inventory_assessment::evidence::fact::EvidenceReference::from_bytes([6; 32]),
-        1,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: &subject,
+            evidence_source: SOURCE,
+            evidence_reference: inventory_assessment::evidence::fact::EvidenceReference::from_bytes(
+                [6; 32],
+            ),
+            period: 1,
+            envelope,
+        },
     )?;
     Ok((finding, key))
 }

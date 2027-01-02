@@ -73,14 +73,15 @@ pub(super) fn classify_resolution(
     candidate_count: usize,
 ) -> ResolutionDecision {
     if !scope_complete {
-        ResolutionDecision::Pending
-    } else if candidate_count == 0 {
-        ResolutionDecision::Unresolved
-    } else if candidate_count == 1 {
-        ResolutionDecision::Resolved(candidate_count)
-    } else {
-        ResolutionDecision::Ambiguous {
-            matches: candidate_count,
-        }
+        return ResolutionDecision::Pending;
+    }
+    if candidate_count == 0 {
+        return ResolutionDecision::Unresolved;
+    }
+    if candidate_count == 1 {
+        return ResolutionDecision::Resolved(candidate_count);
+    }
+    ResolutionDecision::Ambiguous {
+        matches: candidate_count,
     }
 }

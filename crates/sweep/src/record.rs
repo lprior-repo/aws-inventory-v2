@@ -148,11 +148,11 @@ pub(super) use selection::items as item_views;
 
 #[cfg(test)]
 fn item_record(value: ValueRef<'_>) -> Result<Record, SweepError> {
-    item_view(value).map(RecordView::into_record)
+    item_view(&value).map(RecordView::into_record)
 }
 
-fn item_view(value: ValueRef<'_>) -> Result<RecordView<'_>, SweepError> {
-    match value {
+fn item_view<'a>(value: &ValueRef<'a>) -> Result<RecordView<'a>, SweepError> {
+    match *value {
         ValueRef::Map(map) => Ok(RecordView::from_map_ref(map)?),
         ValueRef::List(_) => Err(SweepError::Operation(
             "enumeration item is neither a structure nor a scalar",
@@ -163,7 +163,7 @@ fn item_view(value: ValueRef<'_>) -> Result<RecordView<'_>, SweepError> {
         | ValueRef::Float(_)
         | ValueRef::Text(_)
         | ValueRef::Bytes(_)
-        | ValueRef::Time(_) => Ok(scalar_record(value)?.into()),
+        | ValueRef::Time(_) => Ok(scalar_record(*value)?.into()),
     }
 }
 
@@ -181,10 +181,12 @@ pub(super) fn resource_id(
     identity(
         record,
         plan,
-        context.as_ref(),
-        None,
-        None,
-        &IdentityTextValidation::RecipeOnly,
+        &identity_choice::RequestContext {
+            trusted: context.as_ref(),
+            context: None,
+            request: None,
+            validation: &IdentityTextValidation::RecipeOnly,
+        },
     )
 }
 
@@ -217,34 +219,26 @@ pub(super) fn resource_id_validated(
     identity(
         record,
         plan,
-        trusted.as_ref(),
-        Some(discovery),
-        Some(current_request),
-        validation,
+        &identity_choice::RequestContext {
+            trusted: trusted.as_ref(),
+            context: Some(discovery),
+            request: Some(current_request),
+            validation,
+        },
     )
 }
 
 fn identity(
     record: &dyn RecordRead,
     plan: &IdentityPlan,
-    context: Option<&IdentityContext<'_>>,
-    discovery: Option<&inventory_core::inventory::DiscoveryContext>,
-    current_request: Option<&Record>,
-    validation: &IdentityTextValidation<'_, '_>,
+    input: &identity_choice::RequestContext<'_, '_, '_>,
 ) -> Result<ResourceId, SweepError> {
     let text = match plan {
-        IdentityPlan::Arn(path) => validated_arn(record, path, context)?,
-        IdentityPlan::Template(parts) => Cow::Owned(template_text(record, parts, context)?),
+        IdentityPlan::Arn(path) => validated_arn(record, path, input.trusted)?,
+        IdentityPlan::Template(parts) => Cow::Owned(template_text(record, parts, input.trusted)?),
         IdentityPlan::Key(paths) => key_text(record, paths)?,
         IdentityPlan::Choice(_) | IdentityPlan::CorrelatedKey(_) | IdentityPlan::MapArn { .. } => {
-            return identity_choice::resource_id(
-                record,
-                plan,
-                context,
-                discovery,
-                current_request,
-                validation,
-            );
+            return identity_choice::resource_id(record, plan, input);
         }
     };
     identity_choice::parse_identity(&text)
@@ -264,7 +258,8 @@ fn required_text<'a>(
     path: &[FieldId],
 ) -> Result<Cow<'a, str>, SweepError> {
     path_value(record.root(), path)?
-        .map(value_text)
+        .as_ref()
+        .map(value_text_ref)
         .transpose()?
         .ok_or(SweepError::Operation("modeled identity path is absent"))
 }
@@ -340,7 +335,11 @@ fn commercial_region(region: &str) -> bool {
 }
 
 fn value_text(value: ValueRef<'_>) -> Result<Cow<'_, str>, SweepError> {
-    match value {
+    value_text_ref(&value)
+}
+
+fn value_text_ref<'a>(value: &ValueRef<'a>) -> Result<Cow<'a, str>, SweepError> {
+    match *value {
         ValueRef::Text(text) => Ok(Cow::Borrowed(text)),
         ValueRef::Int(int_value) => Ok(Cow::Owned(int_value.to_string())),
         ValueRef::Bool(bool_value) => Ok(Cow::Borrowed(if bool_value { "true" } else { "false" })),

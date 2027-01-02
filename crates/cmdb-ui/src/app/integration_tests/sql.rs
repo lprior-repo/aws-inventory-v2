@@ -2,6 +2,8 @@ use super::*;
 use inventory_harness::postgres::{admin_url, url_with_credentials};
 use sqlx::{Connection, PgConnection};
 
+const POLL_ATTEMPTS: usize = 1_000;
+
 #[test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 fn inventory_sql_panel_checks_reader_role_bounds_results_and_clears_stale_output() -> TestResult {
@@ -178,7 +180,7 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
     );
     click(&mut app, &mut cx, ids!(sql_run));
     let pid = tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
+        for _ in 0..POLL_ATTEMPTS {
             let active: Option<i32> = sqlx::query_scalar(
                 "SELECT pid FROM pg_stat_activity WHERE datname=current_database() \
                          AND usename=$1 AND state='active' AND query LIKE 'SELECT pg_sleep%'",
@@ -191,6 +193,7 @@ async fn panel_case(fixture: &Fixture, role: &str) -> TestResult {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        Err("reader query never became active".into())
     })
     .await??;
     app.start_worker_with_config(&mut cx, WorkerConfig::default());

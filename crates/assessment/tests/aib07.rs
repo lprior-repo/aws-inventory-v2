@@ -19,7 +19,9 @@ use aib07_publication::{
 };
 use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
 use inventory_assessment::evidence::view::ViewBuilder;
-use inventory_assessment::finance::annualized_cost::{FxRate, FxRateVerifier, ObservationWindow};
+use inventory_assessment::finance::annualized_cost::{
+    FxRate, FxRateVerifier, ObservationWindow, RegionalFxRateInput,
+};
 use inventory_assessment::finance::attribution_coverage::{
     AttributionCoverageError, AttributionCoverageInput, AttributionCoverageSource,
     AttributionCoverageState, assess_attribution_coverage,
@@ -42,6 +44,7 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
@@ -92,9 +95,7 @@ fn cur_row<'data>(
 
 fn reference_target<'a>(endpoint: Endpoint<'a>) -> Result<Reference<'a>, CodecError> {
     Reference::new(
-        endpoint.account(),
-        endpoint.region(),
-        endpoint.kind(),
+        &ReferenceScope::new(endpoint.account(), endpoint.region(), endpoint.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         "billing-target",
@@ -211,12 +212,10 @@ fn with_graph_coverage<T>(
     let native = NativeAuthorityEvidence::new(&census)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
         endpoint,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         reference_target(endpoint)?,
         endpoint,
-        &census,
-        EVIDENCE_KEYS,
+        &(&census, EVIDENCE_KEYS),
     )?;
     let nodes = [endpoint.resource_key()?];
     let edges = [outcome];
@@ -1002,14 +1001,14 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
         );
 
         let verifier = FxRateVerifier::new([7; 32]);
-        let rate = verifier.seal(
-            REGION,
-            Currency::USD,
-            Currency::EUR,
-            *periods.first().ok_or("periods missing")?,
-            *periods.last().ok_or("periods missing")?,
-            "2",
-        )?;
+        let rate = verifier.seal(&RegionalFxRateInput {
+            region: REGION,
+            source: Currency::USD,
+            destination: Currency::EUR,
+            effective_start: *periods.first().ok_or("periods missing")?,
+            effective_end: *periods.last().ok_or("periods missing")?,
+            exact_decimal: "2",
+        })?;
         let rates = [rate];
         let mut converted_builder = ViewBuilder::new();
         converted_builder.publish_finance_attribution_with_annualization(

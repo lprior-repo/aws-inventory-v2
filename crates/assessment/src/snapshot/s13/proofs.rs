@@ -14,9 +14,9 @@ use inventory_core::inventory::page_charge::{
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 
 use super::{
-    Claim, Committed, LeaseIdentity, Outcome, Page, PageCommitError, QueueState, RestoreManifest,
-    ScopeIdentity, Seed, SweepError, claim, claimable, commit, commit_with_children,
-    settle_partial,
+    Claim, Committed, LeaseIdentity, Outcome, Page, PageCommitError, QueueLimits, QueueState,
+    RestoreManifest, ScopeIdentity, Seed, SweepError, claim, claimable, commit,
+    commit_with_children, settle_partial,
 };
 
 const SWEEP: &[u8] = b"s";
@@ -131,9 +131,7 @@ fn checked_restore<'a, 'manifest>(
     let max_bytes = source.max_bytes;
     QueueState::restore_checked(
         sweep,
-        max_scopes,
-        max_tokens,
-        max_bytes,
+        QueueLimits::new(max_scopes, max_tokens, max_bytes),
         manifest,
         source.into_scopes(),
     )
@@ -178,7 +176,11 @@ impl inventory_core::inventory::page_charge::ChargeChild for ProofChargeChild<'_
 }
 
 fn catalog_checkpoint() -> Result<QueueState<'static>, SweepError> {
-    let mut queue = QueueState::new_for_catalog(SWEEP, 1, 1, PROOF_QUEUE_BYTES, CATALOG_DIGEST)?;
+    let mut queue = QueueState::new_for_catalog(
+        SWEEP,
+        QueueLimits::new(1, 1, PROOF_QUEUE_BYTES),
+        CATALOG_DIGEST,
+    )?;
     queue.seed_scope(identity(A)?)?;
     assert_eq!(claim(&mut queue, A, 0, 1)?, Some(FIRST_CLAIM));
     assert_eq!(
@@ -201,9 +203,7 @@ fn restore_catalog_checkpoint(catalog: [u8; 32]) -> Result<QueueState<'static>, 
     let max_bytes = source.max_bytes;
     QueueState::restore_with_catalog(
         sweep,
-        1,
-        1,
-        max_bytes,
+        QueueLimits::new(1, 1, max_bytes),
         Some(catalog),
         manifest,
         source.into_scopes(),
@@ -390,7 +390,11 @@ fn stale_dispatch_retry(stale_fence: bool) -> Result<(), SweepError> {
         None,
     )
     .map_err(|_| SweepError::IdentityBytes)?;
-    let mut queue = QueueState::new_for_catalog(SWEEP, 1, 2, PROOF_QUEUE_BYTES, CATALOG_DIGEST)?;
+    let mut queue = QueueState::new_for_catalog(
+        SWEEP,
+        QueueLimits::new(1, 2, PROOF_QUEUE_BYTES),
+        CATALOG_DIGEST,
+    )?;
     queue.seed_scope(identity(ROOT)?)?;
     assert_eq!(claim(&mut queue, ROOT, 0, 1)?, Some(FIRST_CLAIM));
     assert_eq!(

@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 verus! {
 spec fn agrees(active: bool, present: bool, same_owner: bool, same_hash: bool,
@@ -51,54 +52,104 @@ fn classify(active: bool, present: bool, same_owner: bool, same_hash: bool,
     }
 }
 }
+
+#[derive(Clone, Copy)]
+struct ClaimCase {
+    phase: i64,
+    so: i64,
+    sh: i64,
+    active: i64,
+    em: i64,
+    tm: i64,
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn emit_case(case: ClaimCase) -> Result<(), &'static str> {
+    let now = match case.tm {
+        1 => i64::MAX - 1,
+        2 => i64::MAX - 30_000,
+        _ => 5,
+    };
+    let old_epoch = match case.em {
+        1 => i64::MAX,
+        2 => i64::MAX - 1,
+        _ => 7,
+    };
+    let (tag, epoch, until) = classify(
+        case.active == 1,
+        case.phase != 0,
+        case.so == 1,
+        case.sh == 1,
+        now,
+        old_epoch,
+        now - 2 + case.phase,
+        30_000,
+    );
+    if (969_998..=1_000_000).contains(&epoch) || (969_998..=1_000_000).contains(&until) {
+        return Err("ambiguous number projection");
+    }
+    let epoch = if epoch >= i64::MAX - 30_002 {
+        1_000_000 - (i64::MAX - epoch)
+    } else {
+        epoch
+    };
+    let until = if until >= i64::MAX - 30_002 {
+        1_000_000 - (i64::MAX - until)
+    } else {
+        until
+    };
+    emit(format_args!(
+        "{},{},{},{},{},{},{tag},{epoch},{until}",
+        case.phase, case.so, case.sh, case.active, case.em, case.tm
+    ));
+    Ok(())
+}
+
+fn emit_epoch(case: ClaimCase) -> Result<(), &'static str> {
+    for tm in 0..3 {
+        emit_case(ClaimCase { tm, ..case })?;
+    }
+    Ok(())
+}
+
+fn emit_active(case: ClaimCase) -> Result<(), &'static str> {
+    for em in 0..3 {
+        emit_epoch(ClaimCase { em, ..case })?;
+    }
+    Ok(())
+}
+
+fn emit_contract(case: ClaimCase) -> Result<(), &'static str> {
+    for active in 0..2 {
+        emit_active(ClaimCase { active, ..case })?;
+    }
+    Ok(())
+}
+
+fn emit_owner(case: ClaimCase) -> Result<(), &'static str> {
+    for sh in 0..2 {
+        emit_contract(ClaimCase { sh, ..case })?;
+    }
+    Ok(())
+}
+
 #[allow(dead_code)]
 fn main() -> Result<(), &'static str> {
     for phase in 0..4 {
         for so in 0..2 {
-            for sh in 0..2 {
-                for active in 0..2 {
-                    for em in 0..3 {
-                        for tm in 0..3 {
-                            let now = match tm {
-                                1 => i64::MAX - 1,
-                                2 => i64::MAX - 30_000,
-                                _ => 5,
-                            };
-                            let old_epoch = match em {
-                                1 => i64::MAX,
-                                2 => i64::MAX - 1,
-                                _ => 7,
-                            };
-                            let (tag, epoch, until) = classify(
-                                active == 1,
-                                phase != 0,
-                                so == 1,
-                                sh == 1,
-                                now,
-                                old_epoch,
-                                now - 2 + phase,
-                                30_000,
-                            );
-                            if (969_998..=1_000_000).contains(&epoch)
-                                || (969_998..=1_000_000).contains(&until)
-                            {
-                                return Err("ambiguous number projection");
-                            }
-                            let epoch = if epoch >= i64::MAX - 30_002 {
-                                1_000_000 - (i64::MAX - epoch)
-                            } else {
-                                epoch
-                            };
-                            let until = if until >= i64::MAX - 30_002 {
-                                1_000_000 - (i64::MAX - until)
-                            } else {
-                                until
-                            };
-                            println!("{phase},{so},{sh},{active},{em},{tm},{tag},{epoch},{until}");
-                        }
-                    }
-                }
-            }
+            emit_owner(ClaimCase {
+                phase,
+                so,
+                sh: 0,
+                active: 0,
+                em: 0,
+                tm: 0,
+            })?;
         }
     }
     Ok(())

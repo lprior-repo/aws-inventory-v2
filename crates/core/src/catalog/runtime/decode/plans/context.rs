@@ -232,13 +232,24 @@ fn mark_ancestors(
             .flat_map(|binding| producers(&binding.source))
         {
             let parent = lookup(service, operation)?;
-            let seen = visited.get_mut(parent).ok_or(RuntimeCatalogError::Bounds)?;
-            if *seen != child {
-                *seen = child;
-                pending.push(parent);
-            }
+            mark_parent(visited, pending, child, parent)?;
         }
     }
+    Ok(())
+}
+
+fn mark_parent(
+    visited: &mut [usize],
+    pending: &mut Vec<usize>,
+    child: usize,
+    parent: usize,
+) -> Result<(), RuntimeCatalogError> {
+    let seen = visited.get_mut(parent).ok_or(RuntimeCatalogError::Bounds)?;
+    if *seen == child {
+        return Ok(());
+    }
+    *seen = child;
+    pending.push(parent);
     Ok(())
 }
 

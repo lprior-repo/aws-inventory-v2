@@ -30,10 +30,9 @@ impl ApiExecutor {
         let turn = tokio::select! {
             biased;
             () = self.cancellation.cancelled() => return Err(ApiError::Cancelled),
-            () = bucket.rejected.cancelled() => return Err(bucket.rejection_error()),
             turn = Arc::clone(queue).lock_owned() => turn,
         };
-        self.wait_until(bucket.next_start(policy)?, &bucket).await?;
+        self.wait_until(bucket.next_start(&policy)?).await?;
         Ok(Some(DispatchTurn {
             _turn: turn,
             _bucket: bucket,
@@ -52,7 +51,7 @@ impl ApiExecutor {
         &self,
         bucket: &'a Bucket,
     ) -> Result<ConcurrencyPermit<'a>, ApiError> {
-        self.acquire_window(&bucket.concurrency, bucket).await
+        self.acquire_window(&bucket.concurrency).await
     }
 
     pub(super) async fn acquire_service<'a>(
@@ -60,7 +59,7 @@ impl ApiExecutor {
         bucket: &'a Bucket,
     ) -> Result<Option<ConcurrencyPermit<'a>>, ApiError> {
         match bucket.service_concurrency.as_deref() {
-            Some(window) => self.acquire_window(window, bucket).await.map(Some),
+            Some(window) => self.acquire_window(window).await.map(Some),
             None => Ok(None),
         }
     }
@@ -68,7 +67,6 @@ impl ApiExecutor {
     async fn acquire_window<'a>(
         &self,
         window: &'a AdaptiveConcurrency,
-        bucket: &Bucket,
     ) -> Result<ConcurrencyPermit<'a>, ApiError> {
         loop {
             if let Some(permit) = window.try_acquire() {
@@ -83,24 +81,18 @@ impl ApiExecutor {
             tokio::select! {
                 biased;
                 () = self.cancellation.cancelled() => return Err(ApiError::Cancelled),
-                () = bucket.rejected.cancelled() => return Err(bucket.rejection_error()),
                 () = &mut notified => {}
             }
         }
     }
 
-    pub(super) async fn wait_until(
-        &self,
-        deadline: Option<Instant>,
-        bucket: &Bucket,
-    ) -> Result<(), ApiError> {
+    pub(super) async fn wait_until(&self, deadline: Option<Instant>) -> Result<(), ApiError> {
         let Some(present_deadline) = deadline else {
             return self.ensure_running();
         };
         tokio::select! {
             biased;
             () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
-            () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
             () = sleep_until(present_deadline) => Ok(()),
         }
     }
@@ -108,12 +100,10 @@ impl ApiExecutor {
     async fn turn<'a>(
         &self,
         queue: &'a tokio::sync::Mutex<()>,
-        bucket: &Bucket,
     ) -> Result<tokio::sync::MutexGuard<'a, ()>, ApiError> {
         tokio::select! {
             biased;
             () = self.cancellation.cancelled() => Err(ApiError::Cancelled),
-            () = bucket.rejected.cancelled() => Err(bucket.rejection_error()),
             turn = queue.lock() => Ok(turn),
         }
     }
@@ -121,16 +111,16 @@ impl ApiExecutor {
     pub(super) async fn admit<'a>(
         &'a self,
         bucket: &'a Bucket,
-        policy: AdmissionPolicy,
+        policy: &AdmissionPolicy,
     ) -> Result<AttemptPermit<'a>, ApiError> {
         let _detail = match policy.class {
             RequestClass::Discovery => None,
-            RequestClass::Detail => Some(self.turn(&bucket.details, bucket).await?),
+            RequestClass::Detail => Some(self.turn(&bucket.details).await?),
         };
-        let _turn = self.turn(&bucket.turn, bucket).await?;
+        let _turn = self.turn(&bucket.turn).await?;
         loop {
             let due = bucket.next_start(policy)?;
-            self.wait_until(due, bucket).await?;
+            self.wait_until(due).await?;
             let service = self.acquire_service(bucket).await?;
             let local = self.acquire_local(bucket).await?;
             self.ensure_running()?;

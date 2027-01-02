@@ -87,16 +87,14 @@ fn given_discovery_intermediary_when_child_work_is_built_then_nearest_resource_p
     let mut budget = PageContextBudget::new(&ancestry, 1)?;
     let (discovery, discovery_digest) = ancestry.encode_with_discriminator()?;
     let converted_discovery = bytes::Bytes::from(discovery);
-    let child = child_for_row(
-        &context,
-        consumer,
-        &source,
-        None,
-        &converted_discovery,
+    let enumeration_row = EnumerationRow {
+        row: &source,
+        branch: None,
+        discovery: &converted_discovery,
         discovery_digest,
-        &mut budget,
-    )?
-    .ok_or("reviewed dependent child was not scheduled")?;
+    };
+    let child = child_for_row(&context, consumer, &enumeration_row, &mut budget)?
+        .ok_or("reviewed dependent child was not scheduled")?;
     assert_eq!(child.scope().parent(), Some(&ancestor));
     assert_ne!(child.scope().operation(), scope.operation());
     Ok(())
@@ -139,15 +137,13 @@ fn check_child_for_row(json: &[u8], expect_child: bool, expect_skipped: u64) -> 
     let mut budget = PageContextBudget::new(&ancestry, 1)?;
     let (discovery, discovery_digest) = ancestry.encode_with_discriminator()?;
     let converted_discovery = bytes::Bytes::from(discovery);
-    let child = child_for_row(
-        &context,
-        consumer,
-        &source,
-        None,
-        &converted_discovery,
+    let enumeration_row = EnumerationRow {
+        row: &source,
+        branch: None,
+        discovery: &converted_discovery,
         discovery_digest,
-        &mut budget,
-    )?;
+    };
+    let child = child_for_row(&context, consumer, &enumeration_row, &mut budget)?;
     assert_eq!(child.is_some(), expect_child);
     assert_eq!(budget.skipped_requests(), expect_skipped);
     Ok(())

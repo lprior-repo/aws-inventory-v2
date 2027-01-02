@@ -14,8 +14,8 @@ pub mod sweep_cursor;
 mod tag;
 
 pub use discovery_context::{
-    ContextError, DiscoveryContext, DiscoveryFrame, DiscoveryProjection,
-    MAX_DISCOVERY_CONTEXT_BYTES, MAX_DISCOVERY_FRAMES,
+    ContextError, DiscoveryContext, DiscoveryFrame, DiscoveryFrameIdentity, DiscoveryProjection,
+    DiscoveryValueQuery, MAX_DISCOVERY_CONTEXT_BYTES, MAX_DISCOVERY_FRAMES,
 };
 pub use error::InventoryError;
 pub use iam_principal::{IamPrincipalKind, iam_principal_resource_kind};
@@ -25,7 +25,9 @@ pub use identifiers::{
 pub use keys::{EpochMillis, ResourceKey, ResourceKeyHash, ScopeKey};
 pub use observation::{Edge, EdgeSource, Observation, ScopeOutcome};
 pub use query::{Filter, PageRequest, PageSize, ResourcePage};
-pub use reference::{ReferenceComponent, ReferenceTarget, UnresolvedReference};
+pub use reference::{
+    ReferenceComponent, ReferenceTarget, ReferenceTargetInput, UnresolvedReference,
+};
 pub use schema::{Column, KindSchema, MAX_INVENTORY_COLUMNS, ScalarType};
 pub use sql_name::{MAX_DERIVED_SQL_NAME_BYTES, MAX_SQL_NAME_BYTES, shorten_sql_name};
 pub use tag::{

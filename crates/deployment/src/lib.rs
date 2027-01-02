@@ -375,16 +375,16 @@ fn dhcp_options(
             let Some(value) = text(map_entry, &["Value"], catalog)? else {
                 return Ok(Deployment::Unclassified);
             };
-            match key {
-                "domain-name" => {
-                    domain_seen = true;
-                    default_domain &= value == "ec2.internal"
-                        || value
-                            .strip_suffix(".compute.internal")
-                            .is_some_and(|region_prefix| region_prefix == region);
-                }
-                "domain-name-servers" if value == "AmazonProvidedDNS" => amazon_dns = true,
-                _ => other = true,
+            if key == "domain-name" {
+                domain_seen = true;
+                default_domain &= value == "ec2.internal"
+                    || value
+                        .strip_suffix(".compute.internal")
+                        .is_some_and(|region_prefix| region_prefix == region);
+            } else if key == "domain-name-servers" && value == "AmazonProvidedDNS" {
+                amazon_dns = true;
+            } else {
+                other = true;
             }
         }
     }

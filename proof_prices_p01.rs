@@ -980,20 +980,17 @@ mod kani_proofs {
     #[kani::unwind(16)]
     fn symbolic_decimal_cases_preserve_exactness_and_rejection() {
         let case: u8 = kani::any();
-        if case == 0 {
-            assert_eq!(
+        match case {
+            0 => assert_eq!(
                 parse_decimal("0.1").map(|amount| amount.scaled_units()),
                 Ok(1_000_000_000)
-            );
-        } else if case == 1 {
-            assert_eq!(
+            ),
+            1 => assert_eq!(
                 parse_decimal("-1.0000000000").map(|amount| amount.scaled_units()),
                 Ok(-10_000_000_000)
-            );
-        } else if case == 2 {
-            assert_eq!(parse_decimal("0.12345678901"), Err(PriceError::TooPrecise));
-        } else {
-            assert_eq!(parse_decimal("1.2.3"), Err(PriceError::InvalidDecimal));
+            ),
+            2 => assert_eq!(parse_decimal("0.12345678901"), Err(PriceError::TooPrecise)),
+            _ => assert_eq!(parse_decimal("1.2.3"), Err(PriceError::InvalidDecimal)),
         }
         kani::cover!(case == 0, "exact decimal accepted");
         kani::cover!(case == 1, "negative credit retained");

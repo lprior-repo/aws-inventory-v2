@@ -1,6 +1,7 @@
 use super::*;
 use crate::snapshot::s01::{SectionCodec, SectionFrame};
 use crate::snapshot::s05::census;
+use crate::snapshot::s05::{ReferenceRelation, ReferenceScope};
 use inventory_core::record::{Exclusions, scalar_record};
 use sha2::{Digest, Sha256};
 
@@ -34,9 +35,7 @@ impl Fixture {
 
 fn target() -> Result<Reference<'static>, CodecError> {
     Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "match",
@@ -161,8 +160,15 @@ fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestE
     let key = ReferenceGrantKey::new(inner_a, RELATION, SOURCE, &target)?;
     let b_id = ResourceId::parse(inner_b.id())?;
     let c_id = ResourceId::parse(inner_c.id())?;
-    let selected =
-        |to| ReferenceOutcome::resolved(inner_a, RELATION, SOURCE, target.clone(), to, &KEYS);
+    let selected = |to| {
+        ReferenceOutcome::resolved(
+            inner_a,
+            &ReferenceRelation::new(RELATION, SOURCE),
+            target.clone(),
+            to,
+            &KEYS,
+        )
+    };
     let valid = snapshot(
         &entries,
         &[ReferenceGrants {
@@ -194,9 +200,14 @@ fn exact_grant_verifies_only_the_pinned_id_when_both_match() -> Result<(), TestE
         ReferenceOutcome::decode_with_evidence(&selected(inner_c)?.encode_to_vec()?, &evidence),
         Err(CodecError::Resolution),
     );
-    let other_relation =
-        ReferenceOutcome::resolved(inner_a, "other", SOURCE, target.clone(), inner_b, &KEYS)?
-            .encode_to_vec()?;
+    let other_relation = ReferenceOutcome::resolved(
+        inner_a,
+        &ReferenceRelation::new("other", SOURCE),
+        target.clone(),
+        inner_b,
+        &KEYS,
+    )?
+    .encode_to_vec()?;
     assert_eq!(
         ReferenceOutcome::decode_with_evidence(&other_relation, &evidence),
         Err(CodecError::Resolution),
@@ -235,7 +246,15 @@ fn distinct_exact_grants_each_contribute_a_resolved_edge() -> Result<(), TestErr
     let c_id = ResourceId::parse(inner_c.id())?;
     let claims = [inner_b, inner_c]
         .into_iter()
-        .map(|to| ReferenceOutcome::resolved(inner_a, RELATION, SOURCE, target.clone(), to, &KEYS))
+        .map(|to| {
+            ReferenceOutcome::resolved(
+                inner_a,
+                &ReferenceRelation::new(RELATION, SOURCE),
+                target.clone(),
+                to,
+                &KEYS,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let snapshot = snapshot(
         &entries,
@@ -255,8 +274,7 @@ fn distinct_exact_grants_each_contribute_a_resolved_edge() -> Result<(), TestErr
     );
     let ambiguous = ReferenceOutcome::ambiguous(
         inner_a,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         target,
         &[inner_b, inner_c],
         &KEYS,
@@ -278,8 +296,7 @@ fn no_grant_preserves_ambiguity_without_verifying_a_resolved_claim() -> Result<(
     let key = ReferenceGrantKey::new(inner_a, RELATION, SOURCE, &target)?;
     let claim = ReferenceOutcome::ambiguous(
         inner_a,
-        RELATION,
-        SOURCE,
+        &ReferenceRelation::new(RELATION, SOURCE),
         target,
         &[inner_b, inner_c],
         &KEYS,
@@ -313,17 +330,20 @@ fn no_grant_preserves_ambiguity_without_verifying_a_resolved_claim() -> Result<(
     assert_eq!(outcome.resolution(), ResolutionStatus::UnverifiedClaim);
     assert!(outcome.edge().is_none());
     let canonical = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         inner_b.id(),
         &[KIND],
     )?;
-    let singleton =
-        ReferenceOutcome::resolved(inner_a, RELATION, SOURCE, canonical, inner_b, &KEYS)?
-            .encode_to_vec()?;
+    let singleton = ReferenceOutcome::resolved(
+        inner_a,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        canonical,
+        inner_b,
+        &KEYS,
+    )?
+    .encode_to_vec()?;
     assert_eq!(
         ReferenceOutcome::decode_with_evidence(&singleton, &evidence),
         Err(CodecError::Resolution),
@@ -342,9 +362,7 @@ fn exact_id_requires_a_selector_match_and_uniqueness_across_admitted_kinds() -> 
     let entries = [a, b, c, extra];
     let (from, to) = (a.endpoint(), b.endpoint());
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "match",
@@ -371,12 +389,10 @@ fn exact_id_requires_a_selector_match_and_uniqueness_across_admitted_kinds() -> 
         let evidence = snapshot.evidence(&entries)?;
         let outcome = ReferenceOutcome::resolved_with_evidence(
             from,
-            RELATION,
-            SOURCE,
+            &ReferenceRelation::new(RELATION, SOURCE),
             target.clone(),
             claim,
-            &evidence,
-            &KEYS,
+            &(&evidence, &KEYS),
         );
         match expected {
             Some(present_to) => assert_eq!(outcome?.edge().map(|edge| edge.to()), Some(present_to)),
@@ -384,7 +400,13 @@ fn exact_id_requires_a_selector_match_and_uniqueness_across_admitted_kinds() -> 
         }
     }
     let candidates = [to, another];
-    let claim = ReferenceOutcome::ambiguous(from, RELATION, SOURCE, target, &candidates, &KEYS)?;
+    let claim = ReferenceOutcome::ambiguous(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        target,
+        &candidates,
+        &KEYS,
+    )?;
     let snapshot = snapshot(
         &entries,
         &[ReferenceGrants {
@@ -415,9 +437,7 @@ fn pinned_reload_requires_both_exact_ambiguity_and_unique_sibling() -> Result<()
     let (from, to) = (a.endpoint(), c.endpoint());
     let candidates = [b.endpoint(), other.endpoint()];
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "match",
@@ -430,10 +450,26 @@ fn pinned_reload_requires_both_exact_ambiguity_and_unique_sibling() -> Result<()
         kind_mask: 3,
         expected: &[Some(&b_id), Some(&c_id)],
     }];
-    let resolved = ReferenceOutcome::resolved(from, RELATION, SOURCE, target.clone(), to, &KEYS)?;
-    let ambiguous =
-        ReferenceOutcome::ambiguous(from, RELATION, SOURCE, target.clone(), &candidates, &KEYS)?;
-    let unresolved = ReferenceOutcome::unresolved(from, RELATION, SOURCE, target, &KEYS)?;
+    let resolved = ReferenceOutcome::resolved(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        target.clone(),
+        to,
+        &KEYS,
+    )?;
+    let ambiguous = ReferenceOutcome::ambiguous(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        target.clone(),
+        &candidates,
+        &KEYS,
+    )?;
+    let unresolved = ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(RELATION, SOURCE),
+        target,
+        &KEYS,
+    )?;
     let complete = snapshot(&entries, &grants, vec![resolved.clone(), ambiguous.clone()])?;
     let assert_complete = || -> Result<(), TestError> {
         let reloaded = complete.reload(&entries)?;
@@ -538,9 +574,7 @@ fn granted_scan_precharges_each_admitted_kind_even_if_no_rows_match() -> Result<
         grants: None,
     };
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "match",
@@ -570,9 +604,7 @@ fn complete_verification_charges_each_pinned_cohort_at_exact_boundary() -> Resul
     let entries = fixture.entries();
     let [a, b, _] = entries;
     let target = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::SelectedRootText,
         &[],
         "match",
@@ -599,8 +631,18 @@ fn complete_verification_charges_each_pinned_cohort_at_exact_boundary() -> Resul
         expected,
     });
     let claims = vec![
-        ReferenceOutcome::unresolved(a.endpoint(), RELATION, SOURCE, target.clone(), &KEYS)?,
-        ReferenceOutcome::unresolved(b.endpoint(), RELATION, SOURCE, target, &KEYS)?,
+        ReferenceOutcome::unresolved(
+            a.endpoint(),
+            &ReferenceRelation::new(RELATION, SOURCE),
+            target.clone(),
+            &KEYS,
+        )?,
+        ReferenceOutcome::unresolved(
+            b.endpoint(),
+            &ReferenceRelation::new(RELATION, SOURCE),
+            target,
+            &KEYS,
+        )?,
     ];
     let pinned = snapshot(&entries, &inner_grants, claims)?;
     let evidence = pinned.evidence(&entries)?;

@@ -94,7 +94,7 @@ pub(crate) trait PlannedSeed {
 
 impl PlannedSeed for PgStore {
     async fn seed_planned(&self, works: &[WorkSpec]) -> TestResult<()> {
-        seed_planned(self, works).await
+        crate::test_store::seed_planned(self, works).await
     }
 }
 

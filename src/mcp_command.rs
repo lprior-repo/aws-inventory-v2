@@ -4,10 +4,10 @@ mod path;
 mod render;
 
 use crate::cli::{McpArgs, ReadConnectionArgs};
-use crate::query_command::{execute_library, library_run::answer_json};
+use crate::query_command::{LibraryExecutionOptions, execute_library, library_run::answer_json};
 use inventory_assessment::query::{
     library::{InventoryLibrary, Question, inventory_snapshot_schema, projection::Subject},
-    q03, q08, q09,
+    q03, q07, q08, q09,
 };
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_read::{
@@ -19,6 +19,88 @@ use serde_json::Value;
 use std::process::ExitCode;
 use tokio_util::sync::CancellationToken;
 
+#[derive(Debug, thiserror::Error)]
+pub(super) enum McpError {
+    #[error("Request cancelled")]
+    Cancelled,
+    #[error("query_id is required")]
+    MissingQueryId,
+    #[error("path endpoint field {field} must be text")]
+    EndpointField { field: &'static str },
+    #[error("from is required")]
+    MissingFrom,
+    #[error("to is required")]
+    MissingTo,
+    #[error("set {env_name} to a local PostgreSQL reader URL")]
+    MissingDatabaseEnv { env_name: String },
+    #[error("query refused: {0}")]
+    Refused(crate::query_command::decision::Reason),
+    #[error("invalid search cursor")]
+    InvalidCursor,
+    #[error("PostgreSQL read failed")]
+    PostgresRead,
+    #[error("topology deadline exceeded")]
+    TopologyDeadline,
+    #[error("Tool result exceeds its byte budget")]
+    ResultTooLarge,
+    #[error(transparent)]
+    Schema(#[from] q03::SchemaError),
+    #[error(transparent)]
+    Library(#[from] inventory_assessment::query::library::LibraryBuildError),
+    #[error(transparent)]
+    QueryId(#[from] q08::QueryIdParseError),
+    #[error(transparent)]
+    Lookup(#[from] q08::CatalogLookupError),
+    #[error(transparent)]
+    Execution(#[from] q07::NamedQueryRunError),
+    #[error(transparent)]
+    Output(#[from] serde_json::Error),
+    #[error(transparent)]
+    RuntimeCatalog(#[from] inventory_core::catalog::runtime::RuntimeCatalogError),
+    #[error("{0}")]
+    LibraryQuery(anyhow::Error),
+    #[error(transparent)]
+    Clock(#[from] std::time::SystemTimeError),
+    #[error(transparent)]
+    TimeConversion(#[from] std::num::TryFromIntError),
+    #[error(transparent)]
+    Read(#[from] inventory_read::ReadError),
+    #[error(transparent)]
+    Store(#[from] inventory_read::StoreError),
+    #[error(transparent)]
+    Allocation(#[from] std::collections::TryReserveError),
+    #[error(transparent)]
+    Path(#[from] PathError),
+}
+
+impl From<anyhow::Error> for McpError {
+    fn from(error: anyhow::Error) -> Self {
+        Self::LibraryQuery(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub(super) enum PathError {
+    #[error("path frontier step is missing")]
+    FrontierStepMissing,
+    #[error("path step is missing")]
+    StepMissing,
+    #[error("outgoing path page is missing")]
+    OutgoingPageMissing,
+    #[error("incoming path page is missing")]
+    IncomingPageMissing,
+    #[error("path batch node is missing")]
+    BatchNodeMissing,
+    #[error("path parent step is missing")]
+    ParentStepMissing,
+    #[error("path result node is missing")]
+    ResultNodeMissing,
+    #[error("path predecessor is invalid")]
+    InvalidPredecessor,
+    #[error("path edge is invalid")]
+    InvalidEdge,
+}
+
 pub(super) async fn run(options: McpArgs) -> anyhow::Result<ExitCode> {
     let shutdown = CancellationToken::new();
     let watcher = crate::signal_watcher::SignalWatcher::spawn(
@@ -28,14 +110,17 @@ pub(super) async fn run(options: McpArgs) -> anyhow::Result<ExitCode> {
     );
     let catalog = q08::LocalQueryCatalog::bundled()?;
     let result = q09::serve_stdio(&shutdown, |method, arguments, budget, cancel| {
-        dispatch(
-            method,
-            arguments,
-            budget,
-            cancel,
-            &options.connection,
-            &catalog,
-        )
+        let connection = &options.connection;
+        let catalog = &catalog;
+        async move {
+            let context = QueryContext {
+                connection,
+                catalog,
+            };
+            dispatch(method, arguments, &budget, cancel, &context)
+                .await
+                .map_err(|error| error.to_string())
+        }
     })
     .await;
     let joined = watcher.finish("joining MCP signal watcher").await;
@@ -44,42 +129,45 @@ pub(super) async fn run(options: McpArgs) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+struct QueryContext<'a> {
+    connection: &'a ReadConnectionArgs,
+    catalog: &'a q08::LocalQueryCatalog,
+}
+
 async fn dispatch(
     method: q09::ToolMethod,
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: CancellationToken,
-    connection: &ReadConnectionArgs,
-    catalog: &q08::LocalQueryCatalog,
-) -> Result<Value, String> {
+    context: &QueryContext<'_>,
+) -> Result<Value, McpError> {
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
     if parse::has_as_of_ms(&arguments) {
-        return render::unavailable_as_of();
+        return Ok(render::unavailable_as_of());
     }
     let result = match method {
-        q09::ToolMethod::NamedQuery => {
-            named_query(arguments, budget, cancel, catalog, connection).await
-        }
-        q09::ToolMethod::Search => search(arguments, &budget, cancel, connection).await,
-        q09::ToolMethod::History => history(arguments, &budget, cancel, connection).await,
-        q09::ToolMethod::Path => path(arguments, &budget, cancel, connection).await,
+        q09::ToolMethod::NamedQuery => named_query(arguments, budget, cancel, context).await,
+        q09::ToolMethod::Search => search(arguments, budget, cancel, context.connection).await,
+        q09::ToolMethod::History => history(arguments, budget, cancel, context.connection).await,
+        q09::ToolMethod::Path => path(arguments, budget, cancel, context.connection).await,
     }?;
     budget::enforce_result_bytes(result, budget.max_bytes)
 }
 
 async fn named_query(
     arguments: Value,
-    budget: q09::ToolBudget,
+    budget: &q09::ToolBudget,
     cancel: CancellationToken,
-    catalog: &q08::LocalQueryCatalog,
-    connection: &ReadConnectionArgs,
-) -> Result<Value, String> {
+    context: &QueryContext<'_>,
+) -> Result<Value, McpError> {
+    let connection = context.connection;
+    let catalog = context.catalog;
     let started = std::time::Instant::now();
     let id_text = parse::query_id(&arguments)?;
-    let schema = inventory_snapshot_schema().map_err(|error| error.to_string())?;
-    let library = InventoryLibrary::new(&schema).map_err(|error| error.to_string())?;
+    let schema = inventory_snapshot_schema()?;
+    let library = InventoryLibrary::new(&schema)?;
     if let Some((subject, question)) = parse::resolve_library_target(id_text, catalog, &library) {
         let call = LibraryCall {
             library: &library,
@@ -88,26 +176,25 @@ async fn named_query(
             question,
             started,
         };
-        let result = library_query(arguments, &budget, &cancel, connection, call).await;
+        let result = library_query(arguments, budget, &cancel, connection, call).await;
         if cancel.is_cancelled() {
             return Err(render::cancelled_error());
         }
         return result;
     }
-    let id = q08::parse_query_id(id_text).map_err(|error| error.to_string())?;
-    let query = catalog.resolve(id).map_err(|error| error.to_string())?;
+    let id = q08::parse_query_id(id_text)?;
+    let query = catalog.resolve(id)?;
     let outcome = catalog
         .execute(
             id,
-            budget::query_budget(budget, budget.deadline_ms),
+            budget::query_budget(*budget, budget.deadline_ms),
             &cancel,
         )
-        .await
-        .map_err(|error| error.to_string())?;
+        .await?;
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
-    render::outcome_json(&query, outcome).map_err(|error| error.to_string())
+    Ok(render::outcome_json(&query, outcome)?)
 }
 
 struct LibraryCall<'lib, 'schema> {
@@ -124,29 +211,34 @@ async fn library_query(
     cancel: &CancellationToken,
     connection: &ReadConnectionArgs,
     call: LibraryCall<'_, '_>,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     let url = parse::non_empty_env(std::env::var(&connection.database_env));
     let request =
         parse::parse_library_request(call.subject, call.question, url.is_some(), &arguments)
             .map_err(render::refused_message)?;
     let options = budget::reader_options(connection, *budget);
-    let runtime = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())
-        .map_err(|error| error.to_string())?;
+    let runtime = RuntimeCatalog::from_bytes(aws_inventory::catalog::embedded())?;
     let remaining_ms = budget::remaining_deadline_ms(budget.deadline_ms, call.started.elapsed());
+    let execution_options = LibraryExecutionOptions {
+        read: options,
+        query: budget::query_budget(*budget, remaining_ms),
+    };
     let answer = execute_library(
         &runtime,
         &request,
         url.as_deref().unwrap_or_default(),
-        options,
-        budget::query_budget(*budget, remaining_ms),
+        execution_options,
         cancel,
     )
     .await
-    .map_err(|_| "PostgreSQL read failed".to_owned())?
+    .map_err(|_| McpError::PostgresRead)?
     .map_err(render::refused_message)?;
-    let query =
-        crate::query_command::library_query(call.library, call.schema, call.subject, call.question)
-            .map_err(|error| error.to_string())?;
+    let query = crate::query_command::library_query(
+        call.library,
+        call.schema,
+        call.subject,
+        call.question,
+    )?;
     Ok(answer_json(
         &query,
         &answer,
@@ -160,13 +252,13 @@ async fn search(
     budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     let cursor = match arguments.get("next") {
         None | Some(Value::Null) => None,
         Some(Value::String(token)) => {
-            Some(inventory_read::Cursor::parse(token).map_err(|_| "invalid search cursor")?)
+            Some(inventory_read::Cursor::parse(token).map_err(|_| McpError::InvalidCursor)?)
         }
-        Some(_) => return Err("invalid search cursor".to_owned()),
+        Some(_) => return Err(McpError::InvalidCursor),
     };
     let spec = parse::parse_search_spec(&arguments);
     let reader = open_reader_cancelled(connection, budget, &cancel).await?;
@@ -181,16 +273,16 @@ async fn search_reader(
     cursor: Option<&inventory_read::Cursor>,
     budget: &q09::ToolBudget,
     cancel: &CancellationToken,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
-    let query = reader.prepare(spec).map_err(|error| error.to_string())?;
+    let query = reader.prepare(spec)?;
     let page_budget = budget::search_page_budget(*budget)?;
     let page = reader
         .live_page(&query, cursor, page_budget, cancel)
         .await
-        .map_err(|_| "PostgreSQL read failed".to_owned())?;
+        .map_err(|_| McpError::PostgresRead)?;
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
@@ -202,10 +294,8 @@ async fn history(
     budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
-) -> Result<Value, String> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| error.to_string())?;
+) -> Result<Value, McpError> {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
     let now_ms = parse::epoch_millis(now)?;
     let reader = open_reader_cancelled(connection, budget, &cancel).await?;
     let query = parse::parse_history_query(&arguments);
@@ -216,13 +306,13 @@ async fn history(
     let result = reader
         .scope_freshness_matching(now_ms, budget.max_rows, &query, &cancel)
         .await
-        .map_err(|_| "PostgreSQL read failed".to_owned());
+        .map_err(|_| McpError::PostgresRead);
     if cancel.is_cancelled() {
         reader.close().await;
         return Err(render::cancelled_error());
     }
     reader.close().await;
-    render::history_response(result?)
+    Ok(render::history_response(result?)?)
 }
 
 async fn path(
@@ -230,13 +320,13 @@ async fn path(
     budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     tokio::time::timeout(
         budget::topology_deadline(*budget),
         path_with_deadline(arguments, budget, cancel, connection),
     )
     .await
-    .map_err(|_| "topology deadline exceeded".to_owned())?
+    .map_err(|_| McpError::TopologyDeadline)?
 }
 
 async fn path_with_deadline(
@@ -244,7 +334,7 @@ async fn path_with_deadline(
     budget: &q09::ToolBudget,
     cancel: CancellationToken,
     connection: &ReadConnectionArgs,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     let (from, to) = parse::parse_path_endpoints(&arguments)?;
     let url = parse::non_empty_env(std::env::var(&connection.database_env))
         .ok_or_else(|| render::missing_database_env(&connection.database_env))?;
@@ -252,7 +342,7 @@ async fn path_with_deadline(
         biased;
         () = cancel.cancelled() => return Err(render::cancelled_error()),
         result = inventory_read::pg::Database::open_topology(&url, budget::topology_deadline(*budget)) => {
-            result.map_err(|_| String::from("PostgreSQL read failed"))?
+            result.map_err(|_| McpError::PostgresRead)?
         }
     };
     let result = snapshot_path(&database, &from, &to, budget, &cancel).await;
@@ -266,14 +356,14 @@ async fn snapshot_path(
     to: &GraphNode,
     budget: &q09::ToolBudget,
     cancel: &CancellationToken,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
     let mut snapshot = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(render::cancelled_error()),
-        result = database.snapshot() => result.map_err(|_| String::from("PostgreSQL read failed"))?,
+        result = database.snapshot() => result.map_err(|_| McpError::PostgresRead)?,
     };
     if cancel.is_cancelled() {
         let _finished = snapshot.finish().await;
@@ -284,10 +374,7 @@ async fn snapshot_path(
         () = cancel.cancelled() => Err(render::cancelled_error()),
         result = search_path(&mut snapshot, from, to, budget, cancel) => result,
     };
-    let finish = snapshot
-        .finish()
-        .await
-        .map_err(|_| String::from("PostgreSQL read failed"));
+    let finish = snapshot.finish().await.map_err(|_| McpError::PostgresRead);
     let value = outcome?;
     finish?;
     Ok(value)
@@ -299,13 +386,13 @@ async fn search_path(
     to: &GraphNode,
     budget: &q09::ToolBudget,
     cancel: &CancellationToken,
-) -> Result<Value, String> {
-    let from_key = from.resource_key().map_err(|error| error.to_string())?;
-    let to_key = to.resource_key().map_err(|error| error.to_string())?;
+) -> Result<Value, McpError> {
+    let from_key = from.resource_key()?;
+    let to_key = to.resource_key()?;
     let exists = !snapshot
         .rows_for_keys(std::slice::from_ref(&from_key))
         .await
-        .map_err(|_| "PostgreSQL read failed".to_owned())?
+        .map_err(|_| McpError::PostgresRead)?
         .is_empty();
     if from_key == to_key {
         return Ok(render::same_node_path_response(from, exists));
@@ -322,28 +409,43 @@ async fn walk_path(
     to_key: inventory_core::inventory::ResourceKey,
     budget: &q09::ToolBudget,
     cancel: &CancellationToken,
-) -> Result<Value, String> {
+) -> Result<Value, McpError> {
     let mut search = PathSearch::new(from_key, to_key, budget.max_rows)?;
     while let Some(frontier) = search.take_frontier() {
         if cancel.is_cancelled() {
             return Err(render::cancelled_error());
         }
-        if let Some((found, incomplete)) =
+        let Some((found, incomplete)) =
             expand_path_frontier(snapshot, &frontier, &mut search, cancel).await?
-        {
-            let node = search.step_key(found)?;
-            if snapshot
-                .rows_for_keys(std::slice::from_ref(&node))
-                .await
-                .map_err(|_| "PostgreSQL read failed".to_owned())?
-                .is_empty()
-            {
-                return Ok(render::empty_path_response("incomplete"));
-            }
-            return render::render_path(search.steps(), search.edges(), found, incomplete);
-        }
+        else {
+            continue;
+        };
+        return found_path(snapshot, &search, found, incomplete).await;
     }
     Ok(render::empty_path_response(search.exhausted_status()))
+}
+
+async fn found_path(
+    snapshot: &mut inventory_read::pg::Snapshot,
+    search: &PathSearch,
+    found: usize,
+    incomplete: bool,
+) -> Result<Value, McpError> {
+    let node = search.step_key(found)?;
+    if snapshot
+        .rows_for_keys(std::slice::from_ref(&node))
+        .await
+        .map_err(|_| McpError::PostgresRead)?
+        .is_empty()
+    {
+        return Ok(render::empty_path_response("incomplete"));
+    }
+    Ok(render::render_path(
+        search.steps(),
+        search.edges(),
+        found,
+        incomplete,
+    )?)
 }
 
 async fn expand_path_frontier(
@@ -351,30 +453,46 @@ async fn expand_path_frontier(
     frontier: &[usize],
     search: &mut PathSearch,
     cancel: &CancellationToken,
-) -> Result<Option<(usize, bool)>, String> {
+) -> Result<Option<(usize, bool)>, McpError> {
     let mut expansion = FrontierExpansion::new();
     for batch in frontier.chunks(FRONTIER_BATCH) {
-        let nodes = search.batch_nodes(batch)?;
-        let outgoing = read_frontier(snapshot, &nodes, EdgeDirection::Outgoing, cancel).await?;
-        let incoming = read_frontier(snapshot, &nodes, EdgeDirection::Incoming, cancel).await?;
-        let pages = BatchPages {
-            nodes: &nodes,
-            outgoing: &outgoing,
-            incoming: &incoming,
-        };
-        for (slot, index) in batch.iter().enumerate() {
-            if cancel.is_cancelled() {
-                return Err(render::cancelled_error());
-            }
-            if let Some(found) = search.expand_slot(*index, slot, &pages, &mut expansion)? {
-                return Ok(Some((
-                    found,
-                    search.is_incomplete() || expansion.incomplete,
-                )));
-            }
+        if let Some(found) =
+            expand_path_batch(snapshot, batch, search, cancel, &mut expansion).await?
+        {
+            return Ok(Some((
+                found,
+                search.is_incomplete() || expansion.incomplete,
+            )));
         }
     }
     search.advance_frontier(expansion);
+    Ok(None)
+}
+
+async fn expand_path_batch(
+    snapshot: &mut inventory_read::pg::Snapshot,
+    batch: &[usize],
+    search: &mut PathSearch,
+    cancel: &CancellationToken,
+    expansion: &mut FrontierExpansion,
+) -> Result<Option<usize>, McpError> {
+    let nodes = search.batch_nodes(batch)?;
+    let outgoing = read_frontier(snapshot, &nodes, EdgeDirection::Outgoing, cancel).await?;
+    let incoming = read_frontier(snapshot, &nodes, EdgeDirection::Incoming, cancel).await?;
+    let pages = BatchPages {
+        nodes: &nodes,
+        outgoing: &outgoing,
+        incoming: &incoming,
+    };
+    for (slot, index) in batch.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(render::cancelled_error());
+        }
+        let Some(found) = search.expand_slot(*index, slot, &pages, expansion)? else {
+            continue;
+        };
+        return Ok(Some(found));
+    }
     Ok(None)
 }
 
@@ -383,14 +501,14 @@ async fn read_frontier(
     nodes: &[GraphNode],
     direction: EdgeDirection,
     cancel: &CancellationToken,
-) -> Result<Vec<(Vec<GraphEdge>, bool)>, String> {
+) -> Result<Vec<(Vec<GraphEdge>, bool)>, McpError> {
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
     let result = snapshot
         .edge_frontier(nodes, MAX_FRONTIER_EDGES, direction)
         .await
-        .map_err(|_| "PostgreSQL read failed".to_owned())?;
+        .map_err(|_| McpError::PostgresRead)?;
     if cancel.is_cancelled() {
         return Err(render::cancelled_error());
     }
@@ -401,7 +519,7 @@ async fn open_reader_cancelled(
     connection: &ReadConnectionArgs,
     budget: &q09::ToolBudget,
     cancel: &CancellationToken,
-) -> Result<Reader, String> {
+) -> Result<Reader, McpError> {
     let reader = tokio::select! {
         biased;
         () = cancel.cancelled() => return Err(render::cancelled_error()),
@@ -417,12 +535,12 @@ async fn open_reader_cancelled(
 async fn open_reader(
     connection: &ReadConnectionArgs,
     budget: &q09::ToolBudget,
-) -> Result<Reader, String> {
+) -> Result<Reader, McpError> {
     let url = parse::non_empty_env(std::env::var(&connection.database_env))
         .ok_or_else(|| render::missing_database_env(&connection.database_env))?;
     Reader::open(&url, budget::reader_options(connection, *budget))
         .await
-        .map_err(|_| "PostgreSQL read failed".to_owned())
+        .map_err(|_| McpError::PostgresRead)
 }
 
 #[cfg(test)]
@@ -445,32 +563,43 @@ mod tests {
     -> anyhow::Result<()> {
         let catalog = q08::LocalQueryCatalog::bundled()?;
         let connection = connection();
-        let call = |arguments: Value| {
-            named_query(
-                arguments,
-                q09::ToolBudget::named_query_default(),
-                CancellationToken::new(),
-                &catalog,
-                &connection,
-            )
+        let budget = q09::ToolBudget::named_query_default();
+        let context = QueryContext {
+            connection: &connection,
+            catalog: &catalog,
         };
+        let call =
+            |arguments: Value| named_query(arguments, &budget, CancellationToken::new(), &context);
         anyhow::ensure!(
-            call(json!({"query_id": "Q11"})).await
-                == Err("query refused: database_required".to_owned())
+            call(json!({"query_id": "Q11"}))
+                .await
+                .unwrap_err()
+                .to_string()
+                == "query refused: database_required"
         );
         anyhow::ensure!(
-            call(json!({"query_id": "Q205", "account_id": ""})).await
-                == Err("query refused: database_required".to_owned())
+            call(json!({"query_id": "Q205", "account_id": ""}))
+                .await
+                .unwrap_err()
+                .to_string()
+                == "query refused: database_required"
         );
         anyhow::ensure!(
-            call(json!({"query_id": "Q16"})).await == Err("unknown local query Q16".to_owned())
+            call(json!({"query_id": "Q16"}))
+                .await
+                .unwrap_err()
+                .to_string()
+                == "unknown local query Q16"
         );
         anyhow::ensure!(
-            call(json!({"query_id": "ailib01.identifiers"})).await
-                == Err(q08::parse_query_id("ailib01.identifiers")
+            call(json!({"query_id": "ailib01.identifiers"}))
+                .await
+                .unwrap_err()
+                .to_string()
+                == q08::parse_query_id("ailib01.identifiers")
                     .err()
                     .map(|error| error.to_string())
-                    .unwrap_or_default())
+                    .unwrap_or_default()
         );
         anyhow::ensure!(
             call(json!({"query_id": "Q2"}))
@@ -484,17 +613,23 @@ mod tests {
     async fn named_query_output_row_limit_is_not_the_work_limit() {
         let result = match q08::LocalQueryCatalog::bundled() {
             Ok(catalog) => {
+                let budget = q09::ToolBudget {
+                    max_rows: 1,
+                    ..q09::ToolBudget::named_query_default()
+                };
+                let connection = connection();
+                let context = QueryContext {
+                    connection: &connection,
+                    catalog: &catalog,
+                };
                 named_query(
                     json!({"query_id": "Q1"}),
-                    q09::ToolBudget {
-                        max_rows: 1,
-                        ..q09::ToolBudget::named_query_default()
-                    },
+                    &budget,
                     CancellationToken::new(),
-                    &catalog,
-                    &connection(),
+                    &context,
                 )
                 .await
+                .map_err(|error| error.to_string())
             }
             Err(error) => Err(error.to_string()),
         };
@@ -515,27 +650,31 @@ mod tests {
         let connection = connection();
         let cancelled = CancellationToken::new();
         cancelled.cancel();
+        let budget = q09::ToolBudget::named_query_default();
+        let context = QueryContext {
+            connection: &connection,
+            catalog: &catalog,
+        };
         let result = dispatch(
             q09::ToolMethod::NamedQuery,
             json!({"query_id": "Q2"}),
-            q09::ToolBudget::named_query_default(),
+            &budget,
             cancelled,
-            &connection,
-            &catalog,
+            &context,
         )
         .await;
-        anyhow::ensure!(result == Err("Request cancelled".to_owned()));
+        anyhow::ensure!(result.unwrap_err().to_string() == "Request cancelled");
 
+        let search_budget = q09::ToolBudget::search_default();
         let as_of = dispatch(
             q09::ToolMethod::Search,
             json!({"as_of_ms": 1_700_000_000_000_i64}),
-            q09::ToolBudget::search_default(),
+            &search_budget,
             CancellationToken::new(),
-            &connection,
-            &catalog,
+            &context,
         )
         .await;
-        anyhow::ensure!(as_of == render::unavailable_as_of());
+        anyhow::ensure!(as_of.is_ok_and(|value| value == render::unavailable_as_of()));
 
         let tiny_budget = q09::ToolBudget {
             max_bytes: 10,
@@ -544,13 +683,14 @@ mod tests {
         let oversized = dispatch(
             q09::ToolMethod::NamedQuery,
             json!({"query_id": "Q2"}),
-            tiny_budget,
+            &tiny_budget,
             CancellationToken::new(),
-            &connection,
-            &catalog,
+            &context,
         )
         .await;
-        anyhow::ensure!(oversized == Err("Tool result exceeds its byte budget".to_owned()));
+        anyhow::ensure!(
+            oversized.unwrap_err().to_string() == "Tool result exceeds its byte budget"
+        );
         Ok(())
     }
 }

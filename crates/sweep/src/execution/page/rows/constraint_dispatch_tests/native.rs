@@ -24,8 +24,17 @@ fn given_mixed_observed_kinds_then_cached_reference_order_matches_uncached_rows(
     let native = flow::decode(plan, json!({"ConstraintDetails": details}))?;
     let rows = record::item_records(&native.record, plan.items())?;
     let observations = dispatched(&catalog, plan, &rows)?;
-    let actual =
-        super::super::references(&catalog, plan, &home, &rows, &observations, &request, None)?;
+    let actual = super::super::references(
+        &ReferenceScope {
+            catalog: &catalog,
+            plan,
+            home: &home,
+            request: &request,
+            parent: None,
+        },
+        &rows,
+        &observations,
+    )?;
     let mut expected = Vec::new();
     for (row, observation) in rows.iter().zip(&observations) {
         super::super::relations::Context {

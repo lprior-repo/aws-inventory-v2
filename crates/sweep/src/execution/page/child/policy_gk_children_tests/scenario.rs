@@ -217,21 +217,36 @@ fn validate_response_fields(
 ) -> TestResult {
     let mut pending = vec![response];
     while let Some(value) = pending.pop() {
-        match value {
-            Json::Object(object) => {
-                for (name, nested) in object {
-                    if fields.id(name).is_none() {
-                        return Err(format!(
-                            "response member {name} is absent from the production catalog"
-                        )
-                        .into());
-                    }
-                    pending.push(nested);
-                }
-            }
-            Json::Array(values) => pending.extend(values),
-            Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) => {}
+        validate_object_fields(fields, value, &mut pending)?;
+    }
+    Ok(())
+}
+
+fn validate_object_fields<'a>(
+    fields: &fixture_catalog::smithy::Registry,
+    value: &'a Json,
+    pending: &mut Vec<&'a Json>,
+) -> TestResult {
+    match value {
+        Json::Object(object) => collect_object_members(fields, object, pending)?,
+        Json::Array(values) => pending.extend(values),
+        Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) => {}
+    }
+    Ok(())
+}
+
+fn collect_object_members<'a>(
+    fields: &fixture_catalog::smithy::Registry,
+    object: &'a serde_json::Map<String, Json>,
+    pending: &mut Vec<&'a Json>,
+) -> TestResult {
+    for (name, nested) in object {
+        if fields.id(name).is_none() {
+            return Err(
+                format!("response member {name} is absent from the production catalog").into(),
+            );
         }
+        pending.push(nested);
     }
     Ok(())
 }

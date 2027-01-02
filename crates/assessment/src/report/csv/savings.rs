@@ -368,8 +368,47 @@ fn matching_view_findings<'data>(
             .map_err(|_| SavingsProjectionError::Allocation)?;
         indices.push(index);
     }
-    for (ordinal, (finding, is_current)) in view
-        .sections()
+    let mut context = MatchContext {
+        matches: &mut matches,
+        by_key: &by_key,
+        recommendations,
+    };
+    for (ordinal, (finding, is_current)) in view_findings(view).enumerate() {
+        context.match_finding(ordinal, finding, is_current);
+    }
+    Ok(matches)
+}
+
+struct MatchContext<'a, 'data> {
+    matches: &'a mut [Match<'data>],
+    by_key: &'a HashMap<StableId, Vec<usize>>,
+    recommendations: &'a [SavingsRecommendationInput<'data>],
+}
+
+impl<'data> MatchContext<'_, 'data> {
+    fn match_finding(&mut self, ordinal: usize, finding: FindingView<'data>, is_current: bool) {
+        let Some(indices) = self.by_key.get(&finding.stable_id()) else {
+            return;
+        };
+        for &index in indices {
+            let Some(recommendation) = self.recommendations.get(index) else {
+                continue;
+            };
+            if !recommendation_matches(finding, recommendation) {
+                continue;
+            }
+            let Some(slot) = self.matches.get_mut(index) else {
+                continue;
+            };
+            record_match(slot, ordinal, finding, is_current);
+        }
+    }
+}
+
+fn view_findings<'data>(
+    view: &AssessmentView<'data>,
+) -> impl Iterator<Item = (FindingView<'data>, bool)> {
+    view.sections()
         .iter()
         .flat_map(|section| {
             section
@@ -386,34 +425,34 @@ fn matching_view_findings<'data>(
                 .map(|finding| (finding, false))
         }))
         .take(MAX_FINDING_SCAN)
-        .enumerate()
-    {
-        let Some(indices) = by_key.get(&finding.stable_id()) else {
-            continue;
-        };
-        for &index in indices {
-            let Some(recommendation) = recommendations.get(index) else {
-                continue;
-            };
-            if decision::recommendation_matches_finding(
-                finding.stable_id() == recommendation.finding_id(),
-                finding.finding().selected_provenance().evidence_reference()
-                    == recommendation.evidence_reference(),
-                finding.finding().period() == recommendation.evidence_period(),
-                finding.finding() == recommendation.finding.finding(),
-                finding.resource() == recommendation.finding.resource(),
-                finding.rank() == recommendation.finding.rank(),
-            ) && let Some(slot) = matches.get_mut(index)
-            {
-                match slot {
-                    Match::None => *slot = Match::One(ordinal, finding, is_current),
-                    Match::One(..) => *slot = Match::Many,
-                    Match::Many => {}
-                }
-            }
-        }
+}
+
+fn recommendation_matches<'data>(
+    finding: FindingView<'data>,
+    recommendation: &SavingsRecommendationInput<'data>,
+) -> bool {
+    decision::recommendation_matches_finding(decision::RecommendationMatch {
+        stable_id_matches: finding.stable_id() == recommendation.finding_id(),
+        evidence_reference_matches: finding.finding().selected_provenance().evidence_reference()
+            == recommendation.evidence_reference(),
+        period_matches: finding.finding().period() == recommendation.evidence_period(),
+        finding_matches: finding.finding() == recommendation.finding.finding(),
+        resource_matches: finding.resource() == recommendation.finding.resource(),
+        rank_matches: finding.rank() == recommendation.finding.rank(),
+    })
+}
+
+fn record_match<'data>(
+    slot: &mut Match<'data>,
+    ordinal: usize,
+    finding: FindingView<'data>,
+    is_current: bool,
+) {
+    match slot {
+        Match::None => *slot = Match::One(ordinal, finding, is_current),
+        Match::One(..) => *slot = Match::Many,
+        Match::Many => {}
     }
-    Ok(matches)
 }
 
 fn safe_finding_identity_matches(

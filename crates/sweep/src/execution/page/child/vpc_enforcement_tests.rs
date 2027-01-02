@@ -467,9 +467,12 @@ fn expected_page_contexts(
             return Err("fixture VPC identity differs from its selected child binding".into());
         }
         let frame = DiscoveryFrame::project(
-            service.clone(),
-            operation.clone(),
-            u32::try_from(ordinal)?,
+            &inventory_core::inventory::DiscoveryFrameIdentity {
+                service: service.clone(),
+                operation: operation.clone(),
+                ordinal: u32::try_from(ordinal)?,
+                branch: None,
+            },
             plan.context_projection(),
             row,
             &response,

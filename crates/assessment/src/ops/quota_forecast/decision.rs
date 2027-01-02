@@ -17,22 +17,22 @@ pub(super) struct Bounds {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => requires
     left.1 <= 6, right.1 <= 6,
-    ensures result == same_amount(left, right),
+    ensures result == same_amount(*left, *right),
 ))]
-fn equal_amount(left: Decimal, right: Decimal) -> bool {
+fn equal_amount(left: &Decimal, right: &Decimal) -> bool {
     #[cfg(inventory_verus)]
     proof! {
         assert(pow10(0) == 1);
-        assert(aligned(left, left.1) == left.0);
-        assert(aligned(right, right.1) == right.0);
+        assert(aligned(*left, left.1) == left.0);
+        assert(aligned(*right, right.1) == right.0);
     }
     if left.1 == right.1 {
         return left.0 == right.0;
     }
     let (low, high) = if left.1 < right.1 {
-        (left, right)
+        (*left, *right)
     } else {
-        (right, left)
+        (*right, *left)
     };
     match scale_quantity(low.0, low.1, high.1) {
         Some(value) => value == high.0,
@@ -57,13 +57,13 @@ pub(super) fn include_sample(mut bounds: Bounds, sample: Sample) -> Bounds {
     if sample.0 < bounds.first.0 {
         bounds.first = sample;
         bounds.first_conflict = false;
-    } else if sample.0 == bounds.first.0 && !equal_amount(sample.1, bounds.first.1) {
+    } else if sample.0 == bounds.first.0 && !equal_amount(&sample.1, &bounds.first.1) {
         bounds.first_conflict = true;
     }
     if sample.0 > bounds.last.0 {
         bounds.last = sample;
         bounds.last_conflict = false;
-    } else if sample.0 == bounds.last.0 && !equal_amount(sample.1, bounds.last.1) {
+    } else if sample.0 == bounds.last.0 && !equal_amount(&sample.1, &bounds.last.1) {
         bounds.last_conflict = true;
     }
     bounds
@@ -126,10 +126,13 @@ pub(super) fn forecast_samples(
     let Ok(elapsed) = u128::try_from(delta) else {
         return Ok(None);
     };
+    let amounts = ForecastAmounts {
+        first_usage: start,
+        last_usage: end,
+        limit: capacity,
+    };
     Ok(forecast_from_usage(
-        start,
-        end,
-        capacity,
+        &amounts,
         last.0,
         elapsed,
         first.0 < last.0,
@@ -253,21 +256,21 @@ fn ceil_mul_div(remaining: u128, elapsed: u128, divisor: u128) -> Option<u128> {
     divisor > 0, left.1 < divisor, right.1 < divisor,
     ensures match result {
         Some(parts) => parts.1 < divisor && numerator(parts, divisor)
-            == numerator(left, divisor) + numerator(right, divisor),
-        None => numerator(left, divisor) + numerator(right, divisor)
+            == numerator(*left, divisor) + numerator(*right, divisor),
+        None => numerator(*left, divisor) + numerator(*right, divisor)
             >= (u128::MAX as int + 1) * divisor as int,
     },
 ))]
-fn add_parts(left: (u128, u128), right: (u128, u128), divisor: u128) -> Option<(u128, u128)> {
+fn add_parts(left: &(u128, u128), right: &(u128, u128), divisor: u128) -> Option<(u128, u128)> {
     let (residue, carry) = add_reduced_terms(left.1, right.1, divisor)?;
     #[cfg(inventory_verus)]
     proof! {
         let q = left.0 as int + right.0 as int + carry as int;
         let d = divisor as int;
-        assert(numerator(left, divisor) + numerator(right, divisor) == q * d + residue as int)
+        assert(numerator(*left, divisor) + numerator(*right, divisor) == q * d + residue as int)
             by (nonlinear_arith)
-            requires numerator(left, divisor) == left.0 as int * d + left.1 as int,
-                numerator(right, divisor) == right.0 as int * d + right.1 as int,
+            requires numerator(*left, divisor) == left.0 as int * d + left.1 as int,
+                numerator(*right, divisor) == right.0 as int * d + right.1 as int,
                 q == left.0 as int + right.0 as int + carry as int,
                 residue as int + carry as int * d == left.1 as int + right.1 as int;
         if q > u128::MAX as int {
@@ -340,7 +343,7 @@ fn wide_parts(value: u128, multiplier: u128, divisor: u128) -> Option<(u128, u12
             }
         }
         if bits % 2 == 1 {
-            total = add_parts(total, term, divisor)?;
+            total = add_parts(&total, &term, divisor)?;
         }
         #[cfg(inventory_verus)]
         proof! {
@@ -351,7 +354,7 @@ fn wide_parts(value: u128, multiplier: u128, divisor: u128) -> Option<(u128, u12
         if half == 0 {
             return Some(total);
         }
-        term = add_parts(term, term, divisor)?;
+        term = add_parts(&term, &term, divisor)?;
         bits = half;
     }
     Some(total)
@@ -459,12 +462,21 @@ fn add_positive_duration(last_ns: i128, duration: u128) -> Option<i128> {
         .checked_add(i128::try_from(excess).ok()?)
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(first_usage: int, last_usage: int, limit: int))]
+struct ForecastAmounts {
+    #[cfg_attr(flux, flux::field(u128[first_usage]))]
+    first_usage: u128,
+    #[cfg_attr(flux, flux::field(u128[last_usage]))]
+    last_usage: u128,
+    #[cfg_attr(flux, flux::field(u128[limit]))]
+    limit: u128,
+}
+
 #[cfg_attr(
     flux,
     flux::sig(fn(
-        first_usage: u128,
-        last_usage: u128,
-        limit: u128,
+        amounts: &ForecastAmounts[@first_usage, @last_usage, @limit],
         last_ns: i128,
         elapsed_ns: u128,
         permitted: bool,
@@ -473,43 +485,42 @@ fn add_positive_duration(last_ns: i128, duration: u128) -> Option<i128> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
-        Some(timestamp) => permitted && elapsed_ns > 0 && first_usage < last_usage
-            && last_usage < limit && timestamp > last_ns
+        Some(timestamp) => permitted && elapsed_ns > 0 && amounts.first_usage < amounts.last_usage
+            && amounts.last_usage < amounts.limit && timestamp > last_ns
             && timestamp as int == last_ns as int
                 + forecast_duration(
-                    limit as int - last_usage as int,
+                    amounts.limit as int - amounts.last_usage as int,
                     elapsed_ns as int,
-                    last_usage as int - first_usage as int,
+                    amounts.last_usage as int - amounts.first_usage as int,
                 ),
-        None => !permitted || elapsed_ns == 0 || first_usage >= last_usage
-            || last_usage >= limit
+        None => !permitted || elapsed_ns == 0 || amounts.first_usage >= amounts.last_usage
+            || amounts.last_usage >= amounts.limit
             || last_ns as int
                 + forecast_duration(
-                    limit as int - last_usage as int,
+                    amounts.limit as int - amounts.last_usage as int,
                     elapsed_ns as int,
-                    last_usage as int - first_usage as int,
+                    amounts.last_usage as int - amounts.first_usage as int,
                 ) > i128::MAX as int,
     },
-    (!permitted || elapsed_ns == 0 || first_usage >= last_usage || last_usage >= limit)
-        ==> result.is_none(),
-    (permitted && elapsed_ns > 0 && first_usage < last_usage && last_usage < limit
+    (!permitted || elapsed_ns == 0 || amounts.first_usage >= amounts.last_usage
+        || amounts.last_usage >= amounts.limit) ==> result.is_none(),
+    (permitted && elapsed_ns > 0 && amounts.first_usage < amounts.last_usage
+        && amounts.last_usage < amounts.limit
         && last_ns as int
             + forecast_duration(
-                limit as int - last_usage as int,
+                amounts.limit as int - amounts.last_usage as int,
                 elapsed_ns as int,
-                last_usage as int - first_usage as int,
+                amounts.last_usage as int - amounts.first_usage as int,
             ) <= i128::MAX as int)
         ==> result.is_some(),
 ))]
-pub(crate) fn forecast_from_usage(
-    first_usage: u128,
-    last_usage: u128,
-    limit: u128,
+fn forecast_from_usage(
+    amounts: &ForecastAmounts,
     last_ns: i128,
     elapsed_ns: u128,
     permitted: bool,
 ) -> Option<i128> {
-    let increase = positive_difference(last_usage, first_usage)?;
-    let remaining = positive_difference(limit, last_usage)?;
+    let increase = positive_difference(amounts.last_usage, amounts.first_usage)?;
+    let remaining = positive_difference(amounts.limit, amounts.last_usage)?;
     forecast_timestamp(last_ns, elapsed_ns, remaining, increase, permitted)
 }

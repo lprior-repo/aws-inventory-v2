@@ -847,7 +847,7 @@ fn collect_findings<'a>(
             {
                 continue;
             }
-            retain_key_finding(&mut findings, candidate, limit)?;
+            retain_key_finding(&mut findings, &candidate, limit)?;
         }
     }
     Ok(findings)
@@ -855,13 +855,13 @@ fn collect_findings<'a>(
 
 fn retain_key_finding<'a>(
     findings: &mut Vec<FindingLine<'a>>,
-    candidate: FindingLine<'a>,
+    candidate: &FindingLine<'a>,
     limit: usize,
 ) -> Result<(), PdfError> {
     if limit == 0 {
         return Ok(());
     }
-    let position = findings.partition_point(|finding| finding_precedes(finding, &candidate));
+    let position = findings.partition_point(|finding| finding_precedes(finding, candidate));
     if position >= limit {
         return Ok(());
     }
@@ -872,7 +872,7 @@ fn retain_key_finding<'a>(
     } else {
         findings.try_reserve(1)?;
     }
-    findings.insert(position, candidate);
+    findings.insert(position, *candidate);
     Ok(())
 }
 

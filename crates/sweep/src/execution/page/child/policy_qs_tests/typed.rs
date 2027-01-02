@@ -72,14 +72,7 @@ async fn given_two_assistants_when_customer_prompt_versions_page_then_inherited_
         assert!(wire.uri().query().is_some_and(|query|query.contains("origin=CUSTOMER")));
         let second=lease.token().is_some();
         assert!(requests.insert((operation.to_owned(),path.to_owned(),second)));
-        let value=if operation=="ListAIPrompts" {
-            json!({"aiPromptSummaries":[prompt(assistant,if second {PROMPTS[1]} else {PROMPTS[0]})]})
-        } else {
-            assert_eq!(operation,"ListAIPromptVersions");
-            let id=if path.contains(&format!("{}/",PROMPTS[0])) {PROMPTS[0]} else {PROMPTS[1]};
-            json!({"aiPromptVersionSummaries":[{"aiPromptSummary":prompt(assistant,id),"versionNumber":if second {2147483648_i64} else {1_i64}}]})
-        };
-        paginated(value,"nextToken",second)
+        prompt_page(operation, path, assistant, second)
     }).await?;
     assert_eq!(requests.len(), 12);
     let resolved_scenario = scenario.reopen(&catalog).await?;
@@ -108,25 +101,60 @@ async fn given_two_assistants_when_customer_prompt_versions_page_then_inherited_
     );
     for assistant in ASSISTANTS {
         for prompt in PROMPTS {
-            let expected =
-                format!("arn:aws:wisdom:us-east-1:123456789012:ai-prompt/{assistant}/{prompt}");
-            assert!(
-                saved
-                    .iter()
-                    .any(|(kind, id, _)| kind == "AWS::Wisdom::AIPrompt" && id == &expected)
-            );
-            let mut matched = 0;
-            for (_, source, target_kind, target, relation) in &edges {
-                if relation == "VERSION_OF" && source.contains(&expected) {
-                    assert_eq!(target_kind, "AWS::Wisdom::AIPrompt");
-                    assert_eq!(target, &expected);
-                    matched += 1;
-                }
-            }
-            assert_eq!(matched, 2);
+            assert_prompt_edges(&saved, &edges, assistant, prompt);
         }
     }
     Ok(())
+}
+
+fn prompt_page(operation: &str, path: &str, assistant: &str, second: bool) -> TestResult<Vec<u8>> {
+    if operation == "ListAIPrompts" {
+        let id = if second { PROMPTS[1] } else { PROMPTS[0] };
+        return paginated(
+            json!({"aiPromptSummaries":[prompt(assistant,id)]}),
+            "nextToken",
+            second,
+        );
+    }
+    assert_eq!(operation, "ListAIPromptVersions");
+    let id = prompt_in_path(path);
+    let version = if second { 2147483648_i64 } else { 1_i64 };
+    paginated(
+        json!({"aiPromptVersionSummaries":[{"aiPromptSummary":prompt(assistant,id),"versionNumber":version}]}),
+        "nextToken",
+        second,
+    )
+}
+
+fn prompt_in_path(path: &str) -> &'static str {
+    if path.contains(&format!("{}/", PROMPTS[0])) {
+        PROMPTS[0]
+    } else {
+        PROMPTS[1]
+    }
+}
+
+fn assert_prompt_edges(
+    saved: &[(String, String, String)],
+    edges: &[(String, String, String, String, String)],
+    assistant: &str,
+    prompt: &str,
+) {
+    let expected = format!("arn:aws:wisdom:us-east-1:123456789012:ai-prompt/{assistant}/{prompt}");
+    assert!(
+        saved
+            .iter()
+            .any(|(kind, id, _)| kind == "AWS::Wisdom::AIPrompt" && id == &expected)
+    );
+    let mut matched = 0;
+    for (_, source, target_kind, target, relation) in edges {
+        if relation == "VERSION_OF" && source.contains(&expected) {
+            assert_eq!(target_kind, "AWS::Wisdom::AIPrompt");
+            assert_eq!(target, &expected);
+            matched += 1;
+        }
+    }
+    assert_eq!(matched, 2);
 }
 
 #[tokio::test]

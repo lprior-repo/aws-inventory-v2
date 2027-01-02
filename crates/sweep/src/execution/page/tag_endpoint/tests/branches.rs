@@ -77,7 +77,10 @@ fn tag_child(
     let context = child::Context::new(plan, sweep, scope.account(), home, &consumers);
     let ancestry = DiscoveryContext::empty();
     let rows = [row];
-    let contexts = child::contexts(plan, &rows, request, &empty()?, &ancestry, scope)?;
+    let contexts = child::contexts(
+        &rows,
+        &child::PageSources::new(plan, request, &empty()?, &ancestry, scope),
+    )?;
     let discovery = contexts
         .first()
         .ok_or("producer context absent")?

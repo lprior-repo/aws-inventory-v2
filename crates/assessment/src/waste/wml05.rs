@@ -234,6 +234,33 @@ verus! {
         }
     }
 
+    pub open spec fn vector_observation_failure_spec(
+        ev: WmlEvidence,
+        policy: WmlPolicy,
+    ) -> Option<Classification> {
+        if !ev.utilization_observed {
+            Some(Classification::NotAssessed(
+                NotAssessedReason::MissingObservation,
+            ))
+        } else if ev.utilization_pct < 0 || ev.utilization_pct > 100 {
+            Some(Classification::NotAssessed(
+                NotAssessedReason::InvalidObservation,
+            ))
+        } else if policy.overprovision_ceiling_pct < 0
+            || policy.overprovision_ceiling_pct > 100
+        {
+            Some(Classification::NotAssessed(NotAssessedReason::InvalidPolicy))
+        } else if ev.utilization_pct >= policy.overprovision_ceiling_pct {
+            Some(Classification::NotEligible)
+        } else if ev.lookback_days < policy.min_lookback_days {
+            Some(Classification::NotAssessed(
+                NotAssessedReason::InvalidLookback,
+            ))
+        } else {
+            None
+        }
+    }
+
     pub open spec fn classify_vector_spec(
         ev: WmlEvidence,
         policy: WmlPolicy,
@@ -321,7 +348,7 @@ fn evidence_kind_matches_check(check: CheckId, kind: ResourceKind) -> bool {
 fn wml_payload_reference(
     binding: &WmlBinding,
     check: CheckId,
-    evidence: WmlEvidence,
+    evidence: &WmlEvidence,
 ) -> EvidenceReference {
     fn hash_field(hasher: &mut blake3::Hasher, field: &[u8]) {
         let length = u64::try_from(field.len()).unwrap_or(u64::MAX);
@@ -363,7 +390,7 @@ pub struct WmlInput {
 impl WmlInput {
     #[must_use]
     pub fn from_captured(mut binding: WmlBinding, check: CheckId, evidence: WmlEvidence) -> Self {
-        binding.evidence_reference = wml_payload_reference(&binding, check, evidence);
+        binding.evidence_reference = wml_payload_reference(&binding, check, &evidence);
         Self {
             binding,
             check,
@@ -418,8 +445,8 @@ pub fn classify(
     rates: WmlRates,
 ) -> Classification {
     let result = match check {
-        CheckId::UnusedInferenceComponent => classify_component(ev, policy, rates),
-        CheckId::OverprovisionedVectorCapacity => classify_vector(ev, policy, rates),
+        CheckId::UnusedInferenceComponent => classify_component(&ev, &policy, &rates),
+        CheckId::OverprovisionedVectorCapacity => classify_vector(&ev, &policy, &rates),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -435,9 +462,9 @@ pub fn classify(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_component_spec(ev, policy, rates),
+    result == classify_component_spec(*ev, *policy, *rates),
 ))]
-fn classify_component(ev: WmlEvidence, policy: WmlPolicy, rates: WmlRates) -> Classification {
+fn classify_component(ev: &WmlEvidence, policy: &WmlPolicy, rates: &WmlRates) -> Classification {
     match ev.resource_kind {
         ResourceKind::InferenceComponent => {
             if !ev.invocations_observed {
@@ -445,62 +472,64 @@ fn classify_component(ev: WmlEvidence, policy: WmlPolicy, rates: WmlRates) -> Cl
                 proof! {
                     assert(
                         Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                            == classify_component_spec(ev, policy, rates)
+                            == classify_component_spec(*ev, *policy, *rates)
                     ) by {
                         reveal(classify_component_spec);
                     }
                 }
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if ev.invocation_count < 0 {
+                return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+            }
+            if ev.invocation_count < 0 {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(
                         Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                            == classify_component_spec(ev, policy, rates)
+                            == classify_component_spec(*ev, *policy, *rates)
                     ) by {
                         reveal(classify_component_spec);
                     }
                 }
-                Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-            } else if flux_core::component_is_active(ev.invocations_observed, ev.invocation_count) {
+                return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+            }
+            if flux_core::component_is_active(ev.invocations_observed, ev.invocation_count) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(
-                        Classification::NotEligible == classify_component_spec(ev, policy, rates)
+                        Classification::NotEligible == classify_component_spec(*ev, *policy, *rates)
                     ) by {
                         reveal(classify_component_spec);
                     }
                 }
-                Classification::NotEligible
-            } else if ev.lookback_days < policy.min_lookback_days {
+                return Classification::NotEligible;
+            }
+            if ev.lookback_days < policy.min_lookback_days {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(
                         Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-                            == classify_component_spec(ev, policy, rates)
+                            == classify_component_spec(*ev, *policy, *rates)
                     ) by {
                         reveal(classify_component_spec);
                     }
                 }
-                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-            } else {
-                let result = priced_gate(ev, policy, rates, policy.component_threshold);
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(ev.lookback_days >= policy.min_lookback_days) by {};
-                    assert(result == classify_component_spec(ev, policy, rates)) by {
-                        reveal(classify_component_spec);
-                        reveal(priced_gate_spec);
-                    }
-                }
-                result
+                return Classification::NotAssessed(NotAssessedReason::InvalidLookback);
             }
+            let result = priced_gate(ev, policy, rates, policy.component_threshold);
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(ev.lookback_days >= policy.min_lookback_days) by {};
+                assert(result == classify_component_spec(*ev, *policy, *rates)) by {
+                    reveal(classify_component_spec);
+                    reveal(priced_gate_spec);
+                }
+            }
+            result
         }
         ResourceKind::VectorIndex => {
             #[cfg(inventory_verus)]
             proof! {
                 assert(
-                    Classification::NotEligible == classify_component_spec(ev, policy, rates)
+                    Classification::NotEligible == classify_component_spec(*ev, *policy, *rates)
                 ) by {
                     reveal(classify_component_spec);
                 }
@@ -512,130 +541,111 @@ fn classify_component(ev: WmlEvidence, policy: WmlPolicy, rates: WmlRates) -> Cl
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_vector_spec(ev, policy, rates),
+    result == vector_observation_failure_spec(*ev, *policy),
 ))]
-fn classify_vector(ev: WmlEvidence, policy: WmlPolicy, rates: WmlRates) -> Classification {
-    match ev.resource_kind {
-        ResourceKind::VectorIndex => {
-            if !ev.utilization_observed {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(
-                        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                            == classify_vector_spec(ev, policy, rates)
-                    ) by {
-                        reveal(classify_vector_spec);
-                    }
-                }
-                Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if ev.utilization_pct < 0 || ev.utilization_pct > 100 {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(
-                        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                            == classify_vector_spec(ev, policy, rates)
-                    ) by {
-                        reveal(classify_vector_spec);
-                    }
-                }
-                Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-            } else if policy.overprovision_ceiling_pct < 0 || policy.overprovision_ceiling_pct > 100
-            {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(
-                        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                            == classify_vector_spec(ev, policy, rates)
-                    ) by {
-                        reveal(classify_vector_spec);
-                    }
-                }
-                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-            } else if flux_core::vector_at_or_above_ceiling(
-                ev.utilization_observed,
-                ev.utilization_pct,
-                policy.overprovision_ceiling_pct,
-            ) {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(
-                        Classification::NotEligible == classify_vector_spec(ev, policy, rates)
-                    ) by {
-                        reveal(classify_vector_spec);
-                    }
-                }
-                Classification::NotEligible
-            } else if ev.lookback_days < policy.min_lookback_days {
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(
-                        Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-                            == classify_vector_spec(ev, policy, rates)
-                    ) by {
-                        reveal(classify_vector_spec);
-                    }
-                }
-                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
-            } else {
-                let result = priced_gate(ev, policy, rates, policy.vector_threshold);
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(result == classify_vector_spec(ev, policy, rates)) by {
-                        reveal(classify_vector_spec);
-                        reveal(priced_gate_spec);
-                    }
-                }
-                result
-            }
-        }
-        ResourceKind::InferenceComponent => {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(Classification::NotEligible == classify_vector_spec(ev, policy, rates)) by {
-                    reveal(classify_vector_spec);
-                }
-            }
-            Classification::NotEligible
-        }
+fn vector_observation_failure(ev: &WmlEvidence, policy: &WmlPolicy) -> Option<Classification> {
+    if !ev.utilization_observed {
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::MissingObservation,
+        ));
     }
+    if ev.utilization_pct < 0 || ev.utilization_pct > 100 {
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::InvalidObservation,
+        ));
+    }
+    if policy.overprovision_ceiling_pct < 0 || policy.overprovision_ceiling_pct > 100 {
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::InvalidPolicy,
+        ));
+    }
+    if flux_core::vector_at_or_above_ceiling(
+        ev.utilization_observed,
+        ev.utilization_pct,
+        policy.overprovision_ceiling_pct,
+    ) {
+        return Some(Classification::NotEligible);
+    }
+    if ev.lookback_days < policy.min_lookback_days {
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::InvalidLookback,
+        ));
+    }
+    None
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == priced_gate_spec(ev, policy, rates, threshold),
+    result == classify_vector_spec(*ev, *policy, *rates),
+))]
+fn classify_vector(ev: &WmlEvidence, policy: &WmlPolicy, rates: &WmlRates) -> Classification {
+    if !matches!(ev.resource_kind, ResourceKind::VectorIndex) {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(Classification::NotEligible == classify_vector_spec(*ev, *policy, *rates)) by {
+                reveal(classify_vector_spec);
+            }
+        }
+        return Classification::NotEligible;
+    }
+    let result = match vector_observation_failure(ev, policy) {
+        Some(classification) => classification,
+        None => priced_gate(ev, policy, rates, policy.vector_threshold),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == classify_vector_spec(*ev, *policy, *rates)) by {
+            reveal(classify_vector_spec);
+            reveal(vector_observation_failure_spec);
+            reveal(priced_gate_spec);
+        }
+    }
+    result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == priced_gate_spec(*ev, *policy, *rates, threshold),
 ))]
 fn priced_gate(
-    ev: WmlEvidence,
-    policy: WmlPolicy,
-    rates: WmlRates,
+    ev: &WmlEvidence,
+    policy: &WmlPolicy,
+    rates: &WmlRates,
     threshold: i128,
 ) -> Classification {
-    let result = if ev.age_days < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidAge)
-    } else if ev.quantity < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if policy.retention_days < 0
-        || policy.min_lookback_days < 0
-        || policy.overprovision_ceiling_pct < 0
-        || policy.overprovision_ceiling_pct > 100
-        || threshold < 0
-    {
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if ev.age_days < policy.retention_days {
-        Classification::NotEligible
-    } else {
-        match rates.rate_per_unit {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) if rate < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
-            Some(rate) => match ev.quantity.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(monthly_cost) => threshold_classification(monthly_cost, threshold),
-            },
+    let result = 'value: {
+        if ev.age_days < 0 {
+            break 'value Classification::NotAssessed(NotAssessedReason::InvalidAge);
+        }
+        if ev.quantity < 0 {
+            break 'value Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+        }
+        if policy.retention_days < 0
+            || policy.min_lookback_days < 0
+            || policy.overprovision_ceiling_pct < 0
+            || policy.overprovision_ceiling_pct > 100
+            || threshold < 0
+        {
+            break 'value Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+        }
+        if ev.age_days < policy.retention_days {
+            break 'value Classification::NotEligible;
+        }
+        let rate = match rates.rate_per_unit {
+            None => break 'value Classification::NotAssessed(NotAssessedReason::MissingRate),
+            Some(rate) if rate < 0 => {
+                break 'value Classification::NotAssessed(NotAssessedReason::InvalidRate);
+            }
+            Some(rate) => rate,
+        };
+        match ev.quantity.checked_mul(rate) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(monthly_cost) => threshold_classification(monthly_cost, threshold),
         }
     };
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == priced_gate_spec(ev, policy, rates, threshold)) by {
+        assert(result == priced_gate_spec(*ev, *policy, *rates, threshold)) by {
             reveal(priced_gate_spec);
             reveal(threshold_classification_spec);
         }
@@ -677,7 +687,7 @@ pub fn classify_batch(
         inputs,
         |input| {
             let payload_matches = input.binding.evidence_reference
-                == wml_payload_reference(&input.binding, input.check, input.evidence);
+                == wml_payload_reference(&input.binding, input.check, &input.evidence);
             let classification = if payload_matches {
                 classify(input.check, input.evidence, policy, rates)
             } else {
@@ -734,12 +744,7 @@ pub fn assess_wml(view: &AssessmentView<'_>, request: &WmlRequest) -> WmlAssessm
                 .collect(),
         ),
         None => {
-            for item in &mut items {
-                if matches!(item.classification, Classification::Priced { .. }) {
-                    item.classification =
-                        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-                }
-            }
+            demote_priced_on_overflow(&mut items);
             (0, Vec::new())
         }
     };
@@ -747,6 +752,16 @@ pub fn assess_wml(view: &AssessmentView<'_>, request: &WmlRequest) -> WmlAssessm
         items,
         priced_total_monthly_savings,
         publication,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn demote_priced_on_overflow(items: &mut [WmlResult]) {
+    for item in items {
+        if matches!(item.classification, Classification::Priced { .. }) {
+            item.classification =
+                Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+        }
     }
 }
 

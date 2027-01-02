@@ -206,7 +206,7 @@ async fn persisted_plan_matches(
     .bind(roots)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(matched.unwrap_or(false))
+    Ok(matched == Some(true))
 }
 
 async fn existing_sequence(
@@ -252,7 +252,7 @@ async fn validate_existing_sequence(
     .bind(sequence)
     .fetch_optional(&mut **tx)
     .await?;
-    if !matched.unwrap_or(false) || !roots_match(tx, sweep, plan.encoded_scopes()).await? {
+    if matched != Some(true) || !roots_match(tx, sweep, plan.encoded_scopes()).await? {
         return Err(StoreError::Invalid(
             "retained plan replay differs from original",
         ));
@@ -465,7 +465,31 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     persist_terminal_scope_outcomes(tx, sweep).await?;
     persist_root_coverage(tx, sweep).await?;
     let (scope_outcome_count, scope_outcome_digest) = outcome_seal(tx, sweep).await?;
-    let decision: Option<(String, bool)> = sqlx::query_as(
+    let decision = terminal_decision(tx, sweep).await?;
+    let Some((mode, complete)) = decision else {
+        return Err(StoreError::Invalid("retained terminal sweep is missing"));
+    };
+    let status = terminal_status(&mode, complete);
+    sqlx::query(
+        "UPDATE inventory.retained_sweeps SET status=$2,terminalized=TRUE,terminal_at=$3, \
+            scope_outcome_count=$4,scope_outcome_digest=$5 \
+         WHERE sweep_id=$1 AND terminalized=FALSE",
+    )
+    .bind(sweep.as_str())
+    .bind(status)
+    .bind(at)
+    .bind(scope_outcome_count)
+    .bind(scope_outcome_digest.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn terminal_decision(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+) -> Result<Option<(String, bool)>, StoreError> {
+    Ok(sqlx::query_as(
         "SELECT p.selection_mode, \
          s.completed=1 AND p.plan_complete AND p.plan_version=$2 \
          AND p.planned_count=(SELECT count(*) FROM inventory.retained_sweep_roots r WHERE r.sweep_id=$1) \
@@ -517,32 +541,20 @@ pub(in crate::inventory::postgres) async fn record_terminal(
     .bind(crate::inventory::SWEEP_PLAN_VERSION)
     .bind(WorkSpec::REGION_UNAVAILABLE_DETAIL)
     .fetch_optional(&mut **tx)
-    .await?;
-    let Some((mode, complete)) = decision else {
-        return Err(StoreError::Invalid("retained terminal sweep is missing"));
-    };
-    let status = if mode == "selected" {
-        "selected"
-    } else if mode == "legacy" {
-        "incomplete"
-    } else if complete {
-        "authoritative"
-    } else {
-        "failed"
-    };
-    sqlx::query(
-        "UPDATE inventory.retained_sweeps SET status=$2,terminalized=TRUE,terminal_at=$3, \
-            scope_outcome_count=$4,scope_outcome_digest=$5 \
-         WHERE sweep_id=$1 AND terminalized=FALSE",
-    )
-    .bind(sweep.as_str())
-    .bind(status)
-    .bind(at)
-    .bind(scope_outcome_count)
-    .bind(scope_outcome_digest.as_slice())
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .await?)
+}
+
+fn terminal_status(mode: &str, complete: bool) -> &'static str {
+    if mode == "selected" {
+        return "selected";
+    }
+    if mode == "legacy" {
+        return "incomplete";
+    }
+    if complete {
+        return "authoritative";
+    }
+    "failed"
 }
 
 async fn outcome_seal(

@@ -45,11 +45,13 @@ async fn every_iac_source_requires_authoritative_deployment_scope() -> Result<()
             &DeploymentScopedPreview::from_unbound_input(
                 DeclaredConfigPreviewInput::CloudFormation(cfn.as_bytes())
             ),
-            &[fixture.endpoint],
-            &[fixture.property.as_str()],
-            &[&fixture.observation],
-            &index,
-            &fixture.catalog,
+            ConfigComparisonInput {
+                declaration_endpoints: &[fixture.endpoint],
+                properties: &[fixture.property.as_str()],
+                observations: &[&fixture.observation],
+                index: &index,
+                catalog: &fixture.catalog,
+            },
         )?
         .comparisons()
         .first()
@@ -261,11 +263,13 @@ async fn provider_bound_arn_scope_matches_mismatches_and_recovers() -> Result<()
         );
         compare_declared_configurations(
             &preview,
-            &[endpoint],
-            &properties,
-            &observations,
-            &index,
-            &matching.catalog,
+            ConfigComparisonInput {
+                declaration_endpoints: &[endpoint],
+                properties: &properties,
+                observations: &observations,
+                index: &index,
+                catalog: &matching.catalog,
+            },
         )
     };
     let report = compare(&matching_source, matching.endpoint)?;

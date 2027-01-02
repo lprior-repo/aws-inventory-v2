@@ -451,14 +451,17 @@ async fn read_request(
 ) -> io::Result<CapturedRequest> {
     let mut head = Vec::with_capacity(1024);
     let mut byte = [0_u8; 1];
-    while !head.ends_with(b"\r\n\r\n") {
+    for read in 1..=65_537_usize {
         socket.read_exact(&mut byte).await?;
         head.push(byte[0]);
-        if head.len() > 65_536 {
+        if read > 65_536 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "request headers exceed 64 KiB",
             ));
+        }
+        if head.ends_with(b"\r\n\r\n") {
+            break;
         }
     }
     let inner_head = std::str::from_utf8(&head)

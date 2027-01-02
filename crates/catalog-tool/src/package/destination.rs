@@ -108,7 +108,14 @@ fn sample(path: &Path) -> io::Result<Option<[u8; 32]>> {
     };
     let mut digest = Sha256::new();
     let mut buffer = [0u8; HASH_BUFFER_BYTES];
-    std::iter::from_fn(|| match file.read(&mut buffer) {
+    while let Some(result) = sample_next(&mut file, &mut buffer, &mut digest) {
+        result?;
+    }
+    Ok(Some(digest.finalize().into()))
+}
+
+fn sample_next(file: &mut File, buffer: &mut [u8], digest: &mut Sha256) -> Option<io::Result<()>> {
+    match file.read(buffer) {
         Ok(0) => None,
         Ok(count) => Some(
             buffer
@@ -117,9 +124,7 @@ fn sample(path: &Path) -> io::Result<Option<[u8; 32]>> {
                 .map(|bytes| digest.update(bytes)),
         ),
         Err(error) => Some(Err(error)),
-    })
-    .try_for_each(std::convert::identity)?;
-    Ok(Some(digest.finalize().into()))
+    }
 }
 
 #[cfg(unix)]
@@ -141,9 +146,10 @@ pub(super) fn validate(root: &Path, destination: &Path) -> io::Result<(PathBuf, 
     let parent = absolute
         .parent()
         .ok_or_else(|| io::Error::other("missing output parent"))?;
-    let canonical_parent = parent
-        .components()
-        .try_fold(PathBuf::new(), resolve_component)?;
+    let mut canonical_parent = PathBuf::new();
+    for component in parent.components() {
+        resolve_component(&mut canonical_parent, component)?;
+    }
     if canonical_parent.starts_with(&canonical_root) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -160,20 +166,23 @@ pub(super) fn validate(root: &Path, destination: &Path) -> io::Result<(PathBuf, 
     Ok((canonical_root, canonical_parent.join(name)))
 }
 
-fn resolve_component(mut path: PathBuf, component: Component<'_>) -> io::Result<PathBuf> {
+fn resolve_component(path: &mut PathBuf, component: Component<'_>) -> io::Result<()> {
     match component {
         Component::ParentDir => {
             path.pop();
-            return Ok(path);
+            return Ok(());
         }
         Component::CurDir => {}
         Component::RootDir | Component::Prefix(_) | Component::Normal(_) => {
             path.push(component.as_os_str());
         }
     }
-    match fs::canonicalize(&path) {
-        Ok(resolved) => Ok(resolved),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(path),
+    match fs::canonicalize(&*path) {
+        Ok(resolved) => {
+            *path = resolved;
+            Ok(())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error),
     }
 }

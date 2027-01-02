@@ -18,7 +18,8 @@ use std::error::Error;
 use inventory_assessment::evidence::fact::CoverageClass;
 use inventory_assessment::ops::quota_forecast::{
     MAX_FORECAST_OBSERVATIONS, QuotaForecast, QuotaForecastInput, QuotaForecastPairing,
-    QuotaForecastPairingError, QuotaPeriod, QuotaUsageObservation, forecast_quota_exhaustion,
+    QuotaForecastPairingError, QuotaPeriod, QuotaUsageObservation, QuotaUsageObservationInput,
+    forecast_quota_exhaustion,
 };
 use inventory_assessment::ops::quota_usage_window::QuotaUsagePoint;
 use inventory_assessment::ops::quota_value::{
@@ -92,15 +93,15 @@ fn observation_with_identity(
     period: &str,
 ) -> Result<QuotaUsageObservation, Box<dyn Error>> {
     let parsed_usage = usage.map(QuotaQuantity::parse).transpose()?;
-    Ok(QuotaUsageObservation::new(
-        AccountId::parse(account)?,
-        Region::parse(region)?,
-        QuotaCode::parse(code)?,
-        QuotaUnit::parse(unit)?,
-        ServiceId::parse(service)?,
-        QuotaPeriod::parse(period)?,
-        QuotaUsagePoint::new(timestamp(nanoseconds)?, parsed_usage),
-    ))
+    Ok(QuotaUsageObservation::new(QuotaUsageObservationInput {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        code: QuotaCode::parse(code)?,
+        unit: QuotaUnit::parse(unit)?,
+        service: ServiceId::parse(service)?,
+        period: QuotaPeriod::parse(period)?,
+        point: QuotaUsagePoint::new(timestamp(nanoseconds)?, parsed_usage),
+    }))
 }
 
 fn evaluate(

@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::process::Command;
 use std::{env, io, path::PathBuf};
 
@@ -21,6 +22,12 @@ fn verify_tool(tool: &std::path::Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn emit_log(log: &str) {
+    if let Err(error) = io::stdout().lock().write_all(log.as_bytes()) {
+        panic!("failed printing to stdout: {error}");
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -52,7 +59,7 @@ fn main() -> io::Result<()> {
         .output()?;
     let mut log = String::from_utf8_lossy(&result.stdout).into_owned();
     log.push_str(&String::from_utf8_lossy(&result.stderr));
-    print!("{log}");
+    emit_log(&log);
     let mut receipts = log
         .lines()
         .map(str::trim)

@@ -21,6 +21,12 @@ pub(super) struct TierSlot {
     pub(super) extent: u128,
 }
 
+#[derive(Clone, Copy)]
+struct RankSpan {
+    low: usize,
+    high: usize,
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(super) enum Cutover {
     Done,
@@ -153,10 +159,10 @@ pub(super) fn middle(low: usize, high: usize) -> usize {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(end =>
-    requires range_valid(tier),
-    ensures end as int == tier_extent(tier),
+    requires range_valid(*tier),
+    ensures end as int == tier_extent(*tier),
 ))]
-fn end_bound(tier: TierRange) -> u128 {
+fn end_bound(tier: &TierRange) -> u128 {
     match tier.end {
         Some(end) => end.unsigned_abs(),
         None => i128::MIN.unsigned_abs(),
@@ -189,7 +195,7 @@ fn subtree_extent(slots: &[TierSlot], low: usize, high: usize) -> u128 {
 fn own_extent(group: &[DatedTier], row: Option<usize>) -> u128 {
     match row {
         Some(index) => match group.get(index) {
-            Some(rate) => end_bound(rate.tier),
+            Some(rate) => end_bound(&rate.tier),
             None => 0,
         },
         None => 0,
@@ -199,28 +205,29 @@ fn own_extent(group: &[DatedTier], row: Option<usize>) -> u128 {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires
-        low <= high <= slots.len(),
-        summary(group@, slots@, low as int, high as int),
+        span.low <= span.high <= slots.len(),
+        summary(group@, slots@, span.low as int, span.high as int),
         ordered_rows(group@, slots@.len() as int),
     ensures
         result.is_some() ==> {
             let r = result.unwrap() as int;
-            low <= r < high && start <= r && row_extent(group@, slots@[r].row) > threshold
-                && forall|i: int| low <= i < r && start <= i
+            span.low <= r < span.high && start <= r && row_extent(group@, slots@[r].row) > threshold
+                && forall|i: int| span.low <= i < r && start <= i
                     ==> row_extent(group@, (#[trigger] slots@[i]).row) <= threshold
         },
-        result.is_none() ==> forall|i: int| low <= i < high && start <= i
+        result.is_none() ==> forall|i: int| span.low <= i < span.high && start <= i
             ==> row_extent(group@, (#[trigger] slots@[i]).row) <= threshold,
-    decreases high - low,
+    decreases span.high - span.low,
 ))]
 fn first_above(
     group: &[DatedTier],
     slots: &[TierSlot],
-    low: usize,
-    high: usize,
+    span: &RankSpan,
     start: usize,
     threshold: u128,
 ) -> Option<usize> {
+    let low = span.low;
+    let high = span.high;
     if low >= high || start >= high {
         return None;
     }
@@ -235,7 +242,7 @@ fn first_above(
     }
     let m = middle(low, high);
     let left = if start < m {
-        first_above(group, slots, low, m, start, threshold)
+        first_above(group, slots, &RankSpan { low, high: m }, start, threshold)
     } else {
         None
     };
@@ -246,7 +253,16 @@ fn first_above(
     if start <= m && own_extent(group, row) > threshold {
         return Some(m);
     }
-    let result = first_above(group, slots, m.saturating_add(1), high, start, threshold);
+    let result = first_above(
+        group,
+        slots,
+        &RankSpan {
+            low: m.saturating_add(1),
+            high,
+        },
+        start,
+        threshold,
+    );
     #[cfg(inventory_verus)]
     proof! {
         let stop = if result.is_some() { result.unwrap() as int } else { high as int };
@@ -275,50 +291,51 @@ fn slot_row(slots: &[TierSlot], rank: usize) -> Option<usize> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(_ =>
     requires rank < old(slots)@.len(),
-    ensures final(slots)@ == old(slots)@.update(rank as int, slot),
+    ensures final(slots)@ == old(slots)@.update(rank as int, *slot),
 ))]
-fn write_slot(slots: &mut [TierSlot], rank: usize, slot: TierSlot) {
+fn write_slot(slots: &mut [TierSlot], rank: usize, slot: &TierSlot) {
     if let Some(target) = slots.get_mut(rank) {
-        *target = slot;
+        *target = *slot;
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(_ =>
     requires
-        low <= rank < high <= old(slots)@.len(),
+        span.low <= rank < span.high <= old(slots)@.len(),
         row.is_none() || row.unwrap() < group.len(),
-        summary(group@, old(slots)@, low as int, high as int),
+        summary(group@, old(slots)@, span.low as int, span.high as int),
         ordered_rows(group@, old(slots)@.len() as int),
     ensures
         final(slots)@.len() == old(slots)@.len(),
-        summary(group@, final(slots)@, low as int, high as int),
+        summary(group@, final(slots)@, span.low as int, span.high as int),
         final(slots)@[rank as int].row == row,
         forall|i: int| 0 <= i < old(slots)@.len() && i != rank
             ==> (#[trigger] final(slots)@[i]).row == old(slots)@[i].row,
-        forall|i: int| 0 <= i < old(slots)@.len() && (i < low || high <= i)
+        forall|i: int| 0 <= i < old(slots)@.len() && (i < span.low || span.high <= i)
             ==> (#[trigger] final(slots)@[i]) == old(slots)@[i],
-    decreases high - low,
+    decreases span.high - span.low,
 ))]
 fn set_row(
     group: &[DatedTier],
     slots: &mut [TierSlot],
-    low: usize,
-    high: usize,
+    span: &RankSpan,
     rank: usize,
     row: Option<usize>,
 ) {
+    let low = span.low;
+    let high = span.high;
     #[cfg(inventory_verus)]
     let before: Ghost<Seq<TierSlot>> = verus_exec_expr!(Ghost(slots@));
     let m = middle(low, high);
     let right = m.saturating_add(1);
     let root = if rank < m {
-        set_row(group, slots, low, m, rank, row);
+        set_row(group, slots, &RankSpan { low, high: m }, rank, row);
         #[cfg(inventory_verus)]
         proof! { summary_unchanged(group@, before@, slots@, right as int, high as int); }
         slot_row(slots, m)
     } else if rank > m {
-        set_row(group, slots, right, high, rank, row);
+        set_row(group, slots, &RankSpan { low: right, high }, rank, row);
         #[cfg(inventory_verus)]
         proof! { summary_unchanged(group@, before@, slots@, low as int, m as int); }
         slot_row(slots, m)
@@ -339,7 +356,7 @@ fn set_row(
     write_slot(
         slots,
         m,
-        TierSlot {
+        &TierSlot {
             row: root,
             extent: maximum,
         },
@@ -1059,7 +1076,7 @@ fn insert_rate(
         decreases high - cursor,
     ))]
     loop {
-        let hit = first_above(group, slots, 0, high, cursor, threshold);
+        let hit = first_above(group, slots, &RankSpan { low: 0, high }, cursor, threshold);
         let Some(rank) = hit else {
             #[cfg(inventory_verus)]
             proof! {
@@ -1080,7 +1097,7 @@ fn insert_rate(
             assert(prior_row < next);
             assert(prior.rank == rank);
         }
-        if !prior.tier.overlaps(incoming.tier) {
+        if !prior.tier.overlaps(&incoming.tier) {
             #[cfg(inventory_verus)]
             proof! {
                 assert forall|r: int| 0 <= r < rank
@@ -1101,7 +1118,7 @@ fn insert_rate(
             return Cutover::InvalidDate;
         }
         if earlier == later {
-            let duplicate = equal_tiers(prior.tier, incoming.tier);
+            let duplicate = equal_tiers(&prior.tier, &incoming.tier);
             #[cfg(inventory_verus)]
             proof! {
                 assert(overlap(group@, prior_row as int, next as int));
@@ -1131,14 +1148,19 @@ fn insert_rate(
                 assert(index < rates.len());
                 assert(start_at(rates@, index) == prior.starts_on);
             }
-            match close_rate_successor(rates, index, prior.tier, incoming.tier, incoming.starts_on)
-            {
+            match close_rate_successor(
+                rates,
+                index,
+                &prior.tier,
+                &incoming.tier,
+                incoming.starts_on,
+            ) {
                 Some(true) => {}
                 Some(false) => return Cutover::InvalidDate,
                 None => return Cutover::Malformed,
             }
         }
-        set_row(group, slots, 0, high, rank, None);
+        set_row(group, slots, &RankSpan { low: 0, high }, rank, None);
         #[cfg(inventory_verus)]
         proof! {
             let stop = rank as int + 1;
@@ -1163,8 +1185,8 @@ fn insert_rate(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (left == right)))]
-fn equal_tiers(left: TierRange, right: TierRange) -> bool {
+#[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (*left == *right)))]
+fn equal_tiers(left: &TierRange, right: &TierRange) -> bool {
     left.begin == right.begin
         && match (left.end, right.end) {
             (None, None) => true,
@@ -1225,7 +1247,13 @@ fn finish_insert(
     let high = slots.len();
     #[cfg(inventory_verus)]
     let before: Ghost<Seq<TierSlot>> = verus_exec_expr!(Ghost(slots@));
-    set_row(group, slots, 0, high, incoming.rank, Some(next));
+    set_row(
+        group,
+        slots,
+        &RankSpan { low: 0, high },
+        incoming.rank,
+        Some(next),
+    );
     #[cfg(inventory_verus)]
     proof! {
         insert_frontier(group@, before@, slots@, next as int, _cursor as int);

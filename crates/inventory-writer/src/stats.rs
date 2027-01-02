@@ -101,9 +101,9 @@ impl Counters {
             max_batch_pages: get(&self.max_pages),
             max_batch_items: get(&self.max_items),
             max_batch_bytes: get(&self.max_bytes),
-            payload_bytes_reserved: u64::try_from(reserved).unwrap_or(u64::MAX),
+            payload_bytes_reserved: gauge(reserved),
             max_payload_bytes_reserved: get(&self.max_reserved),
-            queued_commands: u64::try_from(queued).unwrap_or(u64::MAX),
+            queued_commands: gauge(queued),
         }
     }
 }
@@ -115,7 +115,11 @@ pub(crate) fn add(counter: &AtomicU64, value: u64) {
 }
 
 pub(crate) fn maximum(counter: &AtomicU64, value: usize) {
-    counter.fetch_max(u64::try_from(value).unwrap_or(u64::MAX), Ordering::Relaxed);
+    counter.fetch_max(gauge(value), Ordering::Relaxed);
+}
+
+fn gauge(count: usize) -> u64 {
+    u64::try_from(count).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

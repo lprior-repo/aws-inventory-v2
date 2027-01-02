@@ -15,8 +15,19 @@ use inventory_core::{
 use std::{collections::BTreeMap, sync::LazyLock};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
-static CATALOG: LazyLock<Result<Vec<u8>, String>> =
-    LazyLock::new(|| compile().map_err(|error| error.to_string()));
+#[derive(Clone, Debug)]
+struct CatalogError(String);
+
+impl std::fmt::Display for CatalogError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
+static CATALOG: LazyLock<Result<Vec<u8>, CatalogError>> =
+    LazyLock::new(|| compile().map_err(|error| CatalogError(error.to_string())));
 static SDK_RUNTIME: LazyLock<Result<tokio::runtime::Runtime, std::io::Error>> =
     LazyLock::new(|| {
         tokio::runtime::Builder::new_current_thread()
@@ -28,7 +39,7 @@ fn bytes() -> TestResult<&'static [u8]> {
     CATALOG
         .as_ref()
         .map(Vec::as_slice)
-        .map_err(|error| error.clone().into())
+        .map_err(|error| error.to_string().into())
 }
 
 fn compile() -> TestResult<Vec<u8>> {

@@ -1,6 +1,8 @@
 use super::{EdgeTopology, edge_topology, project_global};
 use crate::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use crate::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use crate::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 
@@ -13,9 +15,7 @@ fn resource(region: &'static str, id: &'static str) -> Option<ResourceKey> {
 
 fn reference(region: &'static str, id: &'static str) -> Option<Reference<'static>> {
     Reference::new(
-        "123456789012",
-        region,
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", region, "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         id,
@@ -29,8 +29,7 @@ fn resolved_edge() -> Option<ReferenceOutcome<'static>> {
     let to = Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "target").ok()?;
     ReferenceOutcome::resolved(
         from,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         reference("us-east-1", "target")?,
         to,
         &["proof-key"],
@@ -124,8 +123,7 @@ fn global_consumer_keeps_unresolved_target_without_inventing_resource() {
     };
     let Ok(edge) = ReferenceOutcome::unresolved(
         from,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         target,
         &["unresolved-proof"],
     ) else {

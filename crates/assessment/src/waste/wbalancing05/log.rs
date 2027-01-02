@@ -117,14 +117,14 @@ impl BalancingLog {
             Classification::NoMatch => return Ok(None),
         };
         let context = resource_context(&self.account, &self.region)?;
-        let envelope = Envelope::new(
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
             context,
-            coverage,
-            reason,
-            input.observed_at_ms,
-            confidence,
+            coverage_class: coverage,
+            reason_code: reason,
+            observed_at_ms: input.observed_at_ms,
+            confidence_permille: confidence,
             amount_basis,
-        )?;
+        })?;
         let evidence_source = match input.observation.id {
             super::core::CheckId::UnreferencedSharedListener => {
                 b"aws.elbv2.listener-rule-references".as_slice()
@@ -135,15 +135,15 @@ impl BalancingLog {
         };
         let period = u64::try_from(input.observation.id.core().lookback_ms)
             .map_err(|_| BalancingLogError::PeriodOutOfRange)?;
-        let finding = Finding::new(
-            input.observation.id.as_str().as_bytes(),
-            b"1",
-            input.resource.id.as_str().as_bytes(),
+        let finding = Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: input.observation.id.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: input.resource.id.as_str().as_bytes(),
             evidence_source,
-            input.evidence_reference,
+            evidence_reference: input.evidence_reference,
             period,
             envelope,
-        )?;
+        })?;
         Ok(Some(self.findings.record(&finding)?))
     }
 }

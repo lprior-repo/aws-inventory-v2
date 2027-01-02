@@ -20,7 +20,7 @@ pub(in crate::inventory_seed) struct PreparedTemplate {
 
 pub(super) fn prepare(
     operations: &[SeedOperation<'_>],
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     template: &SeedTemplate,
 ) -> Result<PreparedInputValue, SeedError> {
@@ -28,7 +28,7 @@ pub(super) fn prepare(
     let bindings = template
         .bindings
         .iter()
-        .map(|binding| binding_plan(operations, &service, target, binding))
+        .map(|binding| binding_plan(operations, service, target, binding))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(PreparedInputValue::Template(PreparedTemplate {
         value,
@@ -42,7 +42,7 @@ fn binding_plan(
     target: Target,
     binding: &SeedNestedBinding,
 ) -> Result<PreparedNestedBinding, SeedError> {
-    let destination = destination(*service, target, &binding.destination)?;
+    let destination = destination(service, target, &binding.destination)?;
     let PreparedInputValue::PreviousOutput { step, path } =
         previous_output(operations, binding.step, &binding.path)?
     else {
@@ -58,7 +58,7 @@ fn binding_plan(
 }
 
 fn destination(
-    service: Service<'_>,
+    service: &Service<'_>,
     mut target: Target,
     parts: &[SeedValuePart],
 ) -> Result<Vec<Selector>, SeedError> {
@@ -66,8 +66,8 @@ fn destination(
         .iter()
         .map(|part| {
             let (selector, next) = match part {
-                SeedValuePart::Field(name) => output::select_target(&service, target, name)?,
-                SeedValuePart::Index(index) => list_target(&service, target, *index)?,
+                SeedValuePart::Field(name) => output::select_target(service, target, name)?,
+                SeedValuePart::Index(index) => list_target(service, target, *index)?,
             };
             target = next;
             Ok(selector)

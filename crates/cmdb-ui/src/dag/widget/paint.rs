@@ -1,7 +1,9 @@
 use super::DagView;
 use super::edge_hit;
 use super::paint_style::{
-    ACCENT, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, edge_style, mix_rgb, rgb,
+    ACCENT, EdgeStyleContext, RECENT_RING, RECENT_RING_GAP, RECENT_RING_WIDTH, centered_opacity,
+    edge_style, edge_style_weights, halo_strength_for, mix_rgb, overview_threshold, rgb,
+    title_limit_for,
 };
 use super::{segment, text_fit};
 use crate::dag::graph::DagNode;
@@ -27,19 +29,11 @@ const FALLBACK_ACCENT: u32 = 0x8f98a8;
 const CANVAS: u32 = 0x071522;
 
 const MAX_LABELS: usize = 200;
-const MAX_OVERVIEW_NODES: usize = 320;
-const MAX_OVERVIEW_EDGES: usize = 400;
-const MEDIUM_OVERVIEW_NODES: usize = 150;
-const MEDIUM_OVERVIEW_EDGES: usize = 190;
-const SMALL_OVERVIEW_NODES: usize = 80;
-const SMALL_OVERVIEW_EDGES: usize = 100;
 pub(super) const SAME_TIER_BEND: f32 = 44.0;
 pub(super) const RELATIONSHIP_SAME_TIER_BEND: f32 = 180.0;
 const ARROW_GAP: f64 = 2.5;
 const LABEL_PAD_X: f64 = 8.0;
 const HALO_REACH: f32 = 18.0;
-const HALO_SELECTED: f32 = 0.9;
-const HALO_HOVER: f32 = 0.55;
 
 #[derive(Clone, Copy)]
 struct NodeGeometry {
@@ -71,8 +65,6 @@ fn grown_rect(geometry: &NodeGeometry, by: f64) -> Rect {
         ),
     }
 }
-
-const QUIET_EDGE_ALPHA: f32 = 0.25;
 
 const fn label_color(selected: bool, alpha: f32) -> Vec4f {
     if selected {
@@ -110,15 +102,9 @@ impl DagView {
         if self.graph.grid_layout() {
             return self.view.scale < LABEL_MIN_SCALE;
         }
-        let nodes = self.graph.nodes().len();
-        let edges = self.graph.edges().len();
-        let threshold = if nodes >= MAX_OVERVIEW_NODES || edges >= MAX_OVERVIEW_EDGES {
-            1.15
-        } else if nodes >= MEDIUM_OVERVIEW_NODES || edges >= MEDIUM_OVERVIEW_EDGES {
-            0.98
-        } else if nodes >= SMALL_OVERVIEW_NODES && edges >= SMALL_OVERVIEW_EDGES {
-            0.84
-        } else {
+        let Some(threshold) =
+            overview_threshold(self.graph.nodes().len(), self.graph.edges().len())
+        else {
             return false;
         };
         overview_below(self.view.scale, threshold)
@@ -304,21 +290,20 @@ impl DagView {
             rgb(color)
         };
         let grid = self.graph.grid_layout();
-        let (inner_alpha, line_width) = if center.is_some() {
-            self.centered_edge_style(alpha, chosen || highlighted, accent_neighbor)
-        } else if grid && quiet {
-            (alpha * 0.60, 1.3)
-        } else if grid && emphasized {
-            (alpha, style_width + 1.0 + glow * 0.9)
-        } else if quiet {
-            (alpha * QUIET_EDGE_ALPHA, 0.8)
-        } else if overview && !emphasized {
-            (alpha * 0.42, 0.8)
-        } else if chosen {
-            (alpha, style_width + 1.6 + glow * 0.9)
-        } else {
-            (alpha, style_width + glow * 0.9)
-        };
+        let (inner_alpha, line_width) = edge_style_weights(
+            EdgeStyleContext {
+                alpha,
+                style_width,
+                glow,
+                grid,
+                quiet,
+                emphasized,
+                overview,
+                chosen,
+                centered: center.is_some(),
+            },
+            || self.centered_edge_style(alpha, chosen || highlighted, accent_neighbor),
+        );
         let next_color = vec4(red, green, blue, inner_alpha);
         (line_width, next_color, emphasized, is_tag)
     }
@@ -334,15 +319,8 @@ impl DagView {
     }
 
     fn centered_edge_style(&self, alpha: f32, active: bool, accent_neighbor: bool) -> (f32, f32) {
-        let opacity = if active {
-            alpha
-        } else if self.selected_edge.is_some() {
-            alpha * 0.35
-        } else if accent_neighbor {
-            alpha * 1.0
-        } else {
-            alpha * 0.82
-        };
+        let opacity =
+            centered_opacity(alpha, active, self.selected_edge.is_some(), accent_neighbor);
         (opacity, if active || accent_neighbor { 2.8 } else { 1.8 })
     }
 
@@ -510,15 +488,15 @@ impl DagView {
     }
 
     fn halo_strength(&self, index: usize) -> f32 {
-        if self.selection == Some(index) {
-            HALO_SELECTED
-        } else if self.hover == Some(index) {
-            HALO_HOVER * as_f32(self.hover_fade.value)
-        } else if self.marked.get(index).copied().unwrap_or(false) {
-            HALO_HOVER
-        } else {
-            0.0
-        }
+        halo_strength_for(
+            self.selection == Some(index),
+            self.hover == Some(index),
+            match self.marked.get(index) {
+                Some(mark) => *mark,
+                None => false,
+            },
+            as_f32(self.hover_fade.value),
+        )
     }
 
     fn paint_recent_ring(&mut self, cx: &mut Cx2d, geometry: &NodeGeometry) {
@@ -765,15 +743,7 @@ impl DagView {
     }
 
     fn title_limit(&self, focused_kinds: bool, room: f64, title_line_height: f64) -> usize {
-        if focused_kinds && room >= title_line_height * 2.0 {
-            2
-        } else if self.detailed_cards && room >= title_line_height * 3.0 {
-            3
-        } else if self.detailed_cards && room >= title_line_height * 2.0 {
-            2
-        } else {
-            1
-        }
+        title_limit_for(focused_kinds, self.detailed_cards, room, title_line_height)
     }
 
     fn label_padding(&self, width: f64, grid: bool) -> f64 {
@@ -883,7 +853,8 @@ impl DagView {
             self.draw_text.text_style.font_size = font;
             return false;
         }
-        let title_height = f64::from(u8::try_from(count).unwrap_or(1)) * title_line_height;
+        let title_count = u8::try_from(count).unwrap_or(1);
+        let title_height = f64::from(title_count) * title_line_height;
         let mut y = top_left.y + (room - title_height) * 0.5;
         let text_x = top_left.x + pad;
         for (line, fit) in lines.into_iter().flatten() {

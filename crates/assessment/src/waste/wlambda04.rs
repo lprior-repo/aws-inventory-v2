@@ -117,39 +117,62 @@ pub fn resolve_published_rate(
     {
         return unresolved;
     }
+    let criteria = DurationRateCriteria { region, at };
+    match select_duration_rate(index, &criteria) {
+        Some(scaled) if scaled > 0 => LambdaRates::resolved(scaled),
+        _ => unresolved,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct DurationRateCriteria<'a> {
+    region: &'a Region,
+    at: PriceInstant,
+}
+
+#[cfg(not(inventory_verus))]
+fn select_duration_rate(index: &PriceIndex, criteria: &DurationRateCriteria<'_>) -> Option<i128> {
     let mut selected = None;
     for offer in index.products() {
         let attributes = offer.dimensions();
         if !has_attribute(attributes, "servicecode", "AWSLambda")
             || !has_attribute(attributes, "group", "AWS-Lambda-Duration")
-            || !has_attribute(attributes, "regionCode", region.as_str())
+            || !has_attribute(attributes, "regionCode", criteria.region.as_str())
         {
             continue;
         }
         for (position, rate) in offer.rates().iter().enumerate() {
-            if rate.term_type() != "OnDemand"
-                || rate.unit() != "Lambda-GB-Second"
-                || rate.amount().currency() != Currency::USD
-                || !rate.effective_interval().contains_instant(at)
-            {
-                continue;
-            }
-            let Some(metadata) = offer.rate_metadata(position) else {
-                return unresolved;
-            };
-            if !metadata.applies_to().is_empty() {
-                continue;
-            }
-            if selected.is_some() || rate.begin_range() != "0" || rate.end_range() != "Inf" {
-                return unresolved;
-            }
-            selected = Some(rate.amount().scaled_units());
+            select_duration_rate_entry(offer, position, rate, criteria, &mut selected)?;
         }
     }
-    match selected {
-        Some(scaled) if scaled > 0 => LambdaRates::resolved(scaled),
-        _ => unresolved,
+    selected
+}
+
+#[cfg(not(inventory_verus))]
+fn select_duration_rate_entry(
+    offer: &crate::prices::p02::SkuOffer,
+    position: usize,
+    rate: &crate::prices::p02::IndexedRate,
+    criteria: &DurationRateCriteria<'_>,
+    selected: &mut Option<i128>,
+) -> Option<()> {
+    if rate.term_type() != "OnDemand"
+        || rate.unit() != "Lambda-GB-Second"
+        || rate.amount().currency() != Currency::USD
+        || !rate.effective_interval().contains_instant(criteria.at)
+    {
+        return Some(());
     }
+    let metadata = offer.rate_metadata(position)?;
+    if !metadata.applies_to().is_empty() {
+        return Some(());
+    }
+    if selected.is_some() || rate.begin_range() != "0" || rate.end_range() != "Inf" {
+        return None;
+    }
+    *selected = Some(rate.amount().scaled_units());
+    Some(())
 }
 
 #[cfg(not(inventory_verus))]
@@ -419,48 +442,12 @@ impl LambdaTelemetryObservation {
         }
         let mut peak_count = 0_i128;
         let mut retry_identities = std::collections::BTreeSet::new();
+        let validation = SampleValidation {
+            check,
+            window_start_ms: self.window_start_ms,
+        };
         for (index, sample) in self.samples.iter().enumerate() {
-            let offset = u64::try_from(index)
-                .ok()
-                .and_then(|day| day.checked_mul(86_400_000));
-            if offset.and_then(|day| self.window_start_ms.checked_add(day))
-                != Some(sample.day_start_ms)
-                || (check == CheckId::HighRetrySpend && sample.invocation_denominator <= 0)
-                || (check == CheckId::RecursiveInvocationCost
-                    && (sample.invocation_denominator != 0 || !sample.retry_attempts.is_empty()))
-            {
-                return Err(LambdaTelemetryError::InvalidCounts);
-            }
-            if (check == CheckId::HighRetrySpend && sample.metric_count.is_some())
-                || (check == CheckId::RecursiveInvocationCost
-                    && (match sample.metric_count {
-                        None => true,
-                        Some(count) => count < 0,
-                    } || !sample.retry_attempts.is_empty()))
-            {
-                return Err(LambdaTelemetryError::InvalidCounts);
-            }
-            for attempt in &sample.retry_attempts {
-                if attempt.invocation_id.trim().is_empty()
-                    || attempt.invocation_id.len() > 256
-                    || attempt
-                        .invocation_id
-                        .bytes()
-                        .any(|byte| byte.is_ascii_control())
-                    || attempt.attempt_number < 2
-                    || !retry_identities
-                        .insert((attempt.invocation_id.as_str(), attempt.attempt_number))
-                {
-                    return Err(LambdaTelemetryError::InvalidCounts);
-                }
-            }
-            let sample_count = match check {
-                CheckId::HighRetrySpend => i128::try_from(sample.retry_attempts.len())
-                    .map_err(|_| LambdaTelemetryError::InvalidCounts)?,
-                CheckId::RecursiveInvocationCost => sample
-                    .metric_count
-                    .ok_or(LambdaTelemetryError::InvalidCounts)?,
-            };
+            let sample_count = validation.validate_sample(index, sample, &mut retry_identities)?;
             peak_count = peak_count.max(sample_count);
         }
         if record.selected_provenance().evidence_reference() != self.evidence_reference(check)? {
@@ -499,6 +486,64 @@ impl LambdaTelemetryObservation {
         }
         evidence.lookback_days = Some(i128::from(record.period()));
         Ok(evidence)
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct SampleValidation {
+    check: CheckId,
+    window_start_ms: u64,
+}
+
+#[cfg(not(inventory_verus))]
+impl SampleValidation {
+    fn validate_sample<'a>(
+        &self,
+        index: usize,
+        sample: &'a LambdaDailyTelemetrySample,
+        retry_identities: &mut std::collections::BTreeSet<(&'a str, u32)>,
+    ) -> Result<i128, LambdaTelemetryError> {
+        let offset = u64::try_from(index)
+            .ok()
+            .and_then(|day| day.checked_mul(86_400_000));
+        if offset.and_then(|day| self.window_start_ms.checked_add(day)) != Some(sample.day_start_ms)
+            || (self.check == CheckId::HighRetrySpend && sample.invocation_denominator <= 0)
+            || (self.check == CheckId::RecursiveInvocationCost
+                && (sample.invocation_denominator != 0 || !sample.retry_attempts.is_empty()))
+        {
+            return Err(LambdaTelemetryError::InvalidCounts);
+        }
+        if (self.check == CheckId::HighRetrySpend && sample.metric_count.is_some())
+            || (self.check == CheckId::RecursiveInvocationCost
+                && (match sample.metric_count {
+                    None => true,
+                    Some(count) => count < 0,
+                } || !sample.retry_attempts.is_empty()))
+        {
+            return Err(LambdaTelemetryError::InvalidCounts);
+        }
+        for attempt in &sample.retry_attempts {
+            if attempt.invocation_id.trim().is_empty()
+                || attempt.invocation_id.len() > 256
+                || attempt
+                    .invocation_id
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control())
+                || attempt.attempt_number < 2
+                || !retry_identities
+                    .insert((attempt.invocation_id.as_str(), attempt.attempt_number))
+            {
+                return Err(LambdaTelemetryError::InvalidCounts);
+            }
+        }
+        match self.check {
+            CheckId::HighRetrySpend => i128::try_from(sample.retry_attempts.len())
+                .map_err(|_| LambdaTelemetryError::InvalidCounts),
+            CheckId::RecursiveInvocationCost => sample
+                .metric_count
+                .ok_or(LambdaTelemetryError::InvalidCounts),
+        }
     }
 }
 
@@ -706,7 +751,7 @@ pub fn assess_lambda(
             classification: if merged.conflicting {
                 Classification::NotAssessed(NotAssessedReason::ConflictingDuplicate)
             } else {
-                classify(merged.input.check, merged.input.evidence, policy, rates)
+                classify(merged.input.check, &merged.input.evidence, policy, &rates)
             },
         })
         .collect();
@@ -735,34 +780,7 @@ impl<'data> LambdaCandidates<'data> {
         }
         let mut by_subject = HashMap::new();
         for section in view.sections() {
-            let mut findings = section
-                .findings()
-                .iter()
-                .copied()
-                .filter(is_lambda_finding)
-                .peekable();
-            if findings.peek().is_none() {
-                continue;
-            }
-            let links: HashSet<_> = section
-                .source_links()
-                .iter()
-                .map(|link| (link.resource(), link.evidence_source()))
-                .collect();
-            for finding in findings {
-                let record = finding.finding();
-                if !links.contains(&(finding.resource(), record.evidence_source()))
-                    || historical
-                        .get(finding.stable_id().as_bytes())
-                        .is_some_and(|retired| retired.contains(&record))
-                {
-                    continue;
-                }
-                by_subject
-                    .entry((record.rule_id(), finding.resource()))
-                    .and_modify(|candidate| *candidate = None)
-                    .or_insert(Some(finding));
-            }
+            collect_section_candidates(section, &historical, &mut by_subject);
         }
         Self { by_subject }
     }
@@ -820,13 +838,49 @@ fn lambda_binding_matches(input: &LambdaInput, finding: FindingView<'_>) -> bool
             == &input.binding.evidence_reference
         && finding.finding().period() == input.binding.period
         && decision::deployed_identity_matches(
-            input.evidence,
-            *finding.resource().digest().as_bytes(),
+            &input.evidence,
+            finding.resource().digest().as_bytes(),
         )
         && input
             .evidence
             .lookback_days
             .is_none_or(|days| days == i128::from(finding.finding().period()))
+}
+
+#[cfg(not(inventory_verus))]
+fn collect_section_candidates<'data>(
+    section: &crate::evidence::view::SectionView<'data>,
+    historical: &HashMap<[u8; 32], Vec<&'data Finding>>,
+    by_subject: &mut HashMap<(&'data [u8], &'data ResourceKey), Option<FindingView<'data>>>,
+) {
+    let mut findings = section
+        .findings()
+        .iter()
+        .copied()
+        .filter(is_lambda_finding)
+        .peekable();
+    if findings.peek().is_none() {
+        return;
+    }
+    let links: HashSet<_> = section
+        .source_links()
+        .iter()
+        .map(|link| (link.resource(), link.evidence_source()))
+        .collect();
+    for finding in findings {
+        let record = finding.finding();
+        if !links.contains(&(finding.resource(), record.evidence_source()))
+            || historical
+                .get(finding.stable_id().as_bytes())
+                .is_some_and(|retired| retired.contains(&record))
+        {
+            continue;
+        }
+        by_subject
+            .entry((record.rule_id(), finding.resource()))
+            .and_modify(|candidate| *candidate = None)
+            .or_insert(Some(finding));
+    }
 }
 
 #[cfg(not(inventory_verus))]
@@ -853,7 +907,7 @@ pub fn assess_lambda_bound(
             } else if let Some(reason) = binding_failure() {
                 Classification::NotAssessed(reason)
             } else {
-                classify(input.check, input.evidence, policy, rates)
+                classify(input.check, &input.evidence, policy, &rates)
             };
             LambdaResult {
                 input: input.clone(),

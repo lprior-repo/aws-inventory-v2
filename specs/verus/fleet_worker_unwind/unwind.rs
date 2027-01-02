@@ -1,5 +1,6 @@
 use super::*;
 use inventory_fleet_core::{Host, HostMemory, MemorySource, Outcome, Parallelism, Target};
+use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 use tokio::sync::Notify;
@@ -86,12 +87,15 @@ async fn later_worker_unwind_cancels_before_earlier_ordinal_can_join()
         clock_started.elapsed() < Duration::from_secs(30),
         "fixture exceeded the account-clock exclusion margin"
     );
-    println!(
+    if let Err(error) = writeln!(
+        std::io::stdout().lock(),
         "FLEET_UNWIND_RECEIPT {} {} {}",
         fixture.observed_before_return.load(SeqCst),
         fixture.ordinal_zero_calls.load(SeqCst) > 1,
         matches!(result, Err(ParallelError::Panicked))
-    );
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     assert!(matches!(result, Err(ParallelError::Panicked)));
     assert!(fixture.panic_triggered.load(SeqCst));
     assert!(

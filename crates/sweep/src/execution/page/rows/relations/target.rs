@@ -2,7 +2,7 @@ use super::{
     Context, ReferenceComponent, ReferenceTarget, RelationSource, RelationshipPlan, ResourceId,
     ResourceKey, SweepError, record, resource_projection, text,
 };
-use inventory_core::inventory::{AccountId, Kind, Region};
+use inventory_core::inventory::{AccountId, Kind, ReferenceTargetInput, Region};
 
 impl<T: AsRef<ResourceKey>> Context<'_, T> {
     pub(super) fn target(
@@ -32,7 +32,7 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
             let Some(value) = self.value(component.source, &component.source_path)? else {
                 return Ok(None);
             };
-            let Some(text) = text(value, component.source)? else {
+            let Some(text) = text(&value, component.source)? else {
                 return Ok(None);
             };
             self.validate_request_arn(component.source, relation, &text)?;
@@ -53,14 +53,14 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
     ) -> Result<ReferenceTarget, SweepError> {
         self.validate_request_arn(relation.source, relation, value)?;
         let (account, region, kind) = self.target_owner(relation, value)?;
-        ReferenceTarget::typed(
+        ReferenceTarget::typed(ReferenceTargetInput {
             account,
             region,
             kind,
-            relation.target_path.to_vec(),
-            ResourceId::parse(value)?,
-            relation.target_mode,
-        )?
+            path: relation.target_path.to_vec(),
+            value: ResourceId::parse(value)?,
+            mode: relation.target_mode,
+        })?
         .with_components(components)
         .map_err(SweepError::from)
     }

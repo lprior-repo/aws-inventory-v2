@@ -9,10 +9,10 @@ mod work;
 #[cfg(test)]
 use binding::row_value;
 pub(crate) use binding::{consumes_current, resolve_binding};
-pub(crate) use contexts::project_frame;
 pub(super) use contexts::*;
+pub(crate) use contexts::{FrameSources, project_frame};
 #[cfg(test)]
-use enumeration::child_for_row;
+use enumeration::{EnumerationRow, child_for_row};
 pub(crate) use enumeration::{FieldResolution, child_region, eligible, fields};
 pub(super) use work::{WorkBatch, reconcile_scopes, work_with_row_children};
 #[cfg(test)]
@@ -30,8 +30,8 @@ use crate::{SweepError, input, record};
 use inventory_core::{
     catalog::runtime::{BindingSource, CallablePlan, ExecutionBranch, PlanPurpose, PlanScope},
     inventory::{
-        AccountId, DiscoveryContext, DiscoveryFrame, OperationId, Region, RegionId, ResourceKey,
-        ScopeKey, ServiceId,
+        AccountId, DiscoveryContext, DiscoveryFrame, DiscoveryFrameIdentity, OperationId, Region,
+        RegionId, ResourceKey, ScopeKey, ServiceId,
     },
     record::{FieldId, Record, RecordRead, Value, ValueRef},
 };

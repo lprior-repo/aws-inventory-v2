@@ -4,7 +4,8 @@ use std::{
     collections::BTreeSet,
     env,
     error::Error,
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
     time::UNIX_EPOCH,
@@ -35,7 +36,10 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("temporary proof cleanup failed: {error}");
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "temporary proof cleanup failed: {error}"
+            );
         }
     }
 }
@@ -96,51 +100,56 @@ fn replace_once(text: &str, old: &str, new: &str) -> Result<String> {
     Ok(text.replacen(old, new, 1))
 }
 
+fn lock_field<'a>(line: &'a str, fields: &mut [Option<&'a str>; 4]) -> Result<()> {
+    let Some((key, value)) = line.split_once(" = ") else {
+        return Ok(());
+    };
+    let slot = match key {
+        "name" => 0,
+        "version" => 1,
+        "source" => 2,
+        "checksum" => 3,
+        _ => return Ok(()),
+    };
+    let value = value
+        .strip_prefix('"')
+        .and_then(|x| x.strip_suffix('"'))
+        .ok_or("invalid lock field")?;
+    require(
+        !value.is_empty() && !value.contains(['"', '\\']),
+        "invalid Cargo lock string",
+    )?;
+    let field = fields
+        .get_mut(slot)
+        .ok_or("invalid package identity field")?;
+    require(
+        field.replace(value).is_none(),
+        "duplicate package identity field",
+    )
+}
+
 fn lock_ids(path: &Path) -> Result<BTreeSet<LockEntry>> {
     let text = fs::read_to_string(path)?;
     let mut set = BTreeSet::new();
     for package in text.split("\n[[package]]").skip(1) {
         let mut fields = [None; 4];
         for line in package.lines().map(str::trim) {
-            let Some((key, value)) = line.split_once(" = ") else {
-                continue;
-            };
-            let slot = match key {
-                "name" => 0,
-                "version" => 1,
-                "source" => 2,
-                "checksum" => 3,
-                _ => continue,
-            };
-            let value = value
-                .strip_prefix('"')
-                .and_then(|x| x.strip_suffix('"'))
-                .ok_or("invalid lock field")?;
-            require(
-                !value.is_empty() && !value.contains(['"', '\\']),
-                "invalid Cargo lock string",
-            )?;
-            require(
-                fields[slot].replace(value).is_none(),
-                "duplicate package identity field",
-            )?;
+            lock_field(line, &mut fields)?;
         }
         if let [Some(name), Some(version), Some(source), checksum] = fields {
+            let registry_checksum = checksum.unwrap_or_default();
             require(
                 set.insert([
                     name.into(),
                     version.into(),
                     source.into(),
-                    checksum.unwrap_or_default().into(),
+                    registry_checksum.into(),
                 ]),
                 "duplicate Cargo package identity",
             )?;
         } else {
             require(
-                fields[0].is_some()
-                    && fields[1].is_some()
-                    && fields[2].is_none()
-                    && fields[3].is_none(),
+                matches!(fields, [Some(_), Some(_), None, None]),
                 "incomplete package identity",
             )?;
         }
@@ -360,10 +369,12 @@ fn check(root: &Path) -> Result<()> {
             ))
         })
         .ok_or("missing positive TLC state census")?;
-    println!(
+    writeln!(
+        io::stdout().lock(),
         "85 exact native Tokio/TLC/Verus receipts; {} states generated, {} distinct; first-error-return controls rejected.",
-        states.0, states.1
-    );
+        states.0,
+        states.1
+    )?;
     Ok(())
 }
 
@@ -375,7 +386,7 @@ fn entry() -> Result<()> {
 }
 fn main() -> ExitCode {
     if let Err(error) = entry() {
-        eprintln!("{error}");
+        let _diagnostic = writeln!(io::stderr().lock(), "{error}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

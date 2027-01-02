@@ -1,7 +1,7 @@
 use super::{
-    BINDINGS, CONTEXT, Claim, Committed, D1, D2, MAX_TOKEN_BYTES, OTHER, Outcome, Page, QueueState,
-    SCOPE, SWEEP, ScopeIdentity, SweepError, TestResult, claim, claimable, commit, identity, page,
-    queue, snapshot, state,
+    BINDINGS, CONTEXT, Claim, Committed, D1, D2, MAX_TOKEN_BYTES, OTHER, Outcome, Page,
+    QueueLimits, QueueState, SCOPE, SWEEP, ScopeIdentity, SweepError, TestResult, claim, claimable,
+    commit, identity, page, queue, snapshot, state,
 };
 use inventory_assessment::snapshot::s13::{
     LeaseIdentity, RestoreManifest, ScopeCheckpoint, Seed, commit_with_children, settle_complete,
@@ -479,9 +479,7 @@ fn explicit_completion_restores_seeded_child_and_fresh_continuation() -> TestRes
     let latest_checkpoints: Vec<_> = latest.into_scopes().collect();
     let restored = QueueState::restore_checked(
         SWEEP,
-        2,
-        1,
-        logical_bytes,
+        QueueLimits::new(2, 1, logical_bytes),
         latest_manifest(),
         latest_checkpoints,
     )?;
@@ -499,9 +497,7 @@ fn explicit_completion_restores_seeded_child_and_fresh_continuation() -> TestRes
     assert!(matches!(
         QueueState::restore_checked(
             SWEEP,
-            2,
-            1,
-            logical_bytes,
+            QueueLimits::new(2, 1, logical_bytes),
             latest_manifest(),
             stale_checkpoints,
         ),
@@ -590,9 +586,7 @@ fn checked_restore_rejects_equal_size_outcome_and_digest_tampering() -> TestResu
     };
     let restored_partial = QueueState::restore_checked(
         SWEEP,
-        1,
-        1,
-        1_024,
+        QueueLimits::new(1, 1, 1_024),
         partial_manifest(),
         partial.into_scopes(),
     )?;
@@ -606,7 +600,12 @@ fn checked_restore_rejects_equal_size_outcome_and_digest_tampering() -> TestResu
         checkpoint
     });
     assert!(matches!(
-        QueueState::restore_checked(SWEEP, 1, 1, 1_024, partial_manifest(), altered_outcome,),
+        QueueState::restore_checked(
+            SWEEP,
+            QueueLimits::new(1, 1, 1_024),
+            partial_manifest(),
+            altered_outcome,
+        ),
         Err(SweepError::CheckpointMismatch)
     ));
 
@@ -627,7 +626,7 @@ fn checked_restore_rejects_equal_size_outcome_and_digest_tampering() -> TestResu
         checkpoint
     });
     assert!(matches!(
-        QueueState::restore_checked(SWEEP, 2, 2, 1_024, manifest, tampered,),
+        QueueState::restore_checked(SWEEP, QueueLimits::new(2, 2, 1_024), manifest, tampered,),
         Err(SweepError::CheckpointMismatch)
     ));
     Ok(())
@@ -653,9 +652,7 @@ fn checked_restore_rejects_truncation_and_incorrect_totals() -> TestResult {
     let restore = |next_manifest| {
         QueueState::restore_checked(
             SWEEP,
-            2,
-            history,
-            bytes,
+            QueueLimits::new(2, history, bytes),
             next_manifest,
             super::two_scope_history()?.into_scopes(),
         )
@@ -674,9 +671,7 @@ fn checked_restore_rejects_truncation_and_incorrect_totals() -> TestResult {
     assert!(matches!(
         QueueState::restore_checked(
             SWEEP,
-            2,
-            history,
-            bytes,
+            QueueLimits::new(2, history, bytes),
             manifest(&expected, 1, other_bytes),
             super::two_scope_history()?
                 .into_scopes()
@@ -699,7 +694,7 @@ fn byte_budget_reserves_children_after_replacing_cursor_and_recording_digest() -
     ]
     .into_iter()
     .sum();
-    let mut queue = QueueState::new_with_byte_limit(SWEEP, 3, 1, limit)?;
+    let mut queue = QueueState::new_with_byte_limit(SWEEP, QueueLimits::new(3, 1, limit))?;
     assert_eq!(
         queue.seed_with_token(identity(SCOPE)?, Some(vec![7; limit])),
         Err(SweepError::ByteLimit)
@@ -742,9 +737,7 @@ fn byte_budget_reserves_children_after_replacing_cursor_and_recording_digest() -
     assert!(matches!(
         QueueState::restore_checked(
             SWEEP,
-            3,
-            1,
-            short_limit,
+            QueueLimits::new(3, 1, short_limit),
             RestoreManifest {
                 scopes: &BTreeSet::from([SCOPE, OTHER]),
                 history_len: 1,
@@ -760,9 +753,9 @@ fn byte_budget_reserves_children_after_replacing_cursor_and_recording_digest() -
 
 mod memory_parity {
     use super::{
-        CHILD_TOKEN, Committed, D1, LeaseIdentity, Outcome, Page, QueueState, RestoreManifest,
-        ScopeIdentity, Seed, SweepError, TestResult, claim, commit_with_children, released,
-        settle_partial, snapshot, state,
+        CHILD_TOKEN, Committed, D1, LeaseIdentity, Outcome, Page, QueueLimits, QueueState,
+        RestoreManifest, ScopeIdentity, Seed, SweepError, TestResult, claim, commit_with_children,
+        released, settle_partial, snapshot, state,
     };
     use inventory_core::inventory::{
         AccountId, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId,
@@ -1158,9 +1151,7 @@ mod memory_parity {
         let scopes = BTreeSet::from([root_scope.as_slice(), child_scope.as_slice()]);
         let mut inner_queue = QueueState::restore_checked(
             sweep.as_str().as_bytes(),
-            3,
-            1,
-            logical_bytes,
+            QueueLimits::new(3, 1, logical_bytes),
             RestoreManifest {
                 scopes: &scopes,
                 history_len,
@@ -1228,9 +1219,7 @@ mod memory_parity {
         assert!(matches!(
             QueueState::restore_checked(
                 sweep.as_str().as_bytes(),
-                3,
-                1,
-                next_logical_bytes,
+                QueueLimits::new(3, 1, next_logical_bytes),
                 RestoreManifest {
                     scopes: &scopes,
                     history_len: next_history_len,

@@ -75,16 +75,26 @@ pub(super) fn references(
 ) {
     let plans = plans(overlay, callable);
     for (operation, plan) in &plans {
-        for binding in branches(plan).flat_map(|branch| stage_bindings(plan, branch)) {
-            if let Some(next_branch) = invalid_branch(&plans, binding) {
-                errors.push(super::violation(
-                    overlay.service(),
-                    operation,
-                    "bind.from_branch",
-                    next_branch,
-                    ViolationRule::InvalidValue,
-                ));
-            }
+        check_operation_references(overlay, &plans, operation, plan, errors);
+    }
+}
+
+fn check_operation_references(
+    overlay: &ServiceOverlay,
+    plans: &BTreeMap<&str, &OperationOverlay>,
+    operation: &str,
+    plan: &OperationOverlay,
+    errors: &mut Vec<Violation>,
+) {
+    for binding in branches(plan).flat_map(|branch| stage_bindings(plan, branch)) {
+        if let Some(next_branch) = invalid_branch(plans, binding) {
+            errors.push(super::violation(
+                overlay.service(),
+                operation,
+                "bind.from_branch",
+                next_branch,
+                ViolationRule::InvalidValue,
+            ));
         }
     }
 }
@@ -93,28 +103,46 @@ pub(super) fn cycles(overlay: &ServiceOverlay, callable: &[CallableOperation]) -
     let plans = plans(overlay, callable);
     let mut edges = BTreeMap::<Stage<'_>, Vec<Stage<'_>>>::new();
     for (operation, plan) in &plans {
-        for branch in branches(plan) {
-            let node = (
-                *operation,
-                branch.map(|item_branch| item_branch.discriminator.as_str()),
-            );
-            let mut parents = Vec::new();
-            for binding in stage_bindings(plan, branch) {
-                add_parents(&plans, binding, &mut parents);
-            }
-            edges.insert(node, parents);
-        }
+        collect_edges(&plans, operation, plan, &mut edges);
     }
     let mut cycles = BTreeSet::new();
     for (start, parents) in &edges {
         for parent in parents {
-            if reaches(&edges, parent, start) {
-                cycles.insert(start.0.to_owned());
-                cycles.insert(parent.0.to_owned());
-            }
+            mark_cycle(&edges, start, parent, &mut cycles);
         }
     }
     cycles
+}
+
+fn mark_cycle<'a>(
+    edges: &BTreeMap<Stage<'a>, Vec<Stage<'a>>>,
+    start: &Stage<'a>,
+    parent: &Stage<'a>,
+    cycles: &mut BTreeSet<String>,
+) {
+    if reaches(edges, parent, start) {
+        cycles.insert(start.0.to_owned());
+        cycles.insert(parent.0.to_owned());
+    }
+}
+
+fn collect_edges<'a>(
+    plans: &BTreeMap<&'a str, &'a OperationOverlay>,
+    operation: &'a str,
+    plan: &'a OperationOverlay,
+    edges: &mut BTreeMap<Stage<'a>, Vec<Stage<'a>>>,
+) {
+    for branch in branches(plan) {
+        let node = (
+            operation,
+            branch.map(|item_branch| item_branch.discriminator.as_str()),
+        );
+        let mut parents = Vec::new();
+        for binding in stage_bindings(plan, branch) {
+            add_parents(plans, binding, &mut parents);
+        }
+        edges.insert(node, parents);
+    }
 }
 fn add_parents<'a>(
     plans: &BTreeMap<&'a str, &'a OperationOverlay>,

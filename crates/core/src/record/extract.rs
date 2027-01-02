@@ -37,31 +37,37 @@ fn check(d: &mut Decoder<'_>, depth: usize) -> Option<()> {
     let mut level = depth;
     let steps = d.input().len().checked_sub(d.position())?.checked_mul(2)?;
     for _ in 0..=steps {
-        if level != depth {
-            let parent = stack.get_mut(level.checked_sub(1)?)?;
-            if !parent.next_value(d)? {
-                level = level.checked_sub(1)?;
-                if level == depth {
-                    return Some(());
-                }
-                continue;
-            }
-        }
-        let Ok(kind) = d.datatype() else {
-            return None;
-        };
-        if matches!(kind, Type::Map | Type::Array) {
-            let slot = stack.get_mut(level)?;
-            *slot = container(d, kind == Type::Map)?;
-            level = level.checked_add(1)?;
-        } else {
-            check_scalar(d, level)?;
-            if level == depth {
-                return Some(());
-            }
+        if advance(d, &mut stack, depth, &mut level)? {
+            return Some(());
         }
     }
     None
+}
+
+fn advance<'a>(
+    d: &mut Decoder<'a>,
+    stack: &mut [Frame<'a>; MAX_DEPTH],
+    depth: usize,
+    level: &mut usize,
+) -> Option<bool> {
+    if *level != depth {
+        let parent = stack.get_mut((*level).checked_sub(1)?)?;
+        if !parent.next_value(d)? {
+            *level = (*level).checked_sub(1)?;
+            return Some(*level == depth);
+        }
+    }
+    let Ok(kind) = d.datatype() else {
+        return None;
+    };
+    if matches!(kind, Type::Map | Type::Array) {
+        let slot = stack.get_mut(*level)?;
+        *slot = container(d, kind == Type::Map)?;
+        *level = (*level).checked_add(1)?;
+        return Some(false);
+    }
+    check_scalar(d, *level)?;
+    Some(*level == depth)
 }
 
 fn container<'a>(d: &mut Decoder<'a>, is_map: bool) -> Option<Frame<'a>> {

@@ -258,10 +258,7 @@ pub(super) fn aggregate_totals(
             ==> currency_totals_conserve(totals@[i], graph_complete),
         decreases keys.len() - key_index,
     ))]
-    while key_index < keys.len() {
-        let key = *keys
-            .get(key_index)
-            .ok_or(AttributionCoverageError::InconsistentReport)?;
+    while let Some(key) = keys.get(key_index).copied() {
         let currency = key.observed.currency();
         let mut total_index = 0usize;
         #[cfg_attr(inventory_verus, verus_spec(

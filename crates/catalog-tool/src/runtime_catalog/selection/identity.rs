@@ -50,26 +50,33 @@ fn validate_choice(
             text(service, target(service, item, path.as_str())?)?;
             leaf(service, operation, item, fallback)
         }
-        IdentityChoice::Discriminated(branches) => branches.iter().try_for_each(|branch| {
-            match &branch.predicate {
-                IdentityPredicate::Present(path) => {
-                    let member = target(service, item, path.as_str())?;
-                    if !branch.digests_only(path)
-                        || model_path::kind(*service, member)? != "structure"
-                    {
-                        scalar(service, member)?;
-                    }
-                }
-                IdentityPredicate::TextEquals { path, .. } => {
-                    text(service, target(service, item, path.as_str())?)?
-                }
-                IdentityPredicate::RequestTextEquals { path, .. } => {
-                    text(service, target(service, operation.input()?, path.as_str())?)?
-                }
-            }
-            leaf(service, operation, item, &branch.identity)
-        }),
+        IdentityChoice::Discriminated(branches) => branches
+            .iter()
+            .try_for_each(|branch| validate_branch(service, operation, item, branch)),
     }
+}
+
+fn validate_branch(
+    service: &Service<'_>,
+    operation: &Operation<'_>,
+    item: Target,
+    branch: &crate::overlay::IdentityBranch,
+) -> Result<(), RuntimeCatalogCompileError> {
+    match &branch.predicate {
+        IdentityPredicate::Present(path) => {
+            let member = target(service, item, path.as_str())?;
+            if !branch.digests_only(path) || model_path::kind(*service, member)? != "structure" {
+                scalar(service, member)?;
+            }
+        }
+        IdentityPredicate::TextEquals { path, .. } => {
+            text(service, target(service, item, path.as_str())?)?
+        }
+        IdentityPredicate::RequestTextEquals { path, .. } => {
+            text(service, target(service, operation.input()?, path.as_str())?)?
+        }
+    }
+    leaf(service, operation, item, &branch.identity)
 }
 
 fn leaf(

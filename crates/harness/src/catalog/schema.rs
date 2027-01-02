@@ -34,15 +34,15 @@ pub fn snake(value: &str) -> String {
     let mut out = String::new();
     let mut pending = false;
     for character in lowered {
-        if character.is_ascii_digit() || character.is_ascii_lowercase() {
-            if pending && !out.is_empty() {
-                out.push('_');
-            }
-            pending = false;
-            out.push(character);
-        } else {
+        if !character.is_ascii_digit() && !character.is_ascii_lowercase() {
             pending = true;
+            continue;
         }
+        if pending && !out.is_empty() {
+            out.push('_');
+        }
+        pending = false;
+        out.push(character);
     }
     out
 }

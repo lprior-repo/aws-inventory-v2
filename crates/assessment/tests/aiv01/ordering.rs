@@ -1,11 +1,17 @@
 use super::*;
+use inventory_assessment::snapshot::s05::ReferenceRelation;
 
 fn unresolved<'a>(
     source: EdgeSource,
     target: Reference<'a>,
     keys: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    ReferenceOutcome::unresolved(endpoint("r1")?, "same", source, target, keys)
+    ReferenceOutcome::unresolved(
+        endpoint("r1")?,
+        &ReferenceRelation::new("same", source),
+        target,
+        keys,
+    )
 }
 
 #[test]
@@ -25,8 +31,13 @@ fn standalone_verified_edge_availability_is_canonical_through_graph_consumer()
     let relation = "same";
     let provenance = EdgeSource::ReviewedRule;
     let keys = ["proof-a", "proof-b"];
-    let outcome =
-        ReferenceOutcome::resolved(from, relation, provenance, target.clone(), to, &keys)?;
+    let outcome = ReferenceOutcome::resolved(
+        from,
+        &ReferenceRelation::new(relation, provenance),
+        target.clone(),
+        to,
+        &keys,
+    )?;
     let wire = outcome.encode_to_vec()?;
     let observations = [
         reference_records::observation_for_endpoint(from, &target)?,
@@ -428,16 +439,14 @@ fn resolved_selected_fields_edges_order_by_present_endpoint_and_replay()
     let edges = [
         ReferenceOutcome::resolved(
             from,
-            "same",
-            EdgeSource::Model,
+            &ReferenceRelation::new("same", EdgeSource::Model),
             target.clone(),
             endpoint("r3")?,
             &keys,
         )?,
         ReferenceOutcome::resolved(
             from,
-            "same",
-            EdgeSource::Model,
+            &ReferenceRelation::new("same", EdgeSource::Model),
             target,
             endpoint("r2")?,
             &keys,
@@ -467,11 +476,15 @@ fn resolution_kind_is_retained_and_canonicalized() -> Result<(), Box<dyn std::er
     let target = reference("r2")?;
     let from = endpoint("r1")?;
     let edges = [
-        ReferenceOutcome::unresolved(from, "same", EdgeSource::Model, target.clone(), &keys)?,
+        ReferenceOutcome::unresolved(
+            from,
+            &ReferenceRelation::new("same", EdgeSource::Model),
+            target.clone(),
+            &keys,
+        )?,
         ReferenceOutcome::resolved(
             from,
-            "same",
-            EdgeSource::Model,
+            &ReferenceRelation::new("same", EdgeSource::Model),
             target,
             endpoint("r2")?,
             &keys,
@@ -510,16 +523,14 @@ fn ambiguous_candidate_sets_order_edges_and_remain_intact() -> Result<(), Box<dy
     let edges = [
         ReferenceOutcome::ambiguous(
             from,
-            "same",
-            EdgeSource::Model,
+            &ReferenceRelation::new("same", EdgeSource::Model),
             target.clone(),
             &[candidate_b, candidate_c],
             &keys,
         )?,
         ReferenceOutcome::ambiguous(
             from,
-            "same",
-            EdgeSource::Model,
+            &ReferenceRelation::new("same", EdgeSource::Model),
             target,
             &[candidate_a, candidate_c],
             &keys,
@@ -641,8 +652,7 @@ fn source_errors_precede_missing_targets_in_both_orders() -> Result<(), Box<dyn 
         observed_edge(endpoint("r1")?, endpoint("r2")?, "attaches", &keys)?,
         ReferenceOutcome::unresolved(
             endpoint("r3")?,
-            "attaches",
-            EdgeSource::Model,
+            &ReferenceRelation::new("attaches", EdgeSource::Model),
             reference("target")?,
             &keys,
         )?,
@@ -665,15 +675,13 @@ fn relation_names_order_edges_after_shared_source() -> Result<(), Box<dyn std::e
     let edges = [
         ReferenceOutcome::unresolved(
             endpoint("r1")?,
-            "z-relation",
-            EdgeSource::Model,
+            &ReferenceRelation::new("z-relation", EdgeSource::Model),
             target.clone(),
             &keys,
         )?,
         ReferenceOutcome::unresolved(
             endpoint("r1")?,
-            "a-relation",
-            EdgeSource::Model,
+            &ReferenceRelation::new("a-relation", EdgeSource::Model),
             target,
             &keys,
         )?,

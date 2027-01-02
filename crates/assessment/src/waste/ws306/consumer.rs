@@ -74,7 +74,7 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, observed_at_ms: u64) -> As
         (
             CheckId::DuplicateReplicaTierPremium,
             Evidence::DuplicateReplica(duplicate_replica_evidence),
-        ) => assess_duplicate_replica(duplicate_replica_evidence),
+        ) => assess_duplicate_replica(&duplicate_replica_evidence),
         (CheckId::TemporaryExportExpiry, Evidence::TemporaryExport(temporary_export_evidence)) => {
             assess_temporary_export(&temporary_export_evidence, observed_at_ms)
         }
@@ -87,7 +87,7 @@ pub fn assess(check: CheckId, evidence: Evidence<'_>, observed_at_ms: u64) -> As
 }
 
 fn assess_duplicate_replica(
-    evidence: DuplicateReplicaEvidence<'_>,
+    evidence: &DuplicateReplicaEvidence<'_>,
 ) -> (Classification, EconomicEffect) {
     if !evidence.inventory_complete {
         return not_assessed(

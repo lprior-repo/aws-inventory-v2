@@ -59,13 +59,13 @@ fn records<'a>(
         Source::Nested(records) => (None, None, None, None, Some(records)),
     };
     let roots = root.into_iter().map(|record| Ok(record.into()));
-    let singles = single.into_iter().map(item_view);
+    let singles = single.into_iter().map(|value| item_view(&value));
     let lists = list
         .map(|item_list| item_list.try_iter())
         .transpose()?
         .into_iter()
         .flatten()
-        .map(|value| item_view(value?));
+        .map(|value| item_view(&value?));
     let maps = map_records(map)?;
     let owned_iter = owned.into_iter().flatten().map(Ok);
     Ok(roots
@@ -83,7 +83,7 @@ fn map_records<'a>(
             item_map.try_iter().map(|entries| {
                 entries.map(move |entry| {
                     let (key, value) = entry?;
-                    map_record(kind, key, value)
+                    map_record(kind, &key, &value)
                 })
             })
         })
@@ -118,7 +118,7 @@ fn source<'a>(record: &'a Record, plan: &ItemPlan) -> Result<Source<'a>, SweepEr
     if matches!(present_value, ValueRef::Null) {
         return Ok(Source::Empty);
     }
-    selected_source(kind, present_value)
+    selected_source(kind, &present_value)
 }
 fn nested_records<'a>(
     record: &'a Record,
@@ -135,18 +135,20 @@ fn nested_records<'a>(
             ));
         }
     };
-    parents.try_iter()?.try_fold(Vec::new(), |rows, parent| {
-        nested_parent(rows, parent?, items_field, owner_field)
-    })
+    let mut rows = Vec::new();
+    for parent in parents.try_iter()? {
+        nested_parent(&mut rows, &parent?, items_field, owner_field)?;
+    }
+    Ok(rows)
 }
 
 fn nested_parent<'a>(
-    rows: Vec<RecordView<'a>>,
-    parent: ValueRef<'a>,
+    rows: &mut Vec<RecordView<'a>>,
+    parent: &ValueRef<'a>,
     items_field: inventory_core::record::FieldId,
     owner_field: inventory_core::record::FieldId,
-) -> Result<Vec<RecordView<'a>>, SweepError> {
-    let ValueRef::Map(map_parent) = parent else {
+) -> Result<(), SweepError> {
+    let ValueRef::Map(map_parent) = *parent else {
         return Err(SweepError::Operation(
             "nested item parent is not a structure",
         ));
@@ -162,28 +164,28 @@ fn nested_parent<'a>(
     inventory_core::inventory::AccountId::parse(owner)
         .map_err(|_| SweepError::Operation("nested item owner is invalid"))?;
     let items = match map_parent.get_field(items_field)? {
-        None | Some(ValueRef::Null) => return Ok(rows),
+        None | Some(ValueRef::Null) => return Ok(()),
         Some(ValueRef::List(items)) => items,
         Some(_) => return Err(SweepError::Operation("nested item member is not a list")),
     };
-    items.try_iter()?.try_fold(rows, |mut item_rows, item| {
-        if item_rows.len() >= MAX_PAGE_ITEMS {
+    for item in items.try_iter()? {
+        if rows.len() >= MAX_PAGE_ITEMS {
             return Err(SweepError::Operation(
                 "page exceeds the atomic observation bound",
             ));
         }
-        item_rows.try_reserve(1)?;
-        item_rows.push(nested_item(item?, owner_field, owner)?);
-        Ok(item_rows)
-    })
+        rows.try_reserve(1)?;
+        rows.push(nested_item(&item?, owner_field, owner)?);
+    }
+    Ok(())
 }
 
 fn nested_item<'a>(
-    item: ValueRef<'a>,
+    item: &ValueRef<'a>,
     owner_field: inventory_core::record::FieldId,
     owner: &str,
 ) -> Result<RecordView<'a>, SweepError> {
-    let ValueRef::Map(map_item) = item else {
+    let ValueRef::Map(map_item) = *item else {
         return Err(SweepError::Operation("nested item is not a structure"));
     };
     match map_item.get_field(owner_field)? {
@@ -195,11 +197,11 @@ fn nested_item<'a>(
     }
 }
 
-fn selected_source(
+fn selected_source<'a>(
     kind: Option<SelectionKind>,
-    value: ValueRef<'_>,
-) -> Result<Source<'_>, SweepError> {
-    match (kind, value) {
+    value: &ValueRef<'a>,
+) -> Result<Source<'a>, SweepError> {
+    match (kind, *value) {
         (None | Some(SelectionKind::Structure), structure @ ValueRef::Map(_)) => {
             Ok(Source::Single(structure))
         }
@@ -232,10 +234,10 @@ fn map_source(map: MapRef<'_>, kind: SelectionKind) -> Result<Source<'_>, SweepE
 
 fn map_record<'a>(
     kind: SelectionKind,
-    key: KeyRef<'a>,
-    value: ValueRef<'a>,
+    key: &KeyRef<'a>,
+    value: &ValueRef<'a>,
 ) -> Result<RecordView<'a>, SweepError> {
-    let KeyRef::Name(name_key) = key else {
+    let KeyRef::Name(name_key) = *key else {
         return Err(SweepError::Operation("modeled map has a non-text key"));
     };
     match kind {

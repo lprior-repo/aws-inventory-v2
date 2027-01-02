@@ -41,11 +41,11 @@ pub(super) fn text_path(
 }
 
 pub(super) fn list_path(
-    service: Service<'_>,
+    service: &Service<'_>,
     target: Target,
     path: &FieldPath,
 ) -> Result<(Vec<Selector>, Target), SeedError> {
-    let (resolved_path, resolved_target) = resolve_path(&service, target, path)?;
+    let (resolved_path, resolved_target) = resolve_path(service, target, path)?;
     let missing = SeedError::Invalid("seed response identity path must select a modeled list");
     let Target::Shape(index) = resolved_target else {
         return Err(missing);

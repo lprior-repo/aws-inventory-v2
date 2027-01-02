@@ -19,6 +19,29 @@ use tokio::{
     net::{TcpListener, TcpStream},
 };
 
+#[derive(Debug)]
+struct QueryError(String);
+
+impl std::fmt::Display for QueryError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for QueryError {}
+
+impl From<String> for QueryError {
+    fn from(error: String) -> Self {
+        Self(error)
+    }
+}
+
+impl From<&str> for QueryError {
+    fn from(error: &str) -> Self {
+        Self(error.to_owned())
+    }
+}
+
 const CALLS: [(&str, &str); 6] = [
     ("rds", "DescribeDBClusters"),
     ("rds", "DescribeDBInstances"),
@@ -209,34 +232,14 @@ async fn seed_calls(catalog: &RuntimeCatalog<'_>, store: &PgStore, sweep: &Sweep
 async fn serve_query(
     listener: TcpListener,
     namespaces: BTreeMap<String, String>,
-) -> Result<BTreeSet<(String, String)>, String> {
+) -> Result<BTreeSet<(String, String)>, QueryError> {
     let mut seen = BTreeSet::new();
     for _ in CALLS {
         let (mut socket, _) = listener.accept().await.map_err(|error| error.to_string())?;
         let (headers, body) = read_request(&mut socket).await?;
         let service = request_service(&headers)?.to_owned();
         let operation = request_action(&body)?.to_owned();
-        if service == "docdb"
-            && operation == "DescribeDBInstances"
-            && body
-                .split('&')
-                .any(|pair| pair.starts_with("Filters.") || pair.starts_with("Filter."))
-        {
-            return Err("DocumentDB instance discovery sent an unsupported filter".into());
-        }
-        if service == "neptune" && operation == "DescribeDBInstances" {
-            let has_engine_name = body.split('&').any(|pair| {
-                pair.split_once('=')
-                    .is_some_and(|(key, value)| key.ends_with(".Name") && value == "engine")
-            });
-            let has_neptune_value = body.split('&').any(|pair| {
-                pair.split_once('=')
-                    .is_some_and(|(key, value)| key.contains(".Values.") && value == "neptune")
-            });
-            if !has_engine_name || !has_neptune_value {
-                return Err("Neptune instance request omitted its typed engine filter".into());
-            }
-        }
+        validate_request(&service, &operation, &body)?;
         seen.insert((service.clone(), operation.clone()));
         let namespace = namespaces.get(&service).ok_or("unknown Query service")?;
         let response = query_response(&service, &operation, namespace);
@@ -253,7 +256,32 @@ async fn serve_query(
     Ok(seen)
 }
 
-async fn read_request(socket: &mut TcpStream) -> Result<(String, String), String> {
+fn validate_request(service: &str, operation: &str, body: &str) -> Result<(), QueryError> {
+    if service == "docdb"
+        && operation == "DescribeDBInstances"
+        && body
+            .split('&')
+            .any(|pair| pair.starts_with("Filters.") || pair.starts_with("Filter."))
+    {
+        return Err("DocumentDB instance discovery sent an unsupported filter".into());
+    }
+    if service == "neptune" && operation == "DescribeDBInstances" {
+        let has_engine_name = body.split('&').any(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(key, value)| key.ends_with(".Name") && value == "engine")
+        });
+        let has_neptune_value = body.split('&').any(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(key, value)| key.contains(".Values.") && value == "neptune")
+        });
+        if !has_engine_name || !has_neptune_value {
+            return Err("Neptune instance request omitted its typed engine filter".into());
+        }
+    }
+    Ok(())
+}
+
+async fn read_request(socket: &mut TcpStream) -> Result<(String, String), QueryError> {
     let mut bytes = Vec::new();
     let mut buffer = [0; 2048];
     for _ in 0..16 {
@@ -262,7 +290,7 @@ async fn read_request(socket: &mut TcpStream) -> Result<(String, String), String
             .await
             .map_err(|error| error.to_string())?;
         if count == 0 {
-            return Err("request ended before body".to_owned());
+            return Err("request ended before body".into());
         }
         bytes.extend_from_slice(buffer.get(..count).ok_or("request buffer overflow")?);
         let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") else {
@@ -281,29 +309,29 @@ async fn read_request(socket: &mut TcpStream) -> Result<(String, String), String
             return Ok((headers.to_owned(), body.to_owned()));
         }
     }
-    Err("request exceeds loopback read budget".to_owned())
+    Err("request exceeds loopback read budget".into())
 }
 
-fn request_service(headers: &str) -> Result<&str, String> {
+fn request_service(headers: &str) -> Result<&str, QueryError> {
     let target = headers
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
-        .ok_or_else(|| "request target absent".to_owned())?;
+        .ok_or_else(|| QueryError::from("request target absent"))?;
     target
         .strip_prefix('/')
         .and_then(|path| path.split('/').next())
         .filter(|service| !service.is_empty())
-        .ok_or_else(|| "database service route absent".to_owned())
+        .ok_or_else(|| QueryError::from("database service route absent"))
 }
 
-fn request_action(body: &str) -> Result<&str, String> {
+fn request_action(body: &str) -> Result<&str, QueryError> {
     body.split('&')
         .find_map(|pair| pair.strip_prefix("Action="))
-        .ok_or_else(|| "Query action absent".to_owned())
+        .ok_or_else(|| QueryError::from("Query action absent"))
 }
 
-fn request_header<'a>(headers: &'a str, name: &str) -> Result<&'a str, String> {
+fn request_header<'a>(headers: &'a str, name: &str) -> Result<&'a str, QueryError> {
     headers
         .lines()
         .find_map(|line| {
@@ -311,7 +339,7 @@ fn request_header<'a>(headers: &'a str, name: &str) -> Result<&'a str, String> {
                 .filter(|(key, _)| key.eq_ignore_ascii_case(name))
                 .map(|(_, value)| value.trim())
         })
-        .ok_or_else(|| format!("{name} header absent"))
+        .ok_or_else(|| QueryError::from(format!("{name} header absent")))
 }
 
 fn query_response(service: &str, operation: &str, namespace: &str) -> String {

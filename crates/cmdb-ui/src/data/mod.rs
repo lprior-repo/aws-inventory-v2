@@ -274,6 +274,17 @@ pub fn graph_display_status(graph: &Graph, error: Option<&str>, context: GraphCo
     status
 }
 
+fn append_unknown_records(line: &mut String, estate: &Estate) {
+    if estate.unclassified == 0 && estate.unreadable == 0 {
+        return;
+    }
+    line.push_str(&format!(
+        " · {} unknown · {} unreadable",
+        grouped(estate.unclassified),
+        grouped(estate.unreadable),
+    ));
+}
+
 fn graph_summary(graph: &Graph, context: GraphContext) -> String {
     use std::fmt::Write as _;
 
@@ -308,21 +319,26 @@ fn graph_summary(graph: &Graph, context: GraphContext) -> String {
     };
     let mut status = format!("{nodes} {node_label}");
     if matches!(context, GraphContext::Explored) {
-        let groups = graph
-            .nodes
-            .iter()
-            .filter(|row| crate::explore::canvas::is_stack(&row.key))
-            .count();
-        if groups > 0 {
-            let noun = if groups == 1 { "group" } else { "groups" };
-            write!(status, " ({groups} {noun})").unwrap_or_default();
-        }
+        status.push_str(&explored_group_suffix(graph));
     }
     write!(status, " · {count} {edge_label}").unwrap_or_default();
     for (name, current_count) in counts {
         write!(status, " · {name}({current_count})").unwrap_or_default();
     }
     status
+}
+
+fn explored_group_suffix(graph: &Graph) -> String {
+    let groups = graph
+        .nodes
+        .iter()
+        .filter(|row| crate::explore::canvas::is_stack(&row.key))
+        .count();
+    if groups == 0 {
+        return String::new();
+    }
+    let noun = if groups == 1 { "group" } else { "groups" };
+    format!(" ({groups} {noun})")
 }
 
 impl Data {
@@ -791,41 +807,12 @@ impl Data {
         };
         let unfiltered = self.filter == Filter::default();
         let alternate = self.filter.class != RecordClass::Deployed;
-        let mut line = if self.filter.class == RecordClass::WithoutBenchmarks {
-            format!(
-                "{} of {} deployed · awsi-bench- hidden",
-                grouped(self.total_matching),
-                grouped(counts.resources)
-            )
-        } else if alternate {
-            format!(
-                "{} of {}",
-                grouped(self.total_matching),
-                plural(counts.resources, self.filter.class.resource_noun())
-            )
-        } else if unfiltered && self.total_matching == 0 {
-            "No deployed resources verified in this snapshot".to_owned()
-        } else if unfiltered {
-            format!("{} deployed", grouped(self.total_matching))
-        } else {
-            format!(
-                "{} of {} deployed",
-                grouped(self.total_matching),
-                grouped(counts.resources)
-            )
-        };
+        let mut line = self.status_head(counts.resources, unfiltered, alternate);
         if !alternate && self.estate_loaded {
             append_additional_records(&mut line, self.estate.excluded);
         }
-        if !alternate
-            && self.estate_loaded
-            && (self.estate.unclassified > 0 || self.estate.unreadable > 0)
-        {
-            line.push_str(&format!(
-                " · {} unknown · {} unreadable",
-                grouped(self.estate.unclassified),
-                grouped(self.estate.unreadable),
-            ));
+        if !alternate && self.estate_loaded {
+            append_unknown_records(&mut line, &self.estate);
         }
         let shown = u64::try_from(self.rows.len()).unwrap_or(u64::MAX);
         if shown < self.total_matching {
@@ -835,6 +822,34 @@ impl Data {
             line.push_str(" · Loading more…");
         }
         line
+    }
+
+    fn status_head(&self, resources: u64, unfiltered: bool, alternate: bool) -> String {
+        if self.filter.class == RecordClass::WithoutBenchmarks {
+            return format!(
+                "{} of {} deployed · awsi-bench- hidden",
+                grouped(self.total_matching),
+                grouped(resources)
+            );
+        }
+        if alternate {
+            return format!(
+                "{} of {}",
+                grouped(self.total_matching),
+                plural(resources, self.filter.class.resource_noun())
+            );
+        }
+        if unfiltered && self.total_matching == 0 {
+            return "No deployed resources verified in this snapshot".to_owned();
+        }
+        if unfiltered {
+            return format!("{} deployed", grouped(self.total_matching));
+        }
+        format!(
+            "{} of {} deployed",
+            grouped(self.total_matching),
+            grouped(resources)
+        )
     }
 
     fn database_error_status(&self, error: &str) -> String {

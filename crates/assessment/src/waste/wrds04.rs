@@ -16,6 +16,13 @@ pub use decision::{
 pub use decision::ObservationAggregation;
 
 #[cfg(not(inventory_verus))]
+pub(crate) struct RateBindingRequirements {
+    pub required_excess_units: Option<i128>,
+    pub sku_digest: Option<[u8; 32]>,
+    pub dimension_digest: Option<[u8; 32]>,
+}
+
+#[cfg(not(inventory_verus))]
 impl SavingsRate {
     pub(crate) fn from_rds_binding(mut binding: RateBinding, excess_units: i128) -> Option<Self> {
         if excess_units <= 0 || binding.unit_price <= 0 {
@@ -32,13 +39,16 @@ impl SavingsRate {
         &self,
         check: CheckId,
         finding: crate::evidence::view::FindingView<'_>,
-        required_excess_units: Option<i128>,
-        sku_digest: Option<[u8; 32]>,
-        dimension_digest: Option<[u8; 32]>,
+        requirements: RateBindingRequirements,
     ) -> bool {
         let Some(binding) = self.binding.as_ref() else {
             return false;
         };
+        let RateBindingRequirements {
+            required_excess_units,
+            sku_digest,
+            dimension_digest,
+        } = requirements;
         binding.check == check
             && binding.resource_digest == *finding.resource().digest().as_bytes()
             && finding.finding().subject_key() == finding.resource().id.as_str().as_bytes()
@@ -61,7 +71,7 @@ impl SavingsRate {
             && super::priced_consumer::date_is_current_for_finding(finding, binding.effective_date)
             && binding.source_sha256 != [0; 32]
             && binding.currency == crate::prices::p01::Currency::USD
-            && binding.unit_price == self.usd_micros_per_unit.unwrap_or(-1)
+            && self.usd_micros_per_unit == Some(binding.unit_price)
             && finding.finding().rule_id() == check.finding_rule_id()
             && sku_digest == Some(binding.sku_digest)
             && dimension_digest == Some(binding.dimension_digest)

@@ -27,7 +27,7 @@ pub fn write_sweep_config_from_env(max_connections: u32) -> Result<PgWriteConfig
 
 fn write_config(min_rows: Option<&str>) -> Result<PgWriteConfig> {
     let config = PgWriteConfig::default();
-    write_copy_config(config, min_rows)
+    write_copy_config(&config, min_rows)
 }
 
 #[cfg(feature = "sweep")]
@@ -36,18 +36,18 @@ fn write_config_with_connections(
     max_connections: u32,
 ) -> Result<PgWriteConfig> {
     let config = PgWriteConfig::new(max_connections)?;
-    write_copy_config(config, min_rows)
+    write_copy_config(&config, min_rows)
 }
 
-fn write_copy_config(config: PgWriteConfig, min_rows: Option<&str>) -> Result<PgWriteConfig> {
+fn write_copy_config(config: &PgWriteConfig, min_rows: Option<&str>) -> Result<PgWriteConfig> {
     match min_rows {
         Some(value) => {
             let threshold = value
                 .parse::<NonZeroUsize>()
                 .with_context(|| format!("{MIN_ROWS} must be a positive integer"))?;
-            Ok(config.with_copy_min_rows(threshold))
+            Ok((*config).with_copy_min_rows(threshold))
         }
-        None => Ok(config),
+        None => Ok(*config),
     }
 }
 

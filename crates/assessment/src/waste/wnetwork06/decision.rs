@@ -468,10 +468,10 @@ fn network_signal_matches(left: NetworkSignal, right: NetworkSignal) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == price_matches_spec(price, subject, interval, source, unit),
+    result == price_matches_spec(*price, subject, interval, source, unit),
 ))]
 fn price_matches(
-    price: CorePrice,
+    price: &CorePrice,
     subject: SubjectId,
     interval: u64,
     source: AwsSource,
@@ -491,7 +491,7 @@ fn price_matches(
         assert(interval_matches == (price.interval_ms == interval));
         assert(source_matches == aws_source_matches_spec(price.source, source));
         assert(unit_matches == pricing_unit_matches_spec(price.unit, unit));
-        assert(result == price_matches_spec(price, subject, interval, source, unit));
+        assert(result == price_matches_spec(*price, subject, interval, source, unit));
     }
     result
 }
@@ -798,7 +798,7 @@ pub fn evaluate(
         return result;
     };
     let price_matches = price_matches(
-        present_price,
+        &present_price,
         summary.subject,
         interval,
         source,

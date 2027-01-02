@@ -20,7 +20,7 @@ pub(crate) fn tag_observation(
             .map_err(SweepError::from);
     };
     let mut tags = Tags::default();
-    tags.collect(plan, value)?;
+    tags.collect(plan, &value)?;
     tags.observation(resource)
 }
 
@@ -32,8 +32,8 @@ struct Tags {
 }
 
 impl Tags {
-    fn collect(&mut self, plan: &TagPlan, value: ValueRef<'_>) -> Result<(), SweepError> {
-        match (plan, value) {
+    fn collect(&mut self, plan: &TagPlan, value: &ValueRef<'_>) -> Result<(), SweepError> {
+        match (plan, *value) {
             (
                 TagPlan::List {
                     key,
@@ -74,7 +74,7 @@ impl Tags {
             if self.full() {
                 break;
             }
-            self.accept(map_pair(item?), false);
+            self.accept(map_pair(&item?), false);
         }
         Ok(())
     }
@@ -105,7 +105,7 @@ impl Tags {
         }
     }
 
-    fn observation(mut self, resource: &ResourceKey) -> Result<TagObservation, SweepError> {
+    fn observation(&mut self, resource: &ResourceKey) -> Result<TagObservation, SweepError> {
         self.deduplicate();
         let truncated = self.valid.len() > MAX_RESOURCE_TAGS;
         if truncated {
@@ -116,7 +116,8 @@ impl Tags {
         } else {
             TagCoverage::Complete
         };
-        TagObservation::new(resource.clone(), coverage, self.valid).map_err(SweepError::from)
+        TagObservation::new(resource.clone(), coverage, std::mem::take(&mut self.valid))
+            .map_err(SweepError::from)
     }
 }
 
@@ -157,10 +158,10 @@ fn list_pair(item: &ValueRef<'_>, key: FieldId, value: FieldId) -> Result<Tag, S
     }
 }
 
-fn map_pair((key, value): (KeyRef<'_>, ValueRef<'_>)) -> Result<Tag, SweepError> {
-    match (key, value) {
+fn map_pair(pair: &(KeyRef<'_>, ValueRef<'_>)) -> Result<Tag, SweepError> {
+    match pair {
         (KeyRef::Name(name_key), ValueRef::Text(text_value)) => {
-            Tag::new(name_key, text_value).map_err(SweepError::from)
+            Tag::new(*name_key, *text_value).map_err(SweepError::from)
         }
         _ => Err(SweepError::Operation(
             "modeled tag map requires string keys and values",

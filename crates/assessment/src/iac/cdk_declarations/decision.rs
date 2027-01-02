@@ -111,7 +111,7 @@ impl<'a, R, E> Report<'a, R, E> {
         (state is Complete) == !self.has_failures(), (state is Partial) == self.has_failures(),
     ))]
     pub fn coverage(&self) -> AssemblyCoverage {
-        coverage(self.failed)
+        self::coverage(self.failed)
     }
 
     #[cfg_attr(inventory_verus, verus_spec(rows => ensures rows@ == self.outcomes(),))]
@@ -152,24 +152,41 @@ impl<'a, R, E> Report<'a, R, E> {
         ))]
         while stack < rows.len() {
             let row = rows.get(stack)?;
-            if let Ok((template_path, items)) = &row.resources {
-                #[cfg(inventory_verus)]
-                let _ = items.len();
-                if let Some(resource) = items.as_slice().get(index) {
-                    return Some((
-                        Tagged {
-                            artifact_id: row.id.as_str(),
-                            template_path,
-                            resource,
-                        },
-                        (stack, index.saturating_add(1)),
-                    ));
-                }
+            if let Some(tagged) = declaration_at(row, index) {
+                return Some((tagged, (stack, index.saturating_add(1))));
             }
             stack = stack.saturating_add(1);
             index = 0;
         }
         None
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match (&row.resources, result) {
+        (Ok((template_path, items)), Some(tag)) =>
+            index < items@.len()
+                && tag.artifact_id@ == row.identity()@
+                && tag.template_path@ == template_path@
+                && *tag.resource == items@[index as int],
+        (Ok((_, items)), None) => items@.len() <= index,
+        (Err(_), None) => true,
+        _ => false,
+    },
+))]
+fn declaration_at<'a, R, E>(row: &'a Outcome<'_, R, E>, index: usize) -> Option<Tagged<'a, R>> {
+    match &row.resources {
+        Ok((template_path, items)) => {
+            #[cfg(inventory_verus)]
+            let _ = items.len();
+            items.as_slice().get(index).map(|resource| Tagged {
+                artifact_id: row.id.as_str(),
+                template_path,
+                resource,
+            })
+        }
+        Err(_) => None,
     }
 }
 

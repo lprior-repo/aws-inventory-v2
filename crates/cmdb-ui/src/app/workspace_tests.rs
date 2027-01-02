@@ -418,6 +418,14 @@ fn estate_modes_keep_original_snapshot_counts_after_tag_projection() -> TestResu
             " · 3 metadata records · 2 unknown · 1 unreadable",
             " · incomplete",
         ),
+        (
+            7,
+            2,
+            1,
+            false,
+            " · 7 metadata records · 2 unknown · 1 unreadable",
+            "",
+        ),
         (0, 0, 0, false, "", ""),
     ] {
         let (mut cx, mut app) = app()?;

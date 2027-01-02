@@ -20,7 +20,9 @@ use inventory_assessment::maps::drawio::{
 use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphPublication, SnapshotCoverage, SnapshotEvidence,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, ResourceKey};
 use proptest::prelude::*;
@@ -61,9 +63,11 @@ fn verified_edge<'a>(
         relation,
         EdgeSource::ReviewedRule,
         Reference::new(
-            verified_edge_fixtures::ACCOUNT,
-            verified_edge_fixtures::REGION,
-            verified_edge_fixtures::KIND,
+            &ReferenceScope::new(
+                verified_edge_fixtures::ACCOUNT,
+                verified_edge_fixtures::REGION,
+                verified_edge_fixtures::KIND,
+            ),
             RelationTargetMode::CanonicalId,
             &[],
             target.id(),
@@ -93,9 +97,11 @@ fn unresolved_edge<'a>(
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let source = verified_edge_fixtures::endpoint(source_id)?;
     let target = Reference::new(
-        verified_edge_fixtures::ACCOUNT,
-        verified_edge_fixtures::REGION,
-        verified_edge_fixtures::KIND,
+        &ReferenceScope::new(
+            verified_edge_fixtures::ACCOUNT,
+            verified_edge_fixtures::REGION,
+            verified_edge_fixtures::KIND,
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         target_value,
@@ -103,8 +109,7 @@ fn unresolved_edge<'a>(
     )?;
     Ok(ReferenceOutcome::unresolved(
         source,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         &["evidence-a", "evidence-b"],
     )?)
@@ -506,9 +511,11 @@ fn verified_and_unverified_claims_keep_distinct_edge_resolution_provenance()
     let source = verified_edge_fixtures::endpoint("i-source")?;
     let target = verified_edge_fixtures::endpoint("i-target")?;
     let reference = Reference::new(
-        verified_edge_fixtures::ACCOUNT,
-        verified_edge_fixtures::REGION,
-        verified_edge_fixtures::KIND,
+        &ReferenceScope::new(
+            verified_edge_fixtures::ACCOUNT,
+            verified_edge_fixtures::REGION,
+            verified_edge_fixtures::KIND,
+        ),
         RelationTargetMode::CanonicalId,
         &[],
         target.id(),
@@ -516,8 +523,7 @@ fn verified_and_unverified_claims_keep_distinct_edge_resolution_provenance()
     )?;
     let claimed = ReferenceOutcome::resolved(
         source,
-        "linked-to",
-        EdgeSource::Model,
+        &ReferenceRelation::new("linked-to", EdgeSource::Model),
         reference.clone(),
         target,
         &["claim-source"],
@@ -547,9 +553,11 @@ fn verified_and_unverified_claims_keep_distinct_edge_resolution_provenance()
     ));
 
     let ambiguous_target = Reference::new(
-        verified_edge_fixtures::ACCOUNT,
-        verified_edge_fixtures::REGION,
-        verified_edge_fixtures::KIND,
+        &ReferenceScope::new(
+            verified_edge_fixtures::ACCOUNT,
+            verified_edge_fixtures::REGION,
+            verified_edge_fixtures::KIND,
+        ),
         RelationTargetMode::SelectedFields,
         &[101],
         "i-ambiguous-target",
@@ -558,8 +566,7 @@ fn verified_and_unverified_claims_keep_distinct_edge_resolution_provenance()
     let candidate_target = ambiguous_target.clone();
     let ambiguous = ReferenceOutcome::ambiguous(
         source,
-        "linked-to",
-        EdgeSource::InferredExact,
+        &ReferenceRelation::new("linked-to", EdgeSource::InferredExact),
         ambiguous_target.clone(),
         &[
             verified_edge_fixtures::endpoint("i-candidate-a")?,
@@ -629,12 +636,13 @@ fn verified_and_unverified_claims_keep_distinct_edge_resolution_provenance()
         verified_edge_fixtures::committed(&complete_ambiguity_records, &ambiguous_grants)?;
     let verified_ambiguity = ReferenceOutcome::ambiguous_with_evidence(
         source,
-        "linked-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("linked-to", EdgeSource::ReviewedRule),
         ambiguous_target,
         &[candidate_a, candidate_b],
-        &ambiguous_pins.evidence(&complete_ambiguity_records)?,
-        &["evidence-amb-a", "evidence-amb-b"],
+        &(
+            &ambiguous_pins.evidence(&complete_ambiguity_records)?,
+            &["evidence-amb-a", "evidence-amb-b"],
+        ),
     )?;
     assert_eq!(
         verified_ambiguity.resolution(),

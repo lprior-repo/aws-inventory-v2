@@ -69,16 +69,25 @@ pub async fn serve<E: Environment>(
                 sleep(environment, &mut scheduler, until).await;
             }
             Action::Run { profile } => {
-                let outcome = if scheduler.retrying() {
-                    environment.retry_profile(profile).await
-                } else {
-                    environment.run_profile(profile).await
-                };
-                report.count(outcome);
-                scheduler.record(profile, outcome, environment.now())?;
+                run_scheduled_profile(environment, &mut scheduler, profile, &mut report).await?;
             }
         }
     }
+}
+
+async fn run_scheduled_profile<E: Environment>(
+    environment: &E,
+    scheduler: &mut Scheduler,
+    profile: usize,
+    report: &mut ServeReport,
+) -> Result<(), CadenceError> {
+    let outcome = if scheduler.retrying() {
+        environment.retry_profile(profile).await
+    } else {
+        environment.run_profile(profile).await
+    };
+    report.count(outcome);
+    scheduler.record(profile, outcome, environment.now())
 }
 
 async fn sleep(environment: &impl Environment, scheduler: &mut Scheduler, until: Millis) {

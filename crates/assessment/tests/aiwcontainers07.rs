@@ -136,15 +136,24 @@ fn finding(
     } else {
         (CoverageClass::Fresh, ReasonCode::None)
     };
-    let envelope = Envelope::new(context, coverage, reason, 1_735_689_600_000, 1000, amount)?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: amount,
+    })?;
     Ok(Finding::new(
-        rule_id,
-        b"2",
-        subject_key,
-        b"aws.containers.scan",
-        EvidenceReference::from_bytes([17; 32]),
-        PERIOD,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id,
+            rule_version: b"2",
+            subject_key,
+            evidence_source: b"aws.containers.scan",
+            evidence_reference: EvidenceReference::from_bytes([17; 32]),
+            period: PERIOD,
+            envelope,
+        },
     )?)
 }
 

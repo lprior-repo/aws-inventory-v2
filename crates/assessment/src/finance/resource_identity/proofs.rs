@@ -40,19 +40,20 @@ fn assert_matched(identity: &CurResourceIdentity, expected_resource_id: &str) {
     assert_scoped_match(identity, ACCOUNT, REGION, SERVICE, expected_resource_id);
 }
 
+fn ec2_identifier_byte(nibble: u8, uppercase: bool) -> u8 {
+    if nibble < 10 {
+        return b'0' + nibble;
+    }
+    if uppercase {
+        return b'A' + (nibble - 10);
+    }
+    b'a' + (nibble - 10)
+}
+
 fn generated_ec2_identifier(nibbles: [u8; 8], uppercase: bool) -> [u8; 10] {
     let mut identifier = *b"i-00000000";
-    let mut index = 0;
-    while index < nibbles.len() {
-        let nibble = nibbles[index] % 16;
-        identifier[index + 2] = if nibble < 10 {
-            b'0' + nibble
-        } else if uppercase {
-            b'A' + (nibble - 10)
-        } else {
-            b'a' + (nibble - 10)
-        };
-        index += 1;
+    for (raw, slot) in nibbles.iter().zip(identifier.iter_mut().skip(2)) {
+        *slot = ec2_identifier_byte(raw % 16, uppercase);
     }
     identifier
 }

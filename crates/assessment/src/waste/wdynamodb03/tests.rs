@@ -402,24 +402,24 @@ fn consumer_rejects_then_recovers_same_subject_without_stale_csv() {
         };
         let source: &[u8] = b"cur://dynamodb";
         let reference = EvidenceReference::from_bytes([evidence_byte; 32]);
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012").unwrap(),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_735_689_600_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012").unwrap(),
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })
         .unwrap();
-        let finding = crate::evidence::fact::Finding::new(
-            check.as_str().as_bytes(),
-            b"1",
-            resource.id.as_str().as_bytes(),
-            source,
-            reference,
-            30,
+        let finding = crate::evidence::fact::Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_source: source,
+            evidence_reference: reference,
+            period: 30,
             envelope,
-        )
+        })
         .unwrap();
         let findings = [&finding];
         let finding_refs: Vec<_> = findings.iter().copied().collect();

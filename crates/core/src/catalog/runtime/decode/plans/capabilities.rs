@@ -65,7 +65,7 @@ fn read_values(
     let item = tags::selected_item(service, operation, items)?;
     let projection = projection_value
         .map(|value| {
-            let fields = super::super::map(*value)?;
+            let fields = super::super::map(value)?;
             let path = metadata::id_path(metadata::list(fields, 2)?)?;
             match metadata::integer(fields, 1)? {
                 0 | 1 => {
@@ -101,7 +101,7 @@ fn read_values(
         .transpose()?;
     let classification = classification_value
         .map(|value| {
-            let fields = super::super::map(*value)?;
+            let fields = super::super::map(value)?;
             metadata::only_fields(fields, &[1, 2])?;
             let path = metadata::id_path(metadata::list(fields, 1)?)?;
             string_path(service, item, &path)?;
@@ -139,7 +139,7 @@ fn string_path(
     Ok(())
 }
 fn variant(value: &ValueRef<'_>) -> Result<(String, Kind), RuntimeCatalogError> {
-    let fields = super::super::map(*value)?;
+    let fields = super::super::map(value)?;
     metadata::only_fields(fields, &[1, 2])?;
     let resolved_value = metadata::text(fields, 1)?;
     if resolved_value.is_empty() || resolved_value.len() > 256 || !resolved_value.is_ascii() {

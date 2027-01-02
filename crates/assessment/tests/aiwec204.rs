@@ -129,25 +129,25 @@ fn deployed_finding(
     period: u64,
     reference: EvidenceReference,
 ) -> Result<(Finding, ResourceKey), Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 4_000_000,
         },
-    )?;
-    let finding = Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject,
-        evidence_source(check),
-        reference,
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject,
+        evidence_source: evidence_source(check),
+        evidence_reference: reference,
         period,
         envelope,
-    )?;
+    })?;
     Ok((finding, resource_key(check, subject)?))
 }
 
@@ -203,25 +203,25 @@ fn deployed_finding_in_account(
     account: &str,
 ) -> Result<(Finding, ResourceKey), Box<dyn Error>> {
     let scope = format!("aws/{account}");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: 4_000_000,
         },
-    )?;
-    let finding = Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject,
-        evidence_source(check),
-        reference,
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: check.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: subject,
+        evidence_source: evidence_source(check),
+        evidence_reference: reference,
         period,
         envelope,
-    )?;
+    })?;
     Ok((finding, resource_key_in_account(check, subject, account)?))
 }
 

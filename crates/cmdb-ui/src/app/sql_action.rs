@@ -1,5 +1,5 @@
 use inventory_engine::sql::{
-    Bounds, MAX_SQL_BYTES, ReaderUrl, SqlResult, SqlValue, run_until_cancelled,
+    Bounds, MAX_SQL_BYTES, ReaderUrl, SqlError, SqlResult, SqlValue, run_until_cancelled,
 };
 use makepad_widgets::{
     ButtonWidgetRefExt, Cx, LabelWidgetRefExt, LiveId, ViewWidgetRefExt, WidgetRef, ids,
@@ -11,13 +11,32 @@ const DISPLAY_ROWS: usize = 24;
 const DISPLAY_COLUMNS: usize = 12;
 const DISPLAY_BYTES: usize = 16_384;
 
+#[derive(Debug)]
+enum SqlFailure {
+    Runtime,
+    Cancelled,
+    ReaderStopped,
+    Engine(SqlError),
+}
+
+impl std::fmt::Display for SqlFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Runtime => f.write_str("Could not start the SQL reader runtime"),
+            Self::Cancelled => f.write_str("Query cancelled"),
+            Self::ReaderStopped => f.write_str("The SQL reader stopped without a result"),
+            Self::Engine(error) => error.fmt(f),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct SqlAction {
     open: bool,
     status: String,
     output: String,
     cancel: Option<oneshot::Sender<()>>,
-    task: Option<JoinHandle<Result<String, String>>>,
+    task: Option<JoinHandle<Result<String, SqlFailure>>>,
 }
 
 impl SqlAction {
@@ -105,15 +124,17 @@ impl SqlAction {
         if self.cancel.take().is_none() {
             return;
         }
-        let outcome =
-            result.unwrap_or_else(|_| Err("The SQL reader stopped without a result".to_owned()));
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(_) => Err(SqlFailure::ReaderStopped),
+        };
         match outcome {
             Ok(output) => {
                 self.status = "Read complete · results are read-only".to_owned();
                 self.output = output;
             }
             Err(error) => {
-                self.status = error;
+                self.status = error.to_string();
                 self.output.clear();
             }
         }
@@ -125,25 +146,25 @@ fn execute_query(
     database: &str,
     sql: &str,
     mut cancelled: oneshot::Receiver<()>,
-) -> Result<String, String> {
+) -> Result<String, SqlFailure> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|_| "Could not start the SQL reader runtime".to_owned())?;
+        .map_err(|_| SqlFailure::Runtime)?;
     runtime.block_on(async {
         let reader = tokio::select! {
             biased;
-            _ = &mut cancelled => return Err("Query cancelled".to_owned()),
-            result = ReaderUrl::establish(database) => result.map_err(|error| error.to_string())?,
+            _ = &mut cancelled => return Err(SqlFailure::Cancelled),
+            result = ReaderUrl::establish(database) => result.map_err(SqlFailure::Engine)?,
         };
         let result = run_until_cancelled(&reader, sql, Bounds::default(), async {
-            cancelled.await.unwrap_or_default()
+            cancelled.await.unwrap_or_default();
         })
         .await;
         reader.drain_cleanup().await;
         result
             .map(|rows| format_result(&rows))
-            .map_err(|error| error.to_string())
+            .map_err(SqlFailure::Engine)
     })
 }
 

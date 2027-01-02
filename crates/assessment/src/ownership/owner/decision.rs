@@ -14,14 +14,15 @@ pub(crate) const CANDIDATE_CONFLICTS: u8 = 2;
 ))]
 pub(crate) fn owner_resolution_code(has_owner: bool, complete: bool, has_conflict: bool) -> u8 {
     if has_conflict {
-        3
-    } else if has_owner {
-        0
-    } else if complete {
-        1
-    } else {
-        2
+        return 3;
     }
+    if has_owner {
+        return 0;
+    }
+    if complete {
+        return 1;
+    }
+    2
 }
 
 #[cfg_attr(flux, flux::sig(fn(has_override: bool, override_rank: u8, has_tag: bool, tag_rank: u8, complete: bool, conflict: bool) -> u8{v: v <= 4}))]
@@ -38,16 +39,18 @@ pub(crate) fn candidate_selection_code(
     conflict: bool,
 ) -> u8 {
     if has_override && (!has_tag || override_rank <= tag_rank) {
-        0
-    } else if conflict {
-        3
-    } else if !complete {
-        4
-    } else if has_tag {
-        1
-    } else {
-        2
+        return 0;
     }
+    if conflict {
+        return 3;
+    }
+    if !complete {
+        return 4;
+    }
+    if has_tag {
+        return 1;
+    }
+    2
 }
 
 #[cfg_attr(flux, flux::sig(fn(selected: u8, candidate: u8, same_owner: bool) -> u8{v: v <= 2}))]

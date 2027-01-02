@@ -81,7 +81,7 @@ pub fn encode_payload(
     let name = member
         .xml_name
         .as_deref()
-        .unwrap_or_else(|| target.xml_name());
+        .map_or_else(|| target.xml_name(), |name| name);
     let namespace = target
         .xml_namespace
         .as_ref()

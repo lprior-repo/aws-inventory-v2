@@ -1,5 +1,6 @@
 use super::*;
 use inventory_assessment::maps::serverless::incoming_reference_admitted;
+use inventory_assessment::snapshot::s05::ReferenceScope;
 
 #[test]
 fn unresolved_trigger_for_second_function_does_not_contaminate_first() -> TestResult {
@@ -80,9 +81,7 @@ fn nonmatching_unresolved_candidate_does_not_make_another_function_uncertain() -
         TriggerCoverageEvidence::new(second, SnapshotCoverage::Complete),
     ];
     let unrelated = Reference::new(
-        ACCOUNT,
-        REGION,
-        FUNCTION_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, FUNCTION_KIND),
         RelationTargetMode::CanonicalId,
         &[],
         "different-function-id",
@@ -425,9 +424,7 @@ fn explicit_trigger_with_missing_target_kinds_stays_uncertain_evidence() -> Test
         queue.resource_key()?,
     ];
     let unknown_target = Reference::new(
-        ACCOUNT,
-        REGION,
-        "aws::custom::unknown",
+        &ReferenceScope::new(ACCOUNT, REGION, "aws::custom::unknown"),
         RelationTargetMode::SelectedRootText,
         &[],
         "function-a",
@@ -467,9 +464,7 @@ fn incoming_relationship_projection_matches_proof_decision() -> TestResult {
     let function = endpoint(ACCOUNT, REGION, FUNCTION_KIND, "function-a")?;
     let queue = endpoint(ACCOUNT, REGION, QUEUE_KIND, "queue-a")?;
     let unknown_target = Reference::new(
-        ACCOUNT,
-        REGION,
-        ALIAS_KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, ALIAS_KIND),
         RelationTargetMode::CanonicalId,
         &[],
         function.id(),
@@ -498,9 +493,7 @@ fn incoming_relationship_projection_matches_proof_decision() -> TestResult {
     let unrelated = unresolved_relationship(
         queue,
         Reference::new(
-            ACCOUNT,
-            REGION,
-            QUEUE_KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, QUEUE_KIND),
             RelationTargetMode::CanonicalId,
             &[],
             "some-resource",

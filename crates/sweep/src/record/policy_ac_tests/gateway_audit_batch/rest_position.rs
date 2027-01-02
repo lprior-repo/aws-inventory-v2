@@ -1,5 +1,62 @@
 use super::*;
 
+fn position_text(
+    actual: &Record,
+    fields: &catalog_tool::smithy::Registry,
+) -> TestResult<Option<String>> {
+    let path = [fields.id("position").ok_or("position field absent")?];
+    match record::path_value(actual.root(), &path)? {
+        None => Ok(None),
+        Some(ValueRef::Text(value)) => Ok(Some(value.to_owned())),
+        _ => Err("position must be a string".into()),
+    }
+}
+
+#[derive(Default)]
+struct PageCounts {
+    first: u8,
+    middle: u8,
+    terminal: u8,
+}
+
+impl PageCounts {
+    fn bump(count: &mut u8, message: &'static str) -> TestResult {
+        *count = count.checked_add(1).ok_or(message)?;
+        Ok(())
+    }
+}
+
+fn resource_body(
+    actual: &Record,
+    fields: &catalog_tool::smithy::Registry,
+    counts: &mut PageCounts,
+) -> TestResult<(u8, Value)> {
+    let api = text(actual, fields, "restApiId")?;
+    assert!(["api-a", "api-b"].contains(&api.as_str()));
+    match position_text(actual, fields)? {
+        Some(present_position) if present_position == format!("middle-{api}") => {
+            PageCounts::bump(&mut counts.middle, "middle count overflow")?;
+            Ok((
+                2,
+                json!({"item":[{"id":"shared","path":"/"}],"position":format!("terminal-{api}")}),
+            ))
+        }
+        Some(present_position) => {
+            assert_eq!(
+                present_position,
+                format!("terminal-{api}"),
+                "cursor crossed API owners"
+            );
+            PageCounts::bump(&mut counts.terminal, "terminal count overflow")?;
+            Ok((3, json!({"item":[]})))
+        }
+        None => {
+            PageCounts::bump(&mut counts.first, "first count overflow")?;
+            Ok((1, json!({"item":[],"position":format!("middle-{api}")})))
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursors_resume_then_each_middle_resource_and_exact_parent_edge_survives()
@@ -35,9 +92,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
             input::root_bindings(root, Some(&account), Some(&region))?.into_bytes(),
         )?])
         .await?;
-    let mut first_pages = 0_u8;
-    let mut middle_pages = 0_u8;
-    let mut terminal_pages = 0_u8;
+    let mut counts = PageCounts::default();
     for at in 0..7 {
         let lease = store
             .claim(&sweep, at, 10_000)
@@ -50,46 +105,11 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
         let cursor = Cursor::decode(lease.token())?;
         let fields = cursor.request_fields(plan.pagination())?;
         let actual = input::merge_input(&base, &fields)?;
-        let mut phase = 0_u8;
-        let body = if plan.operation_name() == "GetRestApis" {
-            json!({"item":[{"id":"api-a"},{"id":"api-b"}]})
+        let (phase, body) = if plan.operation_name() == "GetRestApis" {
+            (0_u8, json!({"item":[{"id":"api-a"},{"id":"api-b"}]}))
         } else {
             assert_eq!(plan.operation_name(), "GetResources");
-            let api = text(&actual, &compiled.fields, "restApiId")?;
-            assert!(["api-a", "api-b"].contains(&api.as_str()));
-            let position = match record::path_value(
-                actual.root(),
-                &[compiled
-                    .fields
-                    .id("position")
-                    .ok_or("position field absent")?],
-            )? {
-                None => None,
-                Some(ValueRef::Text(value)) => Some(value),
-                _ => return Err("position must be a string".into()),
-            };
-            if let Some(present_position) = position {
-                if present_position == format!("middle-{api}") {
-                    phase = 2;
-                    middle_pages = middle_pages.checked_add(1).ok_or("middle count overflow")?;
-                    json!({"item":[{"id":"shared","path":"/"}],"position":format!("terminal-{api}")})
-                } else {
-                    assert_eq!(
-                        present_position,
-                        format!("terminal-{api}"),
-                        "cursor crossed API owners"
-                    );
-                    phase = 3;
-                    terminal_pages = terminal_pages
-                        .checked_add(1)
-                        .ok_or("terminal count overflow")?;
-                    json!({"item":[]})
-                }
-            } else {
-                phase = 1;
-                first_pages = first_pages.checked_add(1).ok_or("first count overflow")?;
-                json!({"item":[],"position":format!("middle-{api}")})
-            }
+            resource_body(&actual, &compiled.fields, &mut counts)?
         };
         let wire = super::super::sdk_request(&catalog, plan, &actual, &body).await?;
         assert_eq!(wire.method, http::Method::GET);
@@ -104,20 +124,11 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
         if plan.operation_name() == "GetRestApis" {
             assert!(wire.uri.query().is_none());
         }
-        let position = record::path_value(
-            actual.root(),
-            &[compiled
-                .fields
-                .id("position")
-                .ok_or("position field absent")?],
-        )?;
-        match position {
-            Some(ValueRef::Text(text_position)) => {
-                let expected_query = format!("position={text_position}");
-                assert_eq!(wire.uri.query(), Some(expected_query.as_str()));
-            }
-            None => assert!(wire.uri.query().is_none()),
-            _ => return Err("position must be a string".into()),
+        if let Some(text_position) = position_text(&actual, &compiled.fields)? {
+            let expected_query = format!("position={text_position}");
+            assert_eq!(wire.uri.query(), Some(expected_query.as_str()));
+        } else {
+            assert!(wire.uri.query().is_none());
         }
         let response = &wire.record;
         let context = child::Context::new(plan, &sweep, &account, &home, &consumers);
@@ -173,7 +184,7 @@ async fn given_two_apis_with_empty_first_and_terminal_pages_when_position_cursor
         store.close().await;
         store = crate::test_store::open(&database).await?;
     }
-    assert_eq!((first_pages, middle_pages, terminal_pages), (2, 2, 2));
+    assert_eq!((counts.first, counts.middle, counts.terminal), (2, 2, 2));
     assert!(store.claim(&sweep, 8, 10_000).await?.is_none());
     let resources = crate::test_store::projection_resources(&store, None, 100).await?;
     let actual_ids = resources

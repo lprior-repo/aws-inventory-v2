@@ -5,27 +5,32 @@ mod decision;
 use vstd::prelude::*;
 
 fn append_report_field(output: &mut String, label: &str, value: Option<&str>) {
-    if let Some(present_value) = value {
-        if !output.is_empty() {
-            output.push('\n');
+    let Some(present_value) = value else {
+        return;
+    };
+    if !output.is_empty() {
+        output.push('\n');
+    }
+    output.push_str(label);
+    output.push_str(": ");
+    for character in present_value.chars() {
+        push_report_character(output, character);
+    }
+}
+
+fn push_report_character(output: &mut String, character: char) {
+    match character {
+        '\\' => output.push_str("\\\\"),
+        '\n' => output.push_str("\\n"),
+        '\r' => output.push_str("\\r"),
+        '\t' => output.push_str("\\t"),
+        inner_character
+            if inner_character.is_control()
+                || matches!(inner_character, '\u{2028}' | '\u{2029}') =>
+        {
+            output.extend(inner_character.escape_unicode());
         }
-        output.push_str(label);
-        output.push_str(": ");
-        for character in present_value.chars() {
-            match character {
-                '\\' => output.push_str("\\\\"),
-                '\n' => output.push_str("\\n"),
-                '\r' => output.push_str("\\r"),
-                '\t' => output.push_str("\\t"),
-                inner_character
-                    if inner_character.is_control()
-                        || matches!(inner_character, '\u{2028}' | '\u{2029}') =>
-                {
-                    output.extend(inner_character.escape_unicode());
-                }
-                matched_character => output.push(matched_character),
-            }
-        }
+        matched_character => output.push(matched_character),
     }
 }
 

@@ -122,14 +122,23 @@ async fn run_owned_projection<S: ProjectionStore, G: GraphBackend>(
                 Step::delivered(rebuilt, applied, result)?
             }
             Step::Refresh(outcome, persist) => {
-                let report = outcome.report(store.projection_state().await?.pending);
-                if persist {
-                    persist_identity(store, graph).await?;
-                }
-                return Ok(report);
+                return finish_projection(store, graph, outcome, persist).await;
             }
         };
     }
+}
+
+async fn finish_projection<S: ProjectionStore, G: GraphBackend>(
+    store: &S,
+    graph: &G,
+    outcome: plan::Outcome,
+    persist: bool,
+) -> Result<ProjectionReport, ProjectionError> {
+    let report = outcome.report(store.projection_state().await?.pending);
+    if persist {
+        persist_identity(store, graph).await?;
+    }
+    Ok(report)
 }
 
 async fn deliver_groups<S: ProjectionStore, G: GraphBackend>(
@@ -141,38 +150,57 @@ async fn deliver_groups<S: ProjectionStore, G: GraphBackend>(
 ) -> Result<(), EntryError> {
     for group in pending.chunks(inventory_graph::MAX_ISOLATED_NODES) {
         if try_create_group(store, client, group).await? {
-            for entry in group {
-                let key = entry
-                    .key
-                    .clone()
-                    .ok_or(ProjectionError::InvalidConfiguration)?;
-                sent.push(ProjectionAck::new(key, entry.revision)?);
-            }
+            acknowledge_group(group, sent)?;
         } else {
-            // Deliver each resource concurrently so a large outbox is not a
-            // serial round trip; results are restored to graph order before
-            // acknowledgement so a failed entry and its suffix stay replayable.
-            let mut targets = Vec::with_capacity(group.len());
-            for (index, entry) in group.iter().enumerate() {
-                if !entry.full_rebuild {
-                    targets.push((index, entry.clone()));
-                }
-            }
-            let mut deliveries = stream::iter(targets)
-                .map(|(index, entry)| async move {
-                    (
-                        index,
-                        deliver_entry(store, client, entry, batch_limit).await,
-                    )
-                })
-                .buffer_unordered(PROJECTION_FANOUT)
-                .collect::<Vec<_>>()
-                .await;
-            deliveries.sort_by_key(|(index, _)| *index);
-            for (_, delivery) in deliveries {
-                sent.push(delivery?);
-            }
+            deliver_group(store, client, group, batch_limit, sent).await?;
         }
+    }
+    Ok(())
+}
+
+fn acknowledge_group(
+    group: &[PendingProjection],
+    sent: &mut Vec<ProjectionAck>,
+) -> Result<(), EntryError> {
+    for entry in group {
+        let key = entry
+            .key
+            .clone()
+            .ok_or(ProjectionError::InvalidConfiguration)?;
+        sent.push(ProjectionAck::new(key, entry.revision)?);
+    }
+    Ok(())
+}
+
+async fn deliver_group<S: ProjectionStore, G: GraphBackend>(
+    store: &S,
+    client: &G,
+    group: &[PendingProjection],
+    batch_limit: u16,
+    sent: &mut Vec<ProjectionAck>,
+) -> Result<(), EntryError> {
+    // Deliver each resource concurrently so a large outbox is not a
+    // serial round trip; results are restored to graph order before
+    // acknowledgement so a failed entry and its suffix stay replayable.
+    let mut targets = Vec::with_capacity(group.len());
+    for (index, entry) in group.iter().enumerate() {
+        if !entry.full_rebuild {
+            targets.push((index, entry.clone()));
+        }
+    }
+    let mut deliveries = stream::iter(targets)
+        .map(|(index, entry)| async move {
+            (
+                index,
+                deliver_entry(store, client, entry, batch_limit).await,
+            )
+        })
+        .buffer_unordered(PROJECTION_FANOUT)
+        .collect::<Vec<_>>()
+        .await;
+    deliveries.sort_by_key(|(index, _)| *index);
+    for (_, delivery) in deliveries {
+        sent.push(delivery?);
     }
     Ok(())
 }

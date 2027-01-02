@@ -1361,22 +1361,22 @@ fn full_log_distinct_revocations_recover_without_exceeding_capacity() -> TestRes
     )?;
     for (index, entry) in log.entries().iter().enumerate() {
         let expected_period = u64::try_from(index + 3)?;
-        let expected = Finding::new(
-            RULE,
-            VERSION,
-            SUBJECT,
-            SOURCE,
-            evidence_reference(SOURCE),
-            expected_period,
-            Envelope::new(
-                context()?,
-                Cov::Fresh,
-                Why::None,
-                expected_period,
-                900,
-                ZERO,
-            )?,
-        )?;
+        let expected = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: SOURCE,
+            evidence_reference: evidence_reference(SOURCE),
+            period: expected_period,
+            envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+                context: context()?,
+                coverage_class: Cov::Fresh,
+                reason_code: Why::None,
+                observed_at_ms: expected_period,
+                confidence_permille: 900,
+                amount_basis: ZERO,
+            })?,
+        })?;
         eq(
             entry,
             &expected,

@@ -414,8 +414,8 @@ async fn control_started_precedes_claims_and_finished_follows_committed_scopes()
     let (store, database) = environment.store().await?;
     let (sender, mut receiver) = tokio::sync::mpsc::channel(32);
     let summary = environment.run(&store, false, listener(sender)).await?;
-    let events = std::iter::from_fn(|| receiver.try_recv().ok())
-        .take(32)
+    let events = (0..32)
+        .map_while(|_| receiver.try_recv().ok())
         .collect::<Vec<_>>();
     assert_eq!(summary.rows, 2);
     assert_eq!(summary.outcomes.complete, 3);
@@ -445,24 +445,7 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
     let complete = || ProgressEvent::Scope {
         outcome: ScopeOutcome::Complete,
     };
-    let mut committed = Vec::new();
-    let mut children_admitted = false;
-    for event in progress {
-        if matches!(event, ProgressEvent::Queue { .. }) {
-            if committed.len() == 3 {
-                assert_eq!(event, &queue_children());
-                children_admitted = true;
-            } else {
-                assert!(matches!(committed.len(), 0 | 1 | 5));
-                assert_eq!(event, &queue());
-            }
-        } else {
-            if committed.len() == 3 {
-                assert!(children_admitted);
-            }
-            committed.push(event.clone());
-        }
-    }
+    let committed = committed_events(progress);
     assert_eq!(
         committed,
         [
@@ -475,6 +458,53 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
             complete(),
         ]
     );
+    let (mut pages, scopes) = page_events(progress)?;
+    assert_eq!(pages.first(), Some(&0));
+    pages.sort_unstable();
+    assert_eq!(pages, [0, 0, 1, 1]);
+    assert_eq!(scopes, 3);
+    Ok(())
+}
+
+fn committed_events(progress: &[ProgressEvent]) -> Vec<ProgressEvent> {
+    let mut committed = Vec::new();
+    let mut children_admitted = false;
+    for event in progress {
+        if matches!(event, ProgressEvent::Queue { .. }) {
+            check_queue_event(event, &committed, &mut children_admitted);
+        } else {
+            push_scope_event(event, &mut committed, children_admitted);
+        }
+    }
+    committed
+}
+
+fn check_queue_event(
+    event: &ProgressEvent,
+    committed: &[ProgressEvent],
+    children_admitted: &mut bool,
+) {
+    if committed.len() == 3 {
+        assert_eq!(event, &queue_children());
+        *children_admitted = true;
+    } else {
+        assert!(matches!(committed.len(), 0 | 1 | 5));
+        assert_eq!(event, &queue());
+    }
+}
+
+fn push_scope_event(
+    event: &ProgressEvent,
+    output: &mut Vec<ProgressEvent>,
+    children_admitted: bool,
+) {
+    if output.len() == 3 {
+        assert!(children_admitted);
+    }
+    output.push(event.clone());
+}
+
+fn page_events(progress: &[ProgressEvent]) -> TestResult<(Vec<u64>, usize)> {
     let mut pages = Vec::new();
     let mut scopes = 0;
     for event in progress {
@@ -502,11 +532,7 @@ fn ordered_tail(events: &[ProgressEvent], summary: SweepSummary) -> TestResult {
             unexpected => return Err(format!("unexpected progress event {unexpected:?}").into()),
         }
     }
-    assert_eq!(pages.first(), Some(&0));
-    pages.sort_unstable();
-    assert_eq!(pages, [0, 0, 1, 1]);
-    assert_eq!(scopes, 3);
-    Ok(())
+    Ok((pages, scopes))
 }
 
 fn queue() -> ProgressEvent {

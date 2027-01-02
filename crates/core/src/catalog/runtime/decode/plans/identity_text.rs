@@ -56,8 +56,8 @@ pub(super) fn compile<'a>(
             IdentityTextOperand::compile(
                 ContextSource::SelectedItem,
                 path,
-                shape,
-                Some(list.element_constraints()?),
+                shape.as_ref(),
+                Some(&list.element_constraints()?),
                 cache,
             )
         })

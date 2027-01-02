@@ -297,10 +297,10 @@ fn unique_dimension_matches(indexed: &[(String, String)], key: &str, value: &str
         let Some((indexed_key, indexed_value)) = indexed.get(position) else {
             return false;
         };
+        if indexed_key == key && (found || indexed_value != value) {
+            return false;
+        }
         if indexed_key == key {
-            if found || indexed_value != value {
-                return false;
-            }
             found = true;
         }
         position = match position.checked_add(1) {
@@ -339,16 +339,18 @@ fn infer_missing_dimension(index: &PriceIndex, query: &Ec2Query<'_>) -> Ec2Price
         has_license |= has_value(dimensions, "licenseModel", query.license_model.indexed());
     }
     if !has_type {
-        Ec2PriceError::MissingInstanceType
-    } else if !has_os {
-        Ec2PriceError::MissingOperatingSystem
-    } else if !has_tenancy {
-        Ec2PriceError::UnsupportedTenancy
-    } else if !has_license {
-        Ec2PriceError::AmbiguousLicensing
-    } else {
-        Ec2PriceError::Unpriced
+        return Ec2PriceError::MissingInstanceType;
     }
+    if !has_os {
+        return Ec2PriceError::MissingOperatingSystem;
+    }
+    if !has_tenancy {
+        return Ec2PriceError::UnsupportedTenancy;
+    }
+    if !has_license {
+        return Ec2PriceError::AmbiguousLicensing;
+    }
+    Ec2PriceError::Unpriced
 }
 
 fn reject_ambiguous_license(index: &PriceIndex, query: &Ec2Query<'_>) -> Result<(), Ec2PriceError> {
@@ -367,11 +369,13 @@ fn reject_ambiguous_license(index: &PriceIndex, query: &Ec2Query<'_>) -> Result<
         }
         if licenses[0].is_none() {
             licenses[0] = Some(license);
-        } else if licenses[1].is_none() {
-            licenses[1] = Some(license);
-        } else {
-            return Err(Ec2PriceError::AmbiguousLicensing);
+            continue;
         }
+        if licenses[1].is_none() {
+            licenses[1] = Some(license);
+            continue;
+        }
+        return Err(Ec2PriceError::AmbiguousLicensing);
     }
     decision::license_set_admitted(licenses[0].is_some(), licenses[1].is_some())
         .then_some(())
@@ -394,12 +398,13 @@ fn same_base_dimensions(dimensions: &[(String, String)], query: &Ec2Query<'_>) -
 fn dimension_value<'a>(dimensions: &'a [(String, String)], key: &str) -> Option<&'a str> {
     let mut value = None;
     for (candidate, actual) in dimensions {
-        if candidate == key {
-            if value.is_some() {
-                return None;
-            }
-            value = Some(actual.as_str());
+        if candidate != key {
+            continue;
         }
+        if value.is_some() {
+            return None;
+        }
+        value = Some(actual.as_str());
     }
     value
 }
@@ -436,29 +441,36 @@ fn hourly_anchor<'offer>(
             return Err(Ec2PriceError::MissingOperatingSystem);
         }
         let begin = decimal_units(rate.begin_range()).map_err(|_| Ec2PriceError::Unpriced)?;
-        if begin == 0 {
-            if anchor_candidate.is_some() {
-                return Err(Ec2PriceError::AmbiguousRate);
-            }
-            anchor_candidate = Some(RateCandidate {
-                sku: offer.sku(),
-                dimension_code: rate.dimension_code(),
-            });
+        if begin != 0 {
+            continue;
         }
+        if anchor_candidate.is_some() {
+            return Err(Ec2PriceError::AmbiguousRate);
+        }
+        anchor_candidate = Some(RateCandidate {
+            sku: offer.sku(),
+            dimension_code: rate.dimension_code(),
+        });
     }
-    anchor_candidate.ok_or_else(|| {
-        if hourly_rate {
-            Ec2PriceError::Unpriced
-        } else if offer.rates().iter().any(|rate| {
-            rate.term_type() == EC2_TERM
-                && rate.amount().currency() == query.currency
-                && rate.effective_interval().contains_instant(query.at)
-        }) {
-            Ec2PriceError::UnitMismatch
-        } else {
-            Ec2PriceError::Unpriced
-        }
-    })
+    anchor_candidate.ok_or_else(|| missing_hourly_anchor_error(offer, query, hourly_rate))
+}
+
+fn missing_hourly_anchor_error(
+    offer: &SkuOffer,
+    query: &Ec2Query<'_>,
+    hourly_rate: bool,
+) -> Ec2PriceError {
+    if hourly_rate {
+        return Ec2PriceError::Unpriced;
+    }
+    if offer.rates().iter().any(|rate| {
+        rate.term_type() == EC2_TERM
+            && rate.amount().currency() == query.currency
+            && rate.effective_interval().contains_instant(query.at)
+    }) {
+        return Ec2PriceError::UnitMismatch;
+    }
+    Ec2PriceError::Unpriced
 }
 
 fn eligible_ec2_hourly_rate(rate: &IndexedRate, query: &Ec2Query<'_>) -> bool {

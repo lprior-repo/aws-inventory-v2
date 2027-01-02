@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -33,20 +34,74 @@ fn evaluate(kind: u8, e: u8, k: u8, v: u8, bad_e: bool, bad_k: bool, bad_v: bool
     0
 }
 }
+#[derive(Clone, Copy)]
+struct RelationCase {
+    kind: u8,
+    tag: &'static str,
+    e: u8,
+    k: u8,
+    v: u8,
+}
+
+const RESULTS: [&str; 8] = [
+    "ok",
+    "element",
+    "key",
+    "value",
+    "ref",
+    "wireelement",
+    "wirekey",
+    "wirevalue",
+];
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn emit_row(case: RelationCase, bad: u8) {
+    let r = evaluate(
+        case.kind,
+        case.e,
+        case.k,
+        case.v,
+        bad & 1 != 0,
+        bad & 2 != 0,
+        bad & 4 != 0,
+    );
+    if let Some(result) = RESULTS.get(usize::from(r)) {
+        emit(format_args!(
+            "REL|{}|{}|{}|{}|{bad}|{result}",
+            case.tag, case.e, case.k, case.v
+        ));
+    }
+}
+
+fn emit_values(case: RelationCase) {
+    for v in 0..4 {
+        for bad in 0..8 {
+            emit_row(RelationCase { v, ..case }, bad);
+        }
+    }
+}
+
+fn emit_key(kind: u8, tag: &'static str, e: u8) {
+    for k in 0..4 {
+        emit_values(RelationCase {
+            kind,
+            tag,
+            e,
+            k,
+            v: 0,
+        });
+    }
+}
+
 fn main() {
-    let results = ["ok", "element", "key", "value", "ref", "wireelement", "wirekey", "wirevalue"];
     for (kind, tag) in (0..3).zip(["list", "map", "other"]) {
         for e in 0..4 {
-            for k in 0..4 {
-                for v in 0..4 {
-                    for bad in 0..8 {
-                        let r = evaluate(kind, e, k, v, bad & 1 != 0, bad & 2 != 0, bad & 4 != 0);
-                        if let Some(result) = results.get(usize::from(r)) {
-                            println!("REL|{tag}|{e}|{k}|{v}|{bad}|{result}");
-                        }
-                    }
-                }
-            }
+            emit_key(kind, tag, e);
         }
     }
 }

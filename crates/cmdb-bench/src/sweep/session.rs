@@ -2,21 +2,18 @@ use super::{
     Connection, Path, RegionalStack, Run, Session, StreamExt, Table, TestDatabase, TryStreamExt,
     append_proxy_headers, args, cold_scope_coverage_passed, collector, collector_command, combine,
     database_budget, e2e, extra_rows, gate, machine, matching_writer_setting, ordinary_pass, proxy,
-    regional_routes, server, stream, table, text, unavailable_headers, uses_regional_emulators,
+    regional_routes, server, stream, table, unavailable_headers, uses_regional_emulators,
     within_budget,
 };
+use crate::error::{BenchError, BenchResult, text};
 
 impl Session<'_> {
-    pub(super) async fn measure(
-        &self,
-        admin: &str,
-        counts: (usize, usize),
-    ) -> Result<bool, String> {
+    pub(super) async fn measure(&self, admin: &str, counts: (usize, usize)) -> BenchResult<bool> {
         let runs = stream::iter(0..self.args.runs)
             .map(Ok)
             .try_fold(Vec::new(), |mut runs, index| async move {
                 runs.push(self.run_once(admin, index).await?);
-                Ok::<_, String>(runs)
+                Ok::<_, BenchError>(runs)
             })
             .await?;
         let first = runs.first().ok_or("no runs")?;
@@ -41,7 +38,7 @@ impl Session<'_> {
                         |error| {
                             format!(
                                 "unverified: {}",
-                                error.chars().take(512).collect::<String>()
+                                error.to_string().chars().take(512).collect::<String>()
                             )
                         },
                     )
@@ -54,7 +51,7 @@ impl Session<'_> {
                 |error| {
                     format!(
                         "unverified: {}",
-                        error.chars().take(512).collect::<String>()
+                        error.to_string().chars().take(512).collect::<String>()
                     )
                 },
             );
@@ -68,7 +65,7 @@ impl Session<'_> {
                 |error| {
                     format!(
                         "unverified: {}",
-                        error.chars().take(512).collect::<String>()
+                        error.to_string().chars().take(512).collect::<String>()
                     )
                 },
             );
@@ -80,7 +77,7 @@ impl Session<'_> {
                 |error| {
                     format!(
                         "unverified: {}",
-                        error.chars().take(512).collect::<String>()
+                        error.to_string().chars().take(512).collect::<String>()
                     )
                 },
             );
@@ -92,7 +89,7 @@ impl Session<'_> {
                     .find(|(key, _)| *key == "proxy.peak_admissions_10s")
                     .and_then(|(_, value)| *value);
                 gate::check(&run.sample.cold, run.sample.cold_wall_ms, admitted)
-                    .map_err(|reason| format!("cold run {index} failed: {reason}"))
+                    .map_err(|reason| text(format!("cold run {index} failed: {reason}")))
             })
         });
         let strict_budget = self.args.require_under_ms.map(|limit| {
@@ -174,14 +171,17 @@ impl Session<'_> {
             None => true,
             Some(result) => {
                 let verdict = result.and_then(|()| {
-                    publishable.then_some(()).ok_or_else(|| {
-                        "unverified durability, provenance or fixture parity".to_owned()
-                    })
+                    publishable
+                        .then_some(())
+                        .ok_or_else(|| text("unverified durability, provenance or fixture parity"))
                 });
                 let passed = verdict.is_ok();
                 headers.push((
                     "performance_gate".into(),
-                    verdict.err().unwrap_or_else(|| "passed".into()),
+                    match verdict.err() {
+                        Some(error) => error.to_string(),
+                        None => "passed".into(),
+                    },
                 ));
                 passed
             }
@@ -197,7 +197,7 @@ impl Session<'_> {
         table::publish(&Table { headers, rows }, self.args.out.as_deref()).await?;
         Ok(passed)
     }
-    async fn run_once(&self, admin: &str, index: usize) -> Result<Run, String> {
+    async fn run_once(&self, admin: &str, index: usize) -> BenchResult<Run> {
         let database = TestDatabase::create(admin).await.map_err(text)?;
         let outcome = async {
             server::enforce_synchronous_commit(admin, database.name()).await?;
@@ -207,7 +207,7 @@ impl Session<'_> {
         let cleanup = database.finish().await.map_err(text);
         combine(outcome, cleanup)
     }
-    async fn sample(&self, database: &TestDatabase, index: usize) -> Result<Run, String> {
+    async fn sample(&self, database: &TestDatabase, index: usize) -> BenchResult<Run> {
         let mut connection = server::connect(database.url()).await?;
         let outcome = self
             .sample_connected(database, index, &mut connection)
@@ -220,7 +220,7 @@ impl Session<'_> {
         database: &TestDatabase,
         index: usize,
         connection: &mut sqlx::PgConnection,
-    ) -> Result<Run, String> {
+    ) -> BenchResult<Run> {
         let settings = server::settings(connection).await?;
         let before = server::counters(connection).await?;
         let pristine = e2e::verify::pristine_database(database)
@@ -247,14 +247,12 @@ impl Session<'_> {
             {
                 Ok((_, identity_parity, edge_parity)) => (identity_parity, edge_parity),
                 Err(error) => (
-                    Err(error.clone()),
-                    Err(format!("warm edge check not completed: {error}")),
+                    Err(text(&error)),
+                    Err(format!("warm edge check not completed: {error}").into()),
                 ),
             },
             Err(error) => (
-                Err(format!(
-                    "cold sweep evidence could not be verified: {error}"
-                )),
+                Err(format!("cold sweep evidence could not be verified: {error}").into()),
                 Err("warm edge check not completed because cold evidence was unavailable".into()),
             ),
         };
@@ -274,11 +272,11 @@ impl Session<'_> {
             "collector.synchronous_commit_source".into(),
             writer_sync_commit_source.into(),
         ));
-        let cold_parity = cold_sweep.as_ref().map(|_| ()).map_err(ToString::to_string);
+        let cold_parity = cold_sweep.as_ref().map(|_| ()).map_err(text);
         let applicable_parity = cold_sweep
             .as_ref()
             .map(|_| ())
-            .map_err(ToString::to_string)
+            .map_err(text)
             .and(warm_identity_parity)
             .and(self.verify_counts(database).await);
         let seed_parity = applicable_parity
@@ -315,7 +313,7 @@ impl Session<'_> {
         pristine: Option<e2e::verify::PristineDatabase<'_>>,
         enabled_regions: &std::collections::BTreeSet<String>,
         child_census: (u64, [u8; 32], [u8; 32]),
-    ) -> (Result<String, String>, Result<(), String>) {
+    ) -> (BenchResult<String>, BenchResult) {
         let sweep = self.verify_sweep(database, None, pristine).await;
         let coverage = self
             .verify_cold_scope_coverage(
@@ -334,7 +332,7 @@ impl Session<'_> {
         cold_sweep: Option<&str>,
         enabled_regions: &std::collections::BTreeSet<String>,
         child_census: (u64, [u8; 32], [u8; 32]),
-    ) -> Result<(), String> {
+    ) -> BenchResult {
         if self.args.profile != args::Profile::Full || !self.args.services.is_empty() {
             return Ok(());
         }
@@ -358,7 +356,7 @@ impl Session<'_> {
         database: &TestDatabase,
         previous_sweep: Option<&str>,
         pristine: Option<e2e::verify::PristineDatabase<'_>>,
-    ) -> Result<String, String> {
+    ) -> BenchResult<String> {
         let (sweep, identity, edges) = self
             .verify_sweep_parts(database, previous_sweep, pristine)
             .await?;
@@ -372,7 +370,7 @@ impl Session<'_> {
         database: &TestDatabase,
         previous_sweep: Option<&str>,
         pristine: Option<e2e::verify::PristineDatabase<'_>>,
-    ) -> Result<(String, Result<(), String>, Result<(), String>), String> {
+    ) -> BenchResult<(String, BenchResult, BenchResult)> {
         let oracle = self.work.join("oracle.tsv");
         let sweep = e2e::verify::latest_sweep_id(database.url())
             .await
@@ -402,7 +400,9 @@ impl Session<'_> {
             .await
             {
                 Ok(e2e::verify::EdgeEvidence::Verified) => (Ok(()), Ok(())),
-                Ok(e2e::verify::EdgeEvidence::Unavailable(message)) => (Ok(()), Err(message)),
+                Ok(e2e::verify::EdgeEvidence::Unavailable(message)) => {
+                    (Ok(()), Err(message.into()))
+                }
                 Err(error) => (
                     Err(text(error)),
                     Err(
@@ -415,7 +415,7 @@ impl Session<'_> {
         Ok((sweep, identity_parity, edge_parity))
     }
 
-    async fn verify_counts(&self, database: &TestDatabase) -> Result<(), String> {
+    async fn verify_counts(&self, database: &TestDatabase) -> BenchResult {
         e2e::verify::counts(
             database.url(),
             &self.work.join("oracle.tsv"),
@@ -430,7 +430,7 @@ impl Session<'_> {
         database: &TestDatabase,
         index: usize,
         phase: &str,
-    ) -> Result<(collector::Finished, proxy::Extra), String> {
+    ) -> BenchResult<(collector::Finished, proxy::Extra)> {
         let log = self.work.join(format!("run-{index}-{phase}.log"));
         match self.args.proxy {
             Some(spec) if uses_regional_emulators(self.args) => {
@@ -511,7 +511,7 @@ impl Session<'_> {
         settings: Vec<(String, String)>,
         counts: (usize, usize),
         seed_parity: &str,
-    ) -> Result<Vec<(String, String)>, String> {
+    ) -> BenchResult<Vec<(String, String)>> {
         let mut headers = machine::headers(&e2e::workspace_root());
         let proxy = self.args.proxy.map_or_else(
             || "none".into(),
@@ -530,7 +530,8 @@ impl Session<'_> {
             ),
             (
                 "sweep.regions".into(),
-                args::region_filter(self.args).unwrap_or("all-enabled").into(),
+                args::region_filter(self.args).unwrap_or("all-enabled")
+                .into(),
             ),
             ("runs".into(), self.args.runs.to_string()),
             ("server_kind".into(), self.args.server.clone()),

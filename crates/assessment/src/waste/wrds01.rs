@@ -501,8 +501,9 @@ fn classify_zero_connection(
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
                 == classify_zero_connection_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if !flux_core::window_observed(
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    if !flux_core::window_observed(
         ev.connections_observed,
         ev.lookback_days,
         policy.lookback_days,
@@ -512,28 +513,29 @@ fn classify_zero_connection(
             assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
                 == classify_zero_connection_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    } else if ev.connections < 0 {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
+    if ev.connections < 0 {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
                 == classify_zero_connection_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    } else if flux_core::connections_nonzero(ev.connections) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+    }
+    if flux_core::connections_nonzero(ev.connections) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotEligible == classify_zero_connection_spec(*ev, *policy, rates));
         }
-        Classification::NotEligible
-    } else {
-        let result = priced_gate(ev, policy, rates, policy.zero_connection_threshold);
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(result == classify_zero_connection_spec(*ev, *policy, rates));
-        }
-        result
+        return Classification::NotEligible;
     }
+    let result = priced_gate(ev, policy, rates, policy.zero_connection_threshold);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == classify_zero_connection_spec(*ev, *policy, rates));
+    }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -547,8 +549,9 @@ fn classify_low_cpu(ev: &RdsEvidence, policy: &RdsPolicy, rates: RdsRates) -> Cl
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
                 == classify_low_cpu_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if !flux_core::window_observed(
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    if !flux_core::window_observed(
         ev.cpu_observed && ev.memory_observed,
         ev.lookback_days,
         policy.lookback_days,
@@ -558,15 +561,17 @@ fn classify_low_cpu(ev: &RdsEvidence, policy: &RdsPolicy, rates: RdsRates) -> Cl
             assert(Classification::NotAssessed(NotAssessedReason::MissingObservation)
                 == classify_low_cpu_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::MissingObservation)
-    } else if !flux_core::cpu_memory_percentages_valid(ev.cpu_p95_pct, ev.memory_p95_used_pct) {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
+    if !flux_core::cpu_memory_percentages_valid(ev.cpu_p95_pct, ev.memory_p95_used_pct) {
         #[cfg(inventory_verus)]
         proof! {
             assert(Classification::NotAssessed(NotAssessedReason::InvalidObservation)
                 == classify_low_cpu_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-    } else if policy.cpu_p95_pct_threshold < 0
+        return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+    }
+    if policy.cpu_p95_pct_threshold < 0
         || policy.cpu_p95_pct_threshold > 100
         || policy.memory_p95_used_pct_limit < 0
         || policy.memory_p95_used_pct_limit > 100
@@ -576,8 +581,9 @@ fn classify_low_cpu(ev: &RdsEvidence, policy: &RdsPolicy, rates: RdsRates) -> Cl
             assert(Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
                 == classify_low_cpu_spec(*ev, *policy, rates));
         }
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if flux_core::cpu_memory_is_active(
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    if flux_core::cpu_memory_is_active(
         ev.cpu_p95_pct,
         ev.memory_p95_used_pct,
         policy.cpu_p95_pct_threshold,
@@ -587,15 +593,14 @@ fn classify_low_cpu(ev: &RdsEvidence, policy: &RdsPolicy, rates: RdsRates) -> Cl
         proof! {
             assert(Classification::NotEligible == classify_low_cpu_spec(*ev, *policy, rates));
         }
-        Classification::NotEligible
-    } else {
-        let result = priced_gate(ev, policy, rates, policy.low_cpu_threshold);
-        #[cfg(inventory_verus)]
-        proof! {
-            assert(result == classify_low_cpu_spec(*ev, *policy, rates));
-        }
-        result
+        return Classification::NotEligible;
     }
+    let result = priced_gate(ev, policy, rates, policy.low_cpu_threshold);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == classify_low_cpu_spec(*ev, *policy, rates));
+    }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -608,27 +613,28 @@ fn priced_gate(
     rates: RdsRates,
     threshold: i128,
 ) -> Classification {
-    let result = if ev.age_days < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidAge)
-    } else if !flux_core::single_instance_month_quantity(ev.quantity) {
-        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-    } else if policy.retention_days < 0 || threshold < 0 {
-        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    if ev.age_days < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidAge);
+    }
+    if !flux_core::single_instance_month_quantity(ev.quantity) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if policy.retention_days < 0 || threshold < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    let Some(rate) = rates.rate_per_unit else {
+        return Classification::NotAssessed(NotAssessedReason::MissingRate);
+    };
+    if rate < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    let Some(monthly_cost) = ev.quantity.checked_mul(rate) else {
+        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
+    };
+    let result = if ev.age_days < policy.retention_days {
+        Classification::NotEligible
     } else {
-        match rates.rate_per_unit {
-            None => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(rate) if rate < 0 => Classification::NotAssessed(NotAssessedReason::InvalidRate),
-            Some(rate) => match ev.quantity.checked_mul(rate) {
-                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(monthly_cost) => {
-                    if ev.age_days < policy.retention_days {
-                        Classification::NotEligible
-                    } else {
-                        threshold_classification(monthly_cost, threshold)
-                    }
-                }
-            },
-        }
+        threshold_classification(monthly_cost, threshold)
     };
     #[cfg(inventory_verus)]
     proof! {

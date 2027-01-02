@@ -114,10 +114,10 @@ struct Decimal<'a> {
 impl<'a> Decimal<'a> {
     fn parse(value: &'a str) -> Option<Self> {
         let bytes = value.as_bytes();
-        let exponent_index = bytes
-            .iter()
-            .position(|byte| matches!(byte, b'e' | b'E'))
-            .unwrap_or(bytes.len());
+        let exponent_index = match bytes.iter().position(|byte| matches!(byte, b'e' | b'E')) {
+            Some(index) => index,
+            None => bytes.len(),
+        };
         let exponent: i64 = match bytes.get(exponent_index..) {
             Some([]) => 0,
             Some([_, digits @ ..]) => std::str::from_utf8(digits).ok()?.parse().ok()?,

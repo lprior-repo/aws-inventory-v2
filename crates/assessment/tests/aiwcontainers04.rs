@@ -590,14 +590,14 @@ fn current_finding(
     } else {
         EvidenceContext::known(Eligibility::Eligible, &scope)?
     };
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
         coverage_class,
         reason_code,
-        OBSERVED_AT_MS,
-        1000,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
         amount_basis,
-    )?;
+    })?;
     ensure_eq!(
         CheckId::ExtendedSupportPremium.as_str(),
         "containers.extended_support_premium"
@@ -613,15 +613,15 @@ fn current_finding(
             CheckId::IdleFargateProfile => b"containers.idle_fargate_profile".as_slice(),
         }
     );
-    let finding = Finding::new(
-        item.check.as_str().as_bytes(),
-        rule_version.as_bytes(),
-        subject.as_bytes(),
-        SOURCE,
-        EvidenceReference::from_bytes(*index.source_sha256()),
-        PERIOD,
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: item.check.as_str().as_bytes(),
+        rule_version: rule_version.as_bytes(),
+        subject_key: subject.as_bytes(),
+        evidence_source: SOURCE,
+        evidence_reference: EvidenceReference::from_bytes(*index.source_sha256()),
+        period: PERIOD,
         envelope,
-    )?;
+    })?;
     Ok((finding, amount))
 }
 
@@ -2044,24 +2044,24 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
 
-    let wrong_period_finding = Finding::new(
-        item.check.as_str().as_bytes(),
-        b"1-123456789012",
-        item.identity.resource_id.as_bytes(),
-        SOURCE,
-        EvidenceReference::from_bytes(*index.source_sha256()),
-        202602,
-        Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            OBSERVED_AT_MS,
-            1000,
-            AmountBasis::Gross {
+    let wrong_period_finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: item.check.as_str().as_bytes(),
+        rule_version: b"1-123456789012",
+        subject_key: item.identity.resource_id.as_bytes(),
+        evidence_source: SOURCE,
+        evidence_reference: EvidenceReference::from_bytes(*index.source_sha256()),
+        period: 202602,
+        envelope: Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross {
                 usd_micros: 200_000_000,
             },
-        )?,
-    )?;
+        })?,
+    })?;
     let wrong_period_view = current_view(&wrong_period_finding, &key)?;
     let wrong_period_bound = BoundObservation {
         observation: observation.clone(),
@@ -2322,25 +2322,26 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     let mut historical_scope = [0; 16];
     historical_scope[..4].copy_from_slice(b"aws/");
     historical_scope[4..].copy_from_slice(&item.identity.account_id);
-    let historical_envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &historical_scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross {
-            usd_micros: 200_000_000,
-        },
-    )?;
-    let historical_finding = Finding::new(
-        item.check.as_str().as_bytes(),
-        finding.rule_version(),
-        finding.subject_key(),
-        SOURCE,
-        EvidenceReference::from_bytes(*index.source_sha256()),
-        202602,
-        historical_envelope,
-    )?;
+    let historical_envelope =
+        Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, &historical_scope)?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: OBSERVED_AT_MS,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross {
+                usd_micros: 200_000_000,
+            },
+        })?;
+    let historical_finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: item.check.as_str().as_bytes(),
+        rule_version: finding.rule_version(),
+        subject_key: finding.subject_key(),
+        evidence_source: SOURCE,
+        evidence_reference: EvidenceReference::from_bytes(*index.source_sha256()),
+        period: 202602,
+        envelope: historical_envelope,
+    })?;
     let view = historical_view(&historical_finding, &key)?;
     let safe = safe_report(&view, true)?;
     ensure_eq!(amount.as_deref(), Some("100.00"));

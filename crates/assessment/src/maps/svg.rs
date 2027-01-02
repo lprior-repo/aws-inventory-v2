@@ -2,8 +2,8 @@ use super::graph::{
     ByteCounter, CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES,
     SnapshotCoverage, endpoint_parts, resource_parts as identity_parts,
 };
-use super::layout::LayoutError;
-use super::scene::{ExportScene, prepare_scene};
+use super::layout::{LayoutError, Position};
+use super::scene::{ExportScene, SceneRoute, prepare_scene};
 use crate::evidence::fact::{Finding, ResourceScope};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
@@ -242,24 +242,46 @@ fn validate_scene(scene: &ExportScene<'_>) -> Result<(), RenderError> {
         if (route.resolution() == ResolutionStatus::VerifiedResolved) != destination.is_some() {
             return Err(RenderError::InvalidScene);
         }
-        if let Some(target) = destination {
-            let Resolution::Resolved(claimed) = route.edge().claimed_resolution() else {
-                return Err(RenderError::InvalidScene);
-            };
-            if (
-                claimed.account(),
-                claimed.region(),
-                claimed.kind(),
-                claimed.id(),
-            ) != (
-                target.node().account.as_str(),
-                target.node().region.as_str(),
-                target.node().kind.as_str(),
-                target.node().id.as_str(),
-            ) {
-                return Err(RenderError::InvalidScene);
-            }
-        }
+        let Some(target) = destination else {
+            continue;
+        };
+        validate_destination(&route, target)?;
+    }
+    Ok(())
+}
+
+fn validate_destination(
+    route: &SceneRoute<'_, '_>,
+    target: &Position<'_>,
+) -> Result<(), RenderError> {
+    let Resolution::Resolved(claimed) = route.edge().claimed_resolution() else {
+        return Err(RenderError::InvalidScene);
+    };
+    if (
+        claimed.account(),
+        claimed.region(),
+        claimed.kind(),
+        claimed.id(),
+    ) != (
+        target.node().account.as_str(),
+        target.node().region.as_str(),
+        target.node().kind.as_str(),
+        target.node().id.as_str(),
+    ) {
+        return Err(RenderError::InvalidScene);
+    }
+    Ok(())
+}
+
+fn add_ambiguous_candidate_labels(
+    total: &mut usize,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), RenderError> {
+    let Resolution::Ambiguous(candidates) = edge.claimed_resolution() else {
+        return Ok(());
+    };
+    for candidate in candidates.iter() {
+        add_label(total, identity_bytes(&endpoint_parts(candidate))?)?;
     }
     Ok(())
 }
@@ -281,11 +303,7 @@ fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, 
             validate_xml_text(key)?;
             add_label(&mut total, key.len())?;
         }
-        if let Resolution::Ambiguous(candidates) = edge.claimed_resolution() {
-            for candidate in candidates.iter() {
-                add_label(&mut total, identity_bytes(&endpoint_parts(candidate))?)?;
-            }
-        }
+        add_ambiguous_candidate_labels(&mut total, edge)?;
     }
     for finding in findings {
         validate_xml_bytes(finding.rule_id())?;
@@ -481,16 +499,21 @@ fn render_term(
     output.write_str(mode_label(mode))?;
     if !path.is_empty() {
         output.write_char('[')?;
-        for (index, field) in path.iter().enumerate() {
-            if index != 0 {
-                output.write_char('.')?;
-            }
-            write!(output, "{field}")?;
-        }
+        write_path_fields(output, path)?;
         output.write_char(']')?;
     }
     output.write_str(" = ")?;
     escaped(output, value)
+}
+
+fn write_path_fields(output: &mut impl FmtWrite, path: &[u32]) -> std::fmt::Result {
+    for (index, field) in path.iter().enumerate() {
+        if index != 0 {
+            output.write_char('.')?;
+        }
+        write!(output, "{field}")?;
+    }
+    Ok(())
 }
 
 fn mode_label(mode: inventory_core::catalog::runtime::RelationTargetMode) -> &'static str {
@@ -551,19 +574,27 @@ fn xml_10_character(character: char) -> bool {
     decision::xml_character_allowed(u32::from(character))
 }
 
-fn decimal_digits_u64(mut value: u64) -> Result<usize, RenderError> {
+fn decimal_digits_u64(value: u64) -> Result<usize, RenderError> {
     let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
+    let mut remaining = value;
+    for _ in 1..=u64::MAX.ilog10() {
+        if remaining < 10 {
+            break;
+        }
+        remaining /= 10;
         digits = digits.checked_add(1).ok_or(RenderError::SizeOverflow)?;
     }
     Ok(digits)
 }
 
-fn decimal_digits(mut value: usize) -> Result<usize, RenderError> {
+fn decimal_digits(value: usize) -> Result<usize, RenderError> {
     let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
+    let mut remaining = value;
+    for _ in 1..=usize::MAX.ilog10() {
+        if remaining < 10 {
+            break;
+        }
+        remaining /= 10;
         digits = digits.checked_add(1).ok_or(RenderError::SizeOverflow)?;
     }
     Ok(digits)

@@ -27,6 +27,7 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::{
     AuthorityScope, AuthoritySnapshot, RecordOutcome, ResourceScope, SweepEvidence, SweepOutcome,
@@ -280,9 +281,7 @@ fn with_verified_graph<R>(
     let (directory, file) = committed_census(&entries)?;
     let census = EndpointEvidenceSet::new(&entries, &directory, &file)?;
     let reference = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::s3::Bucket",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::s3::Bucket"),
         RelationTargetMode::CanonicalId,
         &[],
         "bucket-1",
@@ -295,12 +294,10 @@ fn with_verified_graph<R>(
             "aws::ec2::Instance",
             "instance-1",
         )?,
-        "owns",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("owns", EdgeSource::ReviewedRule),
         reference,
         Endpoint::new("123456789012", "us-east-1", "aws::s3::Bucket", "bucket-1")?,
-        &census,
-        &["captured-edge", "physical-id"],
+        &(&census, &["captured-edge", "physical-id"]),
     )?;
     assert!(edge.edge().is_some());
     let nodes = [owner, target.clone()];

@@ -87,7 +87,14 @@ fn env(
     confidence: u16,
     basis: AmountBasis,
 ) -> Result<Envelope, FactError> {
-    Envelope::new(context()?, coverage, reason, OBSERVED, confidence, basis)
+    Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: context()?,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: OBSERVED,
+        confidence_permille: confidence,
+        amount_basis: basis,
+    })
 }
 
 fn env_with_context(
@@ -97,7 +104,14 @@ fn env_with_context(
     confidence: u16,
     basis: AmountBasis,
 ) -> Result<Envelope, FactError> {
-    Envelope::new(context, coverage, reason, OBSERVED, confidence, basis)
+    Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: OBSERVED,
+        confidence_permille: confidence,
+        amount_basis: basis,
+    })
 }
 
 fn coded(
@@ -107,15 +121,15 @@ fn coded(
     code: u8,
     amount: u64,
 ) -> Result<Envelope, FactError> {
-    Envelope::from_code(
-        context()?,
-        coverage,
-        reason,
-        OBSERVED,
-        confidence,
+    Envelope::from_code(&inventory_assessment::evidence::fact::CodedEnvelopeInput {
+        context: context()?,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: OBSERVED,
+        confidence_permille: confidence,
         code,
-        amount,
-    )
+        amount_micros: amount,
+    })
 }
 
 fn fresh_gross(confidence: u16) -> Result<Envelope, FactError> {
@@ -131,15 +145,15 @@ fn absent() -> Result<Envelope, FactError> {
 }
 
 fn finding(period: u64, envelope: Envelope) -> Result<Finding, FactError> {
-    Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        SOURCE,
-        evidence_reference(SOURCE),
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: SOURCE,
+        evidence_reference: evidence_reference(SOURCE),
         period,
         envelope,
-    )
+    })
 }
 
 fn identity(
@@ -148,15 +162,15 @@ fn identity(
     subject: &[u8],
     source: &[u8],
 ) -> Result<Finding, FactError> {
-    Finding::new(
-        rule,
-        version,
-        subject,
-        source,
-        evidence_reference(source),
-        7,
-        fresh_gross(900)?,
-    )
+    Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: rule,
+        rule_version: version,
+        subject_key: subject,
+        evidence_source: source,
+        evidence_reference: evidence_reference(source),
+        period: 7,
+        envelope: fresh_gross(900)?,
+    })
 }
 
 fn finding_gross(period: u64, usd_micros: u64) -> Result<Finding, FactError> {
@@ -578,8 +592,22 @@ fn absent_never_becomes_known_zero() -> TestResult {
 
 #[test]
 fn observation_timestamps_use_order_independent_earliest_time() -> TestResult {
-    let early = Envelope::new(context()?, Cov::Fresh, Why::None, 10, 900, GROSS)?;
-    let late = Envelope::new(context()?, Cov::Fresh, Why::None, 20, 900, GROSS)?;
+    let early = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: context()?,
+        coverage_class: Cov::Fresh,
+        reason_code: Why::None,
+        observed_at_ms: 10,
+        confidence_permille: 900,
+        amount_basis: GROSS,
+    })?;
+    let late = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: context()?,
+        coverage_class: Cov::Fresh,
+        reason_code: Why::None,
+        observed_at_ms: 20,
+        confidence_permille: 900,
+        amount_basis: GROSS,
+    })?;
     for (first, second) in [(early, late), (late, early)] {
         let mut log = FindingLog::new();
         added(&mut log, &finding(7, first)?, "first timestamp recorded")?;
@@ -626,15 +654,15 @@ fn observation_key_matches_stable_digest() -> TestResult {
         expected,
         "stable id is the identity digest",
     )?;
-    let other_source = Finding::new(
-        RULE,
-        VERSION,
-        SUBJECT,
-        b"cur",
-        evidence_reference(b"cur"),
-        42,
-        fresh_gross(900)?,
-    )?;
+    let other_source = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: RULE,
+        rule_version: VERSION,
+        subject_key: SUBJECT,
+        evidence_source: b"cur",
+        evidence_reference: evidence_reference(b"cur"),
+        period: 42,
+        envelope: fresh_gross(900)?,
+    })?;
     eq(
         f.observation_key().stable_id(),
         other_source.observation_key().stable_id(),

@@ -252,16 +252,28 @@ record! {
     }
 }
 
+struct ShareSafeReportInput<'a> {
+    json: String,
+    applied: AppliedRedactions,
+    safe_view: Value,
+    cost_consent: bool,
+    owner_bindings: Vec<Vec<OwnerBinding>>,
+    finding_bindings: Vec<FindingView<'a>>,
+    unique_finding_bindings: Vec<bool>,
+}
+
 impl<'a> ShareSafeReport<'a> {
-    new_from_fields!((
-        json: String,
-        applied: AppliedRedactions,
-        safe_view: Value,
-        cost_consent: bool,
-        owner_bindings: Vec<Vec<OwnerBinding>>,
-        finding_bindings: Vec<FindingView<'a>>,
-        unique_finding_bindings: Vec<bool>,
-    ));
+    fn new(input: ShareSafeReportInput<'a>) -> Self {
+        Self {
+            json: input.json,
+            applied: input.applied,
+            safe_view: input.safe_view,
+            cost_consent: input.cost_consent,
+            owner_bindings: input.owner_bindings,
+            finding_bindings: input.finding_bindings,
+            unique_finding_bindings: input.unique_finding_bindings,
+        }
+    }
 
     #[must_use]
     pub fn json(&self) -> &str {
@@ -389,17 +401,7 @@ fn assign_report_local_ids(
             let Some(findings) = section.get_mut("findings").and_then(Value::as_array_mut) else {
                 continue;
             };
-            for finding in findings {
-                bindings
-                    .get(ordinal)
-                    .ok_or(RedactionError::ReportEncoding)?;
-                let local_id =
-                    u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
-                assign_finding_id(finding, local_id)?;
-                ordinal = ordinal
-                    .checked_add(1)
-                    .ok_or(RedactionError::FindingBindingLimit)?;
-            }
+            ordinal = assign_section_finding_ids(findings, bindings, ordinal)?;
         }
     }
     if ordinal == bindings.len() {
@@ -407,6 +409,24 @@ fn assign_report_local_ids(
     } else {
         Err(RedactionError::ReportEncoding)
     }
+}
+
+fn assign_section_finding_ids(
+    findings: &mut [Value],
+    bindings: &[FindingView<'_>],
+    mut ordinal: usize,
+) -> Result<usize, RedactionError> {
+    for finding in findings {
+        bindings
+            .get(ordinal)
+            .ok_or(RedactionError::ReportEncoding)?;
+        let local_id = u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
+        assign_finding_id(finding, local_id)?;
+        ordinal = ordinal
+            .checked_add(1)
+            .ok_or(RedactionError::FindingBindingLimit)?;
+    }
+    Ok(ordinal)
 }
 
 struct FindingIdentity<'a>(&'a Finding);
@@ -441,20 +461,31 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
             binding.rank(),
             FindingIdentity(binding.finding()),
         );
-        match first_seen.entry(identity) {
+        let previous = match first_seen.entry(identity) {
+            Entry::Occupied(slot) => Some(*slot.get()),
             Entry::Vacant(slot) => {
                 slot.insert(ordinal);
+                None
             }
-            Entry::Occupied(slot) => {
-                for repeated in [*slot.get(), ordinal] {
-                    *unique
-                        .get_mut(repeated)
-                        .ok_or(RedactionError::ReportEncoding)? = false;
-                }
-            }
+        };
+        if let Some(first_ordinal) = previous {
+            mark_repeated(&mut unique, first_ordinal, ordinal)?;
         }
     }
     Ok(unique)
+}
+
+fn mark_repeated(
+    unique: &mut [bool],
+    previous: usize,
+    ordinal: usize,
+) -> Result<(), RedactionError> {
+    for repeated in [previous, ordinal] {
+        *unique
+            .get_mut(repeated)
+            .ok_or(RedactionError::ReportEncoding)? = false;
+    }
+    Ok(())
 }
 
 fn collect_finding_bindings<'data>(
@@ -660,15 +691,15 @@ fn share_view_inner<'a>(
         return Err(RedactionError::ReportTooLarge);
     }
     verify_no_configured_values(&value, &tracker.matcher)?;
-    Ok(ShareSafeReport::new(
+    Ok(ShareSafeReport::new(ShareSafeReportInput {
         json,
-        tracker.applied(),
-        value,
-        policy.cost_consent,
+        applied: tracker.applied(),
+        safe_view: value,
+        cost_consent: policy.cost_consent,
         owner_bindings,
         finding_bindings,
         unique_finding_bindings,
-    ))
+    }))
 }
 
 fn verify_no_configured_values(

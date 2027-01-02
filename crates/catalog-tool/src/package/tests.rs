@@ -436,7 +436,7 @@ fn executable_modes_survive_packaging_and_manifest_guided_repack() -> TestResult
         std::io::copy(&mut entry, &mut file)?;
         fs::set_permissions(
             path,
-            fs::Permissions::from_mode(entry.unix_mode().unwrap_or(0o644) & 0o777),
+            fs::Permissions::from_mode(entry.unix_mode().map_or(0o644, |mode| mode) & 0o777),
         )?;
     }
     let repacked = fixture.path().join("repacked.zip");

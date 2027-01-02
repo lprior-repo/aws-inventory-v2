@@ -1,7 +1,7 @@
 const DENSE_EDGES: usize = 40;
 const SELECTED_LABEL_EDGES: usize = 12;
 
-use makepad_widgets::{Cx2d, DVec2, Rect, dvec2, vec4};
+use makepad_widgets::{Cx2d, DVec2, Rect, Vec4, dvec2, vec4};
 
 use super::DagView;
 use super::focus::Focus;
@@ -23,6 +23,14 @@ const CHIP_GAP: f64 = 2.0;
 const MIDDLE_PLACEMENTS: [f64; 5] = [0.5, 0.3, 0.7, 0.18, 0.82];
 const TARGET_PLACEMENTS: [f64; 4] = [0.8, 0.7, 0.88, 0.6];
 const SOURCE_PLACEMENTS: [f64; 4] = [0.2, 0.3, 0.12, 0.4];
+
+#[derive(Clone, Copy)]
+struct LabelVisibility {
+    grid: bool,
+    dense: bool,
+    selected_small: bool,
+    overview: bool,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ScreenBox {
@@ -102,27 +110,14 @@ impl DagView {
             };
             let screen = chip.screen;
             let selected = active == Some(chip.label);
-            let [r, g, b] = rgb(if selected {
-                0x503918
-            } else if self.graph.kind_center().is_some() {
-                0x0e2638
-            } else {
-                CHIP_FILL
-            });
-            let [sr, sg, sb] = rgb(if selected {
-                super::paint_style::ACCENT
-            } else {
-                CHIP_STROKE
-            });
-            let strength = if selected { 1.0 } else { 0.3 };
             self.draw_shape(
                 cx,
                 Rect {
                     pos: dvec2(screen.x, screen.y),
                     size: dvec2(screen.width, screen.height),
                 },
-                vec4(r, g, b, 0.92 * alpha),
-                vec4(sr, sg, sb, strength * alpha),
+                chip_fill(self.graph.kind_center().is_some(), selected, alpha),
+                chip_stroke(selected, alpha),
                 1.0,
                 f32_of(screen.height * 0.5),
             );
@@ -151,7 +146,10 @@ impl DagView {
                 &mut self.draw_text,
                 cx,
                 dvec2(chip.screen.x + PAD_X, chip.screen.y + PAD_Y + offset),
-                label.text.get(..chip.caption_end).unwrap_or(&label.text),
+                match label.text.get(..chip.caption_end) {
+                    Some(caption) => caption,
+                    None => &label.text,
+                },
                 chip.text,
             );
         }
@@ -209,43 +207,18 @@ impl DagView {
                     .count()
                     <= SELECTED_LABEL_EDGES
             });
+        let visibility = LabelVisibility {
+            grid,
+            dense,
+            selected_small,
+            overview,
+        };
         let mut last_fit: Option<(&str, FittedText)> = None;
         for (index, label) in labels.iter().enumerate() {
             if chips.len() >= MAX_EDGE_LABELS {
                 break;
             }
-            if grid {
-                let on_pair = self.highlight_pair == Some((label.from, label.to));
-                let on_hover = self
-                    .hover
-                    .is_some_and(|hover| label.from == hover || label.to == hover);
-                if !on_pair && !on_hover {
-                    continue;
-                }
-            }
-            if self.graph.quiet_edges()
-                && !self.edge_selected_or_hovered(label.from, label.to)
-                && self.highlight_pair != Some((label.from, label.to))
-                && !self.edge_emphasis(label.from, label.to).1
-            {
-                continue;
-            }
-            if dense {
-                let at_hover = self
-                    .hover
-                    .is_some_and(|hover| label.from == hover || label.to == hover);
-                let at_selection = selected_small
-                    && self
-                        .selection
-                        .is_some_and(|selected| label.from == selected || label.to == selected);
-                if !at_hover && !at_selection {
-                    continue;
-                }
-            }
-            if overview
-                && !self.edge_selected_or_hovered(label.from, label.to)
-                && !self.edge_emphasis(label.from, label.to).1
-            {
+            if !self.label_is_visible(label, visibility) {
                 continue;
             }
             let (Some(from), Some(to)) = (self.dag.rect(label.from), self.dag.rect(label.to))
@@ -296,6 +269,46 @@ impl DagView {
             }
         }
         self.relation_chips = chips;
+    }
+
+    fn label_is_visible(&self, label: &EdgeLabel, visibility: LabelVisibility) -> bool {
+        let LabelVisibility {
+            grid,
+            dense,
+            selected_small,
+            overview,
+        } = visibility;
+        if grid {
+            let on_pair = self.highlight_pair == Some((label.from, label.to));
+            let on_hover = self
+                .hover
+                .is_some_and(|hover| label.from == hover || label.to == hover);
+            if !on_pair && !on_hover {
+                return false;
+            }
+        }
+        if self.graph.quiet_edges()
+            && !self.edge_selected_or_hovered(label.from, label.to)
+            && self.highlight_pair != Some((label.from, label.to))
+            && !self.edge_emphasis(label.from, label.to).1
+        {
+            return false;
+        }
+        if dense {
+            let at_hover = self
+                .hover
+                .is_some_and(|hover| label.from == hover || label.to == hover);
+            let at_selection = selected_small
+                && self
+                    .selection
+                    .is_some_and(|selected| label.from == selected || label.to == selected);
+            if !at_hover && !at_selection {
+                return false;
+            }
+        }
+        !(overview
+            && !self.edge_selected_or_hovered(label.from, label.to)
+            && !self.edge_emphasis(label.from, label.to).1)
     }
 
     fn inside_viewport(&self, centre: DVec2, width: f64, height: f64) -> Option<DVec2> {
@@ -361,6 +374,27 @@ fn chip_caption<'a>(label: &'a EdgeLabel, graph: &DagGraph, detailed_cards: bool
 
 fn label_focus(focus: Option<&Focus>, grid: bool) -> Option<&Focus> {
     if grid { None } else { focus }
+}
+
+fn chip_fill(kind_centered: bool, selected: bool, alpha: f32) -> Vec4 {
+    let [r, g, b] = rgb(if selected {
+        0x503918
+    } else if kind_centered {
+        0x0e2638
+    } else {
+        CHIP_FILL
+    });
+    vec4(r, g, b, 0.92 * alpha)
+}
+
+fn chip_stroke(selected: bool, alpha: f32) -> Vec4 {
+    let [sr, sg, sb] = rgb(if selected {
+        super::paint_style::ACCENT
+    } else {
+        CHIP_STROKE
+    });
+    let strength = if selected { 1.0 } else { 0.3 };
+    vec4(sr, sg, sb, strength * alpha)
 }
 
 fn active_labels<'a>(

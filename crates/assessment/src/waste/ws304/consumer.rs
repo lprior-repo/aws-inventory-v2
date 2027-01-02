@@ -55,6 +55,36 @@ pub enum EvaluationError {
     Allocation,
 }
 
+fn pricing_evidence_status(result: &CheckResult) -> PricingEvidenceStatus {
+    match result.economic_effect {
+        EconomicEffect::AvoidableSavings {
+            quote_source: QuoteSource::SyntheticFixture,
+            ..
+        } => PricingEvidenceStatus::SyntheticFixture,
+        EconomicEffect::AvoidableSavings {
+            quote_source: QuoteSource::Catalog,
+            ..
+        }
+        | EconomicEffect::NoEconomicClaim(_) => PricingEvidenceStatus::NotRequired,
+    }
+}
+
+fn push_object_items(object: &ObjectEvidence, items: &mut Vec<Ws304Item>) {
+    for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
+        let result = evaluate_check(check, *object);
+        if result.disposition == Disposition::NoFinding(super::NoFindingReason::NotEligible) {
+            continue;
+        }
+        items.push(Ws304Item {
+            subject_id: object.subject_id,
+            check,
+            result,
+            pricing_evidence: pricing_evidence_status(&result),
+            evidence: *object,
+        });
+    }
+}
+
 pub fn evaluate_ws304(evidence: &[ObjectEvidence]) -> Result<Vec<Ws304Item>, EvaluationError> {
     if evidence.len() > MAX_WS304_OBJECTS {
         return Err(EvaluationError::TooManyObjects {
@@ -74,42 +104,19 @@ pub fn evaluate_ws304(evidence: &[ObjectEvidence]) -> Result<Vec<Ws304Item>, Eva
     seen.try_reserve_exact(evidence.len())
         .map_err(|_| EvaluationError::Allocation)?;
     for object in evidence {
-        if let Some(previous) = seen
+        let previous = seen
             .iter()
-            .find(|item| item.subject_id == object.subject_id)
-        {
-            if previous != object {
-                return Err(EvaluationError::ConflictingEvidence {
-                    subject_id: object.subject_id,
-                });
-            }
+            .find(|item| item.subject_id == object.subject_id);
+        if previous.is_some_and(|first| first != object) {
+            return Err(EvaluationError::ConflictingEvidence {
+                subject_id: object.subject_id,
+            });
+        }
+        if previous.is_some() {
             continue;
         }
         seen.push(*object);
-        for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
-            let result = evaluate_check(check, *object);
-            if result.disposition == Disposition::NoFinding(super::NoFindingReason::NotEligible) {
-                continue;
-            }
-            let pricing_evidence = match result.economic_effect {
-                EconomicEffect::AvoidableSavings {
-                    quote_source: QuoteSource::SyntheticFixture,
-                    ..
-                } => PricingEvidenceStatus::SyntheticFixture,
-                EconomicEffect::AvoidableSavings {
-                    quote_source: QuoteSource::Catalog,
-                    ..
-                } => PricingEvidenceStatus::NotRequired,
-                EconomicEffect::NoEconomicClaim(_) => PricingEvidenceStatus::NotRequired,
-            };
-            items.push(Ws304Item {
-                subject_id: object.subject_id,
-                check,
-                result,
-                pricing_evidence,
-                evidence: *object,
-            });
-        }
+        push_object_items(object, &mut items);
     }
     Ok(items)
 }
@@ -127,6 +134,23 @@ pub struct SavingsPublication {
     pub total_amount_micros: u64,
 }
 
+fn record_savings_line(item: &Ws304Item, publication: &mut SavingsPublication) -> bool {
+    let EconomicEffect::AvoidableSavings { amount_micros, .. } = item.result().economic_effect
+    else {
+        return true;
+    };
+    publication.lines.push(SavingsLine {
+        subject_id: item.subject_id(),
+        check: item.check(),
+        amount_micros,
+    });
+    let Some(total) = publication.total_amount_micros.checked_add(amount_micros) else {
+        return false;
+    };
+    publication.total_amount_micros = total;
+    true
+}
+
 #[must_use]
 pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
     if items.len() > MAX_WS304_OBJECTS * 2 {
@@ -137,26 +161,17 @@ pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
         return publication;
     }
     for (index, item) in items.iter().enumerate() {
-        if let Some(previous) = items.iter().take(index).find(|previous| {
+        let previous = items.iter().take(index).find(|previous| {
             previous.subject_id() == item.subject_id() && previous.check() == item.check()
-        }) {
-            if previous != item {
-                return SavingsPublication::default();
-            }
+        });
+        if previous.is_some_and(|first| first != item) {
+            return SavingsPublication::default();
+        }
+        if previous.is_some() {
             continue;
         }
-        if let EconomicEffect::AvoidableSavings { amount_micros, .. } =
-            item.result().economic_effect
-        {
-            publication.lines.push(SavingsLine {
-                subject_id: item.subject_id(),
-                check: item.check(),
-                amount_micros,
-            });
-            let Some(total) = publication.total_amount_micros.checked_add(amount_micros) else {
-                return SavingsPublication::default();
-            };
-            publication.total_amount_micros = total;
+        if !record_savings_line(item, &mut publication) {
+            return SavingsPublication::default();
         }
     }
     publication

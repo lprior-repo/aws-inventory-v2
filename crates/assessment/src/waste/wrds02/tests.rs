@@ -130,13 +130,13 @@ fn missing() -> MonthlyRate {
 fn idle_reader_matches_only_idle_reader_id() {
     let e = reader(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::Priced {
             monthly_savings: RATE
         }
     );
     assert_eq!(
-        classify(CheckId::UnusedProxy, e, resolved(), THRESHOLD),
+        classify(CheckId::UnusedProxy, &e, &resolved(), THRESHOLD),
         Classification::NotEligible
     );
 }
@@ -145,11 +145,11 @@ fn idle_reader_matches_only_idle_reader_id() {
 fn unused_proxy_matches_only_unused_proxy_id() {
     let e = proxy(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::UnusedProxy, e, resolved(), THRESHOLD),
+        classify(CheckId::UnusedProxy, &e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
     );
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::NotEligible
     );
 }
@@ -158,7 +158,7 @@ fn unused_proxy_matches_only_unused_proxy_id() {
 fn one_reader_connection_is_a_near_miss() {
     let evidence = reader(Some(1), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &evidence, &resolved(), THRESHOLD),
         Classification::BelowThreshold { delta: 0 }
     );
     assert_eq!(
@@ -174,7 +174,7 @@ fn one_reader_connection_is_a_near_miss() {
 fn active_reader_is_a_counterexample_with_no_match() {
     let e = reader(Some(1), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::BelowThreshold { delta: 0 }
     );
     let row = row(CheckId::IdleReader, e, resolved());
@@ -191,7 +191,7 @@ fn active_reader_is_a_counterexample_with_no_match() {
 fn missing_connections_is_not_assessed() {
     let e = reader(None, Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingConnections)
     );
 }
@@ -200,7 +200,7 @@ fn missing_connections_is_not_assessed() {
 fn missing_lookback_interval_is_not_assessed() {
     let e = reader(Some(0), None);
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
     assert_eq!(
@@ -236,7 +236,7 @@ fn exact_zero_is_the_only_idle_reader_connection_count() {
     for connections in [Some(1), Some(2), Some(5)] {
         let evidence = reader(connections, Some(720));
         assert_eq!(
-            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            classify(CheckId::IdleReader, &evidence, &resolved(), THRESHOLD),
             Classification::BelowThreshold { delta: 0 }
         );
         let outcome = project_row_unbound_test(&row(CheckId::IdleReader, evidence, resolved()));
@@ -278,7 +278,7 @@ fn reader_duty_must_be_proven_and_clear() {
                 Classification::BelowThreshold { delta: 0 }
             };
         assert_eq!(
-            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            classify(CheckId::IdleReader, &evidence, &resolved(), THRESHOLD),
             expected
         );
         assert!(
@@ -298,7 +298,7 @@ fn reader_duty_must_be_proven_and_clear() {
         },
     ] {
         assert_eq!(
-            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            classify(CheckId::IdleReader, &evidence, &resolved(), THRESHOLD),
             Classification::BelowThreshold { delta: 0 }
         );
     }
@@ -387,7 +387,7 @@ fn proxy_missing_reference_and_consumer_evidence_is_not_assessed() {
     ];
     for (evidence, reason) in cases {
         assert_eq!(
-            classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+            classify(CheckId::UnusedProxy, &evidence, &resolved(), THRESHOLD),
             Classification::NotAssessed(reason)
         );
         assert!(
@@ -411,7 +411,7 @@ fn proxy_missing_reference_and_consumer_evidence_is_not_assessed() {
         },
     ] {
         assert_eq!(
-            classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+            classify(CheckId::UnusedProxy, &evidence, &resolved(), THRESHOLD),
             Classification::BelowThreshold { delta: 0 }
         );
         assert!(
@@ -431,7 +431,7 @@ fn proxy_missing_reference_and_consumer_evidence_is_not_assessed() {
         },
     ] {
         assert_eq!(
-            classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+            classify(CheckId::UnusedProxy, &evidence, &resolved(), THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::MissingProxyReferences)
         );
         assert!(
@@ -474,7 +474,7 @@ fn proxy_missing_target_or_consumer_scope_is_not_assessed() {
 fn proxy_one_client_connection_is_a_near_miss() {
     let evidence = proxy(Some(1), Some(720));
     assert_eq!(
-        classify(CheckId::UnusedProxy, evidence, resolved(), THRESHOLD),
+        classify(CheckId::UnusedProxy, &evidence, &resolved(), THRESHOLD),
         Classification::BelowThreshold { delta: 0 }
     );
 }
@@ -486,7 +486,7 @@ fn missing_deployed_identity_is_not_assessed() {
         ..reader(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
 }
@@ -514,7 +514,7 @@ fn billed_reader_quantity_must_be_present_nonnegative_and_bound_to_deployed_reso
             Classification::NotAssessed(NotAssessedReason::MissingBilledQuantity)
         };
         assert_eq!(
-            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            classify(CheckId::IdleReader, &evidence, &resolved(), THRESHOLD),
             expected
         );
     }
@@ -524,7 +524,7 @@ fn billed_reader_quantity_must_be_present_nonnegative_and_bound_to_deployed_reso
 fn missing_monthly_rate_is_not_assessed_no_savings_claimed() {
     let e = reader(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, missing(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &missing(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate)
     );
 }
@@ -533,12 +533,12 @@ fn missing_monthly_rate_is_not_assessed_no_savings_claimed() {
 fn negative_quantities_are_invalid() {
     let e = reader(Some(-1), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     let next_e = reader(Some(0), Some(-720));
     assert_eq!(
-        classify(CheckId::IdleReader, next_e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &next_e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -569,7 +569,7 @@ fn reader_role_must_be_proven_for_idle_reader_pricing() {
 
     for evidence in [false_role, unknown_role] {
         assert_eq!(
-            classify(CheckId::IdleReader, evidence, resolved(), THRESHOLD),
+            classify(CheckId::IdleReader, &evidence, &resolved(), THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::MissingReaderRole)
         );
         assert!(
@@ -585,7 +585,7 @@ fn negative_rate_is_not_a_resolved_rate() {
     let e = reader(Some(0), Some(720));
     let rate = MonthlyRate::unbound(Some(-1));
     assert_eq!(
-        classify(CheckId::IdleReader, e, rate, THRESHOLD),
+        classify(CheckId::IdleReader, &e, &rate, THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     assert_eq!(
@@ -657,7 +657,7 @@ fn protection_blocks_cleanup_guidance() {
         ..reader(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     );
     let next_e = RdsEvidence {
@@ -665,7 +665,7 @@ fn protection_blocks_cleanup_guidance() {
         ..proxy(Some(0), Some(720))
     };
     assert_eq!(
-        classify(CheckId::UnusedProxy, next_e, resolved(), THRESHOLD),
+        classify(CheckId::UnusedProxy, &next_e, &resolved(), THRESHOLD),
         Classification::NotAssessed(NotAssessedReason::RetentionProtected)
     );
     let active = RdsEvidence {
@@ -673,7 +673,7 @@ fn protection_blocks_cleanup_guidance() {
         ..reader(Some(1), Some(720))
     };
     assert_eq!(
-        classify(CheckId::IdleReader, active, resolved(), THRESHOLD),
+        classify(CheckId::IdleReader, &active, &resolved(), THRESHOLD),
         Classification::BelowThreshold { delta: 0 }
     );
 }
@@ -706,11 +706,11 @@ fn threshold_decision_is_exclusive() {
 fn savings_below_threshold_do_not_flag() {
     let e = reader(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), RATE + 1),
+        classify(CheckId::IdleReader, &e, &resolved(), RATE + 1),
         Classification::BelowThreshold { delta: RATE }
     );
     assert_eq!(
-        classify(CheckId::IdleReader, e, resolved(), RATE),
+        classify(CheckId::IdleReader, &e, &resolved(), RATE),
         Classification::Priced {
             monthly_savings: RATE
         }
@@ -730,14 +730,14 @@ fn row(check: CheckId, evidence: RdsEvidence, _rate: MonthlyRate) -> BoundaryRow
 fn finding(rule_id: &'static [u8], resource_id: &'static str) -> Finding {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
         .expect("valid test context");
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })
     .expect("valid test envelope");
     let kind = if rule_id == CheckId::IdleReader.finding_rule_id() {
         "AWS::RDS::DBInstance"
@@ -746,15 +746,15 @@ fn finding(rule_id: &'static [u8], resource_id: &'static str) -> Finding {
     };
     let resource = resource(kind, resource_id);
     let subject = resource.id.as_str().as_bytes();
-    Finding::new(
+    Finding::new(&crate::evidence::fact::FindingInput {
         rule_id,
-        b"1",
-        &subject,
-        b"wrds02-test",
-        EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
-        1,
+        rule_version: b"1",
+        subject_key: &subject,
+        evidence_source: b"wrds02-test",
+        evidence_reference: EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
+        period: 1,
         envelope,
-    )
+    })
     .expect("valid test finding")
 }
 

@@ -46,67 +46,61 @@ impl Trust<'_, '_> {
         if statements.count()? > 128 {
             return Err(SweepError::Operation("trust statement bound exceeded"));
         }
-        statements
-            .try_iter()?
-            .try_fold(Vec::new(), |output, statement| {
-                self.statement(output, statement?)
-            })
+        let mut output = Vec::new();
+        for statement in statements.try_iter()? {
+            self.statement(&mut output, &statement?)?;
+        }
+        Ok(output)
     }
 
     fn statement(
         &self,
-        output: Vec<UnresolvedReference>,
-        statement: ValueRef<'_>,
-    ) -> Result<Vec<UnresolvedReference>, SweepError> {
-        let ValueRef::Map(map_statement) = statement else {
+        output: &mut Vec<UnresolvedReference>,
+        statement: &ValueRef<'_>,
+    ) -> Result<(), SweepError> {
+        let ValueRef::Map(map_statement) = *statement else {
             return Err(SweepError::Operation("invalid trust summary statement"));
         };
         if !matches!(
             map_statement.get_name("effect")?,
             Some(ValueRef::Text("Allow"))
         ) {
-            return Ok(output);
+            return Ok(());
         }
         let Some(ValueRef::Map(principals)) = map_statement.get_name("principals")? else {
-            return Ok(output);
+            return Ok(());
         };
-        principals
-            .try_iter()?
-            .try_fold(output, |item_output, principal| {
-                let (principal_type, values) = principal?;
-                if !matches!(
-                    principal_type,
-                    inventory_core::record::KeyRef::Name("AWS" | "Federated")
-                ) {
-                    return Ok(item_output);
-                }
-                self.principals(item_output, values)
-            })
+        for principal in principals.try_iter()? {
+            let (principal_type, values) = principal?;
+            if !matches!(
+                principal_type,
+                inventory_core::record::KeyRef::Name("AWS" | "Federated")
+            ) {
+                continue;
+            }
+            self.principals(output, &values)?;
+        }
+        Ok(())
     }
 
     fn principals(
         &self,
-        output: Vec<UnresolvedReference>,
-        values: ValueRef<'_>,
-    ) -> Result<Vec<UnresolvedReference>, SweepError> {
-        let ValueRef::List(list_values) = values else {
+        output: &mut Vec<UnresolvedReference>,
+        values: &ValueRef<'_>,
+    ) -> Result<(), SweepError> {
+        let ValueRef::List(list_values) = *values else {
             return Err(SweepError::Operation("invalid trust principal list"));
         };
-        list_values
-            .try_iter()?
-            .try_fold(output, |item_output, value| {
-                let ValueRef::Text(text_value) = value? else {
-                    return Err(SweepError::Operation("invalid trust principal"));
-                };
-                self.append(item_output, text_value)
-            })
+        for value in list_values.try_iter()? {
+            let ValueRef::Text(text_value) = value? else {
+                return Err(SweepError::Operation("invalid trust principal"));
+            };
+            self.append(output, text_value)?;
+        }
+        Ok(())
     }
 
-    fn append(
-        &self,
-        mut output: Vec<UnresolvedReference>,
-        value: &str,
-    ) -> Result<Vec<UnresolvedReference>, SweepError> {
+    fn append(&self, output: &mut Vec<UnresolvedReference>, value: &str) -> Result<(), SweepError> {
         if let Some(target) = target(self.catalog, self.observation, value)? {
             if output.len() >= 256 {
                 return Err(SweepError::Operation("trust principal bound exceeded"));
@@ -119,6 +113,6 @@ impl Trust<'_, '_> {
                 target,
             });
         }
-        Ok(output)
+        Ok(())
     }
 }

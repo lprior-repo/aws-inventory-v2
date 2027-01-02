@@ -330,11 +330,21 @@ pub(super) fn validate_timestamps(
     observed_at_ms: i64,
     last_complete_at_ms: Option<i64>,
 ) -> Result<(), TagCodecError> {
+    let last_complete_at_ms = match last_complete_at_ms {
+        Some(timestamp) => timestamp,
+        None => {
+            return if coverage == TagCoverage::Complete || observed_at_ms < 0 {
+                Err(TagCodecError::InvalidTimestamps)
+            } else {
+                Ok(())
+            };
+        }
+    };
     if decision::timestamp_state_valid(
         coverage == TagCoverage::Complete,
-        last_complete_at_ms.is_some(),
+        true,
         observed_at_ms,
-        last_complete_at_ms.unwrap_or(0),
+        last_complete_at_ms,
     ) {
         return Ok(());
     }

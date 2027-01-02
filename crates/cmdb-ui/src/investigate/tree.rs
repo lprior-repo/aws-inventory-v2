@@ -13,6 +13,26 @@ const MAX_JSON_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_COMPARISON_FIELDS: usize = 10_000;
 const MAX_COMPARISON_PATH_BYTES: usize = 2 * 1024 * 1024;
 
+#[derive(Debug)]
+pub struct RecordDecodeError(String);
+
+impl std::fmt::Display for RecordDecodeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RecordDecodeError {}
+
+fn push_hex(output: &mut String, byte: u8) {
+    output.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
+    output.push(char::from_digit(u32::from(byte & 0x0f), 16).unwrap_or('0'));
+}
+
+fn push_hex_bytes(output: &mut String, bytes: &[u8]) {
+    bytes.iter().for_each(|byte| push_hex(output, *byte));
+}
+
 #[derive(Clone, Debug)]
 pub struct InvestigationRecord {
     pub account: String,
@@ -68,7 +88,7 @@ pub fn compare_values(before: &Value, after: &Value) -> ComparisonResult {
     let mut after_fields = Vec::new();
     let mut before_path_bytes = 0;
     let mut after_path_bytes = 0;
-    let mut complete = collect_paths(before, "$", &mut before_fields, &mut before_path_bytes)
+    let complete = collect_paths(before, "$", &mut before_fields, &mut before_path_bytes)
         & collect_paths(after, "$", &mut after_fields, &mut after_path_bytes);
     if !complete {
         return ComparisonResult {
@@ -86,46 +106,67 @@ pub fn compare_values(before: &Value, after: &Value) -> ComparisonResult {
         .keys()
         .chain(inner_after_fields.keys())
         .collect::<BTreeSet<_>>();
+    let field_count = paths.len();
     let mut diffs = Vec::new();
-    let mut examined = 0;
-    for path in paths {
-        if examined >= MAX_COMPARISON_FIELDS {
-            complete = false;
-            break;
-        }
-        examined = examined.saturating_add(1);
-        let left = inner_before_fields.get(path);
-        let right = inner_after_fields.get(path);
-        let kind = match (left, right) {
-            (Some(present_left), Some(present_right))
-                if present_left != present_right
-                    && !matches!(
-                        (present_left, present_right),
-                        (Value::Map(_), Value::Map(_)) | (Value::List(_), Value::List(_))
-                    ) =>
-            {
-                Some(DiffKind::Changed)
-            }
-            (Some(_), None) => Some(DiffKind::Removed),
-            (None, Some(_)) => Some(DiffKind::Added),
-            _ => None,
-        };
-        if let Some(present_kind) = kind {
-            diffs.push(FieldDiff {
-                path: (*path).clone(),
-                kind: present_kind,
-                before: left.map_or_else(|| "—".to_owned(), |value| describe_value(value).1),
-                after: right.map_or_else(|| "—".to_owned(), |value| describe_value(value).1),
-            });
-        }
+    if field_count <= MAX_COMPARISON_FIELDS {
+        paths.iter().for_each(|path| {
+            push_difference(&mut diffs, path, &inner_before_fields, &inner_after_fields);
+        });
     }
-    if !complete {
-        diffs.clear();
-    }
+    let complete = complete && field_count <= MAX_COMPARISON_FIELDS;
     ComparisonResult {
         differences: diffs,
         complete,
     }
+}
+
+fn push_difference(
+    diffs: &mut Vec<FieldDiff>,
+    path: &String,
+    before: &std::collections::BTreeMap<String, &Value>,
+    after: &std::collections::BTreeMap<String, &Value>,
+) {
+    let left = before.get(path);
+    let right = after.get(path);
+    let Some(present_kind) = difference_kind(left, right) else {
+        return;
+    };
+    diffs.push(FieldDiff {
+        path: (*path).clone(),
+        kind: present_kind,
+        before: left.map_or_else(|| "—".to_owned(), |value| describe_value(value).1),
+        after: right.map_or_else(|| "—".to_owned(), |value| describe_value(value).1),
+    });
+}
+
+fn difference_kind(left: Option<&&Value>, right: Option<&&Value>) -> Option<DiffKind> {
+    match (left, right) {
+        (Some(present_left), Some(present_right))
+            if present_left != present_right
+                && !matches!(
+                    (*present_left, *present_right),
+                    (Value::Map(_), Value::Map(_)) | (Value::List(_), Value::List(_))
+                ) =>
+        {
+            Some(DiffKind::Changed)
+        }
+        (Some(_), None) => Some(DiffKind::Removed),
+        (None, Some(_)) => Some(DiffKind::Added),
+        _ => None,
+    }
+}
+
+fn decode_record_value(
+    stored: &StoredResource,
+    record_bytes: usize,
+) -> Result<Option<Value>, RecordDecodeError> {
+    if record_bytes > MAX_RECORD_DETAIL_BYTES {
+        return Ok(None);
+    }
+    ValueRef::Map(stored.record.root())
+        .to_value()
+        .map(Some)
+        .map_err(|error| RecordDecodeError(format!("Record decode failed · {error}")))
 }
 
 fn map_segment(key: &Key) -> String {
@@ -135,82 +176,111 @@ fn map_segment(key: &Key) -> String {
     }
 }
 
+enum Children<'a> {
+    Map(std::collections::btree_map::Iter<'a, Key, Value>),
+    List(std::iter::Enumerate<std::slice::Iter<'a, Value>>),
+}
+
+enum ChildKey<'a> {
+    Map(&'a Key),
+    List(usize),
+}
+
+impl<'a> Children<'a> {
+    fn of(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::Map(entries) if !entries.is_empty() => Some(Self::Map(entries.iter())),
+            Value::List(items) if !items.is_empty() => Some(Self::List(items.iter().enumerate())),
+            _ => None,
+        }
+    }
+
+    fn next(&mut self) -> Option<(ChildKey<'a>, &'a Value)> {
+        match self {
+            Self::Map(entries) => entries
+                .next()
+                .map(|(key, value)| (ChildKey::Map(key), value)),
+            Self::List(items) => items
+                .next()
+                .map(|(index, value)| (ChildKey::List(index), value)),
+        }
+    }
+}
+
+impl ChildKey<'_> {
+    fn path(&self, parent: &str) -> String {
+        match self {
+            Self::Map(key) => format!("{parent}/{}", map_segment(key)),
+            Self::List(index) => format!("{parent}/i:{index}"),
+        }
+    }
+
+    fn label(&self, fields: &FieldLabels) -> String {
+        match self {
+            Self::Map(Key::Field(id)) => fields.label(*id).into_owned(),
+            Self::Map(Key::Name(name)) => name.clone(),
+            Self::List(index) => format!("[{index}]"),
+        }
+    }
+}
+
 fn collect_paths<'a>(
     value: &'a Value,
     path: &str,
     output: &mut Vec<(String, &'a Value)>,
     path_bytes: &mut usize,
 ) -> bool {
-    if output.len() >= MAX_COMPARISON_FIELDS {
-        return false;
-    }
-    *path_bytes = path_bytes.saturating_add(path.len());
-    if *path_bytes > MAX_COMPARISON_PATH_BYTES {
-        return false;
-    }
-    output.push((path.to_owned(), value));
-    match value {
-        Value::Map(entries) => {
-            for (key, current_value) in entries {
-                if output.len() >= MAX_COMPARISON_FIELDS {
-                    return false;
-                }
-                let segment = map_segment(key);
-                if !collect_paths(
-                    current_value,
-                    &format!("{path}/{segment}"),
-                    output,
-                    path_bytes,
-                ) {
-                    return false;
-                }
-            }
+    let mut stack = Vec::new();
+    let mut current = Some((path.to_owned(), value));
+    while let Some((path, value)) = current {
+        if !reserve_comparison_path(output.len(), path.len(), path_bytes) {
+            return false;
         }
-        Value::List(items) => {
-            for (index, current_value) in items.iter().enumerate() {
-                if output.len() >= MAX_COMPARISON_FIELDS {
-                    return false;
-                }
-                if !collect_paths(
-                    current_value,
-                    &format!("{path}/i:{index}"),
-                    output,
-                    path_bytes,
-                ) {
-                    return false;
-                }
-            }
+        if let Some(children) = Children::of(value) {
+            stack.push((output.len(), children));
         }
-        Value::Null
-        | Value::Bool(_)
-        | Value::Int(_)
-        | Value::Float(_)
-        | Value::Text(_)
-        | Value::Bytes(_)
-        | Value::Time(_) => {}
+        output.push((path, value));
+        current = next_path(&mut stack, output);
     }
     true
 }
 
+fn reserve_comparison_path(existing: usize, path_len: usize, path_bytes: &mut usize) -> bool {
+    if existing >= MAX_COMPARISON_FIELDS {
+        return false;
+    }
+    *path_bytes = path_bytes.saturating_add(path_len);
+    *path_bytes <= MAX_COMPARISON_PATH_BYTES
+}
+
+fn next_path<'a>(
+    stack: &mut Vec<(usize, Children<'a>)>,
+    output: &[(String, &'a Value)],
+) -> Option<(String, &'a Value)> {
+    while let Some((parent, mut children)) = stack.pop() {
+        if let Some((key, value)) = children.next() {
+            let path = child_path(output, parent, &key)?;
+            stack.push((parent, children));
+            return Some((path, value));
+        }
+    }
+    None
+}
+
+fn child_path(output: &[(String, &Value)], parent: usize, key: &ChildKey<'_>) -> Option<String> {
+    let (parent_path, _) = output.get(parent)?;
+    Some(key.path(parent_path))
+}
+
 impl InvestigationRecord {
-    pub fn from_stored(stored: StoredResource, fields: FieldLabels) -> Result<Self, String> {
+    pub fn from_stored(
+        stored: StoredResource,
+        fields: FieldLabels,
+    ) -> Result<Self, RecordDecodeError> {
         let record_bytes = stored.record.as_bytes().len();
-        let value = if record_bytes <= MAX_RECORD_DETAIL_BYTES {
-            Some(
-                ValueRef::Map(stored.record.root())
-                    .to_value()
-                    .map_err(|error| format!("Record decode failed · {error}"))?,
-            )
-        } else {
-            None
-        };
-        let content_hash = stored.content_hash.as_bytes().iter().fold(
-            String::with_capacity(64),
-            |mut text, byte| {
-                write!(&mut text, "{byte:02x}").unwrap_or_default();
-                text
-            },
-        );
+        let value = decode_record_value(&stored, record_bytes)?;
+        let mut content_hash = String::with_capacity(64);
+        push_hex_bytes(&mut content_hash, stored.content_hash.as_bytes());
         Ok(Self {
             account: stored.key.account.as_str().to_owned(),
             region: stored.key.region.as_str().to_owned(),
@@ -349,24 +419,35 @@ fn display_path(path: &str, fields: &FieldLabels) -> String {
         };
     };
     for segment in segments.split('/') {
-        let (tag, rest) = (segment.get(..2), segment.get(2..).unwrap_or_default());
-        match tag {
-            Some("f:") => match rest
-                .parse::<u32>()
-                .ok()
-                .and_then(|id| FieldId::new(id).ok())
-            {
-                Some(id) => push_member(&fields.label(id), &mut output),
-                None => push_member(rest, &mut output),
-            },
-            Some("n:") => push_member(&unescape_path(rest), &mut output),
-            Some("i:") => {
-                write!(output, "[{rest}]").unwrap_or_default();
-            }
-            _ => push_member(segment, &mut output),
-        }
+        display_segment(segment, fields, &mut output);
     }
     output
+}
+
+fn display_segment(segment: &str, fields: &FieldLabels, output: &mut String) {
+    let Some(rest) = segment.get(2..) else {
+        push_member(segment, output);
+        return;
+    };
+    match segment.get(..2) {
+        Some("f:") => match field_id_from_rest(rest) {
+            Some(id) => push_member(&fields.label(id), output),
+            None => push_member(rest, output),
+        },
+        Some("n:") => push_member(&unescape_path(rest), output),
+        Some("i:") => {
+            output.push('[');
+            output.push_str(rest);
+            output.push(']');
+        }
+        _ => push_member(segment, output),
+    }
+}
+
+fn field_id_from_rest(rest: &str) -> Option<FieldId> {
+    rest.parse::<u32>()
+        .ok()
+        .and_then(|id| FieldId::new(id).ok())
 }
 
 fn push_member(name: &str, output: &mut String) {
@@ -416,117 +497,187 @@ fn reserve_tree_path(output: &mut FlattenOutput, path: &str) -> bool {
     true
 }
 
-fn flatten(
-    value: &Value,
+struct PendingNode<'a> {
+    value: &'a Value,
+    label: String,
+    path: String,
+    depth: usize,
+}
+
+struct OpenNode<'a> {
+    row_index: usize,
+    child_depth: usize,
+    path: String,
+    search_here: bool,
+    descendant_matches: bool,
+    child_row_start: usize,
+    children: Children<'a>,
+}
+
+enum WalkStep<'a> {
+    Visit(PendingNode<'a>),
+    Done(bool),
+}
+
+fn flatten<'a>(
+    value: &'a Value,
     label: &str,
     path: String,
     depth: usize,
-    walk: &TreeWalk<'_>,
+    walk: &TreeWalk<'a>,
     search_scratch: &mut String,
     output: &mut FlattenOutput,
 ) -> bool {
-    let TreeWalk {
-        search, expanded, ..
-    } = *walk;
-    if !reserve_tree_path(output, &path) {
-        return false;
-    }
-    let (kind, preview, child_count) = describe_value(value);
-    let expandable = child_count > 0;
-    let direct_search_hit = !search.is_empty()
-        && (search_contains(label, search, search_scratch)
-            || search_contains(&path, search, search_scratch)
-            || search_contains(&preview, search, search_scratch)
-            || search_contains(kind, search, search_scratch)
-            || matches!(value, Value::Text(text) if search_contains(text, search, search_scratch))
-            || search_contains(&display_path(&path, walk.fields), search, search_scratch));
-    let search_here = search.is_empty() || direct_search_hit;
-    let row_index = output.rows.len();
-    output.rows.push(VisibleNode {
-        path: path.clone(),
+    let mut stack = Vec::new();
+    let mut pending = Some(PendingNode {
+        value,
         label: label.to_owned(),
-        kind,
-        preview,
-        direct_search_hit,
+        path,
         depth,
-        expandable,
-        expanded: expanded.contains(&path) || !search.is_empty(),
-        last_sibling: true,
-        rails: 0,
     });
-
-    let descendant_matches = expandable
-        && (expanded.contains(&path) || !search.is_empty())
-        && flatten_children(value, (&path, depth), walk, search_scratch, output);
-    if !search.is_empty() && !search_here && !descendant_matches {
-        output.rows.remove(row_index);
-        return false;
+    let mut matched = false;
+    while let Some(node) = pending.take() {
+        match visit_node(node, &mut stack, walk, search_scratch, output) {
+            WalkStep::Visit(next) => pending = Some(next),
+            WalkStep::Done(result) => {
+                matched = result;
+                break;
+            }
+        }
     }
-    search_here || descendant_matches
+    matched
 }
 
-fn flatten_children(
+fn visit_node<'a>(
+    node: PendingNode<'a>,
+    stack: &mut Vec<OpenNode<'a>>,
+    walk: &TreeWalk<'a>,
+    search_scratch: &mut String,
+    output: &mut FlattenOutput,
+) -> WalkStep<'a> {
+    if !reserve_tree_path(output, &node.path) {
+        return after_child(stack, false, walk, output);
+    }
+    let row_index = output.rows.len();
+    let search_here = push_row(
+        &node.label,
+        &node.path,
+        node.depth,
+        node.value,
+        walk,
+        search_scratch,
+        output,
+    );
+    let descend = walk.expanded.contains(&node.path) || !walk.search.is_empty();
+    let children = match descend {
+        true => Children::of(node.value),
+        false => None,
+    };
+    match children {
+        Some(children) => {
+            stack.push(OpenNode {
+                row_index,
+                child_depth: node.depth.saturating_add(1),
+                path: node.path,
+                search_here,
+                descendant_matches: false,
+                child_row_start: output.rows.len(),
+                children,
+            });
+            after_child(stack, false, walk, output)
+        }
+        None => finish_leaf(row_index, search_here, stack, walk, output),
+    }
+}
+
+fn finish_leaf<'a>(
+    row_index: usize,
+    matched: bool,
+    stack: &mut Vec<OpenNode<'a>>,
+    walk: &TreeWalk<'a>,
+    output: &mut FlattenOutput,
+) -> WalkStep<'a> {
+    remove_unmatched_row(row_index, matched, walk, output);
+    after_child(stack, matched, walk, output)
+}
+
+fn after_child<'a>(
+    stack: &mut Vec<OpenNode<'a>>,
+    mut matched: bool,
+    walk: &TreeWalk<'a>,
+    output: &mut FlattenOutput,
+) -> WalkStep<'a> {
+    while let Some(mut frame) = stack.pop() {
+        frame.descendant_matches |= matched;
+        if !walk.search.is_empty() && !matched {
+            output.rows.drain(frame.child_row_start..);
+        }
+        match frame.children.next() {
+            Some((key, value)) => {
+                let pending = PendingNode {
+                    value,
+                    label: key.label(walk.fields),
+                    path: key.path(&frame.path),
+                    depth: frame.child_depth,
+                };
+                frame.child_row_start = output.rows.len();
+                stack.push(frame);
+                return WalkStep::Visit(pending);
+            }
+            None => matched = finish_node(frame, walk, output),
+        }
+    }
+    WalkStep::Done(matched)
+}
+
+fn finish_node(frame: OpenNode<'_>, walk: &TreeWalk<'_>, output: &mut FlattenOutput) -> bool {
+    let matched = frame.search_here || frame.descendant_matches;
+    remove_unmatched_row(frame.row_index, matched, walk, output);
+    matched
+}
+
+fn remove_unmatched_row(
+    row_index: usize,
+    matched: bool,
+    walk: &TreeWalk<'_>,
+    output: &mut FlattenOutput,
+) {
+    if !walk.search.is_empty() && !matched {
+        output.rows.remove(row_index);
+    }
+}
+
+fn push_row(
+    label: &str,
+    path: &str,
+    depth: usize,
     value: &Value,
-    (path, depth): (&str, usize),
     walk: &TreeWalk<'_>,
     search_scratch: &mut String,
     output: &mut FlattenOutput,
 ) -> bool {
     let search = walk.search;
-    let mut descendant_matches = false;
-    let mut visit_child = |key: &str, child_value: &Value, child_path: String| {
-        let before = output.rows.len();
-        if flatten(
-            child_value,
-            key,
-            child_path,
-            depth.saturating_add(1),
-            walk,
-            search_scratch,
-            output,
-        ) {
-            descendant_matches = true;
-        } else if !search.is_empty() {
-            output.rows.drain(before..);
-        }
-    };
-    visit_children(value, path, walk.fields, &mut visit_child);
-    descendant_matches
-}
-
-fn visit_children(
-    value: &Value,
-    path: &str,
-    fields: &FieldLabels,
-    visit_child: &mut impl FnMut(&str, &Value, String),
-) {
-    match value {
-        Value::Map(entries) => {
-            for (key, child_value) in entries {
-                let label = match key {
-                    Key::Field(id) => fields.label(*id),
-                    Key::Name(name) => std::borrow::Cow::Borrowed(name.as_str()),
-                };
-                visit_child(&label, child_value, format!("{path}/{}", map_segment(key)));
-            }
-        }
-        Value::List(values) => {
-            for (index, child_value) in values.iter().enumerate() {
-                visit_child(
-                    &format!("[{index}]"),
-                    child_value,
-                    format!("{path}/i:{index}"),
-                );
-            }
-        }
-        Value::Null
-        | Value::Bool(_)
-        | Value::Int(_)
-        | Value::Float(_)
-        | Value::Text(_)
-        | Value::Bytes(_)
-        | Value::Time(_) => {}
-    }
+    let (kind, preview, child_count) = describe_value(value);
+    let direct_search_hit = !search.is_empty()
+        && (search_contains(label, search, search_scratch)
+            || search_contains(path, search, search_scratch)
+            || search_contains(&preview, search, search_scratch)
+            || search_contains(kind, search, search_scratch)
+            || matches!(value, Value::Text(text) if search_contains(text, search, search_scratch))
+            || search_contains(&display_path(path, walk.fields), search, search_scratch));
+    output.rows.push(VisibleNode {
+        path: path.to_owned(),
+        label: label.to_owned(),
+        kind,
+        preview,
+        direct_search_hit,
+        depth,
+        expandable: child_count > 0,
+        expanded: walk.expanded.contains(path) || !search.is_empty(),
+        last_sibling: true,
+        rails: 0,
+    });
+    search.is_empty() || direct_search_hit
 }
 
 fn search_contains(text: &str, search: &str, scratch: &mut String) -> bool {
@@ -547,7 +698,7 @@ fn link_tree_rails(rows: &mut [VisibleNode]) {
         if later.len() <= depth {
             later.resize(depth.saturating_add(1), false);
         }
-        row.last_sibling = !later.get(depth).copied().unwrap_or(false);
+        row.last_sibling = !matches!(later.get(depth), Some(true));
         row.rails = later
             .iter()
             .take(depth)
@@ -555,10 +706,13 @@ fn link_tree_rails(rows: &mut [VisibleNode]) {
             .skip(1)
             .filter(|(_, open)| **open)
             .fold(0_u16, |bits, (ancestor, _)| {
-                bits | u32::try_from(ancestor.saturating_sub(1))
+                match u32::try_from(ancestor.saturating_sub(1))
                     .ok()
                     .and_then(|column| 1_u16.checked_shl(column))
-                    .unwrap_or(0)
+                {
+                    Some(mask) => bits | mask,
+                    None => bits,
+                }
             });
         later.truncate(depth.saturating_add(1));
         if let Some(slot) = later.get_mut(depth) {
@@ -575,13 +729,11 @@ pub fn describe_value(value: &Value) -> (&'static str, String, usize) {
         Value::Float(float_value) => ("number", float_value.to_f64().to_string(), 0),
         Value::Text(text_value) => ("text", preview_text(text_value), 0),
         Value::Bytes(bytes_value) => {
-            let hex = bytes_value
+            let mut hex = String::new();
+            bytes_value
                 .iter()
                 .take(12)
-                .fold(String::new(), |mut text, byte| {
-                    write!(&mut text, "{byte:02x}").unwrap_or_default();
-                    text
-                });
+                .for_each(|byte| push_hex(&mut hex, *byte));
             let suffix = if bytes_value.len() > 12 { "…" } else { "" };
             (
                 "bytes",
@@ -610,14 +762,17 @@ fn format_time(value: Time) -> String {
     let nanos = i128::from(value.seconds())
         .saturating_mul(1_000_000_000)
         .saturating_add(i128::from(value.nanoseconds()));
-    time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
+    let formatted = time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
         .ok()
         .and_then(|item_value| {
             item_value
                 .format(&time::format_description::well_known::Rfc3339)
                 .ok()
-        })
-        .unwrap_or_else(|| format!("{}s + {}ns", value.seconds(), value.nanoseconds()))
+        });
+    match formatted {
+        Some(text) => text,
+        None => format!("{}s + {}ns", value.seconds(), value.nanoseconds()),
+    }
 }
 
 fn escape_path(text: &str) -> String {
@@ -634,32 +789,141 @@ fn json_value(value: &Value, fields: &FieldLabels) -> Option<String> {
     (output.len() <= MAX_JSON_OUTPUT_BYTES).then_some(output)
 }
 
+enum JsonChildren<'a> {
+    List {
+        items: std::iter::Enumerate<std::slice::Iter<'a, Value>>,
+    },
+    Map {
+        entries: std::iter::Enumerate<std::collections::btree_map::Iter<'a, Key, Value>>,
+    },
+}
+
+struct JsonFrame<'a> {
+    depth: usize,
+    children: JsonChildren<'a>,
+}
+
+impl<'a> JsonFrame<'a> {
+    fn of(value: &'a Value, depth: usize) -> Option<Self> {
+        match value {
+            Value::List(values) if !values.is_empty() => Some(Self {
+                depth,
+                children: JsonChildren::List {
+                    items: values.iter().enumerate(),
+                },
+            }),
+            Value::Map(values) if !values.is_empty() => Some(Self {
+                depth,
+                children: JsonChildren::Map {
+                    entries: values.iter().enumerate(),
+                },
+            }),
+            _ => None,
+        }
+    }
+
+    fn next(&mut self, fields: &FieldLabels, output: &mut String) -> Option<&'a Value> {
+        match &mut self.children {
+            JsonChildren::List { items, .. } => {
+                let (index, value) = items.next()?;
+                write_json_separator(output, index);
+                indent(output, self.depth.saturating_add(1));
+                Some(value)
+            }
+            JsonChildren::Map { entries } => {
+                let (index, (key, value)) = entries.next()?;
+                write_json_separator(output, index);
+                indent(output, self.depth.saturating_add(1));
+                write_json_key(key, fields, output);
+                output.push_str(": ");
+                Some(value)
+            }
+        }
+    }
+
+    fn close(&self, output: &mut String) {
+        output.push('\n');
+        indent(output, self.depth);
+        match &self.children {
+            JsonChildren::List { .. } => output.push(']'),
+            JsonChildren::Map { .. } => output.push('}'),
+        }
+    }
+}
+
+fn write_json_separator(output: &mut String, index: usize) {
+    if index > 0 {
+        output.push_str(",\n");
+    }
+}
+
 fn write_json(value: &Value, depth: usize, fields: &FieldLabels, output: &mut String) {
-    let indent = |out: &mut String, level: usize| out.push_str(&"  ".repeat(level));
+    let mut stack = Vec::new();
+    let mut current = Some((value, depth));
+    while let Some((current_value, current_depth)) = current {
+        write_json_scalar(current_value, output);
+        match JsonFrame::of(current_value, current_depth) {
+            Some(frame) => {
+                current = descend_json(frame, current_depth, &mut stack, fields, output);
+            }
+            None => {
+                current = close_json_frames(&mut stack, fields, output);
+            }
+        }
+    }
+}
+
+fn descend_json<'a>(
+    mut frame: JsonFrame<'a>,
+    depth: usize,
+    stack: &mut Vec<JsonFrame<'a>>,
+    fields: &FieldLabels,
+    output: &mut String,
+) -> Option<(&'a Value, usize)> {
+    output.push_str(match &frame.children {
+        JsonChildren::List { .. } => "[\n",
+        JsonChildren::Map { .. } => "{\n",
+    });
+    match frame.next(fields, output) {
+        Some(value) => {
+            stack.push(frame);
+            Some((value, depth.saturating_add(1)))
+        }
+        None => close_json_frames(stack, fields, output),
+    }
+}
+
+fn close_json_frames<'a>(
+    stack: &mut Vec<JsonFrame<'a>>,
+    fields: &FieldLabels,
+    output: &mut String,
+) -> Option<(&'a Value, usize)> {
+    while let Some(mut frame) = stack.pop() {
+        match frame.next(fields, output) {
+            Some(value) => {
+                let depth = frame.depth.saturating_add(1);
+                stack.push(frame);
+                return Some((value, depth));
+            }
+            None => frame.close(output),
+        }
+    }
+    None
+}
+
+fn write_json_scalar(value: &Value, output: &mut String) {
     match value {
         Value::Null => output.push_str("null"),
         Value::Bool(bool_value) => output.push_str(if *bool_value { "true" } else { "false" }),
         Value::Int(int_value) => {
             write!(output, "{int_value}").unwrap_or_default();
         }
-        Value::Float(float_value) => {
-            let number = float_value.to_f64();
-            if number.is_finite() {
-                write!(output, "{number}").unwrap_or_default();
-            } else {
-                write_string(&number.to_string(), output);
-            }
-        }
+        Value::Float(float_value) => write_float(float_value.to_f64(), output),
         Value::Text(text_value) => write_string(text_value, output),
         Value::Bytes(bytes) => {
             output.push_str("{\"$bytes\": ");
-            let encoded = bytes.iter().fold(
-                String::with_capacity(bytes.len().saturating_mul(2)),
-                |mut out, byte| {
-                    write!(&mut out, "{byte:02x}").unwrap_or_default();
-                    out
-                },
-            );
+            let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+            push_hex_bytes(&mut encoded, bytes);
             write_string(&encoded, output);
             output.push('}');
         }
@@ -668,64 +932,49 @@ fn write_json(value: &Value, depth: usize, fields: &FieldLabels, output: &mut St
             write_string(&format_time(*time_value), output);
             output.push('}');
         }
-        Value::List(values) => {
-            if values.is_empty() {
-                output.push_str("[]");
-                return;
-            }
-            output.push_str("[\n");
-            for (index, item) in values.iter().enumerate() {
-                indent(output, depth.saturating_add(1));
-                write_json(item, depth.saturating_add(1), fields, output);
-                if index < values.len().saturating_sub(1) {
-                    output.push(',');
-                }
-                output.push('\n');
-            }
-            indent(output, depth);
-            output.push(']');
-        }
-        Value::Map(values) => {
-            if values.is_empty() {
-                output.push_str("{}");
-                return;
-            }
-            output.push_str("{\n");
-            for (index, (key, item)) in values.iter().enumerate() {
-                indent(output, depth.saturating_add(1));
-                match key {
-                    Key::Field(id) => write_string(&fields.label(*id), output),
-                    Key::Name(name) => write_string(name, output),
-                }
-                output.push_str(": ");
-                write_json(item, depth.saturating_add(1), fields, output);
-                if index < values.len().saturating_sub(1) {
-                    output.push(',');
-                }
-                output.push('\n');
-            }
-            indent(output, depth);
-            output.push('}');
-        }
+        Value::List(values) if values.is_empty() => output.push_str("[]"),
+        Value::Map(values) if values.is_empty() => output.push_str("{}"),
+        Value::List(_) | Value::Map(_) => {}
     }
+}
+
+fn indent(output: &mut String, level: usize) {
+    output.push_str(&"  ".repeat(level));
+}
+
+fn write_json_key(key: &Key, fields: &FieldLabels, output: &mut String) {
+    match key {
+        Key::Field(id) => write_string(&fields.label(*id), output),
+        Key::Name(name) => write_string(name, output),
+    }
+}
+
+fn write_float(number: f64, output: &mut String) {
+    if number.is_finite() {
+        write!(output, "{number}").unwrap_or_default();
+        return;
+    }
+    write_string(&number.to_string(), output);
 }
 
 fn write_string(value: &str, output: &mut String) {
     output.push('"');
-    for ch in value.chars() {
-        match ch {
-            '"' => output.push_str("\\\""),
-            '\\' => output.push_str("\\\\"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            '\t' => output.push_str("\\t"),
-            matched_ch if matched_ch.is_control() => {
-                write!(output, "\\u{:04x}", u32::from(matched_ch)).unwrap_or_default();
-            }
-            matched_ch => output.push(matched_ch),
-        }
-    }
+    value.chars().for_each(|ch| write_escaped_char(ch, output));
     output.push('"');
+}
+
+fn write_escaped_char(ch: char, output: &mut String) {
+    match ch {
+        '"' => output.push_str("\\\""),
+        '\\' => output.push_str("\\\\"),
+        '\n' => output.push_str("\\n"),
+        '\r' => output.push_str("\\r"),
+        '\t' => output.push_str("\\t"),
+        matched_ch if matched_ch.is_control() => {
+            write!(output, "\\u{:04x}", u32::from(matched_ch)).unwrap_or_default();
+        }
+        matched_ch => output.push(matched_ch),
+    }
 }
 
 #[cfg(test)]

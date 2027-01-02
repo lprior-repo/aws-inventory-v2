@@ -66,18 +66,15 @@ fn pdf_character_bytes(character: char, identifier: bool) -> Option<usize> {
     let codepoint = u32::from(character);
     let hex_digits = if character.is_whitespace() || character.is_control() {
         4
-    } else if codepoint <= 0xF {
-        1
-    } else if codepoint <= 0xFF {
-        2
-    } else if codepoint <= 0xFFF {
-        3
-    } else if codepoint <= 0xFFFF {
-        4
-    } else if codepoint <= 0xFFFFF {
-        5
     } else {
-        6
+        match codepoint {
+            0x0..=0xF => 1,
+            0x10..=0xFF => 2,
+            0x100..=0xFFF => 3,
+            0x1000..=0xFFFF => 4,
+            0x10000..=0xFFFFF => 5,
+            _ => 6,
+        }
     };
     4usize.checked_add(hex_digits)
 }

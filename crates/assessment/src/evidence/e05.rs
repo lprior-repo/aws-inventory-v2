@@ -83,9 +83,11 @@ impl Recommendation<'_> {
     }
 
     fn comparable(&self) -> i128 {
-        self.measured()
-            .unwrap_or_else(|| self.estimate.amount())
-            .scaled_units()
+        let amount = match self.measured() {
+            Some(measured) => measured,
+            None => self.estimate.amount(),
+        };
+        amount.scaled_units()
     }
 }
 
@@ -224,62 +226,16 @@ impl Assessment {
             return Err(AssessmentError::MixedBasis);
         }
         let currency = first.amount.currency();
-        let mut sum = decision::ExactTotal::default();
-        sum.add(first.amount.scaled_units());
-        for item in rest {
-            if estimate_kind(item) != basis {
-                return Err(AssessmentError::MixedBasis);
-            }
-            let units = decision::addend(
-                currency.code(),
-                item.amount.currency().code(),
-                item.amount.scaled_units(),
-            )
-            .map_err(|_| AssessmentError::MixedCurrency)?;
-            sum.add(units);
-        }
-        let units = sum.finish().ok_or(AssessmentError::Overflow)?;
-        Ok(Some(Money::new(units, currency)))
+        let sum = checked_amount_total(first, rest, basis, currency)?;
+        Ok(Some(Money::new(sum, currency)))
     }
 
     pub fn checked_basis_totals(&self) -> Result<BasisTotals, AssessmentError> {
-        let mut gross = AmountAccumulator::default();
-        let mut incremental = AmountAccumulator::default();
-        let mut uncertain = AmountAccumulator::default();
-        let mut verified_gross = VerifiedAccumulator::default();
-        let mut verified_incremental = VerifiedAccumulator::default();
-        let mut verified_uncertain = VerifiedAccumulator::default();
-
+        let mut totals = BasisAccumulators::default();
         for item in self.amounts.iter() {
-            gross.add(item.gross.as_ref())?;
-            incremental.add(item.incremental.as_ref())?;
-            uncertain.add(item.uncertain.as_ref())?;
-            let (gross_verified, incremental_verified) = match estimate_kind(item) {
-                EstimateBasis::Gross => (verified_amount_basis(item), None),
-                EstimateBasis::Incremental | EstimateBasis::Mixed => {
-                    (None, verified_amount_basis(item))
-                }
-                EstimateBasis::Uncertain => (None, None),
-            };
-            if item.gross.is_some() {
-                verified_gross.add(gross_verified)?;
-            }
-            if item.incremental.is_some() {
-                verified_incremental.add(incremental_verified)?;
-            }
-            if item.uncertain.is_some() {
-                verified_uncertain.add(None)?;
-            }
+            totals.add(item)?;
         }
-
-        Ok(BasisTotals {
-            gross: gross.finish()?,
-            incremental: incremental.finish()?,
-            uncertain: uncertain.finish()?,
-            verified_gross: verified_gross.finish()?,
-            verified_incremental: verified_incremental.finish()?,
-            verified_uncertain: verified_uncertain.finish()?,
-        })
+        totals.finish()
     }
     #[must_use]
     pub fn estimate_basis(&self) -> EstimateBasis {
@@ -338,6 +294,79 @@ pub enum AssessmentError {
 }
 
 #[derive(Default)]
+struct BasisAccumulators {
+    gross: AmountAccumulator,
+    incremental: AmountAccumulator,
+    uncertain: AmountAccumulator,
+    verified_gross: VerifiedAccumulator,
+    verified_incremental: VerifiedAccumulator,
+    verified_uncertain: VerifiedAccumulator,
+}
+
+impl BasisAccumulators {
+    fn add(&mut self, item: &DeduplicatedAmount) -> Result<(), AssessmentError> {
+        self.gross.add(item.gross.as_ref())?;
+        self.incremental.add(item.incremental.as_ref())?;
+        self.uncertain.add(item.uncertain.as_ref())?;
+        let verified = match estimate_kind(item) {
+            EstimateBasis::Gross => (verified_amount_basis(item), None),
+            EstimateBasis::Incremental | EstimateBasis::Mixed => {
+                (None, verified_amount_basis(item))
+            }
+            EstimateBasis::Uncertain => (None, None),
+        };
+        if item.gross.is_some() {
+            self.verified_gross.add(verified.0)?;
+        }
+        if item.incremental.is_some() {
+            self.verified_incremental.add(verified.1)?;
+        }
+        if item.uncertain.is_some() {
+            self.verified_uncertain.add(None)?;
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<BasisTotals, AssessmentError> {
+        Ok(BasisTotals {
+            gross: self.gross.finish()?,
+            incremental: self.incremental.finish()?,
+            uncertain: self.uncertain.finish()?,
+            verified_gross: self.verified_gross.finish()?,
+            verified_incremental: self.verified_incremental.finish()?,
+            verified_uncertain: self.verified_uncertain.finish()?,
+        })
+    }
+}
+
+fn checked_amount_total(
+    first: &DeduplicatedAmount,
+    rest: &[DeduplicatedAmount],
+    basis: EstimateBasis,
+    currency: crate::prices::p01::Currency,
+) -> Result<i128, AssessmentError> {
+    let mut sum = decision::ExactTotal::default();
+    sum.add(first.amount.scaled_units());
+    for item in rest {
+        if estimate_kind(item) != basis {
+            return Err(AssessmentError::MixedBasis);
+        }
+        let units = compatible_units(currency, item.amount.currency(), item.amount.scaled_units())?;
+        sum.add(units);
+    }
+    sum.finish().ok_or(AssessmentError::Overflow)
+}
+
+fn compatible_units(
+    expected: crate::prices::p01::Currency,
+    actual: crate::prices::p01::Currency,
+    units: i128,
+) -> Result<i128, AssessmentError> {
+    decision::addend(expected.code(), actual.code(), units)
+        .map_err(|_| AssessmentError::MixedCurrency)
+}
+
+#[derive(Default)]
 struct AmountAccumulator {
     currency: Option<crate::prices::p01::Currency>,
     total: decision::ExactTotal,
@@ -348,18 +377,15 @@ impl AmountAccumulator {
         let Some(present_amount) = amount else {
             return Ok(());
         };
-        if let Some(currency) = self.currency {
-            let units = decision::addend(
-                currency.code(),
-                present_amount.currency().code(),
-                present_amount.scaled_units(),
-            )
-            .map_err(|_| AssessmentError::MixedCurrency)?;
-            self.total.add(units);
-        } else {
-            self.currency = Some(present_amount.currency());
-            self.total.add(present_amount.scaled_units());
-        }
+        let currency = present_amount.currency();
+        let units = match self.currency {
+            Some(current) => compatible_units(current, currency, present_amount.scaled_units())?,
+            None => {
+                self.currency = Some(currency);
+                present_amount.scaled_units()
+            }
+        };
+        self.total.add(units);
         Ok(())
     }
 
@@ -476,6 +502,17 @@ pub fn deduplicate(
         amounts.push(emit_group(first, end, group, complete, &mut remaining)?);
         pending = tail;
     }
+    let (next_scopes, unknown_scopes) = scope_outputs(scope_map);
+    Ok(Assessment {
+        amounts: amounts.into_boxed_slice(),
+        scopes: next_scopes,
+        unknown_scopes,
+    })
+}
+
+fn scope_outputs(
+    scope_map: BTreeMap<&ResourceKey, ScopeRecord<'_>>,
+) -> (Box<[ScopeEvidence]>, Box<[UnknownScope]>) {
     let next_scopes = scope_map
         .iter()
         .map(|(resource, scope)| ScopeEvidence {
@@ -483,7 +520,8 @@ pub fn deduplicate(
             outcome: scope.outcome,
             source_evidence: scope.owned_sources(),
         })
-        .collect::<Vec<_>>();
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
     let unknown_scopes = scope_map
         .into_iter()
         .filter(|(_, scope)| scope.outcome != ScopeOutcome::Complete)
@@ -492,12 +530,9 @@ pub fn deduplicate(
             resource: resource.clone(),
             outcome: scope.outcome,
         })
-        .collect::<Vec<_>>();
-    Ok(Assessment {
-        amounts: amounts.into_boxed_slice(),
-        scopes: next_scopes.into_boxed_slice(),
-        unknown_scopes: unknown_scopes.into_boxed_slice(),
-    })
+        .collect::<Vec<_>>()
+        .into_boxed_slice();
+    (next_scopes, unknown_scopes)
 }
 
 fn validate_recommendation(value: &Recommendation<'_>) -> Result<(), AssessmentError> {
@@ -551,12 +586,16 @@ fn rank(index: usize, candidate: &Recommendation<'_>) -> decision::Rank {
     let measured = candidate.measured();
     decision::project_rank(
         index,
-        candidate.estimate.amount().currency().code(),
-        measured.is_some(),
-        measured.map_or(0, Money::scaled_units),
-        candidate.estimate.amount().scaled_units(),
-        candidate.eligible,
-        candidate.estimate.priority(),
+        &decision::RankInput {
+            currency: candidate.estimate.amount().currency().code(),
+            verified: measured.is_some(),
+            eligible: candidate.eligible,
+            basis: candidate.estimate.priority(),
+        },
+        &decision::RankAmounts {
+            measured: measured.map_or(0, Money::scaled_units),
+            estimate: candidate.estimate.amount().scaled_units(),
+        },
     )
 }
 
@@ -567,7 +606,8 @@ fn reduce_rank_group(group: &[&Recommendation<'_>]) -> Result<decision::Rank, As
     let (index, candidate) = candidates.next().ok_or(AssessmentError::InvalidIdentity)?;
     let mut winner = rank(index, candidate);
     for (current_index, current_candidate) in candidates {
-        winner = decision::reduce_group(currency, winner, rank(current_index, current_candidate))
+        let current = rank(current_index, current_candidate);
+        winner = decision::reduce_group(&currency, &winner, &current)
             .map_err(|_| AssessmentError::MixedCurrency)?;
     }
     Ok(winner)
@@ -581,7 +621,7 @@ fn emit_group(
     remaining: &mut usize,
 ) -> Result<DeduplicatedAmount, AssessmentError> {
     let winner = reduce_rank_group(group)?;
-    let result = decision::contribution(winner, complete);
+    let result = decision::contribution(&winner, complete);
     let selected = group
         .get(result.winner.index)
         .ok_or(AssessmentError::InvalidIdentity)?;
@@ -594,6 +634,43 @@ fn emit_group(
     *remaining = remaining
         .checked_sub(fixed)
         .ok_or(AssessmentError::OutputTooLarge)?;
+    let (sources, alternatives) =
+        group_alternatives(group, selected, result.winner.index, remaining)?;
+    let verified = result
+        .verified
+        .map(|units| Money::new(units, amount.currency()))
+        .map_or(VerifiedTotal::Incomplete, VerifiedTotal::Complete);
+    let verified_interval = decision::selected_verified_interval(
+        selected.interval_start_ms,
+        selected.interval_end_ms,
+        matches!(&verified, VerifiedTotal::Complete(_)),
+    );
+    Ok(DeduplicatedAmount {
+        resource: first.resource.clone(),
+        component: first.component.to_owned(),
+        interval_start_ms: first.interval_start_ms,
+        interval_end_ms: end,
+        verified_interval,
+        estimate_basis,
+        amount,
+        gross,
+        incremental,
+        uncertain,
+        verified,
+        eligible: result.winner.eligible,
+        source_evidence: sources,
+        alternatives,
+    })
+}
+
+type GroupEvidence = (Box<[String]>, Box<[AlternativeEvidence]>);
+
+fn group_alternatives(
+    group: &[&Recommendation<'_>],
+    selected: &Recommendation<'_>,
+    winner_index: usize,
+    remaining: &mut usize,
+) -> Result<GroupEvidence, AssessmentError> {
     let mut sources = Vec::new();
     let mut alternatives = Vec::with_capacity(group.len());
     let mut prior = None;
@@ -617,38 +694,14 @@ fn emit_group(
             estimate: candidate.estimate,
             verified: candidate.verified,
             eligible: candidate.eligible,
-            disposition: if index == result.winner.index {
+            disposition: if index == winner_index {
                 CandidateDisposition::Selected
             } else {
                 CandidateDisposition::Suppressed(suppression_reason(candidate, selected))
             },
         });
     }
-    let verified = result
-        .verified
-        .map(|units| Money::new(units, amount.currency()))
-        .map_or(VerifiedTotal::Incomplete, VerifiedTotal::Complete);
-    let verified_interval = decision::selected_verified_interval(
-        selected.interval_start_ms,
-        selected.interval_end_ms,
-        matches!(&verified, VerifiedTotal::Complete(_)),
-    );
-    Ok(DeduplicatedAmount {
-        resource: first.resource.clone(),
-        component: first.component.to_owned(),
-        interval_start_ms: first.interval_start_ms,
-        interval_end_ms: end,
-        verified_interval,
-        estimate_basis,
-        amount,
-        gross,
-        incremental,
-        uncertain,
-        verified,
-        eligible: result.winner.eligible,
-        source_evidence: sources.into_boxed_slice(),
-        alternatives: alternatives.into_boxed_slice(),
-    })
+    Ok((sources.into_boxed_slice(), alternatives.into_boxed_slice()))
 }
 
 fn suppression_reason(
@@ -656,16 +709,18 @@ fn suppression_reason(
     selected: &Recommendation<'_>,
 ) -> SuppressionReason {
     if candidate.measured().is_none() && selected.measured().is_some() {
-        SuppressionReason::LessVerified
-    } else if !candidate.eligible && selected.eligible {
-        SuppressionReason::Ineligible
-    } else if candidate.comparable() < selected.comparable() {
-        SuppressionReason::LowerAmount
-    } else if candidate.estimate.priority() < selected.estimate.priority() {
-        SuppressionReason::LowerBasisRank
-    } else {
-        SuppressionReason::TieBreak
+        return SuppressionReason::LessVerified;
     }
+    if !candidate.eligible && selected.eligible {
+        return SuppressionReason::Ineligible;
+    }
+    if candidate.comparable() < selected.comparable() {
+        return SuppressionReason::LowerAmount;
+    }
+    if candidate.estimate.priority() < selected.estimate.priority() {
+        return SuppressionReason::LowerBasisRank;
+    }
+    SuppressionReason::TieBreak
 }
 
 fn collect_scopes<'a>(

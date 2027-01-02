@@ -1,14 +1,14 @@
 use super::{AsyncRead, AsyncWrite, LazyLock, Pin, Poll, ReadBuf, TaskContext, TcpStream, io};
 #[cfg(any(target_os = "linux", windows))]
-use uring_net::driver::{DriverConfig, UringDriver, UringTcp};
+use uring_net::{DriverConfig, IoError, UringDriver, UringTcp};
 
 const URING_VARIABLE: &str = "INVENTORY_URING";
 
 #[cfg(any(target_os = "linux", windows))]
-static DRIVER: LazyLock<Option<Result<UringDriver, String>>> = LazyLock::new(|| {
+static DRIVER: LazyLock<Option<Result<UringDriver, IoError>>> = LazyLock::new(|| {
     std::env::var_os(URING_VARIABLE)
         .is_some_and(|value| value == "1")
-        .then(|| UringDriver::start(DriverConfig::default()).map_err(|error| error.to_string()))
+        .then(|| UringDriver::start(DriverConfig::default()))
 });
 
 pub(in crate::transport) enum Socket {
@@ -37,8 +37,8 @@ impl Socket {
                 .await
                 .map(Self::Uring)
                 .map_err(io::Error::other),
-            Some(Err(reason)) => Err(io::Error::other(format!(
-                "io_uring driver unavailable: {reason}"
+            Some(Err(error)) => Err(io::Error::other(format!(
+                "io_uring driver unavailable: {error}"
             ))),
         }
     }

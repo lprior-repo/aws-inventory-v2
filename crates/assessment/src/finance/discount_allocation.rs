@@ -272,7 +272,7 @@ struct UsageAllocationPlan {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == DeclaredDiscountOutcome::Unallocated {
         source_row_number,
-        amount,
+        amount: *amount,
         reason,
         scope: AllocationScope::ProvidedRowsOnly,
         export_completeness: ExportCompleteness::Unknown,
@@ -280,7 +280,7 @@ struct UsageAllocationPlan {
 ))]
 fn publish_unallocated(
     source_row_number: usize,
-    amount: Money,
+    amount: &Money,
     reason: UnallocatedReason,
 ) -> DeclaredDiscountOutcome {
     let decision =
@@ -355,7 +355,7 @@ pub fn allocate_declared_discounts(
                 ..
             }) => outcomes.push(publish_unallocated(
                 row_number,
-                remainder,
+                &remainder,
                 UnallocatedReason::NoEligibleTarget,
             )),
             Err(DiscountAllocationError::NoRemainingEligibleCapacity {
@@ -364,7 +364,7 @@ pub fn allocate_declared_discounts(
                 ..
             }) => outcomes.push(publish_unallocated(
                 row_number,
-                remainder,
+                &remainder,
                 UnallocatedReason::NoRemainingEligibleCapacity,
             )),
             Err(error) => return Err(error),

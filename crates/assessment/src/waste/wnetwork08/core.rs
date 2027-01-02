@@ -94,6 +94,16 @@ pub struct SubjectEvidence {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RequiredEvidence {
+    kind: ResourceKind,
+    interval: ObservationInterval,
+    source: EvidenceSource,
+    scope: DependencyScope,
+    bytes: i128,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkPricing {
     pub(super) amount_minor: i128,
     pub(super) currency: Currency,
@@ -363,134 +373,177 @@ pub open spec fn finding_spec(
     }
 }
 
+open spec fn policy_fault_spec(
+    policy: Policy,
+    evidence: SubjectEvidence,
+) -> Option<Assessment> {
+    if policy.threshold_bytes <= 0 {
+        Some(Assessment::NotAssessed {
+            subject: evidence.subject,
+            reason: NotAssessedReason::InvalidThreshold,
+        })
+    } else if policy.lookback_ms <= 0 {
+        Some(Assessment::NotAssessed {
+            subject: evidence.subject,
+            reason: NotAssessedReason::InvalidLookback,
+        })
+    } else {
+        None
+    }
+}
+
+open spec fn required_evidence_spec(
+    policy: Policy,
+    evidence: SubjectEvidence,
+) -> Result<RequiredEvidence, Assessment> {
+    match evidence.kind {
+        None => Err(Assessment::NotAssessed {
+            subject: evidence.subject,
+            reason: NotAssessedReason::MissingEligibleKind,
+        }),
+        Some(kind) => match evidence.interval {
+            None => Err(Assessment::NotAssessed {
+                subject: evidence.subject,
+                reason: NotAssessedReason::MissingInterval,
+            }),
+            Some(interval) => {
+                if !interval_valid_spec(
+                    interval,
+                    evidence.assessment_at_unix_ms,
+                    policy.lookback_ms,
+                ) {
+                    Err(Assessment::NotAssessed {
+                        subject: evidence.subject,
+                        reason: NotAssessedReason::InvalidInterval,
+                    })
+                } else {
+                    match evidence.source {
+                        None => Err(Assessment::NotAssessed {
+                            subject: evidence.subject,
+                            reason: NotAssessedReason::MissingSource,
+                        }),
+                        Some(source) => match evidence.scope {
+                            None => Err(Assessment::NotAssessed {
+                                subject: evidence.subject,
+                                reason: NotAssessedReason::MissingDependencyScope,
+                            }),
+                            Some(scope) => match evidence.cross_zone_nat_bytes {
+                                None => Err(Assessment::NotAssessed {
+                                    subject: evidence.subject,
+                                    reason: NotAssessedReason::MissingBytes,
+                                }),
+                                Some(bytes) => Ok(RequiredEvidence {
+                                    kind,
+                                    interval,
+                                    source,
+                                    scope,
+                                    bytes,
+                                }),
+                            },
+                        },
+                    }
+                }
+            }
+        },
+    }
+}
+
+open spec fn admission_fault_spec(
+    policy: Policy,
+    evidence: SubjectEvidence,
+    required: RequiredEvidence,
+) -> Option<Assessment> {
+    if required.bytes < 0 {
+        Some(Assessment::NotAssessed {
+            subject: evidence.subject,
+            reason: NotAssessedReason::InvalidBytes,
+        })
+    } else if evidence.active_counterexample {
+        Some(Assessment::NoMatch)
+    } else if !matches!(
+        (required.kind, policy.eligible_kind),
+        (ResourceKind::NatGateway, ResourceKind::NatGateway)
+            | (ResourceKind::Other, ResourceKind::Other),
+    ) {
+        Some(Assessment::NoMatch)
+    } else if !matches!(
+        (required.source, policy.source),
+        (
+            EvidenceSource::AwsVpcFlowLogs,
+            EvidenceSource::AwsVpcFlowLogs
+        ) | (EvidenceSource::Other, EvidenceSource::Other),
+    ) {
+        Some(Assessment::NotAssessed {
+            subject: evidence.subject,
+            reason: NotAssessedReason::SourceMismatch,
+        })
+    } else if !matches!(
+        (required.scope, policy.scope),
+        (DependencyScope::CrossZoneNat, DependencyScope::CrossZoneNat)
+            | (DependencyScope::Other, DependencyScope::Other),
+    ) {
+        Some(Assessment::NotAssessed {
+            subject: evidence.subject,
+            reason: NotAssessedReason::ScopeMismatch,
+        })
+    } else if !meets_threshold_spec(required.bytes, policy.threshold_bytes) {
+        Some(Assessment::BelowThreshold {
+            subject: evidence.subject,
+            observed_bytes: required.bytes,
+        })
+    } else {
+        None
+    }
+}
+
+open spec fn finish_spec(
+    policy: Policy,
+    evidence: SubjectEvidence,
+    required: RequiredEvidence,
+    price: Option<NetworkPricing>,
+) -> Assessment {
+    let finding = finding_spec(
+        policy,
+        evidence,
+        required.interval,
+        required.source,
+        required.scope,
+        required.bytes,
+    );
+    if evidence.cleanup_protected {
+        Assessment::Unpriced {
+            finding,
+            reason: UnpricedReason::ProtectionBlocksCleanup,
+        }
+    } else {
+        match price {
+            None => Assessment::Unpriced {
+                finding,
+                reason: UnpricedReason::PriceUnavailable,
+            },
+            Some(price) if !price_valid_spec(price, policy) => Assessment::Unpriced {
+                finding,
+                reason: UnpricedReason::InvalidPrice,
+            },
+            Some(price) => Assessment::Priced { finding, price },
+        }
+    }
+}
+
 pub open spec fn assess_spec(
     policy: Policy,
     evidence: SubjectEvidence,
     price: Option<NetworkPricing>,
 ) -> Assessment {
-    if policy.threshold_bytes <= 0 {
-        Assessment::NotAssessed {
-            subject: evidence.subject,
-            reason: NotAssessedReason::InvalidThreshold,
-        }
-    } else if policy.lookback_ms <= 0 {
-        Assessment::NotAssessed {
-            subject: evidence.subject,
-            reason: NotAssessedReason::InvalidLookback,
-        }
-    } else {
-        match evidence.kind {
-            None => Assessment::NotAssessed {
-                subject: evidence.subject,
-                reason: NotAssessedReason::MissingEligibleKind,
+    match policy_fault_spec(policy, evidence) {
+        Some(result) => result,
+        None => match required_evidence_spec(policy, evidence) {
+            Err(result) => result,
+            Ok(required) => match admission_fault_spec(policy, evidence, required) {
+                Some(result) => result,
+                None => finish_spec(policy, evidence, required, price),
             },
-            Some(kind) => match evidence.interval {
-                None => Assessment::NotAssessed {
-                    subject: evidence.subject,
-                    reason: NotAssessedReason::MissingInterval,
-                },
-                Some(interval) => {
-                    if !interval_valid_spec(
-                        interval,
-                        evidence.assessment_at_unix_ms,
-                        policy.lookback_ms,
-                    ) {
-                        Assessment::NotAssessed {
-                            subject: evidence.subject,
-                            reason: NotAssessedReason::InvalidInterval,
-                        }
-                    } else {
-                        match evidence.source {
-                            None => Assessment::NotAssessed {
-                                subject: evidence.subject,
-                                reason: NotAssessedReason::MissingSource,
-                            },
-                            Some(source) => match evidence.scope {
-                                None => Assessment::NotAssessed {
-                                    subject: evidence.subject,
-                                    reason: NotAssessedReason::MissingDependencyScope,
-                                },
-                                Some(scope) => match evidence.cross_zone_nat_bytes {
-                                    None => Assessment::NotAssessed {
-                                        subject: evidence.subject,
-                                        reason: NotAssessedReason::MissingBytes,
-                                    },
-                                    Some(bytes) if bytes < 0 => Assessment::NotAssessed {
-                                        subject: evidence.subject,
-                                        reason: NotAssessedReason::InvalidBytes,
-                                    },
-                                    Some(
-                                        bytes,
-                                    ) if evidence.active_counterexample => Assessment::NoMatch,
-                                    Some(bytes) if !matches!(
-                                        (kind, policy.eligible_kind),
-                                        (ResourceKind::NatGateway, ResourceKind::NatGateway)
-                                            | (ResourceKind::Other, ResourceKind::Other),
-                                    ) => Assessment::NoMatch,
-                                    Some(bytes) if !matches!(
-                                        (source, policy.source),
-                                        (EvidenceSource::AwsVpcFlowLogs, EvidenceSource::AwsVpcFlowLogs)
-                                            | (EvidenceSource::Other, EvidenceSource::Other),
-                                    ) => Assessment::NotAssessed {
-                                        subject: evidence.subject,
-                                        reason: NotAssessedReason::SourceMismatch,
-                                    },
-                                    Some(bytes) if !matches!(
-                                        (scope, policy.scope),
-                                        (DependencyScope::CrossZoneNat, DependencyScope::CrossZoneNat)
-                                            | (DependencyScope::Other, DependencyScope::Other),
-                                    ) => Assessment::NotAssessed {
-                                        subject: evidence.subject,
-                                        reason: NotAssessedReason::ScopeMismatch,
-                                    },
-                                    Some(bytes) if !meets_threshold_spec(
-                                        bytes,
-                                        policy.threshold_bytes,
-                                    ) => Assessment::BelowThreshold {
-                                        subject: evidence.subject,
-                                        observed_bytes: bytes,
-                                    },
-                                    Some(bytes) => {
-                                        let finding = finding_spec(
-                                            policy,
-                                            evidence,
-                                            interval,
-                                            source,
-                                            scope,
-                                            bytes,
-                                        );
-                                        if evidence.cleanup_protected {
-                                            Assessment::Unpriced {
-                                                finding,
-                                                reason: UnpricedReason::ProtectionBlocksCleanup,
-                                            }
-                                        } else {
-                                            match price {
-                                                None => Assessment::Unpriced {
-                                                    finding,
-                                                    reason: UnpricedReason::PriceUnavailable,
-                                                },
-                                                Some(price) if !price_valid_spec(
-                                                    price,
-                                                    policy,
-                                                ) => Assessment::Unpriced {
-                                                    finding,
-                                                    reason: UnpricedReason::InvalidPrice,
-                                                },
-                                                Some(price) => Assessment::Priced {
-                                                    finding,
-                                                    price,
-                                                },
-                                            }
-                                        }
-                                    },
-                                },
-                            },
-                        }
-                    }
-                },
-            },
-        }
+        },
     }
 }
 
@@ -498,10 +551,10 @@ pub open spec fn assess_spec(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == interval_valid_spec(interval, assessment_at_unix_ms, lookback_ms),
+    result == interval_valid_spec(*interval, assessment_at_unix_ms, lookback_ms),
 ))]
 fn interval_valid(
-    interval: ObservationInterval,
+    interval: &ObservationInterval,
     assessment_at_unix_ms: i128,
     lookback_ms: i128,
 ) -> bool {
@@ -513,9 +566,231 @@ fn interval_valid(
         && matches!(lookback_start, Some(start) if interval.start_unix_ms >= start);
     #[cfg(inventory_verus)]
     proof! {
-        assert(result == interval_valid_spec(interval, assessment_at_unix_ms, lookback_ms));
+        assert(result == interval_valid_spec(*interval, assessment_at_unix_ms, lookback_ms));
     }
     result
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == Assessment::NotAssessed { subject, reason },
+))]
+fn not_assessed(subject: u64, reason: NotAssessedReason) -> Assessment {
+    Assessment::NotAssessed { subject, reason }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == policy_fault_spec(*policy, *evidence),
+))]
+fn policy_fault(policy: &Policy, evidence: &SubjectEvidence) -> Option<Assessment> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(policy_fault_spec);
+    }
+    if policy.threshold_bytes <= 0 {
+        return Some(not_assessed(
+            evidence.subject,
+            NotAssessedReason::InvalidThreshold,
+        ));
+    }
+    if policy.lookback_ms <= 0 {
+        return Some(not_assessed(
+            evidence.subject,
+            NotAssessedReason::InvalidLookback,
+        ));
+    }
+    None
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == required_evidence_spec(*policy, *evidence),
+))]
+fn required_evidence(
+    policy: &Policy,
+    evidence: &SubjectEvidence,
+) -> Result<RequiredEvidence, Assessment> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(required_evidence_spec);
+    }
+    let Some(kind) = evidence.kind else {
+        return Err(not_assessed(
+            evidence.subject,
+            NotAssessedReason::MissingEligibleKind,
+        ));
+    };
+    let Some(interval) = evidence.interval else {
+        return Err(not_assessed(
+            evidence.subject,
+            NotAssessedReason::MissingInterval,
+        ));
+    };
+    if !interval_valid(
+        &interval,
+        evidence.assessment_at_unix_ms,
+        policy.lookback_ms,
+    ) {
+        return Err(not_assessed(
+            evidence.subject,
+            NotAssessedReason::InvalidInterval,
+        ));
+    }
+    let Some(source) = evidence.source else {
+        return Err(not_assessed(
+            evidence.subject,
+            NotAssessedReason::MissingSource,
+        ));
+    };
+    let Some(scope) = evidence.scope else {
+        return Err(not_assessed(
+            evidence.subject,
+            NotAssessedReason::MissingDependencyScope,
+        ));
+    };
+    let Some(bytes) = evidence.cross_zone_nat_bytes else {
+        return Err(not_assessed(
+            evidence.subject,
+            NotAssessedReason::MissingBytes,
+        ));
+    };
+    Ok(RequiredEvidence {
+        kind,
+        interval,
+        source,
+        scope,
+        bytes,
+    })
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == admission_fault_spec(*policy, *evidence, *required),
+))]
+fn admission_fault(
+    policy: &Policy,
+    evidence: &SubjectEvidence,
+    required: &RequiredEvidence,
+) -> Option<Assessment> {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(admission_fault_spec);
+    }
+    if required.bytes < 0 {
+        return Some(not_assessed(
+            evidence.subject,
+            NotAssessedReason::InvalidBytes,
+        ));
+    }
+    if evidence.active_counterexample {
+        return Some(Assessment::NoMatch);
+    }
+    if !matches!(
+        (required.kind, policy.eligible_kind),
+        (ResourceKind::NatGateway, ResourceKind::NatGateway)
+            | (ResourceKind::Other, ResourceKind::Other),
+    ) {
+        return Some(Assessment::NoMatch);
+    }
+    if !matches!(
+        (required.source, policy.source),
+        (
+            EvidenceSource::AwsVpcFlowLogs,
+            EvidenceSource::AwsVpcFlowLogs
+        ) | (EvidenceSource::Other, EvidenceSource::Other),
+    ) {
+        return Some(not_assessed(
+            evidence.subject,
+            NotAssessedReason::SourceMismatch,
+        ));
+    }
+    if !matches!(
+        (required.scope, policy.scope),
+        (DependencyScope::CrossZoneNat, DependencyScope::CrossZoneNat)
+            | (DependencyScope::Other, DependencyScope::Other),
+    ) {
+        return Some(not_assessed(
+            evidence.subject,
+            NotAssessedReason::ScopeMismatch,
+        ));
+    }
+    if !meets_threshold(required.bytes, policy.threshold_bytes) {
+        return Some(Assessment::BelowThreshold {
+            subject: evidence.subject,
+            observed_bytes: required.bytes,
+        });
+    }
+    None
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == price_valid_spec(*price, *policy),
+))]
+fn price_valid(price: &NetworkPricing, policy: &Policy) -> bool {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(price_valid_spec);
+    }
+    price.amount_minor >= 0
+        && matches!(price.currency, Currency::Usd)
+        && matches!(
+            (price.unit, policy.unit),
+            (Unit::Bytes, Unit::Bytes) | (Unit::Other, Unit::Other)
+        )
+        && matches!(price.source, PriceSource::AwsPriceList)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == finish_spec(*policy, *evidence, *required, *price),
+))]
+fn finish(
+    policy: &Policy,
+    evidence: &SubjectEvidence,
+    required: &RequiredEvidence,
+    price: &Option<NetworkPricing>,
+) -> Assessment {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(finish_spec);
+        reveal(finding_spec);
+    }
+    let finding = Finding {
+        id: policy.id,
+        subject: evidence.subject,
+        interval: required.interval,
+        source: required.source,
+        scope: required.scope,
+        unit: policy.unit,
+        bytes: required.bytes,
+        remediation: if evidence.cleanup_protected {
+            None
+        } else {
+            Some(policy.remediation)
+        },
+    };
+    if evidence.cleanup_protected {
+        return Assessment::Unpriced {
+            finding,
+            reason: UnpricedReason::ProtectionBlocksCleanup,
+        };
+    }
+    match price {
+        None => Assessment::Unpriced {
+            finding,
+            reason: UnpricedReason::PriceUnavailable,
+        },
+        Some(present_price) if !price_valid(present_price, policy) => Assessment::Unpriced {
+            finding,
+            reason: UnpricedReason::InvalidPrice,
+        },
+        Some(present_price) => Assessment::Priced {
+            finding,
+            price: *present_price,
+        },
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -528,168 +803,24 @@ pub fn assess(
     evidence: SubjectEvidence,
     price: Option<NetworkPricing>,
 ) -> Assessment {
-    let result = if policy.threshold_bytes <= 0 {
-        Assessment::NotAssessed {
-            subject: evidence.subject,
-            reason: NotAssessedReason::InvalidThreshold,
-        }
-    } else if policy.lookback_ms <= 0 {
-        Assessment::NotAssessed {
-            subject: evidence.subject,
-            reason: NotAssessedReason::InvalidLookback,
-        }
-    } else {
-        match evidence.kind {
-            None => Assessment::NotAssessed {
-                subject: evidence.subject,
-                reason: NotAssessedReason::MissingEligibleKind,
+    let result = match policy_fault(&policy, &evidence) {
+        Some(result) => result,
+        None => match required_evidence(&policy, &evidence) {
+            Err(result) => result,
+            Ok(required) => match admission_fault(&policy, &evidence, &required) {
+                Some(result) => result,
+                None => finish(&policy, &evidence, &required, &price),
             },
-            Some(kind) => match evidence.interval {
-                None => Assessment::NotAssessed {
-                    subject: evidence.subject,
-                    reason: NotAssessedReason::MissingInterval,
-                },
-                Some(interval) => {
-                    if !interval_valid(interval, evidence.assessment_at_unix_ms, policy.lookback_ms)
-                    {
-                        Assessment::NotAssessed {
-                            subject: evidence.subject,
-                            reason: NotAssessedReason::InvalidInterval,
-                        }
-                    } else {
-                        match evidence.source {
-                            None => Assessment::NotAssessed {
-                                subject: evidence.subject,
-                                reason: NotAssessedReason::MissingSource,
-                            },
-                            Some(source) => match evidence.scope {
-                                None => Assessment::NotAssessed {
-                                    subject: evidence.subject,
-                                    reason: NotAssessedReason::MissingDependencyScope,
-                                },
-                                Some(scope) => match evidence.cross_zone_nat_bytes {
-                                    None => Assessment::NotAssessed {
-                                        subject: evidence.subject,
-                                        reason: NotAssessedReason::MissingBytes,
-                                    },
-                                    Some(bytes) if bytes < 0 => Assessment::NotAssessed {
-                                        subject: evidence.subject,
-                                        reason: NotAssessedReason::InvalidBytes,
-                                    },
-                                    Some(_) if evidence.active_counterexample => {
-                                        Assessment::NoMatch
-                                    }
-                                    Some(_)
-                                        if !matches!(
-                                            (kind, policy.eligible_kind),
-                                            (ResourceKind::NatGateway, ResourceKind::NatGateway)
-                                                | (ResourceKind::Other, ResourceKind::Other),
-                                        ) =>
-                                    {
-                                        Assessment::NoMatch
-                                    }
-                                    Some(_)
-                                        if !matches!(
-                                            (source, policy.source),
-                                            (
-                                                EvidenceSource::AwsVpcFlowLogs,
-                                                EvidenceSource::AwsVpcFlowLogs
-                                            ) | (EvidenceSource::Other, EvidenceSource::Other),
-                                        ) =>
-                                    {
-                                        Assessment::NotAssessed {
-                                            subject: evidence.subject,
-                                            reason: NotAssessedReason::SourceMismatch,
-                                        }
-                                    }
-                                    Some(_)
-                                        if !matches!(
-                                            (scope, policy.scope),
-                                            (
-                                                DependencyScope::CrossZoneNat,
-                                                DependencyScope::CrossZoneNat
-                                            ) | (DependencyScope::Other, DependencyScope::Other),
-                                        ) =>
-                                    {
-                                        Assessment::NotAssessed {
-                                            subject: evidence.subject,
-                                            reason: NotAssessedReason::ScopeMismatch,
-                                        }
-                                    }
-                                    Some(bytes)
-                                        if !meets_threshold(bytes, policy.threshold_bytes) =>
-                                    {
-                                        Assessment::BelowThreshold {
-                                            subject: evidence.subject,
-                                            observed_bytes: bytes,
-                                        }
-                                    }
-                                    Some(bytes) => {
-                                        let finding = Finding {
-                                            id: policy.id,
-                                            subject: evidence.subject,
-                                            interval,
-                                            source,
-                                            scope,
-                                            unit: policy.unit,
-                                            bytes,
-                                            remediation: if evidence.cleanup_protected {
-                                                None
-                                            } else {
-                                                Some(policy.remediation)
-                                            },
-                                        };
-                                        if evidence.cleanup_protected {
-                                            Assessment::Unpriced {
-                                                finding,
-                                                reason: UnpricedReason::ProtectionBlocksCleanup,
-                                            }
-                                        } else {
-                                            match price {
-                                                None => Assessment::Unpriced {
-                                                    finding,
-                                                    reason: UnpricedReason::PriceUnavailable,
-                                                },
-                                                Some(present_price)
-                                                    if present_price.amount_minor >= 0
-                                                        && matches!(
-                                                            present_price.currency,
-                                                            Currency::Usd
-                                                        )
-                                                        && matches!(
-                                                            (present_price.unit, policy.unit),
-                                                            (Unit::Bytes, Unit::Bytes)
-                                                                | (Unit::Other, Unit::Other)
-                                                        )
-                                                        && matches!(
-                                                            present_price.source,
-                                                            PriceSource::AwsPriceList
-                                                        ) =>
-                                                {
-                                                    Assessment::Priced {
-                                                        finding,
-                                                        price: present_price,
-                                                    }
-                                                }
-                                                Some(_) => Assessment::Unpriced {
-                                                    finding,
-                                                    reason: UnpricedReason::InvalidPrice,
-                                                },
-                                            }
-                                        }
-                                    }
-                                },
-                            },
-                        }
-                    }
-                }
-            },
-        }
+        },
     };
     #[cfg(inventory_verus)]
     proof! {
         assert(result == assess_spec(policy, evidence, price)) by {
             reveal(assess_spec);
+            reveal(policy_fault_spec);
+            reveal(required_evidence_spec);
+            reveal(admission_fault_spec);
+            reveal(finish_spec);
             reveal(interval_valid_spec);
             reveal(checked_sub_fits);
             reveal(meets_threshold_spec);

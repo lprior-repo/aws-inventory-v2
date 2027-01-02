@@ -67,23 +67,28 @@ pub(super) fn documented_path<'a>(
         if column.path().is_empty() {
             continue;
         }
-        let mut names = property.split('.').map(str::trim);
-        let mut matches = true;
-        for field in column.path() {
-            let Some(name) = names.next() else {
-                matches = false;
-                break;
-            };
-            if catalog.catalog().field_name(*field).ok() != Some(name) {
-                matches = false;
-                break;
-            }
-        }
-        if matches && names.next().is_none() {
+        if column_matches_path(catalog, column.path(), property) {
             return Some((column.path(), column.scalar()));
         }
     }
     None
+}
+
+fn column_matches_path(
+    catalog: &RuntimeCatalog<'_>,
+    field_path: &[FieldId],
+    property: &str,
+) -> bool {
+    let mut names = property.split('.').map(str::trim);
+    for field in field_path {
+        let Some(name) = names.next() else {
+            return false;
+        };
+        if catalog.catalog().field_name(*field).ok() != Some(name) {
+            return false;
+        }
+    }
+    names.next().is_none()
 }
 
 pub(super) fn schema_compatible(declared: &DeclaredPropertyValue<'_>, scalar: ScalarType) -> bool {

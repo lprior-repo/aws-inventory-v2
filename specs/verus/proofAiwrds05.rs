@@ -221,24 +221,24 @@ exec fn witness_consumer_rejects_foreign_resource_or_observation() {
     let expected_resource = resource_digest();
     let expected_reference = evidence_reference();
     let accepted = binding::evidence_binding_matches(
-        expected_resource,
-        expected_resource,
-        expected_reference,
-        expected_reference,
+        &expected_resource,
+        &expected_resource,
+        &expected_reference,
+        &expected_reference,
     );
     let foreign_resource_value = foreign_resource_digest();
     let foreign_reference_value = foreign_evidence_reference();
     let foreign_resource = binding::evidence_binding_matches(
-        expected_resource,
-        foreign_resource_value,
-        expected_reference,
-        expected_reference,
+        &expected_resource,
+        &foreign_resource_value,
+        &expected_reference,
+        &expected_reference,
     );
     let foreign_observation = binding::evidence_binding_matches(
-        expected_resource,
-        expected_resource,
-        expected_reference,
-        foreign_reference_value,
+        &expected_resource,
+        &expected_resource,
+        &expected_reference,
+        &foreign_reference_value,
     );
     proof {
         assert(accepted);

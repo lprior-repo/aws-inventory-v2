@@ -16,7 +16,7 @@ pub(super) fn read(
     metadata::only_fields(fields, &[1, 2, 4])?;
     let parents = metadata::bounded(
         metadata::list(fields, 2)?,
-        |entry| parent(super::super::map(*entry)?, service, operation),
+        |entry| parent(super::super::map(entry)?, service, operation),
         64,
     )?;
     if parents.is_empty() {
@@ -196,40 +196,53 @@ pub(super) fn validate_parents(
             .try_reserve_exact(endpoint.parents.len())
             .map_err(|_| RuntimeCatalogError::Bounds)?;
         for source in &endpoint.parents {
-            let parent = indices
-                .get(child.service_name(), source.operation.as_ref())
-                .and_then(|index| plans.get(index))
-                .filter(|parent| {
-                    matches!(parent.purpose(), PlanPurpose::Enumeration)
-                        && parent.emission() != crate::catalog::runtime::Emission::DiscoveryOnly
-                })
-                .ok_or(RuntimeCatalogError::Capability)?;
-            source
-                .request
-                .as_ref()
-                .map_or(Ok(()), |request| match request.source {
-                    TagEndpointSource::Response => super::validation::source_compatible(
-                        parent,
-                        &request.parent,
-                        child,
-                        &request.input,
-                    ),
-                    TagEndpointSource::Request => string(
-                        &parent.service(),
-                        tags::resolve(
-                            &parent.service(),
-                            parent.operation().input()?,
-                            &request.parent,
-                        )?,
-                    ),
-                    TagEndpointSource::OwnerIdentity if request.parent.is_empty() => Ok(()),
-                    TagEndpointSource::OwnerIdentity => Err(RuntimeCatalogError::Capability),
-                })?;
-            accepted.push((source.operation.clone(), accepted_kinds(parent)?));
+            accepted.push(validate_parent(plans, indices, child, source)?);
         }
         updates.push((child_index, accepted));
     }
     Ok(updates)
+}
+
+fn validate_parent(
+    plans: &[CallablePlan<'_>],
+    indices: &super::dependencies::PlanIndex<'_>,
+    child: &CallablePlan<'_>,
+    source: &TagEndpointParentPlan,
+) -> Result<(Box<str>, Box<[crate::inventory::Kind]>), RuntimeCatalogError> {
+    let parent = indices
+        .get(child.service_name(), source.operation.as_ref())
+        .and_then(|index| plans.get(index))
+        .filter(|parent| {
+            matches!(parent.purpose(), PlanPurpose::Enumeration)
+                && parent.emission() != crate::catalog::runtime::Emission::DiscoveryOnly
+        })
+        .ok_or(RuntimeCatalogError::Capability)?;
+    if let Some(request) = source.request.as_ref() {
+        validate_parent_request(parent, child, request)?;
+    }
+    Ok((source.operation.clone(), accepted_kinds(parent)?))
+}
+
+fn validate_parent_request(
+    parent: &CallablePlan<'_>,
+    child: &CallablePlan<'_>,
+    request: &crate::catalog::runtime::TagEndpointRequestPlan,
+) -> Result<(), RuntimeCatalogError> {
+    match request.source {
+        TagEndpointSource::Response => {
+            super::validation::source_compatible(parent, &request.parent, child, &request.input)
+        }
+        TagEndpointSource::Request => string(
+            &parent.service(),
+            tags::resolve(
+                &parent.service(),
+                parent.operation().input()?,
+                &request.parent,
+            )?,
+        ),
+        TagEndpointSource::OwnerIdentity if request.parent.is_empty() => Ok(()),
+        TagEndpointSource::OwnerIdentity => Err(RuntimeCatalogError::Capability),
+    }
 }
 
 fn accepted_kinds(

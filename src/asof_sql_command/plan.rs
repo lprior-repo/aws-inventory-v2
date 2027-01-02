@@ -63,20 +63,24 @@ pub(super) fn validate_required_args(options: &SqlArgs) -> anyhow::Result<Requir
 pub(super) fn prepare_local_query(options: &SqlArgs) -> anyhow::Result<LocalQueryPlan<'_>> {
     let partition = crate::cli::parse_partition(&options.partition)?;
     let budget = build_budget(options.limit)?;
+    let sql = match options.sql.as_deref() {
+        Some(sql) => sql,
+        None => DEFAULT_POSTGRES_SQL,
+    };
     Ok(LocalQueryPlan {
         catalog_path: catalog_path(options),
         partition,
         scope: build_scope(options, partition),
         budget,
-        sql: effective_sql(options.sql.as_deref().unwrap_or(DEFAULT_POSTGRES_SQL)),
+        sql: effective_sql(sql),
     })
 }
 
 fn catalog_path(options: &SqlArgs) -> &Path {
-    options
-        .history_catalog
-        .as_deref()
-        .unwrap_or(Path::new(DEFAULT_HISTORY_CATALOG))
+    match options.history_catalog.as_deref() {
+        Some(path) => path,
+        None => Path::new(DEFAULT_HISTORY_CATALOG),
+    }
 }
 
 fn build_scope(options: &SqlArgs, partition: Partition) -> q01::Scope<'_> {

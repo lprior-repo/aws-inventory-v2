@@ -31,11 +31,11 @@ pub(super) fn page(
     assert_eq!(wire.method(), http::Method::GET);
     assert!(wire.body().is_empty());
     let first = lease.token().is_none();
-    let query = wire.uri().query().unwrap_or_default();
-    assert_eq!(
-        query.split('&').any(|pair| pair == "nextToken=native-next"),
-        !first
-    );
+    let has_next_token = wire
+        .uri()
+        .query()
+        .is_some_and(|query| query.split('&').any(|pair| pair == "nextToken=native-next"));
+    assert_eq!(has_next_token, !first);
     if let Some((_, _, resource, _)) = OWNERS
         .iter()
         .find(|(operation, _, _, _)| *operation == plan.operation_name())

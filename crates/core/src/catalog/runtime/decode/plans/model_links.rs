@@ -272,28 +272,47 @@ fn validate_path_indexed(
     path: &[FieldId],
     scalar: ScalarType,
 ) -> Result<(), RuntimeCatalogError> {
-    let mut found = false;
-    for &Source { plan, emission, .. } in sources {
-        if matches!(emission.projection(), Some(ResourceProjectionPlan::IamTrustSummary { path: protected }) if protected.as_ref() == path)
-        {
-            return Err(RuntimeCatalogError::Capability);
-        }
-        let item = tags::selected_item(plan.service(), plan.operation(), emission.items())?;
-        if path.is_empty() && tags::target_kind(plan.service(), item)? == "structure" {
-            continue;
-        }
-        if let Some(target) = optional_target(plan.service(), item, path)? {
-            found = true;
-            if !scalar_matches(tags::target_kind(plan.service(), target)?, scalar) {
-                return Err(RuntimeCatalogError::Capability);
-            }
-        }
-    }
+    let found = sources
+        .iter()
+        .try_fold(false, |found, &Source { plan, emission, .. }| {
+            check_source(emission, path)?;
+            Ok::<_, RuntimeCatalogError>(check_target(plan, emission, path, scalar)? || found)
+        })?;
     if found {
         Ok(())
     } else {
         Err(RuntimeCatalogError::Capability)
     }
+}
+
+fn check_source(
+    emission: &ResourceEmissionPlan,
+    path: &[FieldId],
+) -> Result<(), RuntimeCatalogError> {
+    if matches!(emission.projection(), Some(ResourceProjectionPlan::IamTrustSummary { path: protected }) if protected.as_ref() == path)
+    {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    Ok(())
+}
+
+fn check_target(
+    plan: &CallablePlan<'_>,
+    emission: &ResourceEmissionPlan,
+    path: &[FieldId],
+    scalar: ScalarType,
+) -> Result<bool, RuntimeCatalogError> {
+    let item = tags::selected_item(plan.service(), plan.operation(), emission.items())?;
+    if path.is_empty() && tags::target_kind(plan.service(), item)? == "structure" {
+        return Ok(false);
+    }
+    let Some(target) = optional_target(plan.service(), item, path)? else {
+        return Ok(false);
+    };
+    if !scalar_matches(tags::target_kind(plan.service(), target)?, scalar) {
+        return Err(RuntimeCatalogError::Capability);
+    }
+    Ok(true)
 }
 
 fn validate_request_path(
@@ -304,11 +323,7 @@ fn validate_request_path(
         let plan = source.plan;
         match optional_target(plan.service(), plan.operation().input()?, path)? {
             None => Ok(found),
-            Some(target)
-                if scalar_matches(tags::target_kind(plan.service(), target)?, ScalarType::Text) =>
-            {
-                Ok(true)
-            }
+            Some(target) if request_text_target(plan, target)? => Ok(true),
             Some(_) => Err(RuntimeCatalogError::Capability),
         }
     })?;
@@ -317,6 +332,16 @@ fn validate_request_path(
     } else {
         Err(RuntimeCatalogError::Capability)
     }
+}
+
+fn request_text_target(
+    plan: &CallablePlan<'_>,
+    target: Target,
+) -> Result<bool, RuntimeCatalogError> {
+    Ok(scalar_matches(
+        tags::target_kind(plan.service(), target)?,
+        ScalarType::Text,
+    ))
 }
 
 fn relationship_text<'a>(
@@ -348,30 +373,41 @@ fn optional_target<'a>(
         return Err(RuntimeCatalogError::Bounds);
     }
     for id in path {
-        match tags::target_kind(service, target)? {
-            "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
-            | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
-                return Ok(None);
-            }
-            "structure" | "union" => {}
-            "list" => {
-                let element = tags::shape(service, target)?
-                    .element()?
-                    .ok_or(RuntimeCatalogError::Capability)?;
-                if tags::target_kind(service, element)? != "structure" {
-                    return Err(RuntimeCatalogError::Capability);
-                }
-                target = element;
-            }
-            _ => return Err(RuntimeCatalogError::Capability),
-        }
-        let shape = tags::shape(service, target)?;
-        let Some(next) = tags::optional_member(&shape, *id)?.map(|member| member.target) else {
+        let Some(next) = optional_step(service, target, *id)? else {
             return Ok(None);
         };
         target = next;
     }
     Ok(Some(target))
+}
+
+fn optional_step(
+    service: &Service<'_>,
+    mut target: Target,
+    id: FieldId,
+) -> Result<Option<Target>, RuntimeCatalogError> {
+    match tags::target_kind(service, target)? {
+        "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
+        | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
+            return Ok(None);
+        }
+        "structure" | "union" => {}
+        "list" => {
+            let element = tags::shape(service, target)?
+                .element()?
+                .ok_or(RuntimeCatalogError::Capability)?;
+            if tags::target_kind(service, element)? != "structure" {
+                return Err(RuntimeCatalogError::Capability);
+            }
+            target = element;
+        }
+        _ => return Err(RuntimeCatalogError::Capability),
+    }
+    let shape = tags::shape(service, target)?;
+    let Some(member) = tags::optional_member(&shape, id)? else {
+        return Ok(None);
+    };
+    Ok(Some(member.target))
 }
 
 #[cfg(test)]

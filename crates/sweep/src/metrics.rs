@@ -267,15 +267,8 @@ pub(crate) struct Accumulators {
 }
 
 impl Accumulators {
-    pub(crate) fn record_scope_phase(
-        &self,
-        service: &str,
-        operation: &str,
-        region: &str,
-        phase: PhaseKind,
-        elapsed_ns: u64,
-    ) {
-        self.update_scope(&Key(service, operation, region), |totals| {
+    pub(crate) fn record_scope_phase(&self, scope: Key<'_>, phase: PhaseKind, elapsed_ns: u64) {
+        self.update_scope(&scope, |totals| {
             let Some(present_totals) = totals.phases.get_mut(phase_index(phase)) else {
                 return;
             };
@@ -351,16 +344,8 @@ impl Accumulators {
         }
     }
 
-    pub(crate) fn record_scope_call(
-        &self,
-        service: &str,
-        operation: &str,
-        region: &str,
-        wall_ns: u64,
-        pages: u64,
-        retries: u64,
-    ) {
-        self.update_scope(&Key(service, operation, region), |totals| {
+    pub(crate) fn record_scope_call(&self, scope: Key<'_>, wall_ns: u64, pages: u64, retries: u64) {
+        self.update_scope(&scope, |totals| {
             totals.wall_ns = totals.wall_ns.saturating_add(wall_ns);
             totals.pages = totals.pages.saturating_add(pages);
             totals.retries = totals.retries.saturating_add(retries);
@@ -379,19 +364,10 @@ impl Accumulators {
         }
     }
 
-    pub(crate) fn committed_scope(
-        &self,
-        service: &str,
-        operation: &str,
-        region: &str,
-        started: Instant,
-        succeeded: bool,
-    ) {
+    pub(crate) fn committed_scope(&self, scope: Key<'_>, started: Instant, succeeded: bool) {
         self.committed(started, succeeded);
         self.record_scope_phase(
-            service,
-            operation,
-            region,
+            scope,
             if succeeded {
                 PhaseKind::StoreCommitSuccess
             } else {
@@ -469,12 +445,17 @@ fn phase_value(value: &AtomicU64) -> Option<u64> {
 
 fn record_latest(slot: &AtomicU64, value: u64) {
     let mut current = slot.load(Ordering::Relaxed);
-    while current == PHASE_NOT_RECORDED || current < value {
-        match slot.compare_exchange_weak(current, value, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return,
-            Err(seen) => current = seen,
-        }
+    while let Some(seen) = compare_latest(slot, current, value) {
+        current = seen;
     }
+}
+
+fn compare_latest(slot: &AtomicU64, current: u64, value: u64) -> Option<u64> {
+    if current != PHASE_NOT_RECORDED && current >= value {
+        return None;
+    }
+    slot.compare_exchange_weak(current, value, Ordering::Relaxed, Ordering::Relaxed)
+        .err()
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -488,12 +469,14 @@ fn phase_bucket(nanoseconds: u64) -> usize {
     let bucket = if nanoseconds <= 1 {
         0
     } else {
-        usize::try_from(
+        match usize::try_from(
             u64::BITS
                 .saturating_sub(nanoseconds.leading_zeros())
                 .saturating_sub(1),
-        )
-        .unwrap_or(usize::MAX)
+        ) {
+            Ok(bucket) => bucket,
+            Err(_) => usize::MAX,
+        }
     };
     bucket.min(63)
 }
@@ -659,17 +642,10 @@ pub(crate) fn endpoint_phase_delta(
             old.service == phase.service && old.region == phase.region && old.phase == phase.phase
         });
         let buckets = std::array::from_fn(|index| {
-            phase
-                .buckets
-                .get(index)
-                .copied()
-                .unwrap_or(0)
-                .saturating_sub(
-                    previous
-                        .and_then(|old| old.buckets.get(index))
-                        .copied()
-                        .unwrap_or(0),
-                )
+            bucket_at(&phase.buckets, index).saturating_sub(match previous {
+                Some(old) => bucket_at(&old.buckets, index),
+                None => 0,
+            })
         });
         let samples = buckets
             .iter()
@@ -704,18 +680,24 @@ fn bucket_percentile(buckets: &[u64; 64], samples: u64, numerator: u64, denomina
     let rank = samples
         .saturating_mul(numerator)
         .saturating_add(denominator.saturating_sub(1))
-        .checked_div(denominator)
-        .unwrap_or(u64::MAX)
-        .max(1);
+        .checked_div(denominator);
+    let rank = match rank {
+        Some(rank) => rank.max(1),
+        None => u64::MAX,
+    };
     let mut seen = 0_u64;
-    buckets
-        .iter()
-        .enumerate()
-        .find_map(|(bucket, count)| {
-            seen = seen.saturating_add(*count);
-            (seen >= rank).then(|| bucket_value(bucket))
-        })
-        .unwrap_or(u64::MAX)
+    let found = buckets.iter().enumerate().find_map(|(bucket, count)| {
+        seen = seen.saturating_add(*count);
+        (seen >= rank).then(|| bucket_value(bucket))
+    });
+    found.unwrap_or(u64::MAX)
+}
+
+fn bucket_at(buckets: &[u64], index: usize) -> u64 {
+    match buckets.get(index) {
+        Some(count) => *count,
+        None => 0,
+    }
 }
 
 pub(crate) fn transport_delta(
@@ -849,15 +831,13 @@ mod scope_timing_tests {
         let metrics = Accumulators::default();
         (0_u64..12).for_each(|index| {
             metrics.record_scope_call(
-                "ec2",
-                &format!("operation-{index}"),
-                "us-east-1",
+                super::Key("ec2", &format!("operation-{index}"), "us-east-1"),
                 index.saturating_mul(100),
                 1,
                 index,
             );
         });
-        metrics.record_scope_call("ec2", "operation-11", "us-east-1", 50, 1, 1);
+        metrics.record_scope_call(super::Key("ec2", "operation-11", "us-east-1"), 50, 1, 1);
         let slowest = slowest_scopes(&metrics.scope_calls);
         assert_eq!(slowest.len(), 10);
         assert_eq!(

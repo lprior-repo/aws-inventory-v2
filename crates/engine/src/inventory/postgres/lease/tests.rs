@@ -1,6 +1,10 @@
 use super::{CLAIM, encode_scope};
-use crate::inventory::SweepId;
+use crate::inventory::{
+    DatabaseUrl, FleetLease, FleetOwner, InventoryStore, PgFleetStore, PgStore, PgWriteConfig,
+    StoreError, SweepId, WorkLease, WorkSpec,
+};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
+use md5::{Digest, Md5};
 use sqlx::{Connection, Row, postgres::PgConnection};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -80,8 +84,6 @@ fn reviewed_scope(operation: &str) -> TestResult<ScopeKey> {
 #[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
 async fn production_bulk_claim_batch_returns_cold_chain_before_independent_leaves_and_skips_ineligible()
 -> TestResult {
-    use crate::inventory::{DatabaseUrl, PgStore, PgWriteConfig, WorkSpec};
-
     let database = inventory_harness::postgres::TestDatabase::create(
         &inventory_harness::postgres::admin_url()?,
     )
@@ -160,6 +162,267 @@ fn scope(operation: &str) -> TestResult<ScopeKey> {
         OperationId::parse(operation)?,
         None,
     )?)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+async fn pg_fleet_store_claim_dispatch_preserves_order_and_depth_at_batch_boundaries() -> TestResult
+{
+    let database = inventory_harness::postgres::TestDatabase::create(
+        &inventory_harness::postgres::admin_url()?,
+    )
+    .await?;
+    let result = async {
+        let store = PgStore::create_fresh(
+            &DatabaseUrl::parse(database.url())?,
+            catalog_registry()?,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        let cases = [
+            (1_u16, false),
+            (1, true),
+            (256, false),
+            (256, true),
+            (257, false),
+            (257, true),
+        ];
+        for (case, (limit, with_depth)) in cases.into_iter().enumerate() {
+            let account = AccountId::parse(&format!("12345678901{case}"))?;
+            let (sweep, guard, expected) =
+                fleet_queue(&store, &format!("fleet-dispatch-{case}"), account, 257).await?;
+            let fleet = store.fleet_store(&guard);
+            let claimed = if with_depth {
+                fleet
+                    .claim_batch_with_depth(&sweep, 1, 60_000, limit)
+                    .await?
+            } else {
+                fleet.claim_batch(&sweep, 1, 60_000, limit).await?
+            };
+            assert_eq!(claimed.len(), usize::from(limit).min(expected.len()));
+            assert_fleet_leases(&store, &fleet, &claimed).await?;
+            assert_eq!(
+                claimed
+                    .iter()
+                    .map(|lease| lease.scope())
+                    .collect::<Vec<_>>(),
+                expected.iter().take(claimed.len()).collect::<Vec<_>>()
+            );
+            if with_depth {
+                assert_eq!(
+                    claimed.first().and_then(|lease| lease.pending_work()),
+                    Some(u64::try_from(expected.len())?)
+                );
+                assert!(
+                    claimed
+                        .iter()
+                        .skip(1)
+                        .all(|lease| lease.pending_work().is_none())
+                );
+            } else {
+                assert!(claimed.iter().all(|lease| lease.pending_work().is_none()));
+            }
+        }
+        store.close().await;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }
+    .await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+async fn pg_fleet_store_zero_claim_limit_returns_exact_error_without_mutation() -> TestResult {
+    let database = inventory_harness::postgres::TestDatabase::create(
+        &inventory_harness::postgres::admin_url()?,
+    )
+    .await?;
+    let result = async {
+        let store = PgStore::create_fresh(
+            &DatabaseUrl::parse(database.url())?,
+            catalog_registry()?,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        let account = AccountId::parse("123456789012")?;
+        let (sweep, guard, _) = fleet_queue(&store, "fleet-zero-limit", account, 3).await?;
+        let fleet = store.fleet_store(&guard);
+        let before = queue_state(&store, &sweep).await?;
+        assert!(matches!(
+            fleet.claim_batch(&sweep, 1, 60_000, 0).await,
+            Err(StoreError::Invalid("claim batch limit is zero"))
+        ));
+        assert_eq!(queue_state(&store, &sweep).await?, before);
+        assert!(matches!(
+            fleet.claim_batch_with_depth(&sweep, 1, 60_000, 0).await,
+            Err(StoreError::Invalid("claim batch limit is zero"))
+        ));
+        assert_eq!(queue_state(&store, &sweep).await?, before);
+        store.close().await;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }
+    .await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL and the generated catalog"]
+async fn pg_fleet_store_stale_guard_after_takeover_preserves_queue() -> TestResult {
+    let database = inventory_harness::postgres::TestDatabase::create(
+        &inventory_harness::postgres::admin_url()?,
+    )
+    .await?;
+    let result = async {
+        let store = PgStore::create_fresh(
+            &DatabaseUrl::parse(database.url())?,
+            catalog_registry()?,
+            PgWriteConfig::default(),
+        )
+        .await?;
+        let account = AccountId::parse("123456789012")?;
+        let (sweep, stale, _) = fleet_queue(&store, "fleet-takeover", account, 3).await?;
+        let stale_fleet = store.fleet_store(&stale);
+        assert_eq!(
+            stale_fleet.claim_batch(&sweep, 1, 60_000, 1).await?.len(),
+            1
+        );
+        let before = queue_state(&store, &sweep).await?;
+        store.release_fleet(&stale).await?;
+        let replacement_owner = FleetOwner::parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")?;
+        let replacement = store
+            .claim_fleet(
+                stale.account(),
+                &replacement_owner,
+                stale.contract_hash(),
+                60_000,
+            )
+            .await?
+            .ok_or("missing replacement coordinator")?;
+        assert!(replacement.epoch() > stale.epoch());
+        assert!(matches!(
+            stale_fleet.claim_batch(&sweep, 1, 60_000, 2).await,
+            Err(StoreError::FleetLeaseLost)
+        ));
+        assert_eq!(queue_state(&store, &sweep).await?, before);
+        assert!(matches!(
+            stale_fleet
+                .claim_batch_with_depth(&sweep, 1, 60_000, 2)
+                .await,
+            Err(StoreError::FleetLeaseLost)
+        ));
+        assert_eq!(queue_state(&store, &sweep).await?, before);
+        assert!(matches!(
+            stale_fleet.claim(&sweep, 1, 60_000).await,
+            Err(StoreError::FleetLeaseLost)
+        ));
+        assert!(matches!(
+            stale_fleet.claim_with_depth(&sweep, 1, 60_000).await,
+            Err(StoreError::FleetLeaseLost)
+        ));
+        assert_eq!(queue_state(&store, &sweep).await?, before);
+        let claimed = store
+            .fleet_store(&replacement)
+            .claim_with_depth(&sweep, 1, 60_000)
+            .await?
+            .ok_or("replacement coordinator claimed nothing")?;
+        assert_eq!(claimed.pending_work(), Some(3));
+        store.close().await;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }
+    .await;
+    let cleanup = database.finish().await;
+    result?;
+    cleanup?;
+    Ok(())
+}
+
+async fn assert_fleet_leases(
+    store: &PgStore,
+    fleet: &PgFleetStore<'_>,
+    claimed: &[WorkLease],
+) -> TestResult {
+    let now: i64 =
+        sqlx::query_scalar("SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint")
+            .fetch_one(&store.pool)
+            .await?;
+    for lease in claimed {
+        fleet.require_work_coordinator(lease)?;
+        assert_eq!(lease.generation(), 1);
+        assert!((now + 30_000..=now + 60_000).contains(&lease.lease_until_ms));
+    }
+    Ok(())
+}
+
+async fn fleet_queue(
+    store: &PgStore,
+    sweep_name: &str,
+    account: AccountId,
+    count: usize,
+) -> TestResult<(SweepId, FleetLease, Vec<ScopeKey>)> {
+    let owner = FleetOwner::parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")?;
+    let guard = store
+        .claim_fleet(&account, &owner, &[7; 32], 60_000)
+        .await?
+        .ok_or("missing coordinator")?;
+    let fleet = store.fleet_store(&guard);
+    let sweep = SweepId::new(sweep_name.to_owned())?;
+    let region = Region::parse("us-east-1")?;
+    let service = ServiceId::parse("ec2")?;
+    let operation = OperationId::parse("DescribeInstances")?;
+    let root = ScopeKey::new(account, region, service, operation, None)?;
+    let mut works = Vec::with_capacity(count);
+    for index in (0..count).rev() {
+        let scope = root.clone().with_branch(format!("leaf-{index:03}"))?;
+        works.push(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?);
+    }
+    let expected = claim_order(&works)?;
+    fleet.seed_works(&works).await?;
+    Ok((sweep, guard, expected))
+}
+
+fn claim_order(works: &[WorkSpec]) -> TestResult<Vec<ScopeKey>> {
+    let mut ordered = Vec::with_capacity(works.len());
+    for work in works {
+        let encoded = encode_scope(work.scope())?;
+        let digest: [u8; 16] = Md5::digest(&encoded).into();
+        ordered.push((encoded, digest));
+    }
+    ordered.sort_by(|left, right| left.1.cmp(&right.1).then_with(|| left.0.cmp(&right.0)));
+    ordered
+        .into_iter()
+        .map(|(encoded, _)| Ok(crate::inventory::decode_scope_key(&encoded)?))
+        .collect()
+}
+
+type QueueState = (Vec<u8>, i64, i64, i64, i64, i64, i64, bool);
+
+async fn queue_state(store: &PgStore, sweep: &SweepId) -> TestResult<Vec<QueueState>> {
+    let rows = sqlx::query(
+        "SELECT scope_key,state,generation,authority_generation,authority_complete,lease_until,last_complete,early_start FROM inventory.work_queue WHERE sweep_id=$1 ORDER BY scope_key",
+    )
+    .bind(sweep.as_str())
+    .fetch_all(&store.pool)
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok((
+                row.try_get("scope_key")?,
+                row.try_get("state")?,
+                row.try_get("generation")?,
+                row.try_get("authority_generation")?,
+                row.try_get("authority_complete")?,
+                row.try_get("lease_until")?,
+                row.try_get("last_complete")?,
+                row.try_get("early_start")?,
+            ))
+        })
+        .collect()
 }
 
 #[tokio::test]

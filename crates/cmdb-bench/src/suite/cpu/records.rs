@@ -149,20 +149,24 @@ fn golden_value(bytes: &mut Vec<u8>, value: &Value, excluded: u16, root: bool) -
         }
         Value::Map(values) => {
             bytes.push(0xbf);
-            for (key, current_value) in values {
-                if root && matches!(key, Key::Field(id) if id.value() <= u32::from(excluded)) {
-                    continue;
-                }
-                match key {
-                    Key::Field(id) => golden_uint(bytes, u64::from(id.value()))?,
-                    Key::Name(name) => golden_bytes(bytes, 3, name.as_bytes())?,
-                }
+            let entries = values.iter().filter(|(key, _)| {
+                !(root && matches!(key, Key::Field(id) if id.value() <= u32::from(excluded)))
+            });
+            for (key, current_value) in entries {
+                golden_key(bytes, key)?;
                 golden_value(bytes, current_value, 0, false)?;
             }
             bytes.push(0xff);
         }
     }
     Ok(())
+}
+
+fn golden_key(bytes: &mut Vec<u8>, key: &Key) -> SuiteResult {
+    match key {
+        Key::Field(id) => golden_uint(bytes, u64::from(id.value())),
+        Key::Name(name) => golden_bytes(bytes, 3, name.as_bytes()),
+    }
 }
 
 fn golden_int(bytes: &mut Vec<u8>, value: i64) -> SuiteResult {

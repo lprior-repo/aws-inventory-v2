@@ -83,7 +83,7 @@ pub fn proven_price<'index, 'spec>(
     {
         return Err(IdentityError::ResourceMismatch.into());
     }
-    let current = current_finding(view, log, observation.subject)?;
+    let current = current_finding(view, log, &observation.subject)?;
     require_original(&current, original, original_resource, observation.id)?;
     let interval = observation
         .interval

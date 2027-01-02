@@ -537,16 +537,9 @@ fn kind_matches_policy(check: CheckId, kind: NetworkKind) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_observation_matches_spec(observation, check, subject, interval, quantity, unit)))]
-fn price_observation_matches(
-    observation: PriceObservation,
-    check: CheckId,
-    subject: u64,
-    interval: Interval,
-    quantity: i128,
-    unit: Unit,
-) -> bool {
-    match (observation.check, check) {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_observation_matches_spec(*observation, bound.check, bound.subject, bound.interval, bound.quantity, bound.unit)))]
+fn price_observation_matches(observation: &PriceObservation, bound: &EvidenceBinding) -> bool {
+    match (observation.check, bound.check) {
         (CheckId::UnassociatedElasticIp, CheckId::UnassociatedElasticIp)
         | (CheckId::NatWithoutRouteReferences, CheckId::NatWithoutRouteReferences) => {}
         _ => return false,
@@ -554,24 +547,24 @@ fn price_observation_matches(
     let Some(observed_subject) = observation.subject else {
         return false;
     };
-    if observed_subject != subject {
+    if observed_subject != bound.subject {
         return false;
     }
     let Some(observed_interval) = observation.interval else {
         return false;
     };
-    if observed_interval.start_ms != interval.start_ms
-        || observed_interval.end_ms != interval.end_ms
+    if observed_interval.start_ms != bound.interval.start_ms
+        || observed_interval.end_ms != bound.interval.end_ms
     {
         return false;
     }
     let Some(observed_quantity) = observation.quantity else {
         return false;
     };
-    if observed_quantity != quantity {
+    if observed_quantity != bound.quantity {
         return false;
     }
-    match (observation.unit, unit) {
+    match (observation.unit, bound.unit) {
         (Some(Unit::Hours), Unit::Hours) => {}
         _ => return false,
     }
@@ -591,7 +584,7 @@ fn price_observation_matches(
     proof! {
         reveal(price_observation_matches_spec);
         assert(price_observation_matches_spec(
-            observation, check, subject, interval, quantity, unit,
+            *observation, bound.check, bound.subject, bound.interval, bound.quantity, bound.unit,
         ));
     }
     true
@@ -1185,7 +1178,7 @@ pub fn classify(check: CheckId, evidence: Evidence, price: PriceEvidence) -> Dec
             reason: UnpricedReason::EvidenceUnavailable,
         },
         PriceEvidence::Priced(observation) => {
-            if !price_observation_matches(observation, check, subject, interval, quantity, unit) {
+            if !price_observation_matches(&observation, &bound) {
                 #[cfg(inventory_verus)]
                 proof! {
                     reveal(classify_spec);

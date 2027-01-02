@@ -64,9 +64,9 @@ fn retry_happy_path_prices_only_retry_id() {
     assert_eq!(
         classify(
             CheckId::HighRetrySpend,
-            retry_priced(),
+            &retry_priced(),
             policy(),
-            resolved()
+            &resolved()
         ),
         priced(10_000_000)
     );
@@ -77,9 +77,9 @@ fn recursion_happy_path_prices_only_recursion_id() {
     assert_eq!(
         classify(
             CheckId::RecursiveInvocationCost,
-            recursion_priced(),
+            &recursion_priced(),
             policy(),
-            resolved()
+            &resolved()
         ),
         priced(12_000_000)
     );
@@ -90,9 +90,9 @@ fn retry_signal_never_matches_recursion_check() {
     assert_eq!(
         classify(
             CheckId::RecursiveInvocationCost,
-            retry_priced(),
+            &retry_priced(),
             policy(),
-            resolved()
+            &resolved()
         ),
         Classification::NotEligible
     );
@@ -103,9 +103,9 @@ fn recursion_signal_never_matches_retry_check() {
     assert_eq!(
         classify(
             CheckId::HighRetrySpend,
-            recursion_priced(),
+            &recursion_priced(),
             policy(),
-            resolved()
+            &resolved()
         ),
         Classification::NotEligible
     );
@@ -144,7 +144,7 @@ fn retry_at_minimum_count_prices_the_window_cost() {
     e.retry_count = 100;
     e.retry_gb_seconds = Some(10_000);
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         priced(10_000_000)
     );
 }
@@ -154,7 +154,7 @@ fn retry_below_minimum_count_is_not_eligible() {
     let mut e = retry_priced();
     e.retry_count = 99;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         Classification::NotEligible
     );
 }
@@ -164,12 +164,12 @@ fn recursion_below_chain_depth_minimum_is_not_eligible() {
     let mut e = recursion_priced();
     e.recursive_chain_depth = 9;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
         Classification::NotEligible
     );
     e.recursive_chain_depth = 10;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
         priced(12_000_000)
     );
 }
@@ -179,7 +179,7 @@ fn priced_amount_is_billed_quantity_times_rate_with_no_projection() {
     let mut e = retry_priced();
     e.retry_gb_seconds = Some(7);
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         priced(7_000)
     );
 }
@@ -189,7 +189,7 @@ fn zero_window_cost_is_below_threshold_not_priced() {
     let mut e = retry_priced();
     e.retry_gb_seconds = Some(0);
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         below(0)
     );
 }
@@ -210,7 +210,7 @@ fn lookback_must_be_exactly_one_window() {
         ] {
             e.lookback_days = lookback;
             assert_eq!(
-                classify(check, e, policy(), resolved()),
+                classify(check, &e, policy(), &resolved()),
                 na(NotAssessedReason::InvalidLookback),
                 "lookback {lookback:?} for {check:?}"
             );
@@ -226,7 +226,7 @@ fn missing_lookback_with_observed_signal_is_not_assessed() {
     ] {
         e.lookback_days = None;
         assert_eq!(
-            classify(check, e, policy(), resolved()),
+            classify(check, &e, policy(), &resolved()),
             na(NotAssessedReason::MissingLookback)
         );
     }
@@ -238,7 +238,7 @@ fn missing_retry_dlq_async_completeness_is_not_assessed() {
         let mut e = retry_priced();
         e.dlq_async_complete = dlq;
         assert_eq!(
-            classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+            classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
             na(NotAssessedReason::MissingObservation),
             "dlq completeness {dlq:?}"
         );
@@ -251,7 +251,7 @@ fn missing_recursion_guard_state_is_not_assessed() {
         let mut e = recursion_priced();
         e.recursion_guard_complete = guard;
         assert_eq!(
-            classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+            classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
             na(NotAssessedReason::MissingObservation),
             "recursion guard state {guard:?}"
         );
@@ -263,7 +263,7 @@ fn missing_retry_quantity_is_not_assessed_not_zero() {
     let mut e = retry_priced();
     e.retry_gb_seconds = None;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         na(NotAssessedReason::MissingQuantity)
     );
 }
@@ -273,7 +273,7 @@ fn missing_recursion_quantity_is_not_assessed_not_zero() {
     let mut e = recursion_priced();
     e.recursive_gb_seconds = None;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
         na(NotAssessedReason::MissingQuantity)
     );
 }
@@ -284,7 +284,7 @@ fn missing_lookback_without_signal_is_not_eligible() {
     r.retries_observed = Some(false);
     r.lookback_days = None;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, r, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &r, policy(), &resolved()),
         Classification::NotEligible
     );
 }
@@ -294,7 +294,7 @@ fn unknown_signal_observation_is_not_assessed() {
     let mut e = retry_priced();
     e.retries_observed = None;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         na(NotAssessedReason::MissingObservation)
     );
     let mut next_e = recursion_priced();
@@ -302,9 +302,9 @@ fn unknown_signal_observation_is_not_assessed() {
     assert_eq!(
         classify(
             CheckId::RecursiveInvocationCost,
-            next_e,
+            &next_e,
             policy(),
-            resolved()
+            &resolved()
         ),
         na(NotAssessedReason::MissingObservation)
     );
@@ -323,7 +323,7 @@ fn invalid_policy_is_not_assessed_for_each_check() {
     for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
         for invalid in [invalid_retry, invalid_recursion] {
             assert_eq!(
-                classify(check, retry_priced(), invalid, resolved()),
+                classify(check, &retry_priced(), invalid, &resolved()),
                 na(NotAssessedReason::InvalidPolicy)
             );
         }
@@ -404,7 +404,7 @@ fn missing_retry_quantity_with_no_retry_signal_is_not_eligible() {
     e.retries_observed = Some(false);
     e.retry_gb_seconds = None;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         Classification::NotEligible
     );
 }
@@ -414,18 +414,18 @@ fn missing_rate_is_not_assessed() {
     assert_eq!(
         classify(
             CheckId::HighRetrySpend,
-            retry_priced(),
+            &retry_priced(),
             policy(),
-            LambdaRates::unresolved()
+            &LambdaRates::unresolved()
         ),
         na(NotAssessedReason::MissingRate)
     );
     assert_eq!(
         classify(
             CheckId::RecursiveInvocationCost,
-            recursion_priced(),
+            &recursion_priced(),
             policy(),
-            LambdaRates::unresolved()
+            &LambdaRates::unresolved()
         ),
         na(NotAssessedReason::MissingRate)
     );
@@ -436,13 +436,13 @@ fn missing_deployed_identity_is_not_assessed() {
     let mut e = retry_priced();
     e.deployed_identity = None;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         na(NotAssessedReason::MissingDeployedIdentity)
     );
     let mut r = recursion_priced();
     r.deployed_identity = None;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, r, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &r, policy(), &resolved()),
         na(NotAssessedReason::MissingDeployedIdentity)
     );
 }
@@ -452,7 +452,7 @@ fn retries_not_observed_is_not_eligible_not_assessed() {
     let mut e = retry_priced();
     e.retries_observed = Some(false);
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         Classification::NotEligible
     );
 }
@@ -462,7 +462,7 @@ fn recursion_not_observed_is_not_eligible_not_assessed() {
     let mut e = recursion_priced();
     e.recursion_observed = Some(false);
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
         Classification::NotEligible
     );
 }
@@ -472,13 +472,13 @@ fn non_deployed_kind_is_not_eligible_for_either_check() {
     let mut e = retry_priced();
     e.function_class = FunctionClass::Other;
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         Classification::NotEligible
     );
     let mut r = recursion_priced();
     r.function_class = FunctionClass::Other;
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, r, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &r, policy(), &resolved()),
         Classification::NotEligible
     );
 }
@@ -488,7 +488,7 @@ fn negative_retry_quantity_is_invalid() {
     let mut e = retry_priced();
     e.retry_gb_seconds = Some(-1);
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         na(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -498,7 +498,7 @@ fn negative_recursion_quantity_is_invalid() {
     let mut e = recursion_priced();
     e.recursive_gb_seconds = Some(-1);
     assert_eq!(
-        classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+        classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
         na(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -509,7 +509,7 @@ fn observed_retry_without_positive_retry_count_is_not_assessed() {
         let mut e = retry_priced();
         e.retry_count = count;
         assert_eq!(
-            classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+            classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
             na(NotAssessedReason::InvalidRetryCount)
         );
     }
@@ -521,7 +521,7 @@ fn observed_recursion_without_positive_chain_depth_is_not_assessed() {
         let mut e = recursion_priced();
         e.recursive_chain_depth = depth;
         assert_eq!(
-            classify(CheckId::RecursiveInvocationCost, e, policy(), resolved()),
+            classify(CheckId::RecursiveInvocationCost, &e, policy(), &resolved()),
             na(NotAssessedReason::InvalidRecursionCount)
         );
     }
@@ -532,7 +532,7 @@ fn overflow_is_bounded_not_panicked() {
     let mut e = retry_priced();
     e.retry_gb_seconds = Some(i128::MAX);
     assert_eq!(
-        classify(CheckId::HighRetrySpend, e, policy(), resolved()),
+        classify(CheckId::HighRetrySpend, &e, policy(), &resolved()),
         na(NotAssessedReason::ArithmeticOverflow)
     );
 }
@@ -542,9 +542,9 @@ fn unresolved_rate_is_not_resolved() {
     assert_eq!(
         classify(
             CheckId::HighRetrySpend,
-            retry_priced(),
+            &retry_priced(),
             policy(),
-            LambdaRates::unresolved()
+            &LambdaRates::unresolved()
         ),
         na(NotAssessedReason::MissingRate)
     );
@@ -560,15 +560,15 @@ fn negative_rate_is_invalid_not_missing() {
         (CheckId::RecursiveInvocationCost, recursion_priced()),
     ] {
         assert_eq!(
-            classify(check, evidence, policy(), negative),
+            classify(check, &evidence, policy(), &negative),
             na(NotAssessedReason::InvalidRate)
         );
         assert_eq!(
-            classify(check, evidence, policy(), LambdaRates::unresolved()),
+            classify(check, &evidence, policy(), &LambdaRates::unresolved()),
             na(NotAssessedReason::MissingRate)
         );
         assert_eq!(
-            classify(check, evidence, policy(), LambdaRates::resolved(0)),
+            classify(check, &evidence, policy(), &LambdaRates::resolved(0)),
             below(0)
         );
     }

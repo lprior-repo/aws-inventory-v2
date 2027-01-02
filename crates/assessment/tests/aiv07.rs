@@ -21,6 +21,7 @@ use inventory_assessment::maps::graph::{
 };
 use inventory_assessment::snapshot::s05::{
     BoundContext, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
@@ -107,12 +108,10 @@ fn verified_outcome<'a>(
     let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &census)?;
     Ok(ReferenceOutcome::resolved_with_evidence(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         to,
-        &evidence,
-        evidence_keys,
+        &(&evidence, evidence_keys),
     )?)
 }
 
@@ -125,8 +124,7 @@ fn observed_outcome<'a>(
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::resolved(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         to,
         evidence_keys,
@@ -139,7 +137,12 @@ fn unresolved_outcome<'a>(
     target: Reference<'a>,
     evidence_keys: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    ReferenceOutcome::unresolved(from, relation, EdgeSource::Model, target, evidence_keys)
+    ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(relation, EdgeSource::Model),
+        target,
+        evidence_keys,
+    )
 }
 
 const CATALOG: &[u8] = include_bytes!("../../../catalog/aws-api.catalog");

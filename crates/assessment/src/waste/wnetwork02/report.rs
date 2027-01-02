@@ -1,14 +1,14 @@
 use super::{
-    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, Match, PriceDecision,
-    Subject, assess_fixed, policy, production_component,
+    Assessment, Currency, FixedAssessmentError, FixedAssessmentInput, PriceDecision, Subject,
+    assess_fixed, policy, production_component,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
     FactError, Finding, ReasonCode,
 };
 use crate::evidence::view::{
-    ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus,
-    ViewBuilder, ViewError,
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -57,14 +57,13 @@ fn decimal_text(scaled: i128) -> String {
         return whole.to_string();
     }
     let mut text = format!("{whole}.{fraction:010}");
-    while text.as_bytes().last() == Some(&b'0') {
-        let _ = text.pop();
-    }
+    let trimmed = text.trim_end_matches('0').len();
+    text.truncate(trimmed);
     text
 }
 
 fn daily_amount(
-    price: super::PriceComponent,
+    price: &super::PriceComponent,
     lookback_hours: i64,
 ) -> Result<(String, u64), ReportError> {
     let total = price
@@ -90,7 +89,7 @@ fn daily_amount(
     Ok((decimal_text(daily), micros))
 }
 
-fn subject_matches(subject: Subject<'_>, resource: &ResourceKey, id: super::CheckId) -> bool {
+fn subject_matches(subject: &Subject<'_>, resource: &ResourceKey, id: super::CheckId) -> bool {
     subject.account == resource.account.as_str()
         && subject.region == resource.region.as_str()
         && subject.resource_id == resource.id.as_str()
@@ -125,38 +124,29 @@ fn evidence_source(
     ))
 }
 
-/// Projects the real fixed-price assessment through the production finding,
-/// view, redaction and savings APIs. `None` means the resource did not match;
-/// unknown or unpriced matches produce an explicit unknown-coverage row.
-pub fn project_fixed_savings<'a>(
-    input: FixedAssessmentInput<'a, '_, '_>,
-    resource: &ResourceKey,
+struct FixedFinding {
+    finding: Finding,
+    source: String,
+    daily: Option<(String, u64)>,
+}
+
+fn fixed_finding(
+    input: &FixedAssessmentInput<'_, '_, '_>,
+    assessment: &Assessment<'_>,
     evidence_reference: EvidenceReference,
     observed_at_ms: u64,
-    cost_consent: bool,
-) -> Result<Option<String>, ReportError> {
-    if !subject_matches(input.subject, resource, input.id) {
-        return Err(ReportError::SubjectMismatch);
-    }
-    let assessment = assess_fixed(input)?;
-    if matches!(assessment, Assessment::NoMatch { .. }) {
-        return Ok(None);
-    }
+) -> Result<FixedFinding, ReportError> {
     let priced = match assessment {
-        Assessment::Match {
-            matched:
-                Match {
-                    decision: PriceDecision::Priced(price),
-                    ..
-                },
-            ..
-        } => Some(price),
-        Assessment::Match { .. } | Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
+        Assessment::Match { matched, .. } => match matched.decision {
+            PriceDecision::Priced(price) => Some(price),
+            _ => None,
+        },
+        Assessment::Unknown { .. } | Assessment::NoMatch { .. } => None,
     };
     let daily = priced
-        .map(|price| daily_amount(price, policy(input.id).lookback_hours))
+        .map(|price| daily_amount(&price, policy(input.id).lookback_hours))
         .transpose()?;
-    let source = evidence_source(&input, priced.is_some())?;
+    let source = evidence_source(input, priced.is_some())?;
     let period = match assessment {
         Assessment::Match { matched, .. } => u64::try_from(matched.evidence.interval.end_hour)
             .map_err(|_| ReportError::InvalidPeriod)?,
@@ -167,48 +157,77 @@ pub fn project_fixed_savings<'a>(
         Some((_, micros)) => AmountBasis::Gross { usd_micros: micros },
         None => AmountBasis::Absent,
     };
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
-        if daily.is_some() {
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope.as_bytes())?,
+        coverage_class: if daily.is_some() {
             CoverageClass::Fresh
         } else {
             CoverageClass::NoCoverage
         },
-        if daily.is_some() {
+        reason_code: if daily.is_some() {
             ReasonCode::None
         } else {
             ReasonCode::FieldAbsent
         },
         observed_at_ms,
-        1000,
-        basis,
-    )?;
-    let finding = Finding::new(
-        input.id.as_str().as_bytes(),
-        b"1",
-        input.subject.resource_id.as_bytes(),
-        source.as_bytes(),
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: input.id.as_str().as_bytes(),
+        rule_version: b"1",
+        subject_key: input.subject.resource_id.as_bytes(),
+        evidence_source: source.as_bytes(),
         evidence_reference,
         period,
         envelope,
-    )?;
+    })?;
+    Ok(FixedFinding {
+        finding,
+        source,
+        daily,
+    })
+}
+
+fn recommendation<'a>(
+    view: &AssessmentView<'a>,
+    input: &FixedAssessmentInput<'_, '_, '_>,
+    daily: Option<&'a (String, u64)>,
+) -> Result<SavingsRecommendationInput<'a>, ReportError> {
+    let finding = view.findings().next().ok_or(ReportError::MissingFinding)?;
+    let amount = daily.map(|(amount, _)| amount.as_str());
+    Ok(SavingsRecommendationInput::new(
+        finding,
+        amount,
+        currency_code(policy(input.id).currency),
+        BillingPeriod::Daily,
+    )?)
+}
+
+fn encode_fixed_report(
+    input: &FixedAssessmentInput<'_, '_, '_>,
+    resource: &ResourceKey,
+    projected: &FixedFinding,
+    observed_at_ms: u64,
+    cost_consent: bool,
+) -> Result<String, ReportError> {
     let observed = input.observation.deployed == Some(true);
     let coverage = [ResourceCoverageEvidence::new(
         resource,
         Eligibility::Eligible,
         observed,
-        source.as_bytes(),
+        projected.source.as_bytes(),
     )];
     let observed_count = u32::from(observed);
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: input.id.as_str(),
-        status: if daily.is_some() && observed {
+        status: if projected.daily.is_some() && observed {
             SectionStatus::Complete
         } else {
             SectionStatus::Partial
         },
-        findings: &[&finding],
+        findings: &[&projected.finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: observed_count,
@@ -220,19 +239,12 @@ pub fn project_fixed_savings<'a>(
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(resource, source.as_bytes())],
+        source_links: &[(resource, projected.source.as_bytes())],
         scope_explanations: &[],
         observed_at_ms,
     })?;
     let view = builder.finish();
-    let finding_view = view.findings().next().ok_or(ReportError::MissingFinding)?;
-    let amount = daily.as_ref().map(|(amount, _)| amount.as_str());
-    let recommendation = SavingsRecommendationInput::new(
-        finding_view,
-        amount,
-        currency_code(policy(input.id).currency),
-        BillingPeriod::Daily,
-    )?;
+    let recommendation = recommendation(&view, input, projected.daily.as_ref())?;
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
@@ -243,5 +255,32 @@ pub fn project_fixed_savings<'a>(
         redaction
     };
     let safe = share_view(&view, &inner_redaction)?;
-    Ok(Some(encode_savings_csv(&view, &safe, &[recommendation])?))
+    Ok(encode_savings_csv(&view, &safe, &[recommendation])?)
+}
+
+/// Projects the real fixed-price assessment through the production finding,
+/// view, redaction and savings APIs. `None` means the resource did not match;
+/// unknown or unpriced matches produce an explicit unknown-coverage row.
+pub fn project_fixed_savings<'a>(
+    input: FixedAssessmentInput<'a, '_, '_>,
+    resource: &ResourceKey,
+    evidence_reference: EvidenceReference,
+    observed_at_ms: u64,
+    cost_consent: bool,
+) -> Result<Option<String>, ReportError> {
+    if !subject_matches(&input.subject, resource, input.id) {
+        return Err(ReportError::SubjectMismatch);
+    }
+    let assessment = assess_fixed(input)?;
+    if matches!(assessment, Assessment::NoMatch { .. }) {
+        return Ok(None);
+    }
+    let projected = fixed_finding(&input, &assessment, evidence_reference, observed_at_ms)?;
+    Ok(Some(encode_fixed_report(
+        &input,
+        resource,
+        &projected,
+        observed_at_ms,
+        cost_consent,
+    )?))
 }

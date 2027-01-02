@@ -78,7 +78,7 @@ pub async fn execute_as_of(
         (history, expected),
         local_timestamp_ms,
         catalog,
-        scope,
+        &scope,
         options.cancel,
     )? {
         Preparation::Cancelled => return Ok(cancelled_result()),
@@ -105,7 +105,7 @@ pub async fn execute_sql_as_of(
         (history, expected),
         local_timestamp_ms,
         catalog,
-        scope,
+        &scope,
         options.cancel,
     )? {
         Preparation::Cancelled => return Ok(cancelled_result()),
@@ -129,14 +129,14 @@ fn prepare_selected(
     (history, expected): (&HistoryIndex, &SnapshotIdentity<'_>),
     local_timestamp_ms: i64,
     catalog: &RuntimeCatalog<'_>,
-    scope: q01::Scope<'_>,
+    scope: &q01::Scope<'_>,
     cancel: &CancellationToken,
 ) -> Result<Preparation, AsOfQueryError> {
     if cancel.is_cancelled() {
         return Ok(Preparation::Cancelled);
     }
     let selected = history.with_as_of(expected, local_timestamp_ms, |id, snapshot| {
-        prepare_snapshot(id, snapshot, catalog, &scope, cancel)
+        prepare_snapshot(id, snapshot, catalog, scope, cancel)
     });
     match selected {
         Ok(Some(Ok(_))) if cancel.is_cancelled() => Ok(Preparation::Cancelled),

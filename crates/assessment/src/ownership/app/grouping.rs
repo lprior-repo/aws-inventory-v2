@@ -90,10 +90,24 @@ type SeenServiceApps = BTreeMap<ServiceEnvironment, SeenServiceMembers>;
 type ConflictingServiceCandidates = BTreeMap<ServiceEnvironment, BTreeSet<ApplicationCandidateRef>>;
 type ConflictingServiceResources = BTreeMap<ServiceEnvironment, BTreeSet<ResourceKey>>;
 
+struct ApplicationSources<'a> {
+    catalog: &'a ServiceCatalogRef,
+    mappings: &'a [ApprovedMapping],
+    stacks: &'a [StackRelationship],
+    policy: &'a OwnershipPolicy,
+}
+
 struct CatalogCandidates<'a> {
     rejected: &'a mut Vec<ApplicationRejection>,
     seen_conflicts: &'a mut BTreeSet<ServiceEnvironment>,
     candidates: &'a mut Vec<Candidate>,
+}
+
+struct CatalogCandidateInput<'a> {
+    input: &'a ApplicationMembershipInput,
+    catalog: &'a ServiceCatalogRef,
+    entry: &'a super::CatalogEntry,
+    policy: &'a OwnershipPolicy,
 }
 
 struct GroupingState {
@@ -156,13 +170,11 @@ fn append_service_conflict_rejections(
 
 fn select_for_input(
     input: &ApplicationMembershipInput,
-    catalog: &ServiceCatalogRef,
-    (mappings, stacks): (&[ApprovedMapping], &[StackRelationship]),
-    policy: &OwnershipPolicy,
+    sources: &ApplicationSources<'_>,
     rejected: &mut Vec<ApplicationRejection>,
 ) -> Result<(Option<usize>, Vec<Candidate>), AppError> {
     let rejection_start = rejected.len();
-    let mut candidates = collect_candidates(input, (catalog, mappings), stacks, policy, rejected)?;
+    let mut candidates = collect_candidates(input, sources, rejected)?;
     let catalog_conflict = rejected.iter().skip(rejection_start).any(|rejection| {
         matches!(
             rejection,
@@ -170,7 +182,7 @@ fn select_for_input(
                 if resource == &input.resource
         )
     });
-    let catalog_conflict_rank = rank_for(policy, OwnershipStrategy::Application)?;
+    let catalog_conflict_rank = rank_for(sources.policy, OwnershipStrategy::Application)?;
     if catalog_conflict
         && !candidates
             .iter()
@@ -238,25 +250,17 @@ impl GroupingState {
     fn process_input(
         &mut self,
         input: &ApplicationMembershipInput,
-        catalog: &ServiceCatalogRef,
-        (mappings, stacks): (&[ApprovedMapping], &[StackRelationship]),
-        policy: &OwnershipPolicy,
+        sources: &ApplicationSources<'_>,
     ) -> Result<(), AppError> {
-        collect_input_gaps(input, catalog.coverage, &mut self.evidence_gaps);
+        collect_input_gaps(input, sources.catalog.coverage, &mut self.evidence_gaps);
         let rejection_start = self.rejected.len();
-        let (selected_index, candidates) = select_for_input(
-            input,
-            catalog,
-            (mappings, stacks),
-            policy,
-            &mut self.rejected,
-        )?;
+        let (selected_index, candidates) = select_for_input(input, sources, &mut self.rejected)?;
         let rejections = self
             .rejected
             .get(rejection_start..)
             .ok_or(AppError::InvalidPolicy)?;
         track_candidate_applications(&mut self.applications, &candidates, rejections)?;
-        if self.record_selection(input, selected_index, &candidates, catalog, policy)? {
+        if self.record_selection(input, selected_index, &candidates, sources)? {
             return Ok(());
         }
         self.record_unknown(input);
@@ -268,19 +272,18 @@ impl GroupingState {
         input: &ApplicationMembershipInput,
         selected_index: Option<usize>,
         candidates: &[Candidate],
-        catalog: &ServiceCatalogRef,
-        policy: &OwnershipPolicy,
+        sources: &ApplicationSources<'_>,
     ) -> Result<bool, AppError> {
         let Some(selected) = selected_index.and_then(|index| candidates.get(index)) else {
             return Ok(false);
         };
         if decision::membership_evidence_decision(
             input.mapping_coverage.is_complete(),
-            rank_for(policy, OwnershipStrategy::Tags)?,
+            rank_for(sources.policy, OwnershipStrategy::Tags)?,
             input.stack_coverage.is_complete(),
-            rank_for(policy, OwnershipStrategy::Stack)?,
-            catalog.coverage.is_complete(),
-            rank_for(policy, OwnershipStrategy::Application)?,
+            rank_for(sources.policy, OwnershipStrategy::Stack)?,
+            sources.catalog.coverage.is_complete(),
+            rank_for(sources.policy, OwnershipStrategy::Application)?,
             selected.rank,
         ) == decision::MembershipEvidenceDecision::Unknown
         {
@@ -442,8 +445,8 @@ impl GroupingState {
         inputs: &[ApplicationMembershipInput],
     ) -> Result<ApplicationGroupingOutcome, AppError> {
         append_service_conflict_rejections(
-            self.conflicting_service_candidates,
-            self.conflicting_service_resources,
+            std::mem::take(&mut self.conflicting_service_candidates),
+            std::mem::take(&mut self.conflicting_service_resources),
             &mut self.rejected,
         );
         append_similar_name_rejections(
@@ -452,15 +455,7 @@ impl GroupingState {
             self.catalog_coverage,
             &mut self.rejected,
         )?;
-        Ok(finish_groups(
-            self.groups,
-            self.rejected,
-            self.unknown,
-            self.conflicting_resources,
-            self.evidence_gaps,
-            self.catalog_coverage,
-            inputs,
-        ))
+        Ok(finish_groups(self, inputs))
     }
 }
 
@@ -473,12 +468,18 @@ pub fn group_applications(
 ) -> Result<ApplicationGroupingOutcome, AppError> {
     validate_batch(inputs, catalog, mappings, stacks, policy)?;
     validate_unique_resources(inputs)?;
+    let sources = ApplicationSources {
+        catalog,
+        mappings,
+        stacks,
+        policy,
+    };
     let mut state = GroupingState {
         catalog_coverage: catalog.coverage,
         ..GroupingState::default()
     };
     for input in inputs {
-        state.process_input(input, catalog, (mappings, stacks), policy)?;
+        state.process_input(input, &sources)?;
     }
     state.finish(inputs)
 }
@@ -594,14 +595,19 @@ fn collect_input_gaps(
 
 fn collect_candidates(
     input: &ApplicationMembershipInput,
-    (catalog, mappings): (&ServiceCatalogRef, &[ApprovedMapping]),
-    stacks: &[StackRelationship],
-    policy: &OwnershipPolicy,
+    sources: &ApplicationSources<'_>,
     rejected: &mut Vec<ApplicationRejection>,
 ) -> Result<Vec<Candidate>, AppError> {
-    let mut candidates = collect_catalog_candidates(input, catalog, policy, rejected)?;
-    collect_mapping_candidates(input, mappings, policy, rejected, &mut candidates)?;
-    collect_stack_candidates(input, stacks, policy, rejected, &mut candidates)?;
+    let mut candidates = collect_catalog_candidates(input, sources, rejected)?;
+    let mut context = MappingCandidateContext {
+        input,
+        mappings: sources.mappings,
+        policy: sources.policy,
+        rejected,
+        candidates: &mut candidates,
+    };
+    collect_mapping_candidates(&mut context)?;
+    collect_stack_candidates(&mut context, sources.stacks)?;
     if candidates.len() > MAX_APPLICATION_EVIDENCE_ITEMS {
         return Err(AppError::TooManyEvidenceItems);
     }
@@ -610,10 +616,11 @@ fn collect_candidates(
 
 fn collect_catalog_candidates(
     input: &ApplicationMembershipInput,
-    catalog: &ServiceCatalogRef,
-    policy: &OwnershipPolicy,
+    sources: &ApplicationSources<'_>,
     rejected: &mut Vec<ApplicationRejection>,
 ) -> Result<Vec<Candidate>, AppError> {
+    let catalog = sources.catalog;
+    let policy = sources.policy;
     let mut candidates = Vec::new();
     let mut seen_entries: Vec<&super::CatalogEntry> = Vec::new();
     let mut seen_conflicts = BTreeSet::new();
@@ -623,10 +630,12 @@ fn collect_catalog_candidates(
         }
         seen_entries.push(entry);
         catalog_candidates_for_entry(
-            input,
-            catalog,
-            entry,
-            policy,
+            &CatalogCandidateInput {
+                input,
+                catalog,
+                entry,
+                policy,
+            },
             &mut CatalogCandidates {
                 rejected,
                 seen_conflicts: &mut seen_conflicts,
@@ -638,12 +647,15 @@ fn collect_catalog_candidates(
 }
 
 fn catalog_candidates_for_entry(
-    input: &ApplicationMembershipInput,
-    catalog: &ServiceCatalogRef,
-    entry: &super::CatalogEntry,
-    policy: &OwnershipPolicy,
+    source: &CatalogCandidateInput<'_>,
     state: &mut CatalogCandidates,
 ) -> Result<(), AppError> {
+    let CatalogCandidateInput {
+        input,
+        catalog,
+        entry,
+        policy,
+    } = *source;
     if entry.catalog_id != catalog.catalog_id {
         if catalog.coverage.is_complete() {
             state.rejected.push(undeclared_catalog_entry(input, entry));
@@ -760,47 +772,66 @@ fn catalog_candidate_refs(
         .collect()
 }
 
-fn collect_mapping_candidates(
-    input: &ApplicationMembershipInput,
-    mappings: &[ApprovedMapping],
-    policy: &OwnershipPolicy,
-    rejected: &mut Vec<ApplicationRejection>,
-    candidates: &mut Vec<Candidate>,
-) -> Result<(), AppError> {
-    for mapping in input.approved_mappings.iter() {
-        let approved = mappings.iter().any(|approved| approved == mapping);
-        let valid_source = mapping.source_ref.as_str().len() <= MAX_SOURCE_REF_BYTES;
-        if !decision::mapping_authorized(valid_source, approved, mapping.verified) {
-            if !valid_source || !mapping.verified || input.mapping_coverage.is_complete() {
-                rejected.push(ApplicationRejection::UnverifiedMapping {
-                    resource: input.resource.clone(),
-                    mapping_id: mapping.mapping_id.clone(),
-                });
-            }
-            continue;
-        }
-        candidates.push(Candidate {
-            application_id: mapping.application_id.clone(),
-            environment_id: mapping.environment_id.clone(),
-            service_id: mapping.service_id.clone(),
-            strategy: OwnershipStrategy::Tags,
-            rank: rank_for(policy, OwnershipStrategy::Tags)?,
-            provenance: ApplicationProvenance::ApprovedTagMapping {
-                mapping_id: mapping.mapping_id.clone(),
-                source_ref: mapping.source_ref.clone(),
-            },
-        });
+struct MappingCandidateContext<'a> {
+    input: &'a ApplicationMembershipInput,
+    mappings: &'a [ApprovedMapping],
+    policy: &'a OwnershipPolicy,
+    rejected: &'a mut Vec<ApplicationRejection>,
+    candidates: &'a mut Vec<Candidate>,
+}
+
+fn collect_mapping_candidates(context: &mut MappingCandidateContext<'_>) -> Result<(), AppError> {
+    for mapping in context.input.approved_mappings.iter() {
+        collect_mapping_candidate(context, mapping)?;
     }
     Ok(())
 }
 
-fn collect_stack_candidates(
-    input: &ApplicationMembershipInput,
-    stacks: &[StackRelationship],
-    policy: &OwnershipPolicy,
-    rejected: &mut Vec<ApplicationRejection>,
-    candidates: &mut Vec<Candidate>,
+fn collect_mapping_candidate(
+    context: &mut MappingCandidateContext<'_>,
+    mapping: &ApprovedMapping,
 ) -> Result<(), AppError> {
+    let approved = context.mappings.iter().any(|approved| approved == mapping);
+    let valid_source = mapping.source_ref.as_str().len() <= MAX_SOURCE_REF_BYTES;
+    if !decision::mapping_authorized(valid_source, approved, mapping.verified) {
+        reject_unverified_mapping(context.input, context.rejected, mapping, valid_source);
+        return Ok(());
+    }
+    context.candidates.push(Candidate {
+        application_id: mapping.application_id.clone(),
+        environment_id: mapping.environment_id.clone(),
+        service_id: mapping.service_id.clone(),
+        strategy: OwnershipStrategy::Tags,
+        rank: rank_for(context.policy, OwnershipStrategy::Tags)?,
+        provenance: ApplicationProvenance::ApprovedTagMapping {
+            mapping_id: mapping.mapping_id.clone(),
+            source_ref: mapping.source_ref.clone(),
+        },
+    });
+    Ok(())
+}
+
+fn reject_unverified_mapping(
+    input: &ApplicationMembershipInput,
+    rejected: &mut Vec<ApplicationRejection>,
+    mapping: &ApprovedMapping,
+    valid_source: bool,
+) {
+    if !valid_source || !mapping.verified || input.mapping_coverage.is_complete() {
+        rejected.push(ApplicationRejection::UnverifiedMapping {
+            resource: input.resource.clone(),
+            mapping_id: mapping.mapping_id.clone(),
+        });
+    }
+}
+
+fn collect_stack_candidates(
+    context: &mut MappingCandidateContext<'_>,
+    stacks: &[StackRelationship],
+) -> Result<(), AppError> {
+    let input = context.input;
+    let rejected = &mut *context.rejected;
+    let candidates = &mut *context.candidates;
     for relation in input.stack_relations.iter() {
         let Some(matched_stack) = stacks.iter().find(|stack| {
             decision::stack_authorized(
@@ -831,7 +862,7 @@ fn collect_stack_candidates(
             environment_id: matched_stack.environment_id.clone(),
             service_id: matched_stack.service_id.clone(),
             strategy: OwnershipStrategy::Stack,
-            rank: rank_for(policy, OwnershipStrategy::Stack)?,
+            rank: rank_for(context.policy, OwnershipStrategy::Stack)?,
             provenance: ApplicationProvenance::StackRelation {
                 relation: relation.relation.clone(),
                 stack_id: matched_stack.stack_id.clone(),

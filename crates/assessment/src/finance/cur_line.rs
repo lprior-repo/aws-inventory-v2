@@ -376,30 +376,35 @@ pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurPars
     let mut total = parse_cur_line(first)?.amount();
     for row in rest {
         let amount = parse_cur_line(row)?.amount();
-        if first.usage_account != row.usage_account {
-            return Err(CurParseError::DimensionMismatch(CurField::UsageAccount));
-        }
-        for (expected, actual, field) in [
-            (first.period, row.period, CurField::Period),
-            (
-                first.payer_account,
-                row.payer_account,
-                CurField::PayerAccount,
-            ),
-            (first.region, row.region, CurField::Region),
-            (first.service, row.service, CurField::Service),
-            (first.usage, row.usage, CurField::Usage),
-        ] {
-            if actual != expected {
-                return Err(CurParseError::DimensionMismatch(field));
-            }
-        }
-        if first.resource_id != row.resource_id {
-            return Err(CurParseError::DimensionMismatch(CurField::ResourceId));
-        }
+        validate_dimensions(first, row)?;
         total = add_money(total, amount)?;
     }
     Ok(Some(total))
+}
+
+fn validate_dimensions(first: &RawCurLine<'_>, row: &RawCurLine<'_>) -> Result<(), CurParseError> {
+    if first.usage_account != row.usage_account {
+        return Err(CurParseError::DimensionMismatch(CurField::UsageAccount));
+    }
+    for (expected, actual, field) in [
+        (first.period, row.period, CurField::Period),
+        (
+            first.payer_account,
+            row.payer_account,
+            CurField::PayerAccount,
+        ),
+        (first.region, row.region, CurField::Region),
+        (first.service, row.service, CurField::Service),
+        (first.usage, row.usage, CurField::Usage),
+    ] {
+        if actual != expected {
+            return Err(CurParseError::DimensionMismatch(field));
+        }
+    }
+    if first.resource_id != row.resource_id {
+        return Err(CurParseError::DimensionMismatch(CurField::ResourceId));
+    }
+    Ok(())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

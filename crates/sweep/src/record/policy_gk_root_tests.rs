@@ -53,41 +53,51 @@ fn verify_wire(
             case.operation
         );
     } else {
-        assert_eq!(wire.method, http::Method::POST);
-        assert_eq!(wire.uri.query(), None);
-        let (path, target) = match case.service {
-            "imagebuilder" => (format!("/{}", case.operation), None),
-            "inspector2" => (
-                (match case.operation {
-                    "ListConnectors" => "/connector/list",
-                    "ListConnectorScanConfigurations" => "/connectorscanconfigurations/list",
-                    _ => return Err("unreviewed Inspector HTTP path".into()),
-                })
-                .to_owned(),
-                None,
-            ),
-            "glue" => ("/".to_owned(), Some(format!("AWSGlue.{}", case.operation))),
-            "invoicing" => (
-                "/".to_owned(),
-                Some(format!("Invoicing.{}", case.operation)),
-            ),
-            _ => return Err("unreviewed root HTTP service".into()),
-        };
-        assert_eq!(wire.uri.path(), path);
-        assert_eq!(
-            wire.headers
-                .get("x-amz-target")
-                .map(http::HeaderValue::to_str)
-                .transpose()?,
-            target.as_deref()
-        );
-        assert_eq!(
-            serde_json::from_slice::<Json>(&wire.body)?,
-            expected,
-            "{} page {page}",
-            case.operation
-        );
+        verify_json_wire(case, page, wire, &expected)?;
     }
+    Ok(())
+}
+
+fn verify_json_wire(
+    case: &cases::Case,
+    page: usize,
+    wire: &crate::sdk_test_support::CapturedRequest,
+    expected: &Json,
+) -> TestResult {
+    assert_eq!(wire.method, http::Method::POST);
+    assert_eq!(wire.uri.query(), None);
+    let (path, target) = match case.service {
+        "imagebuilder" => (format!("/{}", case.operation), None),
+        "inspector2" => (
+            (match case.operation {
+                "ListConnectors" => "/connector/list",
+                "ListConnectorScanConfigurations" => "/connectorscanconfigurations/list",
+                _ => return Err("unreviewed Inspector HTTP path".into()),
+            })
+            .to_owned(),
+            None,
+        ),
+        "glue" => ("/".to_owned(), Some(format!("AWSGlue.{}", case.operation))),
+        "invoicing" => (
+            "/".to_owned(),
+            Some(format!("Invoicing.{}", case.operation)),
+        ),
+        _ => return Err("unreviewed root HTTP service".into()),
+    };
+    assert_eq!(wire.uri.path(), path);
+    assert_eq!(
+        wire.headers
+            .get("x-amz-target")
+            .map(http::HeaderValue::to_str)
+            .transpose()?,
+        target.as_deref()
+    );
+    assert_eq!(
+        serde_json::from_slice::<Json>(&wire.body)?,
+        *expected,
+        "{} page {page}",
+        case.operation
+    );
     Ok(())
 }
 

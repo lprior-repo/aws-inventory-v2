@@ -25,6 +25,7 @@ use inventory_assessment::{
     snapshot::SnapshotIdentity,
 };
 use pipeline::{AssemblyInputs, RenderedOutput, Run, publication_refusal};
+use std::io::Write;
 #[cfg(test)]
 use std::path::Path;
 use std::process::ExitCode;
@@ -37,13 +38,13 @@ fn now_ms() -> anyhow::Result<i64> {
 
 pub(super) async fn run(options: ReportArgs) -> anyhow::Result<(String, ExitCode)> {
     let cancel = CancellationToken::new();
-    let published = interruptible(&cancel, report(&options, &cancel)).await?;
+    let published = interruptible(&cancel, Box::pin(report(&options, &cancel))).await?;
     match published {
         Ok(path) => Ok((pipeline::format_published(&path), ExitCode::SUCCESS)),
         Err(_) if cancel.is_cancelled() => anyhow::bail!(INTERRUPTED),
         Err(refusal) => {
             let (stdout, stderr, code) = pipeline::refused_exit(&refusal);
-            eprintln!("{stderr}");
+            writeln!(std::io::stderr().lock(), "{stderr}")?;
             Ok((stdout, code))
         }
     }
@@ -84,24 +85,8 @@ async fn report(options: &ReportArgs, cancel: &CancellationToken) -> Run<std::pa
     };
     let plans = refuse_on!(pipeline::prepare_scope_plans(&runtime));
     let account = parsed.request.account.as_ref();
-    let source = match parsed.source {
-        SourceArg::Database(name) => {
-            let url = refuse_on!(pipeline::require_database_url(
-                name,
-                std::env::var(name).ok(),
-            ));
-            refuse_on!(source::read_database(&url, &runtime, &plans, account, now_ms).await?)
-        }
-        SourceArg::History(dir, as_of) => {
-            let identity = SnapshotIdentity::for_catalog(
-                crate::cli::parse_partition(&options.partition)?,
-                &runtime,
-            );
-            refuse_on!(source::read_history(
-                dir, as_of, &identity, &runtime, &plans, account, cancel
-            ))
-        }
-    };
+    let source =
+        refuse_on!(read_source(parsed.source, options, &runtime, &plans, account, cancel).await?);
     let selection = refuse_on!(pipeline::select_estate(
         &source,
         &catalog_bytes,
@@ -159,6 +144,38 @@ async fn report(options: &ReportArgs, cancel: &CancellationToken) -> Run<std::pa
     match published {
         Ok(_) => Ok(Ok(parsed.target)),
         Err(error) => publication_refusal(error, &parsed.target),
+    }
+}
+
+async fn read_source(
+    source_arg: SourceArg<'_>,
+    options: &ReportArgs,
+    runtime: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    plans: &scopes::Plans,
+    account: Option<&inventory_core::inventory::AccountId>,
+    cancel: &CancellationToken,
+) -> anyhow::Result<Result<source::Source, decision::Refusal>> {
+    match source_arg {
+        SourceArg::Database(name) => {
+            let url = refuse_on!(pipeline::require_database_url(
+                name,
+                std::env::var(name).ok(),
+            ));
+            Ok(source::read_database(&url, runtime, plans, account, now_ms).await?)
+        }
+        SourceArg::History(dir, as_of) => {
+            let identity = SnapshotIdentity::for_catalog(
+                crate::cli::parse_partition(&options.partition)?,
+                runtime,
+            );
+            let context = source::HistoryContext {
+                catalog: runtime,
+                plans,
+                account,
+                cancel,
+            };
+            Ok(source::read_history(dir, as_of, &identity, &context))
+        }
     }
 }
 

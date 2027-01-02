@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 verus! {
 enum Failure { None, Signal, Children, Database }
@@ -28,20 +29,60 @@ fn finish_decision(keep: bool, interrupted: bool, signal_ok: bool, children_ok: 
     };
     Outcome { waited, retain, failure }
 }
-#[verifier::external_body]
-fn main() {
-    for keep in [false,true] { for interrupted in [false,true] {
-        for signal in [false,true] { for children in [false,true] { for db in [false,true] {
-            let out = finish_decision(keep, interrupted, signal, children, db);
-            let failure = match out.failure {
-                Failure::None => "ok", Failure::Signal => "signal",
-                Failure::Children => "children", Failure::Database => "database",
-            };
-            println!("case,{keep},{interrupted},{},{},{},{failure}",
-                if !out.waited { "none" } else if signal { "ok" } else { "error" },
-                if children { "ok" } else { "error" },
-                if out.retain { "retain-requested" } else if db { "finish-ok" } else { "finish-error" });
-        } } }
-    } }
 }
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+fn emit_case(keep: bool, interrupted: bool, signal: bool, children: bool, db: bool) {
+    let out = finish_decision(keep, interrupted, signal, children, db);
+    let failure = match out.failure {
+        Failure::None => "ok",
+        Failure::Signal => "signal",
+        Failure::Children => "children",
+        Failure::Database => "database",
+    };
+    emit(format_args!(
+        "case,{keep},{interrupted},{},{},{},{failure}",
+        if !out.waited {
+            "none"
+        } else if signal {
+            "ok"
+        } else {
+            "error"
+        },
+        if children { "ok" } else { "error" },
+        if out.retain {
+            "retain-requested"
+        } else if db {
+            "finish-ok"
+        } else {
+            "finish-error"
+        }
+    ));
+}
+
+fn emit_signal(keep: bool, interrupted: bool, signal: bool) {
+    for children in [false, true] {
+        for db in [false, true] {
+            emit_case(keep, interrupted, signal, children, db);
+        }
+    }
+}
+
+fn emit_interrupted(keep: bool, interrupted: bool) {
+    for signal in [false, true] {
+        emit_signal(keep, interrupted, signal);
+    }
+}
+
+fn main() {
+    for keep in [false, true] {
+        for interrupted in [false, true] {
+            emit_interrupted(keep, interrupted);
+        }
+    }
 }

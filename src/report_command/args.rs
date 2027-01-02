@@ -58,6 +58,17 @@ pub(crate) enum ArgError {
     Refused(Refusal),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OutputError(pub(crate) String);
+
+impl std::fmt::Display for OutputError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for OutputError {}
+
 pub(crate) const fn extension(format: Format) -> Option<&'static str> {
     match format {
         Format::Json => Some("json"),
@@ -68,26 +79,27 @@ pub(crate) const fn extension(format: Format) -> Option<&'static str> {
 
 const MAX_NAME_BYTES: usize = 255;
 
-pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
+pub(crate) fn output(path: &Path, format: Format) -> Result<Output, OutputError> {
+    let invalid = OutputError;
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| format!("--output {} names no file", path.display()))?;
+        .ok_or_else(|| invalid(format!("--output {} names no file", path.display())))?;
     let drive_relative = matches!(
         path.components().next(),
         Some(std::path::Component::Prefix(_))
     ) && !path.has_root();
     if drive_relative || !entry_name_valid(name) {
-        return Err(format!(
+        return Err(invalid(format!(
             "--output {name:?} is not a portable file name: no control character, none of :<>\"|?*\\, no trailing dot or space, no device name such as CON"
-        ));
+        )));
     }
     if name.len() > MAX_NAME_BYTES {
-        return Err(format!(
+        return Err(invalid(format!(
             "--output file name is {} bytes; the limit is {MAX_NAME_BYTES}",
             name.len()
-        ));
+        )));
     }
     if format != Format::Csv
         && !path
@@ -95,17 +107,17 @@ pub(crate) fn output(path: &Path, format: Format) -> Result<Output, String> {
             .as_encoded_bytes()
             .ends_with(name.as_bytes())
     {
-        return Err(format!(
+        return Err(invalid(format!(
             "--output {} names a directory, not a file",
             path.display()
-        ));
+        )));
     }
     let actual = Path::new(name).extension().and_then(|value| value.to_str());
     if actual != extension(format) {
-        return Err(match extension(format) {
+        return Err(invalid(match extension(format) {
             Some(wanted) => format!("--output {name} must end in .{wanted} for this format"),
             None => format!("--output {name} names the new CSV bundle directory: no extension"),
-        });
+        }));
     }
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
@@ -142,7 +154,8 @@ pub(crate) fn query_target(selector: &str) -> Result<QueryTarget, Refusal> {
 }
 
 pub(crate) fn check_request(raw: &RawRequest<'_>) -> Result<Request, ArgError> {
-    let output = output(raw.output, raw.format).map_err(ArgError::Usage)?;
+    let output =
+        output(raw.output, raw.format).map_err(|error| ArgError::Usage(error.to_string()))?;
     let account = raw
         .account
         .map(|account| {

@@ -11,18 +11,13 @@ pub(super) fn rendered_steps(
     emphasized: bool,
 ) -> u32 {
     let complexity = chord + bend.abs() * 0.55;
-    if detailed {
-        16
-    } else if overview && !emphasized {
-        4
-    } else if overview {
-        8
-    } else if complexity < 260.0 {
-        3
-    } else if complexity < 416.0 {
-        6
-    } else {
-        10
+    match () {
+        _ if detailed => 16,
+        _ if overview && !emphasized => 4,
+        _ if overview => 8,
+        _ if complexity < 260.0 => 3,
+        _ if complexity < 416.0 => 6,
+        _ => 10,
     }
 }
 

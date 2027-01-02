@@ -51,13 +51,7 @@ pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
             Token::ElementStart { prefix, local, .. } => {
                 scan.start(prefix.as_str(), local.as_str())?;
             }
-            Token::ElementEnd { end, .. } => match end {
-                ElementEnd::Open => {}
-                ElementEnd::Empty => scan.end(None)?,
-                ElementEnd::Close(prefix, local) => {
-                    scan.end(Some(&(prefix.as_str(), local.as_str())))?;
-                }
-            },
+            Token::ElementEnd { end, .. } => end_element(&mut scan, end)?,
             Token::Attribute { local, value, .. }
                 if local.as_str() == "nil"
                     && !matches!(value.as_str(), "false" | "0")
@@ -93,6 +87,13 @@ pub(super) fn scan(body: &[u8]) -> Result<Evidence, Malformed> {
         tags: scan.tags && !scan.incomplete,
         truncated: scan.truncated,
     })
+}
+fn end_element(scan: &mut Scan<'_>, end: ElementEnd<'_>) -> Result<(), Malformed> {
+    match end {
+        ElementEnd::Open => Ok(()),
+        ElementEnd::Empty => scan.end(None),
+        ElementEnd::Close(prefix, local) => scan.end(Some(&(prefix.as_str(), local.as_str()))),
+    }
 }
 
 impl<'a> Scan<'a> {

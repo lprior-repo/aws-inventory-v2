@@ -19,6 +19,13 @@ pub(super) struct Endpoint<'a, 'b> {
 
 pub(super) type Endpoints<'a, 'b> = BTreeMap<&'b str, Vec<Endpoint<'a, 'b>>>;
 
+fn branch_emission(branch: &crate::overlay::ExecutionBranch, plan: &OperationOverlay) -> Emission {
+    match branch.emission {
+        Some(emission) => emission,
+        None => plan.emission,
+    }
+}
+
 pub(super) fn build<'a, 'b>(
     catalog: Catalog<'a>,
     kinds: &'b KindMap,
@@ -49,7 +56,7 @@ pub(super) fn build<'a, 'b>(
             || plan
                 .branches
                 .iter()
-                .any(|branch| branch.emission.unwrap_or(plan.emission) == Emission::EmitMetadata))
+                .any(|branch| branch_emission(branch, plan) == Emission::EmitMetadata))
             && let Some(identity) = &plan.identity
         {
             insert(
@@ -63,7 +70,7 @@ pub(super) fn build<'a, 'b>(
         insert_additional(
             (&mut endpoints, kinds),
             plan,
-            service,
+            &service,
             output,
             (&row.service, &row.operation),
         )
@@ -74,7 +81,7 @@ pub(super) fn build<'a, 'b>(
 fn insert_additional<'a, 'b>(
     (endpoints, kinds): (&mut Endpoints<'a, 'b>, &'b KindMap),
     plan: &'b OperationOverlay,
-    service: Service<'a>,
+    service: &Service<'a>,
     output: Target,
     (service_name, operation): (&str, &str),
 ) -> Result<(), Error> {
@@ -90,7 +97,7 @@ fn insert_additional<'a, 'b>(
                 .ok_or(Error::Invalid("additional emission missing"))?;
             insert(
                 (endpoints, &extra.kind),
-                &service,
+                service,
                 output,
                 Some(&emission.items),
                 (&emission.identity, plan.scope),

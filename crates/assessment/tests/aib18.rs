@@ -32,6 +32,7 @@ use inventory_assessment::snapshot::s01::{
 };
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06;
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
@@ -667,20 +668,16 @@ fn attributed_and_unresolved_lines_are_classified_only_with_their_actual_resourc
     let native = NativeAuthorityEvidence::new(&census)?;
     let reference = ReferenceOutcome::resolved_with_evidence(
         target,
-        "attached-to",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::SelectedFields,
             &[101],
             ID,
             &[KIND],
         )?,
         target,
-        &census,
-        EVIDENCE_KEY,
+        &(&census, EVIDENCE_KEY),
     )?;
     let references = [reference];
     let nodes = [identity.clone()];

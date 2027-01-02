@@ -1,5 +1,5 @@
 use super::graph::{DagGraph, NodeKind};
-use super::layout::{DagLayout, H_GAP, MAX_LAYERS, NODE_W, PADDING};
+use super::layout::{DagLayout, H_GAP, LayoutRect, MAX_LAYERS, NODE_W, PADDING};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -31,8 +31,8 @@ fn longest_path_layers() {
     assert_eq!(layout.layer(1), Some(1));
     assert_eq!(layout.layer(2), Some(2));
     assert_eq!(layout.back_edges(), 0);
-    let first = layout.rect(0).map(|rect| rect.x).unwrap_or(0.0);
-    let last = layout.rect(2).map(|rect| rect.x).unwrap_or(0.0);
+    let first = layout.rect(0).map_or(0.0, |rect| rect.x);
+    let last = layout.rect(2).map_or(0.0, |rect| rect.x);
     assert!(last > first);
 }
 
@@ -85,14 +85,20 @@ fn disconnected_nodes_and_components_are_placed() {
 fn rectangles_do_not_overlap_and_are_bounded() {
     let layout = DagLayout::compute(&chain());
     for a in 0..3 {
+        let Some(rect_a) = layout.rect(a) else {
+            assert!(layout.rect(a).is_some(), "missing rect");
+            continue;
+        };
         assert!(layout.rect(a).is_some(), "missing rect");
-        if let Some(rect_a) = layout.rect(a) {
-            for b in a + 1..3 {
-                assert!(layout.rect(b).is_some(), "missing rect");
-                if let Some(rect_b) = layout.rect(b) {
-                    assert!(!rect_a.intersects(rect_b));
-                }
-            }
+        assert_rectangles_disjoint(&layout, a, rect_a);
+    }
+}
+
+fn assert_rectangles_disjoint(layout: &DagLayout, a: usize, rect_a: LayoutRect) {
+    for b in a + 1..3 {
+        assert!(layout.rect(b).is_some(), "missing rect");
+        if let Some(rect_b) = layout.rect(b) {
+            assert!(!rect_a.intersects(rect_b));
         }
     }
 }
@@ -148,15 +154,24 @@ fn long_chain_clamps_layers() -> TestResult {
         .filter_map(|i| layout.rect(i).map(|r| (i, r)))
         .collect();
     for (k, (i, ra)) in placed.iter().enumerate() {
-        for (_, (j, rb)) in placed.iter().enumerate().skip(k + 1) {
-            let overlap = ra.x < rb.x + rb.width
-                && rb.x < ra.x + ra.width
-                && ra.y < rb.y + rb.height
-                && rb.y < ra.y + ra.height;
-            assert!(!overlap, "rects {}/{} overlap", i, j);
-        }
+        assert_no_overlap_with_later_rects(&placed, k, *i, *ra);
     }
     Ok(())
+}
+
+fn assert_no_overlap_with_later_rects(
+    placed: &[(usize, LayoutRect)],
+    k: usize,
+    i: usize,
+    ra: LayoutRect,
+) {
+    for (_, (j, rb)) in placed.iter().enumerate().skip(k + 1) {
+        let overlap = ra.x < rb.x + rb.width
+            && rb.x < ra.x + ra.width
+            && ra.y < rb.y + rb.height
+            && rb.y < ra.y + ra.height;
+        assert!(!overlap, "rects {}/{} overlap", i, j);
+    }
 }
 
 #[test]

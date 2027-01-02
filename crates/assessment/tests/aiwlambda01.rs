@@ -30,9 +30,9 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wlambda01::{
     CheckId, Classification, LambdaAssessment, LambdaBinding, LambdaEvidence, LambdaInput,
-    LambdaPolicy, LambdaRequest, NotAssessedReason, ResolvedRate, ResourceKind, SavingsOutcome,
-    assess_lambda, current_recommendations, priced_amount_text, region_binding,
-    resolve_published_rate, savings_input,
+    LambdaPolicy, LambdaRequest, NotAssessedReason, ResolvedRate, ResourceKind,
+    SavingsInputOptions, SavingsOutcome, assess_lambda, current_recommendations,
+    priced_amount_text, region_binding, resolve_published_rate, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -68,23 +68,23 @@ fn fixture(
         id: ResourceId::parse(subject)?,
     };
     let evidence_reference = EvidenceReference::from_bytes([evidence_byte; 32]);
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    let finding = Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        subject.as_bytes(),
-        SOURCE,
-        evidence_reference.clone(),
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: check.finding_rule_id(),
+        rule_version: b"1",
+        subject_key: subject.as_bytes(),
+        evidence_source: SOURCE,
+        evidence_reference: evidence_reference.clone(),
         period,
         envelope,
-    )?;
+    })?;
     let (observed_invocations, observed_peak_concurrency) = match check {
         CheckId::IdleProvisionedConcurrency => (0, None),
         CheckId::ExcessProvisionedConcurrency => (120, Some(8)),
@@ -286,9 +286,11 @@ fn project_csv(
         view,
         assessment,
         recommendation,
-        amount.as_deref(),
-        "USD",
-        BillingPeriod::Monthly,
+        &SavingsInputOptions {
+            amount: amount.as_deref(),
+            currency: "USD",
+            billing_period: BillingPeriod::Monthly,
+        },
     )?;
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];

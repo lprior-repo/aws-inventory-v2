@@ -204,25 +204,48 @@ impl<'a, 'catalog> Wave<'a, 'catalog, '_> {
                 return Ok(());
             }
         };
+        self.admit_samples(samples, &pending, &context, tasks)
+    }
+
+    fn admit_samples<'page>(
+        &mut self,
+        samples: impl Iterator<Item = Result<Sample<'page>, SweepError>>,
+        pending: &[Plan<'a, 'catalog>],
+        context: &BindingContext<'_, '_>,
+        tasks: &mut Vec<Bound<'a, 'catalog>>,
+    ) -> Result<(), SweepError> {
         let mut remaining = pending.len();
         for sample in samples {
-            for plan in &pending {
-                let limit = self.limit;
-                let home = self.scope.region;
-                let state = self.state_mut(plan)?;
-                if state.requests >= limit {
-                    continue;
-                }
-                state.admit(plan, &sample, (&context, home), tasks)?;
-                if state.requests == limit {
-                    remaining = remaining.saturating_sub(1);
-                }
-            }
+            let saturated = self.admit_sample(sample, pending, context, tasks)?;
+            remaining = remaining.saturating_sub(saturated);
             if remaining == 0 {
                 break;
             }
         }
         Ok(())
+    }
+
+    fn admit_sample(
+        &mut self,
+        sample: Result<Sample<'_>, SweepError>,
+        pending: &[Plan<'a, 'catalog>],
+        context: &BindingContext<'_, '_>,
+        tasks: &mut Vec<Bound<'a, 'catalog>>,
+    ) -> Result<usize, SweepError> {
+        let mut saturated = 0_usize;
+        for plan in pending {
+            let limit = self.limit;
+            let home = self.scope.region;
+            let state = self.state_mut(plan)?;
+            if state.requests >= limit {
+                continue;
+            }
+            state.admit(plan, &sample, (context, home), tasks)?;
+            if state.requests == limit {
+                saturated = saturated.saturating_add(1);
+            }
+        }
+        Ok(saturated)
     }
 
     fn state_mut(&mut self, plan: Plan<'a, 'catalog>) -> Result<&mut State, SweepError> {
@@ -346,12 +369,14 @@ impl RetainedPage {
             return Ok(None);
         };
         let frame = child::project_frame(
-            plan,
             ordinal,
             &present_row,
-            &self.request,
-            &self.response,
-            (&self.service, &self.operation, branch_name),
+            &child::FrameSources::new(
+                plan,
+                &self.request,
+                &self.response,
+                (&self.service, &self.operation, branch_name),
+            ),
         )?;
         let ancestry = self
             .ancestry

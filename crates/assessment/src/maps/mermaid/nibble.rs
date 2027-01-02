@@ -25,14 +25,14 @@ pub(crate) const fn checked_nibble(value: u8) -> Option<u8> {
 ))]
 pub(crate) const fn uppercase_hex_digit(value: u8) -> Option<u8> {
     if value > 0x0f {
-        None
-    } else if value <= 9 {
-        b'0'.checked_add(value)
-    } else {
-        match value.checked_sub(10) {
-            Some(offset) => b'A'.checked_add(offset),
-            None => None,
-        }
+        return None;
+    }
+    if value <= 9 {
+        return b'0'.checked_add(value);
+    }
+    match value.checked_sub(10) {
+        Some(offset) => b'A'.checked_add(offset),
+        None => None,
     }
 }
 

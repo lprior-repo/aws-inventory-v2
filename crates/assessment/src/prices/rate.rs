@@ -77,15 +77,7 @@ fn offer_is_owned(source: &PriceIndex, offer: &SkuOffer) -> bool {
 
 pub(crate) fn classify_unpriced(index: &PriceIndex, query: RateQuery<'_>) -> RateUnpricedReason {
     let Some(offer) = index.sku(query.sku, query.dimensions) else {
-        return if index
-            .products()
-            .binary_search_by(|offer| offer.sku().cmp(query.sku))
-            .is_ok()
-        {
-            RateUnpricedReason::UnknownDimension
-        } else {
-            RateUnpricedReason::SkuAbsent
-        };
+        return absent_sku_reason(index, query.sku);
     };
     let mut has_dimension = false;
     let mut has_term = false;
@@ -117,16 +109,29 @@ pub(crate) fn classify_unpriced(index: &PriceIndex, query: RateQuery<'_>) -> Rat
         }
     }
     if !has_dimension {
-        RateUnpricedReason::UnknownDimension
-    } else if !has_term {
-        RateUnpricedReason::TermAbsent
-    } else if !has_currency {
-        RateUnpricedReason::CurrencyAbsent
-    } else if !has_effective_date {
-        RateUnpricedReason::EffectiveDateAbsent
-    } else {
-        RateUnpricedReason::TierAbsent
+        return RateUnpricedReason::UnknownDimension;
     }
+    if !has_term {
+        return RateUnpricedReason::TermAbsent;
+    }
+    if !has_currency {
+        return RateUnpricedReason::CurrencyAbsent;
+    }
+    if !has_effective_date {
+        return RateUnpricedReason::EffectiveDateAbsent;
+    }
+    RateUnpricedReason::TierAbsent
+}
+
+fn absent_sku_reason(index: &PriceIndex, sku: &str) -> RateUnpricedReason {
+    if index
+        .products()
+        .binary_search_by(|offer| offer.sku().cmp(sku))
+        .is_ok()
+    {
+        return RateUnpricedReason::UnknownDimension;
+    }
+    RateUnpricedReason::SkuAbsent
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

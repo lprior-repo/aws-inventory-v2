@@ -277,15 +277,39 @@ fn checked_positive_savings(current_cost: u64, alternative_cost: u64) -> Option<
     (match result.economic_effect {
         EconomicEffect::AvoidableSavings { amount_micros, .. } =>
             amount_micros as int ==
-                (evidence.billed_gib_month_milli.unwrap_or(0u64) as int
-                    * evidence.current_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
-                - ((evidence.billed_gib_month_milli.unwrap_or(0u64) as int
-                    * evidence.candidate_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
-                    + if evidence.retrieval_volume_milligi_b.unwrap_or(0u64) == 0 { 0 } else {
-                        (evidence.retrieval_volume_milligi_b.unwrap_or(0u64) as int
-                            * evidence.retrieval_rate_micros_per_gib.unwrap_or(0u64) as int + 999) / 1000
+                ((match evidence.billed_gib_month_milli {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int
+                    * (match evidence.current_rate_micros_per_gib_month {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int + 999) / 1000
+                - (((match evidence.billed_gib_month_milli {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int
+                    * (match evidence.candidate_rate_micros_per_gib_month {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int + 999) / 1000
+                    + if (match evidence.retrieval_volume_milligi_b {
+                    Some(value) => value,
+                    None => 0u64,
+                }) == 0 { 0 } else {
+                        ((match evidence.retrieval_volume_milligi_b {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int
+                            * (match evidence.retrieval_rate_micros_per_gib {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int + 999) / 1000
                     }
-                    + evidence.remaining_minimum_charge_micros.unwrap_or(0u64) as int),
+                    + (match evidence.remaining_minimum_charge_micros {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int),
         EconomicEffect::NoEconomicClaim(_) => true,
     }),
     (!evidence.scope_complete
@@ -298,17 +322,29 @@ fn checked_positive_savings(current_cost: u64, alternative_cost: u64) -> Option<
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
     (evidence.retrieval_log_days_complete.is_none()
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
-    (evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+    ((match evidence.access_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
-    (evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+    ((match evidence.retrieval_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
     ((!evidence.scope_complete
         || evidence.object_age_days.is_none()
         || evidence.access_log_days_complete.is_none()
-        || evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+        || (match evidence.access_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
         || evidence.accesses_in_window.is_none()
         || evidence.retrieval_log_days_complete.is_none()
-        || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+        || (match evidence.retrieval_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
         || evidence.billed_gib_month_milli.is_none()
         || evidence.current_rate_micros_per_gib_month.is_none()
         || evidence.candidate_rate_micros_per_gib_month.is_none()
@@ -628,15 +664,39 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
     (match result.economic_effect {
         EconomicEffect::AvoidableSavings { amount_micros, .. } =>
             amount_micros as int ==
-                (evidence.billed_gib_month_milli.unwrap_or(0u64) as int
-                    * evidence.current_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
-                - ((evidence.billed_gib_month_milli.unwrap_or(0u64) as int
-                    * evidence.candidate_rate_micros_per_gib_month.unwrap_or(0u64) as int + 999) / 1000
-                    + if evidence.retrieval_volume_milligi_b.unwrap_or(0u64) == 0 { 0 } else {
-                        (evidence.retrieval_volume_milligi_b.unwrap_or(0u64) as int
-                            * evidence.retrieval_rate_micros_per_gib.unwrap_or(0u64) as int + 999) / 1000
+                ((match evidence.billed_gib_month_milli {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int
+                    * (match evidence.current_rate_micros_per_gib_month {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int + 999) / 1000
+                - (((match evidence.billed_gib_month_milli {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int
+                    * (match evidence.candidate_rate_micros_per_gib_month {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int + 999) / 1000
+                    + if (match evidence.retrieval_volume_milligi_b {
+                    Some(value) => value,
+                    None => 0u64,
+                }) == 0 { 0 } else {
+                        ((match evidence.retrieval_volume_milligi_b {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int
+                            * (match evidence.retrieval_rate_micros_per_gib {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int + 999) / 1000
                     }
-                    + evidence.remaining_minimum_charge_micros.unwrap_or(0u64) as int),
+                    + (match evidence.remaining_minimum_charge_micros {
+                    Some(value) => value,
+                    None => 0u64,
+                }) as int),
         EconomicEffect::NoEconomicClaim(_) => true,
     }),
     (!evidence.scope_complete
@@ -647,13 +707,19 @@ fn assess_cold_ia(evidence: ObjectEvidence) -> CheckResult {
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
     (evidence.retrieval_log_days_complete.is_none()
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
-    (evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+    ((match evidence.retrieval_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
         ==> !matches!(result.economic_effect, EconomicEffect::AvoidableSavings { .. })),
     ((!evidence.scope_complete
         || evidence.object_age_days.is_none()
         || evidence.minimum_duration_days.is_none()
         || evidence.retrieval_log_days_complete.is_none()
-        || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+        || (match evidence.retrieval_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
         || evidence.billed_gib_month_milli.is_none()
         || evidence.retrieval_volume_milligi_b.is_none()
         || evidence.retrieval_rate_micros_per_gib.is_none()
@@ -952,10 +1018,16 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
         && (!evidence.scope_complete
             || evidence.object_age_days.is_none()
             || evidence.access_log_days_complete.is_none()
-            || evidence.access_log_days_complete.unwrap_or(90u8) < 90u8
+            || (match evidence.access_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
             || evidence.accesses_in_window.is_none()
             || evidence.retrieval_log_days_complete.is_none()
-            || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+            || (match evidence.retrieval_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
             || evidence.billed_gib_month_milli.is_none()
             || evidence.current_rate_micros_per_gib_month.is_none()
             || evidence.candidate_rate_micros_per_gib_month.is_none()
@@ -971,7 +1043,10 @@ fn assess_archive(evidence: ObjectEvidence) -> CheckResult {
             || evidence.object_age_days.is_none()
             || evidence.minimum_duration_days.is_none()
             || evidence.retrieval_log_days_complete.is_none()
-            || evidence.retrieval_log_days_complete.unwrap_or(90u8) < 90u8
+            || (match evidence.retrieval_log_days_complete {
+        Some(value) => value,
+        None => 90u8,
+    }) < 90u8
             || evidence.billed_gib_month_milli.is_none()
             || evidence.retrieval_volume_milligi_b.is_none()
             || evidence.retrieval_rate_micros_per_gib.is_none()

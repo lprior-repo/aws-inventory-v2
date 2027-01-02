@@ -78,13 +78,13 @@ pub fn kinesis_empty_signal(
     result.is_some() == (capacity_gib <= u64::MAX / 1_073_741_824),
     result.is_some() ==> result.unwrap() as int == capacity_gib as int * 1_073_741_824,
 ))]
-#[allow(clippy::arithmetic_side_effects)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "the Flux and Verus contracts define checked GiB-to-byte multiplication"
+)]
 #[must_use]
 pub fn fsx_capacity_bytes(capacity_gib: u64) -> Option<u64> {
-    if capacity_gib > u64::MAX / 1_073_741_824 {
-        return None;
-    }
-    Some(capacity_gib * 1_073_741_824)
+    capacity_gib.checked_mul(1_073_741_824)
 }
 
 #[cfg_attr(flux, flux::sig(fn(protected: Option<bool>) -> bool))]

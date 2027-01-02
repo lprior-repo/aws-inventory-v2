@@ -235,25 +235,44 @@ fn identity_bindings<'a>(
     }
     paths
         .iter()
-        .map(|path| {
-            let source = match members {
-                None if paths.len() == 1 => declaration.path.as_str(),
-                Some(present_members) => {
-                    let name = path.as_str().rsplit('.').next()?;
-                    let identifier = if identifiers.contains(name) {
-                        name
-                    } else if paths.len() == 1 && identifiers.len() == 1 {
-                        identifiers.first().copied()?
-                    } else {
-                        return None;
-                    };
-                    present_members.get(identifier)?.as_str()
-                }
-                None => return None,
-            };
-            Some((source, path.as_str()))
-        })
+        .map(|path| identity_source(declaration, members, identifiers, paths.len(), path))
         .collect()
+}
+
+fn identity_source<'a>(
+    declaration: &'a model::Declaration,
+    members: Option<&'a BTreeMap<String, String>>,
+    identifiers: &BTreeSet<&str>,
+    path_count: usize,
+    path: &'a crate::overlay::MemberPath,
+) -> Option<(&'a str, &'a str)> {
+    let source = match members {
+        None => (path_count == 1).then_some(declaration.path.as_str())?,
+        Some(present_members) => member_source(present_members, identifiers, path_count, path)?,
+    };
+    Some((source, path.as_str()))
+}
+
+fn member_source<'a>(
+    present_members: &'a BTreeMap<String, String>,
+    identifiers: &BTreeSet<&str>,
+    path_count: usize,
+    path: &'a crate::overlay::MemberPath,
+) -> Option<&'a str> {
+    let name = path.as_str().rsplit('.').next()?;
+    let identifier = if identifiers.contains(name) {
+        name
+    } else {
+        fallback_identifier(identifiers, path_count)?
+    };
+    present_members.get(identifier).map(String::as_str)
+}
+
+fn fallback_identifier<'a>(identifiers: &BTreeSet<&'a str>, path_count: usize) -> Option<&'a str> {
+    if path_count != 1 || identifiers.len() != 1 {
+        return None;
+    }
+    identifiers.first().copied()
 }
 
 fn reviewed<'a>(context: &'a ValidationContext<'_, '_>) -> Reviewed<'a> {

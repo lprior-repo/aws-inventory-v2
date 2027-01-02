@@ -148,7 +148,10 @@ fn given_full_queue_when_new_filter_is_rejected_then_accepted_page_is_preserved(
         query: "rejected".to_owned(),
         ..Filter::default()
     });
-    assert_eq!(rejection, Err("inventory worker queue is full".to_owned()));
+    assert_eq!(
+        rejection,
+        Err(WorkerError::new("inventory worker queue is full"))
+    );
     events.send(page(revision(commands.try_recv()?)?, 3))?;
     assert!(matches!(
         worker.drain().first(),
@@ -249,7 +252,7 @@ fn given_closed_intake_when_command_is_submitted_then_stopped_error_is_explicit(
     drop(commands);
     assert_eq!(
         worker.refresh(Filter::default()),
-        Err("inventory worker stopped".to_owned())
+        Err(WorkerError::new("inventory worker stopped"))
     );
 }
 
@@ -389,7 +392,7 @@ fn given_full_queue_when_new_selection_rejected_then_accepted_graph_is_preserved
     worker.expand(node("vpc-old"))?;
     assert_eq!(
         worker.expand(node("vpc-new")),
-        Err("inventory worker queue is full".to_owned())
+        Err(WorkerError::new("inventory worker queue is full"))
     );
     events.send(graph(revision(commands.try_recv()?)?, "old selection"))?;
     assert!(
@@ -589,7 +592,7 @@ fn given_full_or_disconnected_intake_when_checking_worker_then_only_disconnectio
     worker.refresh(Filter::default())?;
     assert_eq!(
         worker.refresh(Filter::default()),
-        Err("inventory worker queue is full".to_owned())
+        Err(WorkerError::new("inventory worker queue is full"))
     );
     assert!(!worker.is_closed());
     drop(commands);
@@ -848,7 +851,9 @@ fn given_only_drained_graph_status_when_enqueuing_again_then_unread_graph_is_rej
     );
     assert_eq!(
         worker.refresh(Filter::default()),
-        Err("real worker command would abandon unconsumed Graph".to_owned())
+        Err(WorkerError::new(
+            "real worker command would abandon unconsumed Graph"
+        ))
     );
     Ok(())
 }
@@ -872,7 +877,9 @@ fn given_stale_graph_status_when_recording_deadline_context_then_its_revision_is
     );
     assert_eq!(
         worker.expand(node("vpc-new")),
-        Err("real worker command would abandon unconsumed Graph".to_owned())
+        Err(WorkerError::new(
+            "real worker command would abandon unconsumed Graph"
+        ))
     );
     Ok(())
 }

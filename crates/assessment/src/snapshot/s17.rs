@@ -6,7 +6,7 @@ pub(super) use kernel::sweep_context_matches;
 use super::s02::SweepSnapshot;
 use super::s04::{TagHistory, TagPair};
 use decision::{EvidenceSelection, ProvenancedObservation};
-use inventory_core::inventory::{ResourceId, TagCoverage, TagObservation, TagSource};
+use inventory_core::inventory::{ResourceId, ResourceKey, TagCoverage, TagObservation, TagSource};
 use inventory_engine::inventory::{CommitResult, InventoryStore, PageCommit, StoreError};
 use std::sync::Arc;
 
@@ -170,18 +170,7 @@ fn prepare_page_tags(
     let mut reconciled = Vec::with_capacity(page.tags.len());
     let mut start = 0;
     while let Some(first) = page.tags.get(start) {
-        let mut end = start
-            .checked_add(1)
-            .ok_or(TagReconcileError::InvalidHistory)?;
-        while page
-            .tags
-            .get(end)
-            .is_some_and(|candidate| candidate.resource() == first.resource())
-        {
-            end = end
-                .checked_add(1)
-                .ok_or(TagReconcileError::InvalidHistory)?;
-        }
+        let end = tag_group_end(&page.tags, start, first.resource())?;
         let group = page
             .tags
             .get(start..end)
@@ -191,6 +180,25 @@ fn prepare_page_tags(
     }
     page.tags = reconciled;
     Ok(())
+}
+
+fn tag_group_end(
+    tags: &[TagObservation],
+    start: usize,
+    resource: &ResourceKey,
+) -> Result<usize, TagReconcileError> {
+    let mut end = start
+        .checked_add(1)
+        .ok_or(TagReconcileError::InvalidHistory)?;
+    while let Some(candidate) = tags.get(end) {
+        if candidate.resource() != resource {
+            break;
+        }
+        end = end
+            .checked_add(1)
+            .ok_or(TagReconcileError::InvalidHistory)?;
+    }
+    Ok(end)
 }
 
 fn project_page_tag_group(

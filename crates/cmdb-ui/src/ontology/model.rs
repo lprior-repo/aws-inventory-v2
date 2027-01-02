@@ -23,19 +23,20 @@ pub(crate) struct KindDetails {
 
 impl KindDetails {
     pub fn inventory_class(self, resources: usize) -> Option<RecordClass> {
-        if resources > 0 {
-            Some(RecordClass::Deployed)
-        } else if self.metadata > 0 {
-            Some(RecordClass::Excluded)
-        } else if self.unclassified > 0 {
-            Some(RecordClass::Unknown)
-        } else {
-            None
+        match (resources > 0, self.metadata > 0, self.unclassified > 0) {
+            (true, _, _) => Some(RecordClass::Deployed),
+            (false, true, _) => Some(RecordClass::Excluded),
+            (false, false, true) => Some(RecordClass::Unknown),
+            (false, false, false) => None,
         }
     }
 }
 
 pub(crate) type InventoryDetails = BTreeMap<String, KindDetails>;
+
+fn is_hidden(class: RecordClass, r: &EstateRecord) -> bool {
+    class == RecordClass::WithoutBenchmarks && !class.includes(r.disposition, &r.id)
+}
 
 // Seed the graph with deployed types. Other types enter through actual links;
 // neither the number of edges nor the sample of endpoints is a record count.
@@ -45,18 +46,14 @@ pub(crate) fn inventory_by_kind(
 ) -> (Vec<(String, usize)>, InventoryDetails) {
     let mut kinds = BTreeMap::<&str, (usize, KindDetails)>::new();
     for record in records {
+        let hidden = is_hidden(class, record);
         let (resources, details) = kinds.entry(&record.kind).or_default();
-        let count = match record.disposition {
-            EstateDisposition::Deployed
-                if class == RecordClass::WithoutBenchmarks
-                    && !class.includes(record.disposition, &record.id) =>
-            {
-                &mut details.hidden
-            }
-            EstateDisposition::Deployed => resources,
-            EstateDisposition::Excluded => &mut details.metadata,
-            EstateDisposition::Unknown => &mut details.unclassified,
-            EstateDisposition::Unreadable => &mut details.unreadable,
+        let count = match (record.disposition, hidden) {
+            (EstateDisposition::Deployed, true) => &mut details.hidden,
+            (EstateDisposition::Deployed, false) => resources,
+            (EstateDisposition::Excluded, _) => &mut details.metadata,
+            (EstateDisposition::Unknown, _) => &mut details.unclassified,
+            (EstateDisposition::Unreadable, _) => &mut details.unreadable,
         };
         *count = count.saturating_add(1);
     }

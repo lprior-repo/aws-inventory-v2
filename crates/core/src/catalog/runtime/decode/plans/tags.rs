@@ -36,7 +36,7 @@ fn read_value(
     operation: &Operation<'_>,
     items: &ItemPlan,
 ) -> Result<Option<TagPlan>, RuntimeCatalogError> {
-    let tags = parse(super::super::map(*value)?)?;
+    let tags = parse(super::super::map(value)?)?;
     validate(&tags, service, operation, items)?;
     Ok(Some(tags))
 }

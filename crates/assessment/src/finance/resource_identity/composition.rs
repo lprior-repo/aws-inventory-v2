@@ -1084,16 +1084,18 @@ fn require_exact_projection(
     actual: &BorrowedKey<'_>,
 ) -> Result<(), UnmatchedReason> {
     if expected.resource_id != actual.resource_id {
-        Err(UnmatchedReason::InvalidResourceId)
-    } else if expected.account != actual.account {
-        Err(UnmatchedReason::InvalidAccount)
-    } else if expected.region != actual.region {
-        Err(UnmatchedReason::InvalidRegion)
-    } else if expected.service != actual.service {
-        Err(UnmatchedReason::UnknownService)
-    } else {
-        Ok(())
+        return Err(UnmatchedReason::InvalidResourceId);
     }
+    if expected.account != actual.account {
+        return Err(UnmatchedReason::InvalidAccount);
+    }
+    if expected.region != actual.region {
+        return Err(UnmatchedReason::InvalidRegion);
+    }
+    if expected.service != actual.service {
+        return Err(UnmatchedReason::UnknownService);
+    }
+    Ok(())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1497,7 +1499,10 @@ fn native_resource_has_name(service: CanonicalService, resource: &str) -> bool {
 
 fn rds_resource_has_name(kind: &str, path: &str) -> bool {
     let name = match kind {
-        "og" => Some(path.strip_prefix("default:").unwrap_or(path)),
+        "og" => Some(match path.strip_prefix("default:") {
+            Some(name) => name,
+            None => path,
+        }),
         "snapshot" | "cluster-snapshot" => path
             .strip_prefix("awsbackup:")
             .or_else(|| rds_snapshot_name_start(path).and_then(|start| path.get(start..))),
@@ -1543,7 +1548,10 @@ fn s3express_resource_name_status(resource: &str) -> Option<bool> {
     {
         return Some(false);
     }
-    let (kind, name) = resource.split_once('/').unwrap_or((resource, ""));
+    let (kind, name) = match resource.split_once('/') {
+        Some(parts) => parts,
+        None => (resource, ""),
+    };
     match kind {
         "bucket" => Some(has_directory_bucket_name(resource)),
         "accesspoint" => Some(valid_directory_access_point(name)),

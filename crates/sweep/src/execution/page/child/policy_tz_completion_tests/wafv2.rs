@@ -79,16 +79,24 @@ fn assert_requests(transport: &transport::FakeTransport, seen: &BTreeMap<String,
     assert_eq!(transport.seen.len(), 24);
     for (root, child) in ROOTS {
         for operation in [root, child] {
-            assert_eq!(seen.get(*operation), Some(&2));
-            for scope in ["REGIONAL", "CLOUDFRONT"] {
-                assert_eq!(
-                    transport
-                        .seen
-                        .get(&(operation.to_string(), scope.to_owned())),
-                    Some(&1)
-                );
-            }
+            assert_operation_requests(transport, seen, operation);
         }
+    }
+}
+
+fn assert_operation_requests(
+    transport: &transport::FakeTransport,
+    seen: &BTreeMap<String, usize>,
+    operation: &str,
+) {
+    assert_eq!(seen.get(operation), Some(&2));
+    for scope in ["REGIONAL", "CLOUDFRONT"] {
+        assert_eq!(
+            transport
+                .seen
+                .get(&(operation.to_string(), scope.to_owned())),
+            Some(&1)
+        );
     }
 }
 

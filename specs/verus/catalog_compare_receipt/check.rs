@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::BTreeSet,
     env,
@@ -30,8 +31,18 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not remove {}: {error}", self.0.display());
+            let _ = writeln!(
+                io::stderr().lock(),
+                "could not remove {}: {error}",
+                self.0.display()
+            );
         }
+    }
+}
+
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
     }
 }
 
@@ -347,14 +358,14 @@ fn main() -> Result {
             && negative.contains("0 verified, 1 errors"),
         "wrong Verus mutation failure",
     )?;
-    println!(
+    emit(format_args!(
         "32 exact real-file Rust/TLC/compiled Verus comparison receipts; stale-before-no-op negative rejected in all three."
-    );
+    ));
     for line in positive
         .lines()
         .filter(|line| line.contains("distinct states found, 0 states left"))
     {
-        println!("{line}");
+        emit(format_args!("{line}"));
     }
     Ok(())
 }

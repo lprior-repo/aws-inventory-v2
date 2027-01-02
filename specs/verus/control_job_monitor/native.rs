@@ -1,4 +1,5 @@
 extern crate self as inventory_control;
+use std::io::Write;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -62,7 +63,7 @@ impl ControlStore {
 }
 
 #[tokio::main(flavor = "current_thread", start_paused = true)]
-async fn main() {
+async fn main() -> std::io::Result<()> {
     let setups = [
         (true, true, false, Reply::Yes),
         (true, false, false, Reply::Yes),
@@ -104,12 +105,14 @@ async fn main() {
             Err(Error::Scripted) => 1,
             Err(Error::Deadline) => 2,
         };
-        println!(
+        writeln!(
+            std::io::stdout().lock(),
             "{i},{},{},{},{}",
             polls.load(Ordering::Relaxed),
             u8::from(abort.is_cancelled()),
             u8::from(cancel.is_cancelled()),
             error_kind
-        );
+        )?;
     }
+    Ok(())
 }

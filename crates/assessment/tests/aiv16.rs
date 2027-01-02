@@ -23,7 +23,8 @@ use inventory_assessment::maps::path::{
     PathLimits, PathPublication, PathSearch, UnresolvedReason,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -77,9 +78,7 @@ fn unverified_resolved_edge<'a>(
     evidence_keys: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -87,8 +86,7 @@ fn unverified_resolved_edge<'a>(
     )?;
     Ok(ReferenceOutcome::resolved(
         from,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         target,
         to,
         evidence_keys,
@@ -158,9 +156,7 @@ fn verified_edge_from<'a>(
     evidence_keys: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, Box<dyn std::error::Error>> {
     let target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         to.id(),
@@ -168,8 +164,7 @@ fn verified_edge_from<'a>(
     )?;
     let edge = ReferenceOutcome::resolved(
         from,
-        relation,
-        provenance,
+        &ReferenceRelation::new(relation, provenance),
         target.clone(),
         to,
         evidence_keys,
@@ -201,15 +196,18 @@ fn unresolved_edge<'a>(
     evidence_keys: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     let target = Reference::new(
-        from.account(),
-        from.region(),
-        from.kind(),
+        &ReferenceScope::new(from.account(), from.region(), from.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         target_id,
         &[from.kind()],
     )?;
-    ReferenceOutcome::unresolved(from, relation, EdgeSource::Model, target, evidence_keys)
+    ReferenceOutcome::unresolved(
+        from,
+        &ReferenceRelation::new(relation, EdgeSource::Model),
+        target,
+        evidence_keys,
+    )
 }
 
 fn make_graph<'a>(
@@ -515,9 +513,7 @@ fn complete_coverage_with_unresolved_claim_remains_unknown()
     assert!(!result.is_complete());
     assert_eq!(result.unresolved().len(), 1);
     let target = Reference::new(
-        "123456789012",
-        "us-east-1",
-        "aws::ec2::instance",
+        &ReferenceScope::new("123456789012", "us-east-1", "aws::ec2::instance"),
         RelationTargetMode::CanonicalId,
         &[],
         "outside",
@@ -525,8 +521,7 @@ fn complete_coverage_with_unresolved_claim_remains_unknown()
     )?;
     let ambiguous = ReferenceOutcome::ambiguous(
         endpoint("source")?,
-        "references",
-        EdgeSource::Model,
+        &ReferenceRelation::new("references", EdgeSource::Model),
         target,
         &[
             endpoint("outside")?,
@@ -557,9 +552,7 @@ fn verified_ambiguous_claim_remains_unknown() -> Result<(), Box<dyn std::error::
     let candidate_a = endpoint("candidate-a")?;
     let target_endpoint = endpoint("target")?;
     let target = Reference::new(
-        source.account(),
-        source.region(),
-        source.kind(),
+        &ReferenceScope::new(source.account(), source.region(), source.kind()),
         RelationTargetMode::SelectedFields,
         &[101],
         "ambiguous-value",
@@ -568,8 +561,7 @@ fn verified_ambiguous_claim_remains_unknown() -> Result<(), Box<dyn std::error::
     let candidates = [candidate_a, target_endpoint];
     let ambiguous = ReferenceOutcome::ambiguous(
         source,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         target.clone(),
         &candidates,
         &["ambiguous-evidence"],

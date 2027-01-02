@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 use std::future::Future;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use std::time::{Instant, SystemTime};
 
 use aws_smithy_runtime::client::auth::no_auth::{NO_AUTH_SCHEME_ID, NoAuthScheme};
@@ -174,24 +174,27 @@ impl WireResponse {
     }
 }
 
+fn build_components() -> Result<RuntimeComponents, ApiError> {
+    RuntimeComponentsBuilder::new("inventory-wire")
+        .with_auth_scheme_option_resolver(Some(StaticAuthSchemeOptionResolver::new(vec![
+            NO_AUTH_SCHEME_ID,
+        ])))
+        .with_endpoint_resolver(Some(StaticUriEndpointResolver::http_localhost(0)))
+        .with_auth_scheme(NoAuthScheme::new())
+        .with_identity_cache(Some(IdentityCache::no_cache()))
+        .with_identity_resolver(NO_AUTH_SCHEME_ID, NoAuthIdentityResolver::new())
+        .with_retry_strategy(Some(NeverRetryStrategy::new()))
+        .build()
+        .map_err(|error| ApiError::InvalidConfig(error.to_string()))
+}
+
+static COMPONENTS: LazyLock<Result<RuntimeComponents, ApiError>> = LazyLock::new(build_components);
+
 fn components() -> Result<&'static RuntimeComponents, ApiError> {
-    static COMPONENTS: OnceLock<Result<RuntimeComponents, String>> = OnceLock::new();
-    COMPONENTS
-        .get_or_init(|| {
-            RuntimeComponentsBuilder::new("inventory-wire")
-                .with_auth_scheme_option_resolver(Some(StaticAuthSchemeOptionResolver::new(vec![
-                    NO_AUTH_SCHEME_ID,
-                ])))
-                .with_endpoint_resolver(Some(StaticUriEndpointResolver::http_localhost(0)))
-                .with_auth_scheme(NoAuthScheme::new())
-                .with_identity_cache(Some(IdentityCache::no_cache()))
-                .with_identity_resolver(NO_AUTH_SCHEME_ID, NoAuthIdentityResolver::new())
-                .with_retry_strategy(Some(NeverRetryStrategy::new()))
-                .build()
-                .map_err(|error| error.to_string())
-        })
-        .as_ref()
-        .map_err(|detail| ApiError::InvalidConfig(detail.clone()))
+    match COMPONENTS.as_ref() {
+        Ok(components) => Ok(components),
+        Err(error) => Err(error.clone()),
+    }
 }
 
 pub(super) fn connector(config: &SdkConfig) -> Result<SharedHttpConnector, ApiError> {

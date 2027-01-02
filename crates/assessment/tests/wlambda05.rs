@@ -235,22 +235,24 @@ fn finding_with_context(
     period: u64,
     context: EvidenceContext,
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        OBSERVED_AT,
-        1000,
-        AmountBasis::Gross { usd_micros: 200 },
-    )?;
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: OBSERVED_AT,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 200 },
+    })?;
     Ok(Finding::new(
-        rule,
-        b"1",
-        SUBJECT,
-        source,
-        EvidenceReference::from_bytes([reference; 32]),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: rule,
+            rule_version: b"1",
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([reference; 32]),
+            period,
+            envelope,
+        },
     )?)
 }
 
@@ -2019,6 +2021,93 @@ fn consumer_usage_selects_the_duration_tiers_crossed_by_the_move() -> Result<(),
         inventory_assessment::waste::wlambda05::Classification::Priced {
             monthly_savings: 866,
         }
+    );
+    Ok(())
+}
+
+#[test]
+fn priced_savings_require_usd_monthly_metadata() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let priced_finding = finding(11, 51)?;
+    let priced_view = view_for(&priced_finding, &resource)?;
+    let mut priced_request = request(&priced_finding, &resource);
+    assert_at_mut(&mut priced_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = Some(200);
+    let (priced_index, _priced_source) = lambda_price_index(PRICE_REGION, true)?;
+    let priced_assessment =
+        assess_lambda_with_price_index(&priced_view, &priced_request, &priced_index);
+    let priced_recommendations = current_recommendations(&priced_view, &priced_assessment);
+    require_eq!(priced_recommendations.len(), 1);
+    let priced_recommendation = assert_at(&priced_recommendations, 0)?;
+    let amount = priced_amount_text(priced_recommendation);
+    assert_eq!(amount.as_deref(), Some("0.000400"));
+    require!(
+        savings_input(
+            &priced_view,
+            &priced_assessment,
+            priced_recommendation,
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_some()
+    );
+    require_eq!(
+        savings_input(
+            &priced_view,
+            &priced_assessment,
+            priced_recommendation,
+            amount.as_deref(),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidCurrency)
+    );
+    require_eq!(
+        savings_input(
+            &priced_view,
+            &priced_assessment,
+            priced_recommendation,
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Annual,
+        ),
+        Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidAmount)
+    );
+    require_eq!(
+        savings_input(
+            &priced_view,
+            &priced_assessment,
+            priced_recommendation,
+            Some("999.00"),
+            "EUR",
+            BillingPeriod::Annual,
+        ),
+        Err(inventory_assessment::report::csv::savings::SavingsInputError::InvalidAmount)
+    );
+    let unpriced_finding = finding(12, 52)?;
+    let unpriced_view = view_for(&unpriced_finding, &resource)?;
+    let mut unpriced_request = request(&unpriced_finding, &resource);
+    assert_at_mut(&mut unpriced_request.inputs, 0)?
+        .evidence
+        .duration_gb_seconds = Some(200);
+    let (unpriced_index, _unpriced_source) = lambda_price_index(PRICE_REGION, false)?;
+    let unpriced_assessment =
+        assess_lambda_with_price_index(&unpriced_view, &unpriced_request, &unpriced_index);
+    let unpriced_recommendations = current_recommendations(&unpriced_view, &unpriced_assessment);
+    require_eq!(unpriced_recommendations.len(), 1);
+    let unpriced_recommendation = assert_at(&unpriced_recommendations, 0)?;
+    require!(
+        savings_input(
+            &unpriced_view,
+            &unpriced_assessment,
+            unpriced_recommendation,
+            None,
+            "EUR",
+            BillingPeriod::Annual,
+        )?
+        .is_none()
     );
     Ok(())
 }

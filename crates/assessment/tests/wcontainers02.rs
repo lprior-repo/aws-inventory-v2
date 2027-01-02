@@ -37,7 +37,8 @@ use inventory_assessment::waste::wcontainers02::{
     Observed, ResourceKind, classify,
     savings::{
         AdmittedContainerObservation, BatchRecommendation, ConsumerEligibility,
-        ContainerObservation, RecommendationError, Withheld, assess_and_project_admitted,
+        ContainerAssessment, ContainerObservation, ContainerObservationInput, ProjectionContext,
+        RecommendationError, Withheld, assess_and_project_admitted,
         assess_and_project_recommendation, deduplicate_batch, eligibility_for_classification,
         project_admitted_observation, project_observation, project_recommendation,
     },
@@ -413,8 +414,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         complete,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut output,
     );
     ensure(
@@ -438,8 +441,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         active_evidence,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut active_output,
     );
     ensure(
@@ -458,8 +463,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         protected,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut output,
     );
     ensure(
@@ -505,8 +512,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         retained,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut output,
     );
     ensure(
@@ -530,8 +539,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         unknown_safety,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut output,
     );
     ensure(
@@ -550,8 +561,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         complete,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut output,
     );
     ensure(
@@ -574,8 +587,10 @@ fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Bo
         finding_view,
         CheckId::UnscheduledReservedCapacity,
         overflow_evidence,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
         &mut output,
     );
     ensure(
@@ -779,26 +794,26 @@ fn container_finding_in_scope_with_reference(
         id: ResourceId::parse(resource_id)?,
     };
     let next_scope = format!("aws/{account}");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, next_scope.as_bytes())?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, next_scope.as_bytes())?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross {
             usd_micros: amount_micros,
         },
-    )?;
+    })?;
     Ok((
-        Finding::new(
+        Finding::new(&inventory_assessment::evidence::fact::FindingInput {
             rule_id,
-            b"1",
-            subject,
-            source,
+            rule_version: b"1",
+            subject_key: subject,
+            evidence_source: source,
             evidence_reference,
-            17,
+            period: 17,
             envelope,
-        )?,
+        })?,
         key,
     ))
 }
@@ -1034,8 +1049,10 @@ fn assert_generated_memory_projection(
         resolved_finding,
         CheckId::LowRequestedMemory,
         evidence,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut buffer,
     );
     ensure(
@@ -1113,8 +1130,10 @@ fn assert_generated_reservation_withheld(
         next_finding,
         CheckId::UnscheduledReservedCapacity,
         evidence,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut buffer,
     );
     ensure(
@@ -1227,22 +1246,22 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
 
     let selected = finding_view.finding().selected_provenance();
-    let valid_observation = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        priced,
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
-    let changed_payload_observation = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        mem(2048, Observed::Known(128), Some(1)),
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
+    let valid_observation = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: priced,
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
+    let changed_payload_observation = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: mem(2048, Observed::Known(128), Some(1)),
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
     ensure(
         matches!(
             AdmittedContainerObservation::bind(finding_view, changed_payload_observation),
@@ -1250,14 +1269,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         ),
         "changed payload under old evidence provenance passed admission",
     )?;
-    let missing_observation = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Missing, Some(1)),
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
+    let missing_observation = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: mem(1024, Observed::Missing, Some(1)),
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
     ensure(
         matches!(
             AdmittedContainerObservation::bind(finding_view, missing_observation),
@@ -1284,14 +1303,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         .next()
         .ok_or("other finding missing")?;
     let mut admission_buffer = String::from("admission-prefix");
-    let cross_resource = ContainerObservation::new(
-        &other_key,
-        CheckId::LowRequestedMemory,
-        priced,
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
+    let cross_resource = ContainerObservation::new(ContainerObservationInput {
+        resource: &other_key,
+        check: CheckId::LowRequestedMemory,
+        evidence: priced,
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
     ensure(
         matches!(
             AdmittedContainerObservation::bind(finding_view, cross_resource),
@@ -1299,14 +1318,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         ),
         "cross-resource evidence passed admission",
     )?;
-    let mismatched_reference = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        priced,
-        selected.source(),
-        EvidenceReference::from_bytes([99; 32]),
-        finding_view.finding().period(),
-    );
+    let mismatched_reference = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: priced,
+        source: selected.source(),
+        evidence_reference: EvidenceReference::from_bytes([99; 32]),
+        period: finding_view.finding().period(),
+    });
     ensure(
         matches!(
             AdmittedContainerObservation::bind(finding_view, mismatched_reference),
@@ -1314,14 +1333,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         ),
         "mismatched evidence reference passed admission",
     )?;
-    let mismatched_source = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        priced,
-        b"cur://other-source",
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
+    let mismatched_source = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: priced,
+        source: b"cur://other-source",
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
     ensure(
         matches!(
             AdmittedContainerObservation::bind(finding_view, mismatched_source),
@@ -1329,14 +1348,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         ),
         "mismatched observation source passed admission",
     )?;
-    let mismatched_period = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        priced,
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period() + 1,
-    );
+    let mismatched_period = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: priced,
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period() + 1,
+    });
     ensure(
         matches!(
             AdmittedContainerObservation::bind(finding_view, mismatched_period),
@@ -1346,14 +1365,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
     let rejected_resource_projection = AdmittedContainerObservation::bind(
         other_finding_view,
-        ContainerObservation::new(
-            &key,
-            CheckId::LowRequestedMemory,
-            priced,
-            selected.source(),
-            selected.evidence_reference(),
-            finding_view.finding().period(),
-        ),
+        ContainerObservation::new(ContainerObservationInput {
+            resource: &key,
+            check: CheckId::LowRequestedMemory,
+            evidence: priced,
+            source: selected.source(),
+            evidence_reference: selected.evidence_reference(),
+            period: finding_view.finding().period(),
+        }),
     );
     ensure(
         matches!(
@@ -1425,10 +1444,12 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         matches!(
             BatchRecommendation::new(
-                CheckId::LowRequestedMemory,
-                finding_view,
-                priced,
-                classification,
+                &ContainerAssessment {
+                    finding: finding_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: priced,
+                    classification: classification,
+                },
                 annual_recommendation,
                 price,
             ),
@@ -1441,10 +1462,12 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         matches!(
             BatchRecommendation::new(
-                CheckId::LowRequestedMemory,
-                finding_view,
-                priced,
-                classification,
+                &ContainerAssessment {
+                    finding: finding_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: priced,
+                    classification: classification,
+                },
                 wrong_currency,
                 price,
             ),
@@ -1458,10 +1481,12 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         matches!(
             BatchRecommendation::new(
-                CheckId::LowRequestedMemory,
-                finding_view,
-                priced,
-                classification,
+                &ContainerAssessment {
+                    finding: finding_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: priced,
+                    classification: classification,
+                },
                 wrong_amount,
                 wrong_amount_price,
             ),
@@ -1473,12 +1498,16 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     ensure(
         matches!(
             project_recommendation(
-                finding_view,
-                CheckId::LowRequestedMemory,
-                priced,
-                classification,
-                price,
-                BillingPeriod::Annual,
+                &ContainerAssessment {
+                    finding: finding_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: priced,
+                    classification: classification,
+                },
+                &ProjectionContext {
+                    price: price,
+                    period: BillingPeriod::Annual,
+                },
                 &mut annual_buffer,
             ),
             Err(RecommendationError::UnsupportedBillingPeriod)
@@ -1491,28 +1520,36 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
     let mut repeat_buffer = String::new();
     let repeat = project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        priced,
-        classification,
-        price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: priced,
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut repeat_buffer,
     )?
     .ok_or("priced classification must project")?;
     let first = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        finding_view,
-        priced,
-        classification,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: priced,
+            classification: classification,
+        },
         recommendation,
         price,
     )?;
     let second = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        finding_view,
-        priced,
-        classification,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: priced,
+            classification: classification,
+        },
         repeat,
         price,
     )?;
@@ -1537,20 +1574,26 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     let mut conflict_buffer = String::new();
     let conflict_price = priced_container(&price_index, "0.875")?;
     let conflicting = project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(128), Some(1)),
-        conflicting_classification,
-        conflict_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(128), Some(1)),
+            classification: conflicting_classification,
+        },
+        &ProjectionContext {
+            price: conflict_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut conflict_buffer,
     )?
     .ok_or("conflicting classification must project")?;
     let conflict = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        finding_view,
-        mem(1024, Observed::Known(128), Some(1)),
-        conflicting_classification,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(128), Some(1)),
+            classification: conflicting_classification,
+        },
         conflicting,
         conflict_price,
     )?;
@@ -1564,12 +1607,16 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
 
     let mut rejected_buffer = String::from("caller-prefix");
     let rejected = project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        priced,
-        classification,
-        rate_mismatch_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: priced,
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: rate_mismatch_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut rejected_buffer,
     );
     ensure(
@@ -1581,12 +1628,16 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         "rejected projection changed earlier buffer contents",
     )?;
     let foreign_region_rejected = project_recommendation(
-        finding_view,
-        CheckId::LowRequestedMemory,
-        priced,
-        classification,
-        foreign_region_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: priced,
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: foreign_region_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut rejected_buffer,
     );
     ensure(
@@ -1599,12 +1650,16 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
 
     let recovered_csv = {
         let recovered = project_recommendation(
-            finding_view,
-            CheckId::LowRequestedMemory,
-            priced,
-            classification,
-            price,
-            BillingPeriod::Monthly,
+            &ContainerAssessment {
+                finding: finding_view,
+                check: CheckId::LowRequestedMemory,
+                evidence: priced,
+                classification: classification,
+            },
+            &ProjectionContext {
+                price: price,
+                period: BillingPeriod::Monthly,
+            },
             &mut rejected_buffer,
         )?
         .ok_or("priced classification must project")?;
@@ -1675,14 +1730,14 @@ fn incomplete_sample_evidence_cannot_publish_savings() -> Result<(), Box<dyn Err
             .next()
             .ok_or("rejected evidence finding missing")?;
         let selected = rejected_finding_view.finding().selected_provenance();
-        let observation = ContainerObservation::new(
-            &rejected_key,
-            CheckId::LowRequestedMemory,
+        let observation = ContainerObservation::new(ContainerObservationInput {
+            resource: &rejected_key,
+            check: CheckId::LowRequestedMemory,
             evidence,
-            selected.source(),
-            selected.evidence_reference(),
-            rejected_finding_view.finding().period(),
-        );
+            source: selected.source(),
+            evidence_reference: selected.evidence_reference(),
+            period: rejected_finding_view.finding().period(),
+        });
         let admitted = AdmittedContainerObservation::bind(rejected_finding_view, observation)?;
         let mut output = String::from("prior-output");
         let result =
@@ -1722,14 +1777,14 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
     let priced = current_evidence;
     let classification = classify(CheckId::LowRequestedMemory, priced);
     let selected = finding_view.finding().selected_provenance();
-    let valid_observation = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        priced,
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
+    let valid_observation = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: priced,
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
     let admitted = AdmittedContainerObservation::bind(finding_view, valid_observation)?;
     let mut current_buffer = String::from("caller-prefix");
     {
@@ -1789,8 +1844,10 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
             finding_view,
             CheckId::LowRequestedMemory,
             evidence,
-            price,
-            BillingPeriod::Monthly,
+            &ProjectionContext {
+                price: price,
+                period: BillingPeriod::Monthly,
+            },
             &mut current_buffer,
         );
         ensure(
@@ -1807,14 +1864,14 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
             "rejected sample evidence changed the publication buffer",
         )?;
     }
-    let changed_eligible = ContainerObservation::new(
-        &key,
-        CheckId::LowRequestedMemory,
-        mem(2048, Observed::Known(128), Some(1)),
-        selected.source(),
-        selected.evidence_reference(),
-        finding_view.finding().period(),
-    );
+    let changed_eligible = ContainerObservation::new(ContainerObservationInput {
+        resource: &key,
+        check: CheckId::LowRequestedMemory,
+        evidence: mem(2048, Observed::Known(128), Some(1)),
+        source: selected.source(),
+        evidence_reference: selected.evidence_reference(),
+        period: finding_view.finding().period(),
+    });
     ensure(
         matches!(
             project_observation(
@@ -1832,8 +1889,10 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
         finding_view,
         CheckId::LowRequestedMemory,
         mem(896, Observed::Known(128), Some(1)),
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut current_buffer,
     );
     ensure(
@@ -1909,8 +1968,10 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
             finding_view,
             CheckId::LowRequestedMemory,
             incomplete_coverage,
-            price,
-            BillingPeriod::Monthly,
+            &ProjectionContext {
+                price: price,
+                period: BillingPeriod::Monthly,
+            },
             &mut current_buffer,
         );
         ensure(
@@ -1938,8 +1999,10 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
         finding_view,
         CheckId::LowRequestedMemory,
         mem(1024, Observed::Missing, Some(1)),
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut current_buffer,
     );
     ensure(
@@ -1966,8 +2029,10 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
         finding_view,
         CheckId::LowRequestedMemory,
         priced,
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut current_buffer,
     );
     ensure(
@@ -1998,8 +2063,10 @@ fn rejected_coverage_preserves_published_savings_and_recovers() -> Result<(), Bo
         finding_view,
         CheckId::LowRequestedMemory,
         mem(i128::MAX, Observed::Known(0), Some(2)),
-        price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: price,
+            period: BillingPeriod::Monthly,
+        },
         &mut current_buffer,
     );
     ensure(
@@ -2060,8 +2127,10 @@ fn zero_rate_preserves_zero_savings_through_csv() -> Result<(), Box<dyn Error>> 
         zero_rate_finding_view,
         CheckId::LowRequestedMemory,
         zero_rate_evidence,
-        zero_rate_price,
-        BillingPeriod::Monthly,
+        &ProjectionContext {
+            price: zero_rate_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut zero_rate_buffer,
     );
     ensure(
@@ -2081,10 +2150,12 @@ fn zero_rate_preserves_zero_savings_through_csv() -> Result<(), Box<dyn Error>> 
         "zero-rate recommendation did not preserve its zero amount",
     )?;
     let zero_batch = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        zero_rate_finding_view,
-        zero_rate_evidence,
-        zero_rate_classification,
+        &ContainerAssessment {
+            finding: zero_rate_finding_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: zero_rate_evidence,
+            classification: zero_rate_classification,
+        },
         zero_recommendation,
         zero_rate_price,
     )?;
@@ -2208,24 +2279,32 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
     )?;
     let mut reserved_buffer = String::new();
     let memory_recommendation = project_recommendation(
-        memory_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(256), Some(1)),
-        memory_classification,
-        memory_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: memory_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: memory_classification,
+        },
+        &ProjectionContext {
+            price: memory_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut memory_buffer,
     )?
     .ok_or("memory recommendation missing")?;
     ensure(
         matches!(
             project_recommendation(
-                reserved_view,
-                CheckId::UnscheduledReservedCapacity,
-                svc(3, Observed::Known(0), Some(10)),
-                reserved_classification,
-                reserved_price,
-                BillingPeriod::Monthly,
+                &ContainerAssessment {
+                    finding: reserved_view,
+                    check: CheckId::UnscheduledReservedCapacity,
+                    evidence: svc(3, Observed::Known(0), Some(10)),
+                    classification: reserved_classification,
+                },
+                &ProjectionContext {
+                    price: reserved_price,
+                    period: BillingPeriod::Monthly,
+                },
                 &mut reserved_buffer,
             ),
             Err(RecommendationError::UnsupportedPriceUnit)
@@ -2264,8 +2343,10 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
             reserved_view,
             CheckId::UnscheduledReservedCapacity,
             evidence,
-            reserved_price,
-            BillingPeriod::Monthly,
+            &ProjectionContext {
+                price: reserved_price,
+                period: BillingPeriod::Monthly,
+            },
             &mut duplicate_reservation_buffer,
         );
         ensure(
@@ -2306,10 +2387,12 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         ensure(
             matches!(
                 BatchRecommendation::new(
-                    CheckId::UnscheduledReservedCapacity,
-                    reserved_view,
-                    duplicate_reservation,
-                    reserved_classification,
+                    &ContainerAssessment {
+                        finding: reserved_view,
+                        check: CheckId::UnscheduledReservedCapacity,
+                        evidence: duplicate_reservation,
+                        classification: reserved_classification,
+                    },
                     forged_reservation,
                     reserved_price,
                 ),
@@ -2350,12 +2433,16 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         )?;
         ensure(
             project_recommendation(
-                reserved_view,
-                CheckId::UnscheduledReservedCapacity,
-                evidence,
-                classification,
-                reserved_price,
-                BillingPeriod::Monthly,
+                &ContainerAssessment {
+                    finding: reserved_view,
+                    check: CheckId::UnscheduledReservedCapacity,
+                    evidence: evidence,
+                    classification: classification,
+                },
+                &ProjectionContext {
+                    price: reserved_price,
+                    period: BillingPeriod::Monthly,
+                },
                 &mut reserved_buffer,
             )?
             .is_none(),
@@ -2386,12 +2473,16 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
     )?;
     ensure(
         project_recommendation(
-            reserved_view,
-            CheckId::UnscheduledReservedCapacity,
-            unknown,
-            unknown_classification,
-            reserved_price,
-            BillingPeriod::Monthly,
+            &ContainerAssessment {
+                finding: reserved_view,
+                check: CheckId::UnscheduledReservedCapacity,
+                evidence: unknown,
+                classification: unknown_classification,
+            },
+            &ProjectionContext {
+                price: reserved_price,
+                period: BillingPeriod::Monthly,
+            },
             &mut reserved_buffer,
         )?
         .is_none(),
@@ -2421,12 +2512,16 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
     ensure(
         matches!(
             project_recommendation(
-                reserved_view,
-                CheckId::UnscheduledReservedCapacity,
-                recovered,
-                recovered_classification,
-                reserved_price,
-                BillingPeriod::Monthly,
+                &ContainerAssessment {
+                    finding: reserved_view,
+                    check: CheckId::UnscheduledReservedCapacity,
+                    evidence: recovered,
+                    classification: recovered_classification,
+                },
+                &ProjectionContext {
+                    price: reserved_price,
+                    period: BillingPeriod::Monthly,
+                },
                 &mut reserved_buffer,
             ),
             Err(RecommendationError::UnsupportedPriceUnit)
@@ -2453,10 +2548,12 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         "container checks were not bound to their distinct resource IDs",
     )?;
     let batch = [BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        memory_view,
-        mem(1024, Observed::Known(256), Some(1)),
-        memory_classification,
+        &ContainerAssessment {
+            finding: memory_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: memory_classification,
+        },
         memory_recommendation,
         memory_price,
     )?];
@@ -2546,39 +2643,51 @@ fn same_subject_in_different_resource_scopes_survives_batch() -> Result<(), Box<
     let mut first_buffer = String::new();
     let mut second_buffer = String::new();
     let first_recommendation = project_recommendation(
-        first_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
-        first_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: first_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: first_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut first_buffer,
     )?
     .ok_or("first scoped recommendation missing")?;
     let second_recommendation = project_recommendation(
-        second_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
-        second_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: second_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: second_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut second_buffer,
     )?
     .ok_or("second scoped recommendation missing")?;
     let batch = [
         BatchRecommendation::new(
-            CheckId::LowRequestedMemory,
-            first_view,
-            mem(1024, Observed::Known(256), Some(1)),
-            classification,
+            &ContainerAssessment {
+                finding: first_view,
+                check: CheckId::LowRequestedMemory,
+                evidence: mem(1024, Observed::Known(256), Some(1)),
+                classification: classification,
+            },
             first_recommendation,
             first_price,
         )?,
         BatchRecommendation::new(
-            CheckId::LowRequestedMemory,
-            second_view,
-            mem(1024, Observed::Known(256), Some(1)),
-            classification,
+            &ContainerAssessment {
+                finding: second_view,
+                check: CheckId::LowRequestedMemory,
+                evidence: mem(1024, Observed::Known(256), Some(1)),
+                classification: classification,
+            },
             second_recommendation,
             second_price,
         )?,
@@ -2690,12 +2799,16 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
     ensure(
         matches!(
             project_recommendation(
-                wrong_kind_view,
-                CheckId::LowRequestedMemory,
-                mem(1024, Observed::Known(256), Some(1)),
-                classification,
-                wrong_kind_price,
-                BillingPeriod::Monthly,
+                &ContainerAssessment {
+                    finding: wrong_kind_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: mem(1024, Observed::Known(256), Some(1)),
+                    classification: classification,
+                },
+                &ProjectionContext {
+                    price: wrong_kind_price,
+                    period: BillingPeriod::Monthly,
+                },
                 &mut wrong_kind_buffer,
             ),
             Err(RecommendationError::CheckFindingMismatch)
@@ -2707,24 +2820,32 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
         "wrong-kind finding changed the consumer buffer",
     )?;
     let first_recommendation = project_recommendation(
-        first_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
-        first_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: first_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: first_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut first_buffer,
     )?
     .ok_or("first envelope recommendation missing")?;
     ensure(
         matches!(
             project_recommendation(
-                first_view,
-                CheckId::LowRequestedMemory,
-                mem(1024, Observed::Known(256), Some(1)),
-                classification,
-                future_price,
-                BillingPeriod::Monthly,
+                &ContainerAssessment {
+                    finding: first_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: mem(1024, Observed::Known(256), Some(1)),
+                    classification: classification,
+                },
+                &ProjectionContext {
+                    price: future_price,
+                    period: BillingPeriod::Monthly,
+                },
                 &mut String::new(),
             ),
             Err(RecommendationError::PriceMismatch)
@@ -2732,47 +2853,61 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
         "publication newer than the evidence date was accepted",
     )?;
     let second_recommendation = project_recommendation(
-        second_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
-        second_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: second_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: second_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut second_buffer,
     )?
     .ok_or("second envelope recommendation missing")?;
     let first_batch = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        first_view,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
+        &ContainerAssessment {
+            finding: first_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
         first_recommendation,
         first_price,
     )?;
     let second_batch = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        second_view,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
+        &ContainerAssessment {
+            finding: second_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
         second_recommendation,
         second_price,
     )?;
     let mut alternate_buffer = String::new();
     let alternate_recommendation = project_recommendation(
-        first_view,
-        CheckId::LowRequestedMemory,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
-        alternate_price,
-        BillingPeriod::Monthly,
+        &ContainerAssessment {
+            finding: first_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
+        &ProjectionContext {
+            price: alternate_price,
+            period: BillingPeriod::Monthly,
+        },
         &mut alternate_buffer,
     )?
     .ok_or("alternate price recommendation missing")?;
     let alternate_batch = BatchRecommendation::new(
-        CheckId::LowRequestedMemory,
-        first_view,
-        mem(1024, Observed::Known(256), Some(1)),
-        classification,
+        &ContainerAssessment {
+            finding: first_view,
+            check: CheckId::LowRequestedMemory,
+            evidence: mem(1024, Observed::Known(256), Some(1)),
+            classification: classification,
+        },
         alternate_recommendation,
         alternate_price,
     )?;
@@ -2786,10 +2921,12 @@ fn changed_envelope_duplicate_and_mismatched_finding_are_rejected() -> Result<()
     ensure(
         matches!(
             BatchRecommendation::new(
-                CheckId::LowRequestedMemory,
-                first_view,
-                mem(1024, Observed::Known(256), Some(1)),
-                classification,
+                &ContainerAssessment {
+                    finding: first_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: mem(1024, Observed::Known(256), Some(1)),
+                    classification: classification,
+                },
                 second_recommendation,
                 price,
             ),
@@ -2848,12 +2985,16 @@ fn withheld_classifications_project_no_recommendation() -> Result<(), Box<dyn Er
         let mut scratch = String::new();
         ensure(
             project_recommendation(
-                finding_view,
-                CheckId::LowRequestedMemory,
-                mem(1024, Observed::Known(256), Some(1)),
-                classification,
-                price,
-                BillingPeriod::Monthly,
+                &ContainerAssessment {
+                    finding: finding_view,
+                    check: CheckId::LowRequestedMemory,
+                    evidence: mem(1024, Observed::Known(256), Some(1)),
+                    classification: classification,
+                },
+                &ProjectionContext {
+                    price: price,
+                    period: BillingPeriod::Monthly,
+                },
                 &mut scratch,
             )?
             .is_none(),

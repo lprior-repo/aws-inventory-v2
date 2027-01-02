@@ -26,7 +26,8 @@ pub(crate) fn badge_colour(kind: &str) -> Vec4f {
         (hash ^ u32::from(byte)).wrapping_mul(FNV_PRIME)
     });
     let slots = u32::try_from(PALETTE.len()).unwrap_or(1);
-    let slot = usize::try_from(hash.checked_rem(slots).unwrap_or(0)).unwrap_or(0);
+    let remainder = hash.checked_rem(slots).unwrap_or(0);
+    let slot = usize::try_from(remainder).unwrap_or(0);
     PALETTE
         .get(slot)
         .map_or_else(|| hex(NEUTRAL), |&rgb| hex(rgb))
@@ -45,8 +46,13 @@ fn with_alpha(colour: Vec4f, alpha: f32) -> Vec4f {
 }
 
 pub(crate) fn hex(rgb: u32) -> Vec4f {
-    let channel = |shift: u32| f32::from(u8::try_from((rgb >> shift) & 0xff).unwrap_or(0)) / 255.0;
-    vec4(channel(16), channel(8), channel(0), 1.0)
+    let [_, red, green, blue] = rgb.to_be_bytes();
+    vec4(
+        f32::from(red) / 255.0,
+        f32::from(green) / 255.0,
+        f32::from(blue) / 255.0,
+        1.0,
+    )
 }
 
 #[cfg(test)]

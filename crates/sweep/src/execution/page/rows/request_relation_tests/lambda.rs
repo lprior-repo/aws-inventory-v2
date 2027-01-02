@@ -44,15 +44,17 @@ fn links(
     keys: &[ResourceKey],
 ) -> Checked<Vec<UnresolvedReference>> {
     Ok(super::super::references(
-        catalog,
-        catalog
-            .lookup("lambda", operation)
-            .ok_or("missing Lambda plan")?,
-        &RegionId::parse("us-east-1")?,
+        &ReferenceScope {
+            catalog,
+            plan: catalog
+                .lookup("lambda", operation)
+                .ok_or("missing Lambda plan")?,
+            home: &RegionId::parse("us-east-1")?,
+            request: &typed_record([])?,
+            parent: None,
+        },
         rows,
         keys,
-        &typed_record([])?,
-        None,
     )?)
 }
 
@@ -300,11 +302,13 @@ async fn register_bulk_root(
 ) -> TestResult {
     let mut roots = Vec::new();
     crate::execution::draining::append_plan_work(
-        account,
-        home,
-        sweep,
+        &crate::execution::draining::RootScopeInput {
+            account,
+            home,
+            sweep,
+            regions: &[Region::Regional(home.clone())],
+        },
         plan,
-        &[Region::Regional(home.clone())],
         &mut roots,
     )?;
     let [root] = roots.as_mut_slice() else {

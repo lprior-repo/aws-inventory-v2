@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use vstd::prelude::*;
 
 verus! {
@@ -36,9 +37,26 @@ fn claim(first: u8, other: Option<u8>) -> (r: Receipt)
 }
 
 fn main() {
-    for (first, other) in [(1,None),(2,None),(1,Some(1)),(1,Some(2)),(2,Some(1)),(2,Some(2))] {
+    for (first, other) in [
+        (1, None),
+        (2, None),
+        (1, Some(1)),
+        (1, Some(2)),
+        (2, Some(1)),
+        (2, Some(2)),
+    ] {
         let input = other.map_or(first, |next| 10 * first + next);
-        let r=claim(first,other);
-        println!("{input},{},{},{},{},{}",r.offered,r.free_after_reply,r.free,r.started,u8::from(r.second_take_empty));
+        let r = claim(first, other);
+        if let Err(error) = writeln!(
+            std::io::stdout().lock(),
+            "{input},{},{},{},{},{}",
+            r.offered,
+            r.free_after_reply,
+            r.free,
+            r.started,
+            u8::from(r.second_take_empty)
+        ) {
+            panic!("failed printing to stdout: {error}");
+        }
     }
 }

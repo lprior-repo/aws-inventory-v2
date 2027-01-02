@@ -75,14 +75,15 @@ pub(super) fn classify_bill_region_mapping(
     is_valid_region: bool,
 ) -> RegionClass<'_> {
     if is_global {
-        RegionClass::Global
-    } else if is_empty {
-        RegionClass::Unknown
-    } else if is_valid_region {
-        RegionClass::Regional(region)
-    } else {
-        RegionClass::Unallocated
+        return RegionClass::Global;
     }
+    if is_empty {
+        return RegionClass::Unknown;
+    }
+    if is_valid_region {
+        return RegionClass::Regional(region);
+    }
+    RegionClass::Unallocated
 }
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]

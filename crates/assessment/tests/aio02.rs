@@ -17,6 +17,7 @@ use inventory_assessment::{
     ops::{
         health_change::{
             HealthEventStatus, HealthEvidenceError, MAX_HEALTH_BATCH_RECORDS, ScheduledChange,
+            ScheduledChangeInput,
         },
         health_coverage::{
             HealthCoverage, HealthCoverageError, HealthCoverageStatus, HealthCoverageUnknownReason,
@@ -134,15 +135,15 @@ fn event(
     end: Option<i64>,
 ) -> ScheduledChange {
     let region = region(region_name);
-    ScheduledChange::new(
-        format!("arn:aws:health:{region_name}::event/EC2/MAINTENANCE/abc"),
-        "health:coverage-test".to_owned(),
-        HealthEventStatus::Scheduled,
-        targets,
+    ScheduledChange::new(ScheduledChangeInput {
+        event_arn: format!("arn:aws:health:{region_name}::event/EC2/MAINTENANCE/abc"),
+        source_id: "health:coverage-test".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: targets,
         region,
-        instant(start),
-        end.map(instant),
-    )
+        start: instant(start),
+        end: end.map(instant),
+    })
     .expect("valid fixture scheduled change")
 }
 
@@ -600,15 +601,15 @@ fn event_region_target_and_interval_evidence_are_conservative() {
         HealthCoverageStatus::NoEventsObserved,
     );
 
-    let inconsistent_region = ScheduledChange::new(
-        "arn:aws:health:us-west-2::event/EC2/MAINTENANCE/inconsistent".to_owned(),
-        "health:coverage-test".to_owned(),
-        HealthEventStatus::Scheduled,
-        Some(vec![resource_key("111111111111", "us-west-2")]),
-        east.clone(),
-        instant(START),
-        Some(instant(END)),
-    )
+    let inconsistent_region = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: "arn:aws:health:us-west-2::event/EC2/MAINTENANCE/inconsistent".to_owned(),
+        source_id: "health:coverage-test".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: Some(vec![resource_key("111111111111", "us-west-2")]),
+        region: east.clone(),
+        start: instant(START),
+        end: Some(instant(END)),
+    })
     .expect("scheduled change retains independently supplied region evidence");
     let inconsistent_result = classify(&snapshot, &operation, &[inconsistent_region])
         .expect("inconsistent event region is classified conservatively");
@@ -722,15 +723,15 @@ fn rejected_events_and_oversized_classification_recover_without_reusing_success(
         HealthCoverageStatus::EventsObserved,
     );
 
-    let reversed = ScheduledChange::new(
-        "arn:aws:health:us-west-2::event/EC2/MAINTENANCE/reversed".to_owned(),
-        "health:coverage-test".to_owned(),
-        HealthEventStatus::Scheduled,
-        Some(vec![resource_key("111111111111", "us-west-2")]),
-        west.clone(),
-        instant(END),
-        Some(instant(START)),
-    );
+    let reversed = ScheduledChange::new(ScheduledChangeInput {
+        event_arn: "arn:aws:health:us-west-2::event/EC2/MAINTENANCE/reversed".to_owned(),
+        source_id: "health:coverage-test".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: Some(vec![resource_key("111111111111", "us-west-2")]),
+        region: west.clone(),
+        start: instant(END),
+        end: Some(instant(START)),
+    });
     assert_eq!(reversed, Err(HealthEvidenceError::ReversedInterval));
     assert_eq!(
         classify(&snapshot, &operation, &[valid_change.clone()])

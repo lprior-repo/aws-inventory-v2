@@ -313,36 +313,8 @@ fn pdf_literal_width(literal: &[u8]) -> Option<usize> {
     let mut width = 0usize;
     let mut position = 0usize;
     while let Some(byte) = literal.get(position).copied() {
-        let character = if byte == b'\\' {
-            let start = position.checked_add(1)?;
-            let escaped = literal.get(start).copied()?;
-            if (b'0'..=b'7').contains(&escaped) {
-                let mut value = 0u16;
-                let mut digits = 0usize;
-                while digits < 3 {
-                    let index = start.checked_add(digits)?;
-                    let Some(digit) = literal.get(index).copied() else {
-                        break;
-                    };
-                    if !(b'0'..=b'7').contains(&digit) {
-                        break;
-                    }
-                    let octal_digit = digit.checked_sub(b'0')?;
-                    value = value.checked_mul(8)?.checked_add(u16::from(octal_digit))?;
-                    digits = digits.checked_add(1)?;
-                }
-                position = start.checked_add(digits)?;
-                u8::try_from(value).ok()?
-            } else if matches!(escaped, b'(' | b')' | b'\\') {
-                position = start.checked_add(1)?;
-                escaped
-            } else {
-                return None;
-            }
-        } else {
-            position = position.checked_add(1)?;
-            byte
-        };
+        let (character, next) = decode_literal_character(literal, position, byte)?;
+        position = next;
         if !(0x20..=0x7e).contains(&character) {
             return None;
         }
@@ -351,35 +323,83 @@ fn pdf_literal_width(literal: &[u8]) -> Option<usize> {
     Some(width)
 }
 
+fn decode_literal_character(literal: &[u8], position: usize, byte: u8) -> Option<(u8, usize)> {
+    if byte != b'\\' {
+        return Some((byte, position.checked_add(1)?));
+    }
+    let start = position.checked_add(1)?;
+    let escaped = literal.get(start).copied()?;
+    if (b'0'..=b'7').contains(&escaped) {
+        decode_octal_escape(literal, start)
+    } else if matches!(escaped, b'(' | b')' | b'\\') {
+        Some((escaped, start.checked_add(1)?))
+    } else {
+        None
+    }
+}
+
+fn decode_octal_escape(literal: &[u8], start: usize) -> Option<(u8, usize)> {
+    let mut value = 0u16;
+    let mut digits = 0usize;
+    while digits < 3 {
+        let index = start.checked_add(digits)?;
+        let Some(digit) = literal.get(index).copied() else {
+            break;
+        };
+        if !(b'0'..=b'7').contains(&digit) {
+            break;
+        }
+        let octal_digit = digit.checked_sub(b'0')?;
+        value = value.checked_mul(8)?.checked_add(u16::from(octal_digit))?;
+        digits = digits.checked_add(1)?;
+    }
+    let next = start.checked_add(digits)?;
+    Some((u8::try_from(value).ok()?, next))
+}
+
 fn pdf_literal_end(literal: &[u8]) -> Option<usize> {
     let mut position = 0usize;
     while let Some(byte) = literal.get(position).copied() {
-        match byte {
-            b'(' => return None,
-            b')' => return Some(position),
-            b'\\' => {
-                let escaped = position
-                    .checked_add(1)
-                    .and_then(|index| literal.get(index))
-                    .copied()?;
-                if (b'0'..=b'7').contains(&escaped) {
-                    let end = position.checked_add(4)?;
-                    let octal = literal.get(position.checked_add(1)?..end)?;
-                    if !octal.iter().all(|digit| (b'0'..=b'7').contains(digit)) {
-                        return None;
-                    }
-                    position = end;
-                } else if matches!(escaped, b'(' | b')' | b'\\') {
-                    position = position.checked_add(2)?;
-                } else {
-                    return None;
-                }
-            }
-            0x20..=0x7e => position = position.checked_add(1)?,
-            _ => return None,
+        match literal_byte_end(literal, position, byte)? {
+            LiteralByteEnd::Close => return Some(position),
+            LiteralByteEnd::Next(next) => position = next,
         }
     }
     None
+}
+
+enum LiteralByteEnd {
+    Close,
+    Next(usize),
+}
+
+fn literal_byte_end(literal: &[u8], position: usize, byte: u8) -> Option<LiteralByteEnd> {
+    match byte {
+        b'(' => None,
+        b')' => Some(LiteralByteEnd::Close),
+        b'\\' => escaped_literal_byte_end(literal, position),
+        0x20..=0x7e => Some(LiteralByteEnd::Next(position.checked_add(1)?)),
+        _ => None,
+    }
+}
+
+fn escaped_literal_byte_end(literal: &[u8], position: usize) -> Option<LiteralByteEnd> {
+    let escaped = position
+        .checked_add(1)
+        .and_then(|index| literal.get(index))
+        .copied()?;
+    if (b'0'..=b'7').contains(&escaped) {
+        let end = position.checked_add(4)?;
+        let octal = literal.get(position.checked_add(1)?..end)?;
+        if !octal.iter().all(|digit| (b'0'..=b'7').contains(digit)) {
+            return None;
+        }
+        Some(LiteralByteEnd::Next(end))
+    } else if matches!(escaped, b'(' | b')' | b'\\') {
+        Some(LiteralByteEnd::Next(position.checked_add(2)?))
+    } else {
+        None
+    }
 }
 
 fn object_body(bytes: &[u8], offset: usize, object_id: usize) -> Option<&[u8]> {

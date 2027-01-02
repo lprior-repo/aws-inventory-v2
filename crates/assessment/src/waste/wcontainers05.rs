@@ -2,7 +2,7 @@ use std::collections::TryReserveError;
 
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FactError,
-    FindingLog, ObservationInput, ReasonCode,
+    Finding, FindingLog, ObservationInput, ReasonCode,
 };
 use crate::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -191,8 +191,8 @@ fn result<'a>(observation: &Observation<'a>, decision: &Decision) -> Assessment<
     }
 }
 
-fn assess_task(task: FargateTask<'_>, now: u64) -> Assessment<'_> {
-    let observation = Observation::FargateTask(task);
+fn assess_task<'a>(task: &FargateTask<'a>, now: u64) -> Assessment<'a> {
+    let observation = Observation::FargateTask(*task);
     if task.resource.kind.as_str() != "aws::ecs::task" {
         return result(
             &observation,
@@ -242,8 +242,8 @@ fn assess_task(task: FargateTask<'_>, now: u64) -> Assessment<'_> {
     }
 }
 
-fn assess_service(service: EcsServiceCpu<'_>, now: u64) -> Assessment<'_> {
-    let observation = Observation::EcsServiceCpu(service);
+fn assess_service<'a>(service: &EcsServiceCpu<'a>, now: u64) -> Assessment<'a> {
+    let observation = Observation::EcsServiceCpu(*service);
     if service.resource.kind.as_str() != "aws::ecs::service" {
         return result(
             &observation,
@@ -319,14 +319,18 @@ pub fn assess_current<'a>(
                 &Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence),
             )
         } else {
-            match observation {
-                Observation::FargateTask(task) => assess_task(task, now),
-                Observation::EcsServiceCpu(service) => assess_service(service, now),
-            }
+            assess_observation(&observation, now)
         };
         output.push(assessment);
     }
     Ok(output)
+}
+
+fn assess_observation<'a>(observation: &Observation<'a>, now: u64) -> Assessment<'a> {
+    match observation {
+        Observation::FargateTask(task) => assess_task(task, now),
+        Observation::EcsServiceCpu(service) => assess_service(service, now),
+    }
 }
 
 pub fn assess_report<'a>(
@@ -383,48 +387,83 @@ const CPU_DEFINITION_MISSING_REASON: &[u8] =
 const CPU_METRICS_MISSING_REASON: &[u8] =
     b"NotAssessed: the sweep does not collect cloudwatch:GetMetricData; no CPU findings are possible in production";
 
+pub struct PublishContext<'context, 'scope> {
+    pub account: &'context AccountId,
+    pub region: &'context Region,
+    pub unobserved_scopes: &'scope [ScopeKey],
+}
+
 pub fn publish_current<'a>(
     observations: &[Observation<'a>],
-    account: &AccountId,
-    region: &Region,
-    unobserved_scopes: &'a [ScopeKey],
+    context: &PublishContext<'_, 'a>,
     now: u64,
     finding_log: &'a mut FindingLog,
 ) -> Result<AssessmentView<'a>, PublishError> {
     if !finding_log.entries().is_empty() {
         return Err(PublishError::TooManyFindings);
     }
-    if let Some(first) = observations
+    validate_publication_resources(observations, context.account, context.region)?;
+    let observed_at_ms = publication_timestamp(now)?;
+    let report = assess_report(observations, now)?;
+    record_publication_findings(&report, finding_log, observed_at_ms)?;
+    let mut builder = ViewBuilder::new();
+    add_publication_sections(
+        &mut builder,
+        observations,
+        &report,
+        finding_log,
+        context,
+        observed_at_ms,
+    )?;
+    Ok(builder.finish())
+}
+
+fn validate_publication_resources(
+    observations: &[Observation<'_>],
+    account: &AccountId,
+    region: &Region,
+) -> Result<(), PublishError> {
+    let Some(first) = observations
         .first()
         .map(|observation| observation.identity().1)
-    {
-        if first.account != *account || first.region != *region {
-            return Err(PublishError::CollectionContextMismatch);
-        }
-        if observations.iter().any(|observation| {
-            let resource = observation.identity().1;
-            resource.account != first.account || resource.region != first.region
-        }) {
-            return Err(PublishError::MixedAccountRegion);
-        }
-        let mut resources: Vec<_> = observations
-            .iter()
-            .map(|observation| observation.identity().1)
-            .collect();
-        resources.sort_unstable();
-        if resources
-            .iter()
-            .zip(resources.iter().skip(1))
-            .any(|(left, right)| left == right)
-        {
-            return Err(PublishError::DuplicateResource);
-        }
+    else {
+        return Ok(());
+    };
+    if first.account != *account || first.region != *region {
+        return Err(PublishError::CollectionContextMismatch);
     }
-    let observed_at_ms = now
-        .checked_mul(1_000)
+    if observations.iter().any(|observation| {
+        let resource = observation.identity().1;
+        resource.account != first.account || resource.region != first.region
+    }) {
+        return Err(PublishError::MixedAccountRegion);
+    }
+    let mut resources: Vec<_> = observations
+        .iter()
+        .map(|observation| observation.identity().1)
+        .collect();
+    resources.sort_unstable();
+    if resources
+        .iter()
+        .zip(resources.iter().skip(1))
+        .any(|(left, right)| left == right)
+    {
+        return Err(PublishError::DuplicateResource);
+    }
+    Ok(())
+}
+
+fn publication_timestamp(now: u64) -> Result<u64, PublishError> {
+    now.checked_mul(1_000)
         .filter(|timestamp| i64::try_from(*timestamp).is_ok())
-        .ok_or(PublishError::InvalidObservationTime)?;
-    let report = assess_report(observations, now)?;
+        .ok_or(PublishError::InvalidObservationTime)
+}
+
+fn record_publication_findings<'a>(
+    report: &AssessmentReport<'a>,
+    finding_log: &'a mut FindingLog,
+    observed_at_ms: u64,
+) -> Result<(), PublishError> {
     if report.findings > crate::evidence::fact::MAX_LOG_ENTRIES {
         return Err(PublishError::TooManyFindings);
     }
@@ -454,149 +493,268 @@ pub fn publish_current<'a>(
             })?;
         }
     }
+    Ok(())
+}
 
-    let mut builder = ViewBuilder::new();
+fn add_publication_sections<'a>(
+    builder: &mut ViewBuilder<'a>,
+    observations: &[Observation<'a>],
+    report: &AssessmentReport<'a>,
+    finding_log: &'a FindingLog,
+    context: &PublishContext<'_, 'a>,
+    observed_at_ms: u64,
+) -> Result<(), PublishError> {
     if observations.is_empty() {
-        let (list_tasks, describe_tasks, describe_task_definition, get_metric_data) =
-            match unobserved_scopes {
-                [list, describe, definition, metrics] => (list, describe, definition, metrics),
-                _ => return Err(PublishError::InvalidCollectionScope),
-            };
-        let missing_collectors = [
-            (
-                "orphaned-fargate-tasks",
-                [list_tasks, describe_tasks],
-                ["ecs", "ecs"],
-                ["ListTasks", "DescribeTasks"],
-                [TASK_SOURCE_MISSING_REASON, TASK_DESCRIPTION_MISSING_REASON],
-                [ECS_TASK_COLLECTION_SOURCE; 2],
-            ),
-            (
-                "underutilized-ecs-cpu",
-                [describe_task_definition, get_metric_data],
-                ["ecs", "cloudwatch"],
-                ["DescribeTaskDefinition", "GetMetricData"],
-                [CPU_DEFINITION_MISSING_REASON, CPU_METRICS_MISSING_REASON],
-                [ECS_CPU_COLLECTION_SOURCE; 2],
-            ),
-        ];
-        for (section_id, scopes, services, operations, reasons, sources) in missing_collectors {
-            if scopes
-                .iter()
-                .zip(services)
-                .zip(operations)
-                .any(|((scope, service), operation)| {
-                    scope.account() != account
-                        || scope.region() != region
-                        || scope.service().as_str() != service
-                        || scope.operation().as_str() != operation
-                })
-            {
-                return Err(PublishError::InvalidCollectionScope);
-            }
-            let mut scope_outcomes = Vec::new();
-            let mut scope_explanations = Vec::new();
-            scope_outcomes
-                .try_reserve_exact(scopes.len())
-                .map_err(|_| PublishError::View(ViewError::Allocation))?;
-            scope_explanations
-                .try_reserve_exact(scopes.len())
-                .map_err(|_| PublishError::View(ViewError::Allocation))?;
-            for ((scope, source), reason) in scopes.iter().zip(sources).zip(reasons) {
-                scope_outcomes.push(ScopeOutcomeEvidence::new(
-                    scope,
-                    ScopeOutcome::Unobserved,
-                    source,
-                ));
-                scope_explanations.push(ScopeExplanation::new(
-                    ScopeOutcome::Unobserved,
-                    scope,
-                    source,
-                    reason,
-                ));
-            }
-            builder.add_section(SectionInput {
-                id: section_id,
-                status: SectionStatus::Partial,
-                findings: &[],
-                eligible_resources: ResourceDenominator::Unknown,
-                default_resources: ResourceDenominator::Unknown,
-                resource_coverage: &[],
-                expected_scopes: ScopeDenominator::Known { expected: 2 },
-                scope_outcomes: &scope_outcomes,
-                source_links: &[],
-                scope_explanations: &scope_explanations,
-                observed_at_ms,
-            })?;
-        }
+        add_missing_collector_sections(
+            builder,
+            context.unobserved_scopes,
+            context.account,
+            context.region,
+            observed_at_ms,
+        )?;
     }
     for (section_id, policy) in [
         ("orphaned-fargate-tasks", PolicyId::OrphanedFargateTask),
         ("underutilized-ecs-cpu", PolicyId::UnderutilizedEcsCpu),
     ] {
-        let section_items: Vec<_> = report
-            .items
-            .iter()
-            .filter(|item| item.observation.identity().0 == policy)
-            .collect();
-        if section_items.is_empty() {
-            continue;
-        }
-        let resource_coverage: Vec<_> = section_items
-            .iter()
-            .map(|item| {
-                ResourceCoverageEvidence::new(
-                    item.observation.identity().1,
-                    Eligibility::Eligible,
-                    matches!(
-                        item.observation,
-                        Observation::FargateTask(FargateTask {
-                            scope: Some(ScopeEvidence::Complete),
-                            ..
-                        }) | Observation::EcsServiceCpu(EcsServiceCpu {
-                            scope: Some(ScopeEvidence::Complete),
-                            ..
-                        })
-                    ),
-                    item.evidence_source.as_bytes(),
-                )
-            })
-            .collect();
-        let source_links: Vec<_> = section_items
-            .iter()
-            .map(|item| {
-                (
-                    item.observation.identity().1,
-                    item.evidence_source.as_bytes(),
-                )
-            })
-            .collect();
-        let finding_refs: Vec<_> = finding_log
-            .entries()
-            .iter()
-            .filter(|finding| finding.rule_id() == policy.stable_id().as_bytes())
-            .collect();
-        builder.add_section(SectionInput {
-            id: section_id,
-            status: SectionStatus::Partial,
-            findings: &finding_refs,
-            eligible_resources: ResourceDenominator::Known {
-                eligible: u32::try_from(section_items.len())
-                    .map_err(|_| PublishError::TooManyFindings)?,
-                observed: u32::try_from(section_items.len())
-                    .map_err(|_| PublishError::TooManyFindings)?,
+        add_policy_section(
+            builder,
+            report,
+            finding_log,
+            &PolicySection {
+                section_id,
+                policy,
+                observed_at_ms,
             },
-            default_resources: ResourceDenominator::Known {
-                eligible: 0,
-                observed: 0,
-            },
-            resource_coverage: &resource_coverage,
-            expected_scopes: ScopeDenominator::Unknown,
-            scope_outcomes: &[],
-            source_links: &source_links,
-            scope_explanations: &[],
-            observed_at_ms,
-        })?;
+        )?;
     }
-    Ok(builder.finish())
+    Ok(())
+}
+
+fn add_missing_collector_sections<'a>(
+    builder: &mut ViewBuilder<'a>,
+    unobserved_scopes: &'a [ScopeKey],
+    account: &AccountId,
+    region: &Region,
+    observed_at_ms: u64,
+) -> Result<(), PublishError> {
+    let (list_tasks, describe_tasks, describe_task_definition, get_metric_data) =
+        match unobserved_scopes {
+            [list, describe, definition, metrics] => (list, describe, definition, metrics),
+            _ => return Err(PublishError::InvalidCollectionScope),
+        };
+    let missing_collectors = [
+        (
+            "orphaned-fargate-tasks",
+            [list_tasks, describe_tasks],
+            ["ecs", "ecs"],
+            ["ListTasks", "DescribeTasks"],
+            [TASK_SOURCE_MISSING_REASON, TASK_DESCRIPTION_MISSING_REASON],
+            [ECS_TASK_COLLECTION_SOURCE; 2],
+        ),
+        (
+            "underutilized-ecs-cpu",
+            [describe_task_definition, get_metric_data],
+            ["ecs", "cloudwatch"],
+            ["DescribeTaskDefinition", "GetMetricData"],
+            [CPU_DEFINITION_MISSING_REASON, CPU_METRICS_MISSING_REASON],
+            [ECS_CPU_COLLECTION_SOURCE; 2],
+        ),
+    ];
+    for (section_id, scopes, services, operations, reasons, sources) in &missing_collectors {
+        let section = MissingCollectorSection {
+            section_id,
+            scopes,
+            services,
+            operations,
+            reasons,
+            sources,
+            account,
+            region,
+            observed_at_ms,
+        };
+        add_missing_collector_section(builder, &section)?;
+    }
+    Ok(())
+}
+
+struct MissingCollectorSection<'a, 'b> {
+    section_id: &'static str,
+    scopes: &'b [&'a ScopeKey],
+    services: &'b [&'a str],
+    operations: &'b [&'a str],
+    reasons: &'b [&'a [u8]],
+    sources: &'b [&'a [u8]],
+    account: &'b AccountId,
+    region: &'b Region,
+    observed_at_ms: u64,
+}
+
+fn add_missing_collector_section<'a>(
+    builder: &mut ViewBuilder<'a>,
+    section: &MissingCollectorSection<'a, '_>,
+) -> Result<(), PublishError> {
+    validate_missing_collector_scope(section)?;
+    let (scope_outcomes, scope_explanations) = build_scope_evidence(section)?;
+    builder.add_section(SectionInput {
+        id: section.section_id,
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Unknown,
+        default_resources: ResourceDenominator::Unknown,
+        resource_coverage: &[],
+        expected_scopes: ScopeDenominator::Known { expected: 2 },
+        scope_outcomes: &scope_outcomes,
+        source_links: &[],
+        scope_explanations: &scope_explanations,
+        observed_at_ms: section.observed_at_ms,
+    })?;
+    Ok(())
+}
+
+fn validate_missing_collector_scope(
+    section: &MissingCollectorSection<'_, '_>,
+) -> Result<(), PublishError> {
+    if section
+        .scopes
+        .iter()
+        .zip(section.services)
+        .zip(section.operations)
+        .any(|((scope, service), operation)| {
+            scope.account() != section.account
+                || scope.region() != section.region
+                || scope.service().as_str() != *service
+                || scope.operation().as_str() != *operation
+        })
+    {
+        return Err(PublishError::InvalidCollectionScope);
+    }
+    Ok(())
+}
+
+fn build_scope_evidence<'a>(
+    section: &MissingCollectorSection<'a, '_>,
+) -> Result<(Vec<ScopeOutcomeEvidence<'a>>, Vec<ScopeExplanation<'a>>), PublishError> {
+    let mut scope_outcomes = Vec::new();
+    let mut scope_explanations = Vec::new();
+    scope_outcomes
+        .try_reserve_exact(section.scopes.len())
+        .map_err(|_| PublishError::View(ViewError::Allocation))?;
+    scope_explanations
+        .try_reserve_exact(section.scopes.len())
+        .map_err(|_| PublishError::View(ViewError::Allocation))?;
+    for ((scope, source), reason) in section
+        .scopes
+        .iter()
+        .copied()
+        .zip(section.sources.iter().copied())
+        .zip(section.reasons.iter().copied())
+    {
+        scope_outcomes.push(ScopeOutcomeEvidence::new(
+            scope,
+            ScopeOutcome::Unobserved,
+            source,
+        ));
+        scope_explanations.push(ScopeExplanation::new(
+            ScopeOutcome::Unobserved,
+            scope,
+            source,
+            reason,
+        ));
+    }
+    Ok((scope_outcomes, scope_explanations))
+}
+
+struct PolicySection {
+    section_id: &'static str,
+    policy: PolicyId,
+    observed_at_ms: u64,
+}
+
+fn policy_section_items<'a, 'report>(
+    report: &'report AssessmentReport<'a>,
+    policy: PolicyId,
+) -> Vec<&'report Assessment<'a>> {
+    report
+        .items
+        .iter()
+        .filter(|item| item.observation.identity().0 == policy)
+        .collect()
+}
+
+fn policy_resource_coverage<'a>(items: &[&Assessment<'a>]) -> Vec<ResourceCoverageEvidence<'a>> {
+    items
+        .iter()
+        .map(|item| {
+            ResourceCoverageEvidence::new(
+                item.observation.identity().1,
+                Eligibility::Eligible,
+                matches!(
+                    item.observation,
+                    Observation::FargateTask(FargateTask {
+                        scope: Some(ScopeEvidence::Complete),
+                        ..
+                    }) | Observation::EcsServiceCpu(EcsServiceCpu {
+                        scope: Some(ScopeEvidence::Complete),
+                        ..
+                    })
+                ),
+                item.evidence_source.as_bytes(),
+            )
+        })
+        .collect()
+}
+
+fn policy_source_links<'a>(items: &[&Assessment<'a>]) -> Vec<(&'a ResourceKey, &'a [u8])> {
+    items
+        .iter()
+        .map(|item| {
+            (
+                item.observation.identity().1,
+                item.evidence_source.as_bytes(),
+            )
+        })
+        .collect()
+}
+
+fn policy_finding_refs(finding_log: &FindingLog, policy: PolicyId) -> Vec<&Finding> {
+    finding_log
+        .entries()
+        .iter()
+        .filter(|finding| finding.rule_id() == policy.stable_id().as_bytes())
+        .collect()
+}
+
+fn add_policy_section<'a>(
+    builder: &mut ViewBuilder<'a>,
+    report: &AssessmentReport<'a>,
+    finding_log: &'a FindingLog,
+    section: &PolicySection,
+) -> Result<(), PublishError> {
+    let section_items = policy_section_items(report, section.policy);
+    if section_items.is_empty() {
+        return Ok(());
+    }
+    let resource_coverage = policy_resource_coverage(&section_items);
+    let source_links = policy_source_links(&section_items);
+    let finding_refs = policy_finding_refs(finding_log, section.policy);
+    let eligible = u32::try_from(section_items.len()).map_err(|_| PublishError::TooManyFindings)?;
+    let observed = u32::try_from(section_items.len()).map_err(|_| PublishError::TooManyFindings)?;
+    builder.add_section(SectionInput {
+        id: section.section_id,
+        status: SectionStatus::Partial,
+        findings: &finding_refs,
+        eligible_resources: ResourceDenominator::Known { eligible, observed },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &resource_coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[],
+        source_links: &source_links,
+        scope_explanations: &[],
+        observed_at_ms: section.observed_at_ms,
+    })?;
+    Ok(())
 }

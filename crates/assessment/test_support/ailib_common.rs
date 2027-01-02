@@ -2,7 +2,9 @@
 
 use inventory_assessment::query::{
     library::projection::{BoundProjection, Subject},
-    library::{self, InventoryLibrary, InventoryPack, LibraryRunError, Question},
+    library::{
+        self, InventoryLibrary, InventoryPack, InventoryRunOptions, LibraryRunError, Question,
+    },
     q03::{EvalRow, QueryBudget, QueryOutcome, ScalarType},
 };
 use inventory_core::record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef};
@@ -99,10 +101,12 @@ pub(crate) async fn run_pack(
     pack.run(
         question,
         projection,
-        account,
-        region,
-        QueryBudget::default(),
-        &CancellationToken::new(),
+        &InventoryRunOptions::new(
+            account,
+            region,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        ),
     )
     .await
 }
@@ -120,10 +124,12 @@ pub(crate) async fn run_consumer(
             subject,
             question,
             projection,
-            account,
-            region,
-            QueryBudget::default(),
-            &CancellationToken::new(),
+            &InventoryRunOptions::new(
+                account,
+                region,
+                QueryBudget::default(),
+                &CancellationToken::new(),
+            ),
         )
         .await
 }

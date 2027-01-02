@@ -147,27 +147,29 @@ async fn run_worker(
                         page_slots: context.page_slots.map(|slots| slots.permit_pools()),
                     },
                     || may_claim(executor, budget, slice_exhausted),
-                    |item_lease, keep| page::stage_page(context, item_lease, keep),
-                    |stage, item_lease| async move {
-                        let result = page::commit_stage(context, stage, item_lease).await;
-                        if let Ok(paged) = &result {
-                            context.progress.scope(&paged.summary);
-                            if paged.work_available {
-                                availability.store(true, std::sync::atomic::Ordering::Relaxed);
+                    admission::PageCallbacks {
+                        stage_page: |item_lease, keep| page::stage_page(context, item_lease, keep),
+                        commit_page: |stage, item_lease| async move {
+                            let result = page::commit_stage(context, stage, item_lease).await;
+                            if let Ok(paged) = &result {
+                                context.progress.scope(&paged.summary);
+                                if paged.work_available {
+                                    availability.store(true, std::sync::atomic::Ordering::Relaxed);
+                                }
                             }
-                        }
-                        if let Some(present_activity) = activity
-                            && result.as_ref().is_ok_and(|page| page.work_available)
-                        {
-                            present_activity.page_committed();
-                        }
-                        result
-                    },
-                    |item_lease| async move {
-                        store
-                            .renew_lease(&item_lease, lease_ms)
-                            .await
-                            .map_err(SweepError::Store)
+                            if let Some(present_activity) = activity
+                                && result.as_ref().is_ok_and(|page| page.work_available)
+                            {
+                                present_activity.page_committed();
+                            }
+                            result
+                        },
+                        renew: |item_lease| async move {
+                            store
+                                .renew_lease(&item_lease, lease_ms)
+                                .await
+                                .map_err(SweepError::Store)
+                        },
                     },
                 )
                 .await
@@ -208,6 +210,13 @@ fn may_claim(
     )
 }
 
+fn thread_name(thread: &std::thread::Thread) -> &str {
+    match thread.name() {
+        Some(name) => name,
+        None => "main",
+    }
+}
+
 async fn claim(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     sweep: &SweepId,
@@ -239,7 +248,7 @@ async fn claim(
     metrics.claimed(leases.len());
     let thread = std::thread::current();
     tracing::trace!(target: "inventory_sched", kind = "claim",
-        thread = thread.name().unwrap_or("main"),
+        thread = thread_name(&thread),
         wanted = reservation.count, got = leases.len(),
         reserve_us = claiming.saturating_duration_since(waiting).as_micros(),
         store_us = claiming.elapsed().as_micros());

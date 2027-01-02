@@ -1,4 +1,5 @@
 use super::*;
+use inventory_core::{catalog::runtime::CallablePlan, record::Record};
 #[tokio::test]
 async fn given_macie_current_and_former_members_when_all_metadata_pages_resume_then_false_filter_is_native_and_all_owned_rows_persist()
 -> TestResult {
@@ -143,22 +144,15 @@ async fn given_code_signing_configs_when_scalar_function_arn_pages_resume_then_l
         let second = lease.token().is_some();
         let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
-        let body = if operation == "ListCodeSigningConfigs" {
-            json!({"CodeSigningConfigs":[{"CodeSigningConfigId":"csc-11111111111111111","CodeSigningConfigArn":"arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-11111111111111111","AllowedPublishers":{"SigningProfileVersionArns":[]},"CodeSigningPolicies":{"UntrustedArtifactOnDeployment":"Warn"},"LastModified":"2024-01-01T00:00:00.000+0000"},{"CodeSigningConfigId":"csc-22222222222222222","CodeSigningConfigArn":"arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-22222222222222222","AllowedPublishers":{"SigningProfileVersionArns":[]},"CodeSigningPolicies":{"UntrustedArtifactOnDeployment":"Warn"},"LastModified":"2024-01-01T00:00:00.000+0000"}]})
-        } else if operation == "ListFunctionsByCodeSigningConfig" {
-            let parent = bound(callable, &request)?;
-            assert_parent(&wire, &parent)?;
-            assert!(seen.insert((parent.clone(), second)));
-            let label = if parent.ends_with('1') { "one" } else { "two" };
-            let arn = format!(
-                "arn:aws:lambda:us-east-1:123456789012:function:{label}-{}",
-                if second { "second" } else { "first" }
-            );
-            expected.insert(arn.clone());
-            page(json!({"FunctionArns":[arn]}), "NextMarker", second)?
-        } else {
-            return Err("unexpected Lambda work".into());
-        };
+        let body = lambda_body(
+            &operation,
+            callable,
+            &request,
+            &wire,
+            second,
+            &mut seen,
+            &mut expected,
+        )?;
         scenario
             .apply(&catalog, callable, lease, &request, body)
             .await?;
@@ -177,6 +171,35 @@ async fn given_code_signing_configs_when_scalar_function_arn_pages_resume_then_l
         (configs, BTreeSet::new())
     );
     Ok(())
+}
+
+fn lambda_body(
+    operation: &str,
+    callable: &CallablePlan<'_>,
+    request: &Record,
+    wire: &http::Request<bytes::Bytes>,
+    second: bool,
+    seen: &mut BTreeSet<(String, bool)>,
+    expected: &mut BTreeSet<String>,
+) -> TestResult<Json> {
+    if operation == "ListCodeSigningConfigs" {
+        return Ok(
+            json!({"CodeSigningConfigs":[{"CodeSigningConfigId":"csc-11111111111111111","CodeSigningConfigArn":"arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-11111111111111111","AllowedPublishers":{"SigningProfileVersionArns":[]},"CodeSigningPolicies":{"UntrustedArtifactOnDeployment":"Warn"},"LastModified":"2024-01-01T00:00:00.000+0000"},{"CodeSigningConfigId":"csc-22222222222222222","CodeSigningConfigArn":"arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-22222222222222222","AllowedPublishers":{"SigningProfileVersionArns":[]},"CodeSigningPolicies":{"UntrustedArtifactOnDeployment":"Warn"},"LastModified":"2024-01-01T00:00:00.000+0000"}]}),
+        );
+    }
+    if operation != "ListFunctionsByCodeSigningConfig" {
+        return Err("unexpected Lambda work".into());
+    }
+    let parent = bound(callable, request)?;
+    assert_parent(wire, &parent)?;
+    assert!(seen.insert((parent.clone(), second)));
+    let label = if parent.ends_with('1') { "one" } else { "two" };
+    let arn = format!(
+        "arn:aws:lambda:us-east-1:123456789012:function:{label}-{}",
+        if second { "second" } else { "first" }
+    );
+    expected.insert(arn.clone());
+    page(json!({"FunctionArns":[arn]}), "NextMarker", second)
 }
 
 #[tokio::test]
@@ -210,42 +233,14 @@ async fn given_delegated_administrators_sharing_services_when_parent_bound_pages
         let second = lease.token().is_some();
         let (request, wire) = scenario.request(callable, &lease).await?;
         assert_cursor(&wire, second)?;
-        let body = if operation == "ListDelegatedAdministrators" {
-            json!({"DelegatedAdministrators":[
-                {"Id":"111111111111","Arn":"arn:aws:organizations::123456789012:account/o-exampleorgid/111111111111"},
-                {"Id":"222222222222","Arn":"arn:aws:organizations::123456789012:account/o-exampleorgid/222222222222"}
-            ]})
-        } else if operation == "ListDelegatedServicesForAccount" {
-            let native: Json = serde_json::from_slice(wire.body())?;
-            let account = text(&native, "AccountId")?;
-            assert!(["111111111111", "222222222222"].contains(&account.as_str()));
-            assert!(seen.insert((account.clone(), second)));
-            let service = if second {
-                "config.amazonaws.com"
-            } else {
-                "securityhub.amazonaws.com"
-            };
-            let id = format!(
-                "{}:{}|{}:{}",
-                account.len(),
-                account,
-                service.len(),
-                service
-            );
-            expected.insert(id.clone());
-            edges.insert((
-                id,
-                format!("arn:aws:organizations::123456789012:account/o-exampleorgid/{account}"),
-                "DELEGATED_FOR_ACCOUNT".to_owned(),
-            ));
-            page(
-                json!({"DelegatedServices":[{"ServicePrincipal":service}]}),
-                "NextToken",
-                second,
-            )?
-        } else {
-            return Err("unexpected Organizations work".into());
-        };
+        let body = delegated_body(
+            &operation,
+            &wire,
+            second,
+            &mut seen,
+            &mut expected,
+            &mut edges,
+        )?;
         scenario
             .apply(&catalog, callable, lease, &request, body)
             .await?;
@@ -258,4 +253,49 @@ async fn given_delegated_administrators_sharing_services_when_parent_bound_pages
         (expected, edges)
     );
     Ok(())
+}
+fn delegated_body(
+    operation: &str,
+    wire: &http::Request<bytes::Bytes>,
+    second: bool,
+    seen: &mut BTreeSet<(String, bool)>,
+    expected: &mut BTreeSet<String>,
+    edges: &mut BTreeSet<(String, String, String)>,
+) -> TestResult<Json> {
+    if operation == "ListDelegatedAdministrators" {
+        return Ok(json!({"DelegatedAdministrators":[
+            {"Id":"111111111111","Arn":"arn:aws:organizations::123456789012:account/o-exampleorgid/111111111111"},
+            {"Id":"222222222222","Arn":"arn:aws:organizations::123456789012:account/o-exampleorgid/222222222222"}
+        ]}));
+    }
+    if operation != "ListDelegatedServicesForAccount" {
+        return Err("unexpected Organizations work".into());
+    }
+    let native: Json = serde_json::from_slice(wire.body())?;
+    let account = text(&native, "AccountId")?;
+    assert!(["111111111111", "222222222222"].contains(&account.as_str()));
+    assert!(seen.insert((account.clone(), second)));
+    let service = if second {
+        "config.amazonaws.com"
+    } else {
+        "securityhub.amazonaws.com"
+    };
+    let id = format!(
+        "{}:{}|{}:{}",
+        account.len(),
+        account,
+        service.len(),
+        service
+    );
+    expected.insert(id.clone());
+    edges.insert((
+        id,
+        format!("arn:aws:organizations::123456789012:account/o-exampleorgid/{account}"),
+        "DELEGATED_FOR_ACCOUNT".to_owned(),
+    ));
+    page(
+        json!({"DelegatedServices":[{"ServicePrincipal":service}]}),
+        "NextToken",
+        second,
+    )
 }

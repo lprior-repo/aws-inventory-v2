@@ -147,48 +147,56 @@ shared_decisions! {
                 reveal(kind_of);
             }
         }
-        let result = if !accepted_kind {
-            Classification::NotEligible
-        } else {
-            match ev.exclusion {
-                Some(blocker) => Classification::Excluded(blocker),
-                None => {
-                    if policy.max_signal < 0 || flux_core::observation_requirement_is_invalid(policy.required_lookback_days)
-                        || policy.savings_threshold_cents < 0
-                    {
-                        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                    } else {
-                        match ev.lookback_days {
-                            None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                            Some(days) => {
-                                if flux_core::observation_window_is_invalid(days) {
-                                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                } else if !flux_core::observation_window_is_sufficient(days, policy.required_lookback_days) {
-                                    Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
-                                } else {
-                                    match ev.dependency_scope {
-                                        None => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-                                        Some(DependencyStatus::Partial) => Classification::NotAssessed(NotAssessedReason::PartialDependencyScope),
-                                        Some(DependencyStatus::Complete) => match ev.observed_signal {
-                                            None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
-                                            Some(signal) => {
-                                                let negative = flux_core::signal_is_negative(signal);
-                                                let above_idle_max = flux_core::signal_exceeds_max(signal, policy.max_signal);
-                                                if negative {
-                                                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                                } else if above_idle_max {
-                                                    Classification::NotIdle { observed_signal: signal }
-                                                } else {
-                                                    Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
-                                                }
-                                            }
-                                        },
-                                    }
-                                }
+        let result = 'classification: {
+            if !accepted_kind {
+                break 'classification Classification::NotEligible;
+            }
+            if let Some(blocker) = ev.exclusion {
+                break 'classification Classification::Excluded(blocker);
+            }
+            if policy.max_signal < 0
+                || flux_core::observation_requirement_is_invalid(policy.required_lookback_days)
+                || policy.savings_threshold_cents < 0
+            {
+                break 'classification Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+            }
+            let Some(days) = ev.lookback_days else {
+                break 'classification Classification::NotAssessed(
+                    NotAssessedReason::MissingObservation,
+                );
+            };
+            if flux_core::observation_window_is_invalid(days) {
+                break 'classification Classification::NotAssessed(
+                    NotAssessedReason::InvalidQuantity,
+                );
+            }
+            if !flux_core::observation_window_is_sufficient(days, policy.required_lookback_days) {
+                break 'classification Classification::NotAssessed(
+                    NotAssessedReason::ShortObservationWindow,
+                );
+            }
+            match ev.dependency_scope {
+                None => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+                Some(DependencyStatus::Partial) => {
+                    Classification::NotAssessed(NotAssessedReason::PartialDependencyScope)
+                }
+                Some(DependencyStatus::Complete) => match ev.observed_signal {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                    Some(signal) => {
+                        let negative = flux_core::signal_is_negative(signal);
+                        let above_idle_max =
+                            flux_core::signal_exceeds_max(signal, policy.max_signal);
+                        if negative {
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        } else if above_idle_max {
+                            Classification::NotIdle {
+                                observed_signal: signal,
                             }
+                        } else {
+                            Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
                         }
                     }
-                }
+                },
             }
         };
         #[cfg(inventory_verus)]

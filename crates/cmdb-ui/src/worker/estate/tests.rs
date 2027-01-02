@@ -452,7 +452,7 @@ fn given_another_revision_when_checked_then_the_pass_is_stale() -> TestResult {
 
 fn drawn_row(id: &str) -> Row {
     let mut row = row("111111111111", "us-east-1", "AWS::EC2::VPC", id, id);
-    row.key = graph_node_key(&vpc(id)).unwrap_or_default();
+    row.key = graph_node_key(&vpc(id)).map_or_else(|_| String::new(), |key| key);
     row
 }
 
@@ -500,8 +500,12 @@ fn preserve_each_directed_relationship_once_and_keep_the_first_provenance() {
         assert_eq!(
             (edge.from.as_str(), edge.to.as_str()),
             (
-                graph_node_key(&a).unwrap_or_default().as_str(),
-                graph_node_key(&b).unwrap_or_default().as_str()
+                graph_node_key(&a)
+                    .map_or_else(|_| String::new(), |key| key)
+                    .as_str(),
+                graph_node_key(&b)
+                    .map_or_else(|_| String::new(), |key| key)
+                    .as_str()
             )
         );
         assert_eq!(
@@ -533,12 +537,12 @@ fn given_more_than_a_page_of_deployed_rows_when_building_the_estate_then_only_th
         .collect::<Vec<_>>();
     let mut edges = Vec::new();
     let mut connections = Connections::new(&rows, &mut edges);
-    let first = rows.first().cloned().unwrap_or_default();
+    let first = rows.first().cloned().map_or_else(Row::default, |row| row);
     let capped = rows
         .get(MAX_ESTATE_NODES.saturating_sub(1))
         .cloned()
-        .unwrap_or_default();
-    let beyond = rows.last().cloned().unwrap_or_default();
+        .map_or_else(Row::default, |row| row);
+    let beyond = rows.last().cloned().map_or_else(Row::default, |row| row);
     assert!(connections.record(&vpc("vpc-0"), &vpc("vpc-1"), "uses", "model"));
     assert!(connections.drawn.contains_key(&identity(&capped)));
     assert!(connections.drawn.contains_key(&identity(&first)));

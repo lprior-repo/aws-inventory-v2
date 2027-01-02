@@ -2,30 +2,67 @@ use super::{
     BindingContext, BindingRow, BindingSource, CallablePlan, Context, FieldId, RecordRead,
     RegionId, RowContext, SweepError, Value, ValueRef, eligibility, input, record,
 };
-use inventory_core::catalog::runtime::{BindingAlternativePlan, ContextSource, UrlResourceKind};
+use inventory_core::catalog::runtime::{BindingAlternativePlan, ContextSource};
 
 pub(crate) fn consumes_current(
     source: &BindingSource,
     parent: &CallablePlan<'_>,
     branch: Option<&str>,
 ) -> bool {
+    let mut chain = TransformedChain::new(source);
+    chain
+        .find_map(|candidate| terminal_consumes_current(candidate, parent, branch))
+        .unwrap_or(false)
+}
+
+struct TransformedChain<'a> {
+    next_source: Option<&'a BindingSource>,
+}
+
+impl<'a> TransformedChain<'a> {
+    const fn new(source: &'a BindingSource) -> Self {
+        Self {
+            next_source: Some(source),
+        }
+    }
+}
+
+impl<'a> Iterator for TransformedChain<'a> {
+    type Item = &'a BindingSource;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let source = self.next_source?;
+        self.next_source = match source {
+            BindingSource::Transformed {
+                source: matched_source,
+                ..
+            } => Some(matched_source.as_ref()),
+            _ => None,
+        };
+        Some(source)
+    }
+}
+
+fn terminal_consumes_current(
+    source: &BindingSource,
+    parent: &CallablePlan<'_>,
+    branch: Option<&str>,
+) -> Option<bool> {
     match source {
-        BindingSource::ParentIdentity { .. } => true,
+        BindingSource::ParentIdentity { .. } => Some(true),
         BindingSource::ContextFromBranch {
             service,
             operation,
             branch: producer_branch,
             ..
-        } => {
-            matches_producer(service, operation, parent) && branch == Some(producer_branch.as_ref())
-        }
-        BindingSource::Alternatives(alternatives) => alternatives.iter().any(|alternative| {
+        } => Some(
+            matches_producer(service, operation, parent)
+                && branch == Some(producer_branch.as_ref()),
+        ),
+        BindingSource::Alternatives(alternatives) => Some(alternatives.iter().any(|alternative| {
             matches_producer(&alternative.service, &alternative.operation, parent)
-        }),
-        BindingSource::Transformed {
-            source: matched_source,
-            ..
-        } => consumes_current(matched_source, parent, branch),
+        })),
+        BindingSource::Transformed { .. } => None,
         BindingSource::Operation {
             service, operation, ..
         }
@@ -37,12 +74,12 @@ pub(crate) fn consumes_current(
         }
         | BindingSource::Context {
             service, operation, ..
-        } => matches_producer(service, operation, parent),
+        } => Some(matches_producer(service, operation, parent)),
         BindingSource::Account
         | BindingSource::AccountList
         | BindingSource::Region
         | BindingSource::RegionList
-        | BindingSource::Fixed(_) => false,
+        | BindingSource::Fixed(_) => Some(false),
     }
 }
 
@@ -91,7 +128,7 @@ pub(super) fn resolve(
             operation,
             source: inner_source,
             path,
-        } => ancestor_value(context, row, (service, operation), *inner_source, path),
+        } => ancestor_value(context, row, (service, operation), inner_source, path),
         BindingSource::Operation {
             service,
             operation,
@@ -108,11 +145,7 @@ pub(super) fn resolve(
             resource_kind,
             ..
         } => arn_value(context, row, path, arn_service, *resource_kind),
-        BindingSource::OperationUrl {
-            path,
-            resource_kind,
-            ..
-        } => trusted_url(context, request_region, row, path, *resource_kind),
+        BindingSource::OperationUrl { path, .. } => trusted_url(context, request_region, row, path),
     }
 }
 
@@ -143,7 +176,7 @@ fn operation_value(
         context,
         row,
         (service, operation),
-        ContextSource::SelectedItem,
+        &ContextSource::SelectedItem,
         path,
     )
 }
@@ -194,12 +227,13 @@ fn alternative(
     }
     let value = row
         .ancestry
-        .value(
-            &alternative.service,
-            &alternative.operation,
-            alternative.source,
-            &alternative.path,
-        )
+        .value(&inventory_core::inventory::DiscoveryValueQuery {
+            service: &alternative.service,
+            operation: &alternative.operation,
+            branch: None,
+            source: alternative.source,
+            path: &alternative.path,
+        })
         .map_err(|_| SweepError::Operation("reviewed alternative binding is invalid"))?;
     resolved(true, value)
 }
@@ -224,7 +258,13 @@ fn stage_value(
         matches_producer(service, operation, context.parent_plan) && row.branch == Some(branch);
     let value = row
         .ancestry
-        .value_from_branch(service, operation, branch, source, path)
+        .value(&inventory_core::inventory::DiscoveryValueQuery {
+            service,
+            operation,
+            branch: Some(branch),
+            source,
+            path,
+        })
         .map_err(|_| SweepError::Operation("reviewed stage binding is invalid"))?;
     resolved(current, value)
 }
@@ -233,13 +273,19 @@ fn ancestor_value(
     context: &BindingContext<'_, '_>,
     row: &BindingRow<'_>,
     (service, operation): (&str, &str),
-    source: ContextSource,
+    source: &ContextSource,
     path: &[FieldId],
 ) -> Result<(bool, Option<Value>), SweepError> {
     let current = matches_producer(service, operation, context.parent_plan);
     let value = row
         .ancestry
-        .value(service, operation, source, path)
+        .value(&inventory_core::inventory::DiscoveryValueQuery {
+            service,
+            operation,
+            branch: None,
+            source: *source,
+            path,
+        })
         .map_err(|_| SweepError::Operation("reviewed ancestor binding is invalid"))?;
     resolved(current, value)
 }
@@ -249,7 +295,6 @@ fn trusted_url(
     request_region: &RegionId,
     row: &BindingRow<'_>,
     path: &[FieldId],
-    resource_kind: UrlResourceKind,
 ) -> Result<(bool, Option<Value>), SweepError> {
     let Some(ValueRef::Text(url)) = record::path_value(row.row.root(), path)? else {
         return Err(SweepError::Operation(
@@ -262,11 +307,7 @@ fn trusted_url(
         ))?,
         region: request_region,
     };
-    match resource_kind {
-        UrlResourceKind::SqsQueue => {
-            record::trusted_arn::queue_url(url, &trusted)?;
-        }
-    }
+    record::trusted_arn::queue_url(url, &trusted)?;
     Ok((true, Some(Value::Text(url.to_owned()))))
 }
 

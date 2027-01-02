@@ -1,20 +1,20 @@
 use super::super::{
     CalendarSignalKind, CalendarTarget, HEALTH_ARN, HealthEventStatus, ScheduledChange,
-    UndatedCause,
+    ScheduledChangeInput, UndatedCause,
 };
 use inventory_assessment::ops::maintenance_calendar::{CalendarBuild, UndatedSignal};
 use inventory_core::inventory::{EpochMillis, Region};
 
 fn health_change(start: EpochMillis, deadline: EpochMillis) -> ScheduledChange {
-    ScheduledChange::new(
-        HEALTH_ARN.to_owned(),
-        "health:undated-deadline".to_owned(),
-        HealthEventStatus::Unknown,
-        None,
-        Region::parse("us-east-1").expect("valid test region"),
+    ScheduledChange::new(ScheduledChangeInput {
+        event_arn: HEALTH_ARN.to_owned(),
+        source_id: "health:undated-deadline".to_owned(),
+        status: HealthEventStatus::Unknown,
+        affected_resources: None,
+        region: Region::parse("us-east-1").expect("valid test region"),
         start,
-        Some(deadline),
-    )
+        end: Some(deadline),
+    })
     .expect("valid scheduled change")
 }
 

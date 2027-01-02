@@ -34,13 +34,13 @@ impl<'a> TypeBoundary<'a> {
 
 pub(super) fn split_type_and_name<'a>(
     raw: &'a str,
-    mode: TypeBoundary<'_>,
+    mode: &TypeBoundary<'_>,
     parent_type: Option<&str>,
 ) -> Option<(&'a str, &'a str)> {
     match parent_type {
         None => scan_boundary(raw, mode, true),
         Some(STACK_ROOT_TYPE) => scan_boundary(raw, mode, false),
-        Some(parent) => parent_boundary(raw, &mode, parent),
+        Some(parent) => parent_boundary(raw, mode, parent),
     }
 }
 
@@ -49,7 +49,7 @@ pub(super) fn split_provider_type_and_name<'a>(
     resolved_qualified_type: Option<&str>,
 ) -> Option<(&'a str, &'a str)> {
     let (qualified, name) = match resolved_qualified_type {
-        None => split_type_and_name(raw, TypeBoundary::Inferred, None)?,
+        None => split_type_and_name(raw, &TypeBoundary::Inferred, None)?,
         Some(qualified) => {
             let name = raw.strip_prefix(qualified)?.strip_prefix("::")?;
             (raw.get(..qualified.len())?, name)
@@ -67,7 +67,7 @@ pub(super) fn split_provider_type_and_name<'a>(
 
 fn scan_boundary<'a>(
     raw: &'a str,
-    mode: TypeBoundary<'_>,
+    mode: &TypeBoundary<'_>,
     allow_ancestors: bool,
 ) -> Option<(&'a str, &'a str)> {
     if missing_declared_name(raw, mode) {
@@ -85,7 +85,7 @@ fn scan_boundary<'a>(
         if !valid_resource_name(name) {
             continue;
         }
-        let declared = matches!(mode, TypeBoundary::Component(Some(expected)) if leaf == expected);
+        let declared = matches!(mode, TypeBoundary::Component(Some(expected)) if leaf == *expected);
         let custom = valid_custom_type(leaf);
         if !(declared || custom || simple_component(leaf))
             || !ancestors_admitted(ancestors, declared, custom)
@@ -103,7 +103,7 @@ fn scan_boundary<'a>(
 }
 
 pub(super) fn untyped_boundary_admitted(raw: &str) -> bool {
-    if split_type_and_name(raw, TypeBoundary::Inferred, None).is_some() {
+    if split_type_and_name(raw, &TypeBoundary::Inferred, None).is_some() {
         return true;
     }
     for (qualified, name) in boundaries(raw) {
@@ -140,9 +140,9 @@ fn qualified_parts(qualified: &str) -> (Option<&str>, &str) {
         })
 }
 
-fn missing_declared_name(raw: &str, mode: TypeBoundary<'_>) -> bool {
+fn missing_declared_name(raw: &str, mode: &TypeBoundary<'_>) -> bool {
     matches!(mode, TypeBoundary::Component(Some(expected))
-        if raw == expected || raw.strip_suffix("::") == Some(expected))
+        if raw == *expected || raw.strip_suffix("::") == Some(*expected))
 }
 
 fn boundaries(raw: &str) -> impl Iterator<Item = (&str, &str)> {
@@ -164,7 +164,7 @@ fn parent_boundary<'a>(
     parent_type: &str,
 ) -> Option<(&'a str, &'a str)> {
     let tail = raw.strip_prefix(parent_type)?.strip_prefix('$')?;
-    let (_, name) = scan_boundary(tail, *mode, false)?;
+    let (_, name) = scan_boundary(tail, mode, false)?;
     let name_separator = raw.len().checked_sub(name.len())?.checked_sub(2)?;
     Some((raw.get(..name_separator)?, name))
 }
@@ -207,7 +207,10 @@ mod tests {
     };
     use serde_json::json;
 
-    fn split_type_and_name<'a>(raw: &'a str, mode: TypeBoundary<'_>) -> Option<(&'a str, &'a str)> {
+    fn split_type_and_name<'a>(
+        raw: &'a str,
+        mode: &TypeBoundary<'_>,
+    ) -> Option<(&'a str, &'a str)> {
         split_with_parent(raw, mode, None)
     }
 
@@ -249,7 +252,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                split_type_and_name(raw, TypeBoundary::component(Some(leaf))),
+                split_type_and_name(raw, &TypeBoundary::component(Some(leaf))),
                 Some((qualified_type, name)),
             );
         }
@@ -259,7 +262,7 @@ mod tests {
             TypeBoundary::component(Some("blue")),
         ] {
             assert_eq!(
-                split_type_and_name("app::Parent$Group::logs$blue::daily", mode),
+                split_type_and_name("app::Parent$Group::logs$blue::daily", &mode),
                 Some(("app", "Parent$Group::logs$blue::daily")),
             );
         }
@@ -270,7 +273,7 @@ mod tests {
         const URN: &str = "urn:pulumi:dev::proj::app::Parent$aws:m:T::b";
         let mode = TypeBoundary::component(Some("app"));
         assert_eq!(
-            split_type_and_name("app::Parent$aws:m:T::b", mode),
+            split_type_and_name("app::Parent$aws:m:T::b", &mode),
             Some(("app", "Parent$aws:m:T::b")),
         );
         let export = parse_pulumi_export(
@@ -292,7 +295,7 @@ mod tests {
         let mode = TypeBoundary::component(Some("1local_component"));
         assert!(matches!(mode, TypeBoundary::Component(Some(_))));
         assert_eq!(
-            split_type_and_name("1local_component::b", mode),
+            split_type_and_name("1local_component::b", &mode),
             Some(("1local_component", "b")),
         );
         assert_eq!(PulumiUrn::parse(URN).as_ref().map(PulumiUrn::key), Ok(URN));
@@ -345,15 +348,15 @@ mod tests {
     #[test]
     fn inferred_split_keeps_dollar_separators_inside_logical_names() {
         assert_eq!(
-            split_type_and_name("Group::logs$$blue::daily", TypeBoundary::Inferred,),
+            split_type_and_name("Group::logs$$blue::daily", &TypeBoundary::Inferred),
             Some(("Group", "logs$$blue::daily")),
         );
         assert_eq!(
-            split_type_and_name("Group::x$::child", TypeBoundary::Inferred),
+            split_type_and_name("Group::x$::child", &TypeBoundary::Inferred),
             Some(("Group", "x$::child")),
         );
         assert_eq!(
-            split_type_and_name("Group::x$aws:m:T::", TypeBoundary::Inferred),
+            split_type_and_name("Group::x$aws:m:T::", &TypeBoundary::Inferred),
             Some(("Group", "x$aws:m:T::")),
         );
 
@@ -415,16 +418,16 @@ mod tests {
         let raw = "Group::Parent$Group::child";
         let mode = TypeBoundary::component(Some("Group"));
         assert_eq!(
-            split_type_and_name(raw, mode),
+            split_type_and_name(raw, &mode),
             Some(("Group", "Parent$Group::child")),
         );
         assert_eq!(
-            split_with_parent(raw, mode, Some("Group::Parent")),
+            split_with_parent(raw, &mode, Some("Group::Parent")),
             Some(("Group::Parent$Group", "child")),
         );
-        assert_eq!(split_with_parent(raw, mode, Some("Other")), None);
+        assert_eq!(split_with_parent(raw, &mode, Some("Other")), None);
         assert_eq!(
-            split_with_parent(raw, mode, Some(super::STACK_ROOT_TYPE)),
+            split_with_parent(raw, &mode, Some(super::STACK_ROOT_TYPE)),
             Some(("Group", "Parent$Group::child")),
         );
     }
@@ -479,20 +482,20 @@ mod tests {
         let root = Some(super::STACK_ROOT_TYPE);
         let qualified = "Group$aws:sns/topic:Topic::child";
         let unqualified = "aws:sns/topic:Topic::child$blue::daily";
-        assert_eq!(split_with_parent(qualified, mode, root), None);
-        assert_eq!(split_with_parent(unqualified, mode, Some("Group")), None);
+        assert_eq!(split_with_parent(qualified, &mode, root), None);
+        assert_eq!(split_with_parent(unqualified, &mode, Some("Group")), None);
         assert_eq!(
-            split_with_parent(qualified, mode, Some("Group")),
+            split_with_parent(qualified, &mode, Some("Group")),
             Some(("Group$aws:sns/topic:Topic", "child")),
         );
         assert_eq!(
-            split_with_parent(unqualified, mode, root),
+            split_with_parent(unqualified, &mode, root),
             Some(("aws:sns/topic:Topic", "child$blue::daily")),
         );
         assert_eq!(
             split_with_parent(
                 "app::Component::child",
-                TypeBoundary::component(Some("app::Component")),
+                &TypeBoundary::component(Some("app::Component")),
                 root,
             ),
             Some(("app::Component", "child")),
@@ -526,7 +529,7 @@ mod tests {
         assert_eq!(
             split_type_and_name(
                 "Group:Parent$aws:sns/topic:Topic::child",
-                TypeBoundary::Inferred
+                &TypeBoundary::Inferred
             ),
             None,
         );
@@ -551,7 +554,7 @@ mod tests {
         let name = "logs$pulumi:providers:aws::west";
         let tail = "Group:Parent::logs$pulumi:providers:aws::west";
         assert_eq!(
-            split_type_and_name(tail, TypeBoundary::Inferred),
+            split_type_and_name(tail, &TypeBoundary::Inferred),
             Some(("Group:Parent", name)),
         );
         assert_eq!(
@@ -567,17 +570,17 @@ mod tests {
         let child = "Group::logs$aws:sns/topic:Topic::b";
         let group = ("Group", "logs$aws:sns/topic:Topic::b");
         assert_eq!(
-            split_type_and_name(child, TypeBoundary::Inferred),
+            split_type_and_name(child, &TypeBoundary::Inferred),
             Some(group),
         );
         assert_eq!(
-            split_with_parent(child, TypeBoundary::Inferred, Some("Group")),
+            split_with_parent(child, &TypeBoundary::Inferred, Some("Group")),
             None,
         );
         assert_eq!(
             split_with_parent(
                 "Group::logs$aws::Topic::b",
-                TypeBoundary::Inferred,
+                &TypeBoundary::Inferred,
                 Some("Group::logs"),
             ),
             Some(("Group::logs$aws::Topic", "b")),
@@ -707,7 +710,7 @@ mod tests {
         let accepted = format!("Group::Parent$Group::{accepted_name}");
         let accepted_urn = format!("urn:pulumi:dev::proj::{accepted}");
         assert_eq!(
-            split_type_and_name(&accepted, TypeBoundary::component(Some("Group"))),
+            split_type_and_name(&accepted, &TypeBoundary::component(Some("Group"))),
             Some(("Group::Parent$Group", accepted_name.as_str())),
         );
         assert_eq!(
@@ -733,7 +736,7 @@ mod tests {
         let rejected = format!("Group::Parent$Group::{rejected_name}");
         let rejected_urn = format!("urn:pulumi:dev::proj::{rejected}");
         assert_eq!(
-            split_type_and_name(&rejected, TypeBoundary::component(Some("Group"))),
+            split_type_and_name(&rejected, &TypeBoundary::component(Some("Group"))),
             None,
         );
         assert_eq!(
@@ -850,7 +853,7 @@ mod tests {
             Some((QUALIFIED, ":west")),
         );
         assert_eq!(
-            split_with_parent(RAW, TypeBoundary::Inferred, Some("app::Component")),
+            split_with_parent(RAW, &TypeBoundary::Inferred, Some("app::Component")),
             Some((QUALIFIED, ":west")),
         );
         for wrong_type in [

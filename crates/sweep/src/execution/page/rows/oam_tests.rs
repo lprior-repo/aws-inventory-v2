@@ -74,27 +74,31 @@ async fn oam_page_in_sweep(
         .iter()
         .map(|row| {
             observation(
-                catalog,
-                record::IdentityContext {
-                    account: &parsed_account,
-                    region: &parsed_home,
+                IdentityScope {
+                    catalog,
+                    identity_context: record::IdentityContext {
+                        account: &parsed_account,
+                        region: &parsed_home,
+                    },
+                    plan,
+                    region: &Region::Regional(parsed_home.clone()),
+                    request: &request,
                 },
-                plan,
-                &Region::Regional(parsed_home.clone()),
                 row.clone(),
-                &request,
                 &DiscoveryContext::default(),
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
     let unresolved = references(
-        catalog,
-        plan,
-        &parsed_home,
+        &ReferenceScope {
+            catalog,
+            plan,
+            home: &parsed_home,
+            request: &request,
+            parent: None,
+        },
         &rows,
         &observations,
-        &request,
-        None,
     )?;
     let scope = ScopeKey::new(
         parsed_account,

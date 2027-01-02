@@ -16,8 +16,8 @@
 use inventory_core::{
     catalog::runtime::{IdentityPlan, RuntimeCatalog},
     inventory::{
-        AccountId, EdgeSource, Observation, OperationId, ReferenceTarget, Region, ResourceId,
-        ResourceKey, ScopeKey, ServiceId, UnresolvedReference,
+        AccountId, EdgeSource, Observation, OperationId, ReferenceTarget, ReferenceTargetInput,
+        Region, ResourceId, ResourceKey, ScopeKey, ServiceId, UnresolvedReference,
     },
     record::{FieldId, Key, Record, Value},
 };
@@ -394,14 +394,14 @@ fn page(
                 )?);
                 unresolved.push(UnresolvedReference {
                     from: source,
-                    target: ReferenceTarget::typed(
-                        target.account.clone(),
-                        target.region.clone(),
-                        target.kind.clone(),
-                        rel.target_path.to_vec(),
-                        target.id.clone(),
-                        rel.target_mode,
-                    )?,
+                    target: ReferenceTarget::typed(ReferenceTargetInput {
+                        account: target.account.clone(),
+                        region: target.region.clone(),
+                        kind: target.kind.clone(),
+                        path: rel.target_path.to_vec(),
+                        value: target.id.clone(),
+                        mode: rel.target_mode,
+                    })?,
                     relation: rel.relation.clone(),
                     source: rel.edge_source,
                 });

@@ -17,7 +17,7 @@ const EASE_STEPS_F64: f64 = 4_294_967_296.0;
 const ROUND_SHIFT: f64 = 4_503_599_627_370_496.0;
 const MANTISSA_MASK: u64 = (1 << 52) - 1;
 
-pub(crate) fn ring_fractions(counts: [u64; OUTCOME_SEGMENTS]) -> [f32; OUTCOME_SEGMENTS] {
+pub(crate) fn ring_fractions(counts: &[u64; OUTCOME_SEGMENTS]) -> [f32; OUTCOME_SEGMENTS] {
     let total: u128 = counts.iter().map(|&count| u128::from(count)).sum();
     if total == 0 {
         return [0.0; OUTCOME_SEGMENTS];
@@ -30,7 +30,8 @@ pub(crate) fn ring_fractions(counts: [u64; OUTCOME_SEGMENTS]) -> [f32; OUTCOME_S
             .saturating_add(total)
             .checked_div(doubled)
             .unwrap_or(0);
-        f32_of(f64::from(u32::try_from(parts).unwrap_or(0)) / 1_000_000.0)
+        let parts = u32::try_from(parts).unwrap_or(0);
+        f32_of(f64::from(parts) / 1_000_000.0)
     })
 }
 
@@ -47,7 +48,10 @@ pub(crate) fn count_up(from: u64, to: u64, t: f64) -> u64 {
         .saturating_mul(u128::from(eased))
         .checked_div(u128::from(EASE_STEPS))
         .unwrap_or(0);
-    let travelled = u64::try_from(share).unwrap_or_else(|_| from.abs_diff(to));
+    let travelled = match u64::try_from(share) {
+        Ok(travelled) => travelled,
+        Err(_) => from.abs_diff(to),
+    };
     if to >= from {
         from.saturating_add(travelled)
     } else {
@@ -67,8 +71,8 @@ pub(crate) fn compact_count(count: u64) -> String {
         return format!("{whole}{suffix}");
     }
     let tenths = count.checked_div(unit / 10).unwrap_or(0);
-    let integer = tenths.checked_div(10).unwrap_or(0);
-    let decimal = tenths.checked_rem(10).unwrap_or(0);
+    let integer = tenths / 10;
+    let decimal = tenths % 10;
     if decimal == 0 {
         format!("{integer}{suffix}")
     } else {
@@ -95,13 +99,13 @@ pub(crate) struct Reveal {
 
 impl Reveal {
     pub(crate) const fn new(
-        from: [u64; OUTCOME_SEGMENTS],
-        to: [u64; OUTCOME_SEGMENTS],
+        from: &[u64; OUTCOME_SEGMENTS],
+        to: &[u64; OUTCOME_SEGMENTS],
         sweeps: bool,
     ) -> Self {
         Self {
-            from,
-            to,
+            from: *from,
+            to: *to,
             sweeps,
             started: None,
             elapsed: 0.0,
@@ -177,10 +181,10 @@ impl OutcomeRing {
     pub(crate) fn set_shape(
         &mut self,
         cx: &mut Cx,
-        fractions: [f32; OUTCOME_SEGMENTS],
+        fractions: &[f32; OUTCOME_SEGMENTS],
         sweep: f32,
     ) {
-        self.fractions = fractions;
+        self.fractions = *fractions;
         self.sweep = sweep;
         self.redraw(cx);
     }
@@ -217,14 +221,14 @@ mod tests {
     #[test]
     fn given_all_zero_counts_then_every_fraction_is_zero() {
         assert_eq!(
-            ring_fractions([0; OUTCOME_SEGMENTS]),
+            ring_fractions(&[0; OUTCOME_SEGMENTS]),
             [0.0; OUTCOME_SEGMENTS]
         );
     }
 
     #[test]
     fn given_counts_then_fractions_sum_to_one() -> TestResult {
-        let fractions = ring_fractions([1, 2, 3, 0, 5, 9]);
+        let fractions = ring_fractions(&[1, 2, 3, 0, 5, 9]);
         let sum: f32 = fractions.iter().sum();
         assert!((sum - 1.0).abs() < 1e-5, "sum was {sum}");
         let [complete, _, _, unsupported, _, unobserved] = fractions;

@@ -10,7 +10,7 @@ pub(super) fn page(
     let items = selection::item(version, metadata::map_field(map_value, 1)?)?;
     let tokens = page_tokens(map_value)?;
     let page_size = match map_value.get_field(crate::record::FieldId::new(3)?)? {
-        Some(value) => Some(page_size(map(value)?)?),
+        Some(value) => Some(page_size(map(&value)?)?),
         None => None,
     };
     let max_page_size = optional_u32(map_value, 4)?;
@@ -29,7 +29,7 @@ pub(super) fn token<'a>(
     value_input: impl std::borrow::Borrow<ValueRef<'a>>,
 ) -> Result<TokenBinding, RuntimeCatalogError> {
     let value = value_input.borrow();
-    let fields = map(*value)?;
+    let fields = map(value)?;
     let request_path = metadata::id_path(metadata::list(fields, 1)?)?;
     let response_path = metadata::id_path(metadata::list(fields, 2)?)?;
     let value_type = metadata::choose(

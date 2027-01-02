@@ -357,17 +357,21 @@ fn add_term_width(
 ) -> Result<(), RenderError> {
     add_display_width(width, text_display_width(mode_label(mode))?)?;
     if !path.is_empty() {
-        add_display_width(width, 1)?;
-        for (index, field) in path.iter().enumerate() {
-            if index > 0 {
-                add_display_width(width, 1)?;
-            }
-            add_display_width(width, decimal_digits_u64(u64::from(*field))?)?;
-        }
-        add_display_width(width, 1)?;
+        add_path_width(width, path)?;
     }
     add_display_width(width, 3)?;
     add_display_width(width, text_display_width(value)?)
+}
+
+fn add_path_width(width: &mut usize, path: &[u32]) -> Result<(), RenderError> {
+    add_display_width(width, 1)?;
+    for (index, field) in path.iter().enumerate() {
+        if index > 0 {
+            add_display_width(width, 1)?;
+        }
+        add_display_width(width, decimal_digits_u64(u64::from(*field))?)?;
+    }
+    add_display_width(width, 1)
 }
 
 fn add_display_width(total: &mut usize, amount: usize) -> Result<(), RenderError> {

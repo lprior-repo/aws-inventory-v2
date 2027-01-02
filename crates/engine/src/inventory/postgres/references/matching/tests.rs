@@ -1,6 +1,6 @@
 use super::*;
 use inventory_core::inventory::{
-    AccountId, EdgeSource, Region, Relation, SqlName, UnresolvedReference,
+    AccountId, EdgeSource, ReferenceTargetInput, Region, Relation, SqlName, UnresolvedReference,
 };
 use inventory_core::record::{Key, Record, Value};
 use inventory_harness::postgres::{TestDatabase, admin_url};
@@ -19,14 +19,14 @@ fn key(id: &str) -> TestResult<ResourceKey> {
 
 fn reference() -> TestResult<Reference> {
     let source = key("source")?;
-    let target = ReferenceTarget::typed(
-        source.account.clone(),
-        source.region.clone(),
-        source.kind.clone(),
-        vec![FieldId::new(1)?],
-        ResourceId::parse("needle")?,
-        RelationTargetMode::BoundContextFields,
-    )?;
+    let target = ReferenceTarget::typed(ReferenceTargetInput {
+        account: source.account.clone(),
+        region: source.region.clone(),
+        kind: source.kind.clone(),
+        path: vec![FieldId::new(1)?],
+        value: ResourceId::parse("needle")?,
+        mode: RelationTargetMode::BoundContextFields,
+    })?;
     Ok(Reference {
         value: UnresolvedReference {
             from: source,

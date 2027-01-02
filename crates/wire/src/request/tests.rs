@@ -15,10 +15,10 @@ use crate::{Services, encode};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-static CATALOG: LazyLock<Result<Vec<u8>, String>> = LazyLock::new(|| {
+static CATALOG: LazyLock<std::io::Result<Vec<u8>>> = LazyLock::new(|| {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
-    std::fs::read(path).map_err(|error| error.to_string())
+    std::fs::read(path)
 });
 
 fn request<const N: usize>(
@@ -26,7 +26,7 @@ fn request<const N: usize>(
     operation_name: &str,
     fields: [(&str, Value); N],
 ) -> TestResult<Request<Bytes>> {
-    let bytes = CATALOG.as_ref().map_err(String::as_str)?;
+    let bytes = CATALOG.as_ref().map_err(std::io::Error::to_string)?;
     let services = Services::new(Catalog::open(bytes)?)?;
     let service = services.get(service_name)?;
     modeled_request(service, operation_name, fields)
@@ -58,7 +58,7 @@ fn modeled_request<const N: usize>(
 }
 
 fn fixture(name: &str) -> TestResult<ServiceIr> {
-    let catalog = Catalog::open(CATALOG.as_ref().map_err(String::as_str)?)?;
+    let catalog = Catalog::open(CATALOG.as_ref().map_err(std::io::Error::to_string)?)?;
     for entry in catalog.services()? {
         let model = entry?;
         if model.name()? == name {

@@ -171,11 +171,7 @@ pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
             subject.map_or(0, |value| value.0),
         );
         match grouped.get_mut(&key) {
-            Some((existing, conflict)) => {
-                if *existing != *observation {
-                    *conflict = true;
-                }
-            }
+            Some((existing, conflict)) => mark_conflict(existing, conflict, observation),
             None => {
                 grouped.insert(key, (*observation, false));
             }
@@ -198,4 +194,13 @@ pub fn assess_many(observations: &[NetworkObservation]) -> Vec<Assessment> {
             }
         })
         .collect()
+}
+fn mark_conflict(
+    existing: &mut NetworkObservation,
+    conflict: &mut bool,
+    observation: &NetworkObservation,
+) {
+    if *existing != *observation {
+        *conflict = true;
+    }
 }

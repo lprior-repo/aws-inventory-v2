@@ -202,7 +202,6 @@ async fn stream_report(
 }
 
 #[cfg(test)]
-#[allow(clippy::panic_in_result_fn)]
 mod tests {
     use super::{Duration, Error, Result, model, protocol, receive_report};
     use sha2::{Digest, Sha256};

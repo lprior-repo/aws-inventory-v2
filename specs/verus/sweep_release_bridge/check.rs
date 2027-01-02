@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env,
@@ -9,6 +10,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 type Check<T = ()> = Result<T, Box<dyn Error>>;
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
 type Pair = (String, String);
 type Edge = (String, String, String);
 const SUITE: &str = "specs/verus/sweep_release_bridge";
@@ -43,7 +49,11 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not clean {}: {e}", self.0.display());
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "could not clean {}: {e}",
+                self.0.display()
+            );
         }
     }
 }
@@ -140,7 +150,7 @@ impl Gate {
         let path = self.work("fragment.txt");
         fs::write(&path, source)?;
         self.pin(&path, expected)?;
-        println!("production fragment SHA-256: {expected}");
+        emit(format_args!("production fragment SHA-256: {expected}"));
         Ok(())
     }
     fn template(&self, name: &str) -> Check<String> {
@@ -195,7 +205,7 @@ impl Gate {
         if want != 0 && !result.contains("postcondition not satisfied") {
             return Err(result.into());
         }
-        println!("{count}");
+        emit(format_args!("{count}"));
         Ok(())
     }
 }
@@ -213,6 +223,29 @@ fn categories(text: &str) -> Check<BTreeSet<Pair>> {
         .collect()
 }
 
+fn dot_fields(label: &str) -> Check<BTreeMap<&str, &str>> {
+    let mut fields = BTreeMap::new();
+    for part in label.split(r"\n") {
+        let Some((name, value)) = part
+            .strip_prefix(r"/\\ ")
+            .and_then(|part| part.split_once(" = "))
+        else {
+            continue;
+        };
+        let value = match value
+            .strip_prefix(r#"\""#)
+            .and_then(|value| value.strip_suffix(r#"\""#))
+        {
+            Some(unquoted) => unquoted,
+            None => value,
+        };
+        if fields.insert(name, value).is_some() {
+            return Err("duplicate TLC dot field".into());
+        }
+    }
+    Ok(fields)
+}
+
 fn dot_categories(dot: &str) -> Check<BTreeSet<Pair>> {
     let mut counts = BTreeMap::<Pair, usize>::new();
     for line in dot.lines() {
@@ -222,21 +255,7 @@ fn dot_categories(dot: &str) -> Check<BTreeSet<Pair>> {
         let Some((label, _)) = after.split_once(r#"",tooltip="#) else {
             continue;
         };
-        let mut fields = BTreeMap::new();
-        for part in label.split(r"\n") {
-            if let Some((name, value)) = part
-                .strip_prefix(r"/\\ ")
-                .and_then(|part| part.split_once(" = "))
-            {
-                let value = value
-                    .strip_prefix(r#"\""#)
-                    .and_then(|value| value.strip_suffix(r#"\""#))
-                    .unwrap_or(value);
-                if fields.insert(name, value).is_some() {
-                    return Err("duplicate TLC dot field".into());
-                }
-            }
-        }
+        let fields = dot_fields(label)?;
         if [
             fields.get("phase"),
             fields.get("cancelled"),
@@ -323,9 +342,11 @@ fn result(gate: &Gate, source: &str, tla: &str) -> Check {
         .lines()
         .find(|line| line.contains("0 states left on queue"))
         .ok_or("missing TLC state census")?;
-    println!("{summary}");
+    emit(format_args!("{summary}"));
     result_case(gate, &expression, 0, &expected, None, BTreeSet::new())?;
-    println!("Two-way match over four categories from 16 reached states");
+    emit(format_args!(
+        "Two-way match over four categories from 16 reached states"
+    ));
     for (label, old, new, witness, changed) in [
         (
             "API timeout mistaken for cancellation",
@@ -352,7 +373,7 @@ fn result(gate: &Gate, source: &str, tla: &str) -> Check {
             Some(witness),
             changed,
         )?;
-        println!("Caught: {label}");
+        emit(format_args!("Caught: {label}"));
     }
     Ok(())
 }
@@ -400,10 +421,10 @@ fn fold_model(gate: &Gate, tla: &str) -> Check<BTreeSet<Edge>> {
     {
         return Err(format!("missing or ambiguous reached fold rows: {edges:?}").into());
     }
-    println!(
+    emit(format_args!(
         "TLC Production: 416 states, {} distinct fold edges",
         edges.len()
-    );
+    ));
     Ok(edges)
 }
 
@@ -507,7 +528,7 @@ fn fold(gate: &Gate, source: &str, tla: &str) -> Check {
         [edge(["Ok", "Stale", "Stale"])].into_iter().collect(),
         1,
     )?;
-    println!("Caught: Stale becomes a hard error");
+    emit(format_args!("Caught: Stale becomes a hard error"));
     fold_case(
         gate,
         &normalize,
@@ -527,7 +548,7 @@ fn fold(gate: &Gate, source: &str, tla: &str) -> Check {
         .collect(),
         1,
     )?;
-    println!("Caught: Last hard error overwrites first");
+    emit(format_args!("Caught: Last hard error overwrites first"));
     Ok(())
 }
 

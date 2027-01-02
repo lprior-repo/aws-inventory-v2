@@ -132,14 +132,15 @@ pub(crate) fn classify_field(
     maximum: usize,
 ) -> FieldState {
     if field_is_valid(present, empty, bytes, maximum) {
-        FieldState::Valid
-    } else if !present {
-        FieldState::Missing
-    } else if empty {
-        FieldState::Empty
-    } else {
-        FieldState::TooLong
+        return FieldState::Valid;
     }
+    if !present {
+        return FieldState::Missing;
+    }
+    if empty {
+        return FieldState::Empty;
+    }
+    FieldState::TooLong
 }
 
 #[cfg_attr(flux, flux::sig(fn(FieldState[@code]) -> bool[code == 3]))]
@@ -394,7 +395,7 @@ fn is_control_free_blank(bytes: &[u8]) -> bool {
             blank_suffix(bytes@, 0) == blank_suffix(bytes@, index as int),
         decreases bytes.len() - index,
     ))]
-    while index < bytes.len() {
+    while bytes.get(index).is_some() {
         let width = whitespace_width(bytes, index);
         #[cfg(inventory_verus)]
         proof! {
@@ -447,7 +448,7 @@ fn has_no_controls(bytes: &[u8]) -> bool {
             forall|j: int| 0 <= j < i ==> #[trigger] control_at(bytes@, j) == false,
         decreases bytes.len() - i,
     ))]
-    while i < bytes.len() {
+    while bytes.get(i).is_some() {
         if control_byte(bytes, i) {
             #[cfg(inventory_verus)]
             proof! {

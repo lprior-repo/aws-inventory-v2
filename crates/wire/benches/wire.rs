@@ -1,8 +1,3 @@
-#![allow(
-    clippy::too_many_arguments,
-    reason = "benchmark helper keeps request inputs explicit"
-)]
-
 use criterion::{Criterion, criterion_group, criterion_main};
 use http::Method;
 use inventory_core::catalog::Catalog;
@@ -126,17 +121,27 @@ fn expected_fields(
         .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
+struct RequestCase<'a> {
+    name: &'a str,
+    operation_name: &'a str,
+    endpoint: &'a str,
+    fields: &'a [(&'a str, Value)],
+    method: Method,
+}
+
 fn benchmark_request(
     c: &mut Criterion,
     services: &Services<'_>,
-    name: &str,
-    operation_name: &str,
-    endpoint: &str,
-    fields: &[(&str, Value)],
-    method: Method,
+    case: &RequestCase<'_>,
     body_check: impl Fn(&[u8]) -> BenchResult<()>,
 ) -> BenchResult<()> {
+    let RequestCase {
+        name,
+        operation_name,
+        endpoint,
+        fields,
+        method,
+    } = case;
     let call = services.call(name, operation_name)?;
     let input = input_value(call.service, call.operation, fields)?;
     let Value::Map(map_input) = input else {
@@ -175,11 +180,13 @@ fn benchmark_ec2_request(c: &mut Criterion, services: &Services<'_>) -> BenchRes
     benchmark_request(
         c,
         services,
-        "ec2",
-        "DescribeInstances",
-        "https://ec2.us-east-1.amazonaws.com",
-        &[("MaxResults", Value::Int(50))],
-        Method::POST,
+        &RequestCase {
+            name: "ec2",
+            operation_name: "DescribeInstances",
+            endpoint: "https://ec2.us-east-1.amazonaws.com",
+            fields: &[("MaxResults", Value::Int(50))],
+            method: Method::POST,
+        },
         |body| {
             let resolved_body = std::str::from_utf8(body)?;
             if resolved_body.contains("Action=DescribeInstances")
@@ -197,14 +204,16 @@ fn benchmark_cloudwatch_request(c: &mut Criterion, services: &Services<'_>) -> B
     benchmark_request(
         c,
         services,
-        "cloudwatch",
-        "ListMetrics",
-        "https://monitoring.us-east-1.amazonaws.com",
-        &[
-            ("Namespace", Value::Text("AWS/EC2".into())),
-            ("MetricName", Value::Text("CPUUtilization".into())),
-        ],
-        Method::POST,
+        &RequestCase {
+            name: "cloudwatch",
+            operation_name: "ListMetrics",
+            endpoint: "https://monitoring.us-east-1.amazonaws.com",
+            fields: &[
+                ("Namespace", Value::Text("AWS/EC2".into())),
+                ("MetricName", Value::Text("CPUUtilization".into())),
+            ],
+            method: Method::POST,
+        },
         |body| {
             let mut decoder = minicbor::Decoder::new(body);
             let mut fields = BTreeMap::new();
@@ -230,14 +239,16 @@ fn benchmark_dynamodb_request(c: &mut Criterion, services: &Services<'_>) -> Ben
     benchmark_request(
         c,
         services,
-        "dynamodb",
-        "ListTables",
-        "https://dynamodb.us-east-1.amazonaws.com",
-        &[
-            ("Limit", Value::Int(100)),
-            ("ExclusiveStartTableName", Value::Text("inventory".into())),
-        ],
-        Method::POST,
+        &RequestCase {
+            name: "dynamodb",
+            operation_name: "ListTables",
+            endpoint: "https://dynamodb.us-east-1.amazonaws.com",
+            fields: &[
+                ("Limit", Value::Int(100)),
+                ("ExclusiveStartTableName", Value::Text("inventory".into())),
+            ],
+            method: Method::POST,
+        },
         |body| {
             let actual: serde_json::Value = serde_json::from_slice(body)?;
             let expected = serde_json::json!({

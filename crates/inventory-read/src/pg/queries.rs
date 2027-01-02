@@ -335,6 +335,19 @@ pub(super) async fn read_detail(
         .ok_or(StoreError::StoredRow)
 }
 
+fn expected_counts<'a>(
+    group_batch: &[(&str, Vec<&'a ResourceKey>)],
+) -> Result<HashMap<&'a ResourceKey, usize>, StoreError> {
+    let mut expected = HashMap::<&ResourceKey, usize>::new();
+    for (_, group) in group_batch {
+        for &key in group {
+            let count = expected.entry(key).or_default();
+            *count = count.checked_add(1).ok_or(StoreError::StoredRow)?;
+        }
+    }
+    Ok(expected)
+}
+
 pub(super) async fn record_lengths(
     snapshot: &mut Snapshot,
     keys: &[ResourceKey],
@@ -355,13 +368,7 @@ pub(super) async fn record_lengths(
     let groups = by_kind.into_iter().collect::<Vec<_>>();
     let mut lengths = BTreeMap::new();
     for group_batch in groups.chunks(MAX_LENGTH_KINDS_PER_QUERY) {
-        let mut expected = HashMap::<&ResourceKey, usize>::new();
-        for (_, group) in group_batch {
-            for &key in group {
-                let count = expected.entry(key).or_default();
-                *count = count.checked_add(1).ok_or(StoreError::StoredRow)?;
-            }
-        }
+        let mut expected = expected_counts(group_batch)?;
         let subset;
         let inner_columns = if group_batch.len() == groups.len() {
             columns
@@ -400,24 +407,33 @@ pub(super) async fn record_lengths(
         probes::query();
         let rows = query.build().fetch_all(&mut *snapshot.tx).await?;
         for row in rows {
-            let key = row_key(&row)?;
-            let remaining = expected.get_mut(&key).ok_or(StoreError::StoredRow)?;
-            *remaining = remaining.checked_sub(1).ok_or(StoreError::StoredRow)?;
-            let bytes = usize::try_from(row.try_get::<i64, _>("bytes")?)
-                .map_err(|_| StoreError::StoredRow)?;
-            if row.try_get::<i32, _>("hash_bytes")? != 32 {
-                return Err(StoreError::StoredRow);
-            }
-            if lengths.get(&key).is_some_and(|previous| *previous != bytes) {
-                return Err(StoreError::StoredRow);
-            }
-            lengths.insert(key, bytes);
+            record_row(&row, &mut expected, &mut lengths)?;
         }
         if expected.values().any(|remaining| *remaining != 0) {
             return Err(StoreError::StoredRow);
         }
     }
     Ok(lengths)
+}
+
+fn record_row(
+    row: &PgRow,
+    expected: &mut HashMap<&ResourceKey, usize>,
+    lengths: &mut BTreeMap<ResourceKey, usize>,
+) -> Result<(), StoreError> {
+    let key = row_key(row)?;
+    let remaining = expected.get_mut(&key).ok_or(StoreError::StoredRow)?;
+    *remaining = remaining.checked_sub(1).ok_or(StoreError::StoredRow)?;
+    let bytes =
+        usize::try_from(row.try_get::<i64, _>("bytes")?).map_err(|_| StoreError::StoredRow)?;
+    if row.try_get::<i32, _>("hash_bytes")? != 32 {
+        return Err(StoreError::StoredRow);
+    }
+    if lengths.get(&key).is_some_and(|previous| *previous != bytes) {
+        return Err(StoreError::StoredRow);
+    }
+    lengths.insert(key, bytes);
+    Ok(())
 }
 
 fn bind_node<'q>(query: Query<'q>, node: &'q GraphNode) -> Query<'q> {
@@ -535,7 +551,7 @@ pub(super) async fn fetch_outgoing_edges(
     node: &GraphNode,
     limit: usize,
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
-    fetch_endpoint_edges(tx, node, limit, OUTGOING).await
+    fetch_endpoint_edges(tx, node, limit, &OUTGOING).await
 }
 
 pub(super) async fn fetch_incoming_edges(
@@ -543,7 +559,7 @@ pub(super) async fn fetch_incoming_edges(
     node: &GraphNode,
     limit: usize,
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
-    fetch_endpoint_edges(tx, node, limit, INCOMING).await
+    fetch_endpoint_edges(tx, node, limit, &INCOMING).await
 }
 
 #[cfg(test)]
@@ -572,13 +588,13 @@ async fn fetch_endpoint_edges(
     tx: &mut Transaction<'_, Postgres>,
     node: &GraphNode,
     limit: usize,
-    (endpoint, order): (&str, &str),
+    endpoint: &(&str, &str),
 ) -> Result<(Vec<GraphEdge>, bool), StoreError> {
     let mut builder = sqlx::QueryBuilder::<Postgres>::new("SELECT * FROM inventory.edges WHERE ");
     builder
-        .push(endpoint)
+        .push(endpoint.0)
         .push("=($1,$2,$3,$4) ORDER BY ")
-        .push(order)
+        .push(endpoint.1)
         .push(" LIMIT $5");
     let query = bind_node(builder.build(), node);
     let rows = query.bind(page_limit(limit)?).fetch_all(&mut **tx).await?;
@@ -598,18 +614,16 @@ pub(super) async fn fetch_frontier(
     limit: usize,
     direction: EdgeDirection,
 ) -> Result<Vec<(Vec<GraphEdge>, bool)>, StoreError> {
-    let (endpoint, order) = match direction {
-        EdgeDirection::Outgoing => OUTGOING,
-        EdgeDirection::Incoming => INCOMING,
+    let endpoint = match direction {
+        EdgeDirection::Outgoing => &OUTGOING,
+        EdgeDirection::Incoming => &INCOMING,
     };
     let mut pages = vec![(Vec::new(), false); nodes.len()];
     if nodes.is_empty() {
         return Ok(pages);
     }
     if let [node] = nodes {
-        return Ok(vec![
-            fetch_endpoint_edges(tx, node, limit, (endpoint, order)).await?,
-        ]);
+        return Ok(vec![fetch_endpoint_edges(tx, node, limit, endpoint).await?]);
     }
     let mut builder = sqlx::QueryBuilder::<Postgres>::new(
         "SELECT n.ord, e.* FROM unnest($1::text[], $2::text[], $3::text[], $4::text[])
@@ -617,11 +631,11 @@ pub(super) async fn fetch_frontier(
          CROSS JOIN LATERAL (SELECT * FROM inventory.edges WHERE ",
     );
     builder
-        .push(endpoint)
+        .push(endpoint.0)
         .push("=(n.acct,n.region,n.kind,n.id) ORDER BY ")
-        .push(order)
+        .push(endpoint.1)
         .push(" LIMIT $5) e ORDER BY n.ord, ")
-        .push(order);
+        .push(endpoint.1);
     let rows = builder
         .build()
         .bind(nodes.iter().map(|n| n.account.as_str()).collect::<Vec<_>>())

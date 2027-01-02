@@ -61,19 +61,7 @@ pub(super) fn build(options: FleetPlanArgs, host: &Host) -> Result<FleetPlan> {
     let mut targets = Vec::new();
     targets.try_reserve_exact(accounts.len())?;
     for account in accounts {
-        let credentials = match &options.role_name {
-            Some(name) => CredentialSpec::Role {
-                arn: format!("arn:{}:iam::{account}:role/{name}", partition.as_str()),
-                source_profile: options.source_profile.clone(),
-                external_id_env: options.external_id_env.clone(),
-                session_name: "inventory-fleet".to_owned(),
-                duration_seconds: 3600,
-            },
-            None => match &options.source_profile {
-                Some(name) => CredentialSpec::Profile { name: name.clone() },
-                None => CredentialSpec::Default,
-            },
-        };
+        let credentials = credentials(&options, partition, &account);
         targets.push(TargetSpec {
             account,
             home_region: options.home_region.clone(),
@@ -91,6 +79,22 @@ pub(super) fn build(options: FleetPlanArgs, host: &Host) -> Result<FleetPlan> {
         },
         host,
     )?)
+}
+
+fn credentials(options: &FleetPlanArgs, partition: Partition, account: &str) -> CredentialSpec {
+    match &options.role_name {
+        Some(name) => CredentialSpec::Role {
+            arn: format!("arn:{}:iam::{account}:role/{name}", partition.as_str()),
+            source_profile: options.source_profile.clone(),
+            external_id_env: options.external_id_env.clone(),
+            session_name: "inventory-fleet".to_owned(),
+            duration_seconds: 3600,
+        },
+        None => match &options.source_profile {
+            Some(name) => CredentialSpec::Profile { name: name.clone() },
+            None => CredentialSpec::Default,
+        },
+    }
 }
 
 pub(super) fn account_ids(bytes: &[u8]) -> Result<Vec<String>> {

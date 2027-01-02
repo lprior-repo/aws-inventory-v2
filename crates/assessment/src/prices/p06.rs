@@ -312,22 +312,12 @@ fn price_component<'index>(
         let address = (component == NetworkingComponent::PublicIpv4)
             .then_some(resource.shared_address)
             .flatten();
-        if let Some(present_address) = address {
-            match shared_address_hours.get_mut(present_address) {
-                Some(previous) => {
-                    *previous = decision::billed_max(&[*previous, claim]);
-                }
-                None => {
-                    shared_address_hours
-                        .try_reserve(1)
-                        .map_err(|_| NetworkingPriceError::AllocationFailed)?;
-                    shared_address_hours.insert(present_address, claim);
-                }
-            }
-        } else {
+        let Some(present_address) = address else {
             billed_hours = decision::checked_total(billed_hours, claim)
                 .map_err(|_| NetworkingPriceError::Quantity(PriceError::Overflow))?;
-        }
+            continue;
+        };
+        accumulate_shared_address_hours(&mut shared_address_hours, present_address, claim)?;
     }
     for group_hours in shared_address_hours.values() {
         billed_hours = decision::checked_total(billed_hours, *group_hours)
@@ -343,6 +333,26 @@ fn price_component<'index>(
         distinct_addresses,
         amount: priced.amount(),
     })
+}
+
+fn accumulate_shared_address_hours<'a>(
+    shared_address_hours: &mut HashMap<&'a str, i128>,
+    present_address: &'a str,
+    claim: i128,
+) -> Result<(), NetworkingPriceError> {
+    match shared_address_hours.get_mut(present_address) {
+        Some(previous) => {
+            *previous = decision::billed_max(&[*previous, claim]);
+            Ok(())
+        }
+        None => {
+            shared_address_hours
+                .try_reserve(1)
+                .map_err(|_| NetworkingPriceError::AllocationFailed)?;
+            shared_address_hours.insert(present_address, claim);
+            Ok(())
+        }
+    }
 }
 
 fn price_variable(

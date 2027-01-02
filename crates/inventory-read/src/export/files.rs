@@ -107,39 +107,48 @@ impl Paths {
             } else {
                 error.into()
             };
-            return Err(match self.snapshot_partial.take() {
-                Some(path) => match discard_snapshot(path, &self.directory) {
-                    Ok(()) => cause,
-                    Err(cleanup) => ReadError::Cleanup {
-                        cause: Box::new(cause),
-                        cleanup,
-                    },
-                },
-                None => cause,
-            });
+            return Err(self.handle_publish_error(cause));
         }
-        if let Err(error) = sync_directory(&self.directory) {
+        if let Err(error) = fsync_directory(&self.directory) {
             if let Some(path) = &mut self.snapshot_partial {
                 path.disable_cleanup(true);
             }
             return Err(ReadError::Published(error));
         }
+        self.cleanup_after_publish()?;
+        fsync_directory(&self.directory).map_err(ReadError::Published)
+    }
+
+    fn handle_publish_error(&mut self, cause: ReadError) -> ReadError {
+        match self.snapshot_partial.take() {
+            Some(path) => match discard_snapshot(path, &self.directory) {
+                Ok(()) => cause,
+                Err(cleanup) => ReadError::Cleanup {
+                    cause: Box::new(cause),
+                    cleanup,
+                },
+            },
+            None => cause,
+        }
+    }
+
+    fn cleanup_after_publish(&mut self) -> Result<(), ReadError> {
         if let Some(path) = self.snapshot_partial.take() {
-            path.close().map_err(ReadError::Published)?;
+            path.close().map_err(ReadError::Published)
         } else {
             std::fs::remove_file(&self.live_partial).map_err(ReadError::Published)?;
             match std::fs::remove_file(&self.checkpoint) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(ReadError::Published(error)),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    Err(ReadError::Published(error))
+                }
+                Ok(()) | Err(_) => Ok(()),
             }
         }
-        sync_directory(&self.directory).map_err(ReadError::Published)
     }
 
     pub async fn sync_directory(&self) -> Result<(), std::io::Error> {
         let directory = self.directory.clone();
-        tokio::task::spawn_blocking(move || sync_directory(&directory))
+        tokio::task::spawn_blocking(move || fsync_directory(&directory))
             .await
             .map_err(std::io::Error::other)?
     }
@@ -157,12 +166,12 @@ impl Paths {
 }
 
 #[cfg(unix)]
-fn sync_directory(path: &Path) -> std::io::Result<()> {
+fn fsync_directory(path: &Path) -> std::io::Result<()> {
     std::fs::File::open(path)?.sync_all()
 }
 
 #[cfg(not(unix))]
-fn sync_directory(_path: &Path) -> std::io::Result<()> {
+fn fsync_directory(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
@@ -172,7 +181,7 @@ fn discard_snapshot(path: tempfile::TempPath, directory: &Path) -> std::io::Resu
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    sync_directory(directory)
+    fsync_directory(directory)
 }
 
 pub(super) fn suffix(path: &Path, suffix: &str) -> PathBuf {

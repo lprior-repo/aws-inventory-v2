@@ -73,6 +73,23 @@ pub(super) async fn persist(
     Ok(Some(outcomes))
 }
 
+fn prepare_observation(
+    state: &mut resources::State<'_>,
+    observed_at_ms: i64,
+) -> Result<bool, StoreError> {
+    if state.facets.len() != 1 {
+        return Ok(false);
+    }
+    if !state.facet_changed {
+        return Ok(true);
+    }
+    resources::prepare(state, observed_at_ms)?;
+    Ok(!state
+        .prepared
+        .as_ref()
+        .is_some_and(|row| !row.aggregate.references.is_empty()))
+}
+
 fn prepare_page<'a, 'b>(
     context: &'b Context<'a>,
     states: &mut BTreeMap<&'a ResourceKey, resources::State<'a>>,
@@ -87,18 +104,8 @@ fn prepare_page<'a, 'b>(
         let state = states
             .get_mut(key)
             .ok_or(StoreError::Invalid("missing grouped resource"))?;
-        if state.facets.len() != 1 {
+        if !prepare_observation(state, page.observed_at_ms)? {
             return Ok(None);
-        }
-        if state.facet_changed {
-            resources::prepare(state, page.observed_at_ms)?;
-            if state
-                .prepared
-                .as_ref()
-                .is_some_and(|row| !row.aggregate.references.is_empty())
-            {
-                return Ok(None);
-            }
         }
         owners.push((key, context));
     }

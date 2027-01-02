@@ -130,29 +130,37 @@ async fn given_two_applications_when_index_and_datasource_fanout_resumes_then_ma
     );
     for application in ["app-a", "app-b"] {
         for index in ["index-a", "index-b"] {
-            let expected = saved
-                .iter()
-                .find(|(kind, id, _)| {
-                    kind == "AWS::QBusiness::Index"
-                        && id.contains(application)
-                        && id.contains(index)
-                })
-                .ok_or("actual persisted owning index is missing")?;
-            let matches = edges.iter().filter(|(kind, source, _, _, relation)| {
-                kind == "AWS::QBusiness::DataSource"
-                    && relation == "FOR_INDEX"
-                    && source.contains(application)
-                    && source.contains(index)
-            });
-            let mut matched = 0;
-            for (_, _, target_kind, target, _) in matches {
-                matched += 1;
-                assert_eq!(target_kind, "AWS::QBusiness::Index");
-                assert_eq!(target, &expected.1);
-            }
-            assert_eq!(matched, 2);
+            assert_datasource_pair(&saved, &edges, application, index)?;
         }
     }
+    Ok(())
+}
+
+fn assert_datasource_pair(
+    saved: &[(String, String, String)],
+    edges: &[(String, String, String, String, String)],
+    application: &str,
+    index: &str,
+) -> TestResult {
+    let expected = saved
+        .iter()
+        .find(|(kind, id, _)| {
+            kind == "AWS::QBusiness::Index" && id.contains(application) && id.contains(index)
+        })
+        .ok_or("actual persisted owning index is missing")?;
+    let matches = edges.iter().filter(|(kind, source, _, _, relation)| {
+        kind == "AWS::QBusiness::DataSource"
+            && relation == "FOR_INDEX"
+            && source.contains(application)
+            && source.contains(index)
+    });
+    let mut matched = 0;
+    for (_, _, target_kind, target, _) in matches {
+        matched += 1;
+        assert_eq!(target_kind, "AWS::QBusiness::Index");
+        assert_eq!(target, &expected.1);
+    }
+    assert_eq!(matched, 2);
     Ok(())
 }
 

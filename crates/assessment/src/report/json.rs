@@ -2697,9 +2697,16 @@ fn validate_known_envelope(value: &Value) -> Result<(), JsonError> {
     let observed_at_ms = json_u64(value, "observed_at_ms")?;
     let confidence = u16::try_from(json_u64(value, "confidence_permille")?)
         .map_err(|_| JsonError::InvalidField("confidence_permille"))?;
-    Envelope::new(context, coverage, reason, observed_at_ms, confidence, basis)
-        .map(|_| ())
-        .map_err(|error| map_fact_error(&error))
+    Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms,
+        confidence_permille: confidence,
+        amount_basis: basis,
+    })
+    .map(|_| ())
+    .map_err(|error| map_fact_error(&error))
 }
 
 fn map_fact_error(error: &FactError) -> JsonError {
@@ -2758,7 +2765,15 @@ fn expected_next_action(envelope: &Map<String, Value>) -> Option<&'static str> {
     let reason = parse_reason_code(envelope.get("reason")?.as_str()?).ok()?;
     let basis = parse_amount_basis(envelope.get("amount_basis")?)?;
     let context = parse_evidence_context(envelope.get("context")?)?;
-    let derived = Envelope::new(context, coverage, reason, 0, 0, basis).ok()?;
+    let derived = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: 0,
+        confidence_permille: 0,
+        amount_basis: basis,
+    })
+    .ok()?;
     Some(next_action(derived.next_action()))
 }
 

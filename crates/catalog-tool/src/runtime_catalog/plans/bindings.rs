@@ -20,7 +20,7 @@ pub(super) fn binding_values(
             let model = catalog_service(services, service)?;
             let target =
                 super::super::model_path::resolve(model, operation.input()?, path.as_str())?.1;
-            let resolved_value = fixed_input::compile(model, target, value, path.as_str())?;
+            let resolved_value = fixed_input::compile(&model, target, value, path.as_str())?;
             binding_record(
                 path,
                 2,
@@ -112,14 +112,24 @@ fn path_error(path: &MemberPath) -> RuntimeCatalogCompileError {
     RuntimeCatalogCompileError::path(path.as_str())
 }
 
+struct OperationRef<'a> {
+    service: &'a str,
+    operation: &'a OperationName,
+}
+
+struct BranchRef<'a> {
+    branch: &'a str,
+    source: ContextSource,
+}
+
 fn operation_binding(
-    service: &str,
+    identity: OperationRef<'_>,
     target: &MemberPath,
-    operation: &OperationName,
     source: &MemberPath,
     tag: i64,
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
+    let OperationRef { service, operation } = identity;
     binding_record(
         target,
         tag,
@@ -153,14 +163,14 @@ pub(super) fn binding_record(
 }
 
 fn branch_binding(
-    service: &str,
+    identity: OperationRef<'_>,
     target: &MemberPath,
-    operation: &OperationName,
-    branch: &str,
-    source: ContextSource,
+    branch_source: BranchRef<'_>,
     path: &MemberPath,
     services: &super::super::ServiceIndex<'_>,
 ) -> Result<Value, RuntimeCatalogCompileError> {
+    let OperationRef { service, operation } = identity;
+    let BranchRef { branch, source } = branch_source;
     if !routing::valid_branch_name(branch) {
         return Err(path_error(target));
     }

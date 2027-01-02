@@ -30,37 +30,40 @@ async fn indexed_claim(eligible_state: i64) -> TestResult {
         database.finish().await?;
         let resolved_plan = plan?;
         let candidate = find_candidate(&resolved_plan).ok_or("missing claim candidate subplan")?;
-        let mut nodes = vec![candidate];
-        let mut indexed = false;
-        while let Some(node) = nodes.pop() {
-            assert_ne!(node["Node Type"], "Seq Scan", "{candidate}");
-            if matches!(
-                node["Index Name"].as_str(),
-                Some(
-                    "work_queue_ready"
-                        | "work_queue_pending_order"
-                        | "work_queue_pending_dispersed"
-                )
-            ) {
-                indexed = true;
-                let selected = node["Actual Rows"]
-                    .as_f64()
-                    .ok_or("index row count absent")?;
-                let rejected = node["Rows Removed by Filter"].as_f64().unwrap_or_default();
-                let examined = selected.mul_add(1.0, rejected);
-                assert!(
-                    (0.0..=10.0).contains(&examined),
-                    "sparse claim examined historical rows: {candidate}"
-                );
-                assert_eq!(node["Actual Loops"].as_f64(), Some(1.0), "{candidate}");
-            }
-            if let Some(children) = node["Plans"].as_array() {
-                nodes.extend(children);
-            }
-        }
-        assert!(indexed, "{candidate}");
+        assert!(indexed_candidate(candidate)?, "{candidate}");
     }
     Ok(())
+}
+
+fn indexed_candidate(candidate: &Value) -> TestResult<bool> {
+    let mut nodes = vec![candidate];
+    let mut indexed = false;
+    while let Some(node) = nodes.pop() {
+        assert_ne!(node["Node Type"], "Seq Scan", "{candidate}");
+        if matches!(
+            node["Index Name"].as_str(),
+            Some("work_queue_ready" | "work_queue_pending_order" | "work_queue_pending_dispersed")
+        ) {
+            indexed = true;
+            let selected = node["Actual Rows"]
+                .as_f64()
+                .ok_or("index row count absent")?;
+            let rejected = match node["Rows Removed by Filter"].as_f64() {
+                Some(rejected) => rejected,
+                None => 0.0,
+            };
+            let examined = selected.mul_add(1.0, rejected);
+            assert!(
+                (0.0..=10.0).contains(&examined),
+                "sparse claim examined historical rows: {candidate}"
+            );
+            assert_eq!(node["Actual Loops"].as_f64(), Some(1.0), "{candidate}");
+        }
+        if let Some(children) = node["Plans"].as_array() {
+            nodes.extend(children);
+        }
+    }
+    Ok(indexed)
 }
 
 fn find_candidate(plan: &Value) -> Option<&Value> {

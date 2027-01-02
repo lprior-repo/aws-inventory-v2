@@ -51,22 +51,24 @@ fn finding_in(
     reference: u8,
     period: u64,
 ) -> Result<Finding, Box<dyn Error>> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     Ok(Finding::new(
-        check.finding_rule_id(),
-        b"1",
-        b"ep-0abc1234",
-        b"sagemaker://endpoint-metrics",
-        EvidenceReference::from_bytes([reference; 32]),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.finding_rule_id(),
+            rule_version: b"1",
+            subject_key: b"ep-0abc1234",
+            evidence_source: b"sagemaker://endpoint-metrics",
+            evidence_reference: EvidenceReference::from_bytes([reference; 32]),
+            period,
+            envelope,
+        },
     )?)
 }
 

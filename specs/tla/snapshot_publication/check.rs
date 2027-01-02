@@ -73,7 +73,11 @@ impl Temp {
 impl Drop for Temp {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
-            eprintln!("could not remove {}: {error}", self.0.display());
+            let _diagnostic = writeln!(
+                io::stderr().lock(),
+                "could not remove {}: {error}",
+                self.0.display()
+            );
         }
     }
 }
@@ -301,7 +305,7 @@ fn main() -> Result {
     ] {
         let expect = format!("Invariant {invariant} is violated");
         let negative = run(&mut tlc(variant, false), Some(&expect))?;
-        println!("{}", named(&negative, &expect)?);
+        writeln!(io::stdout().lock(), "{}", named(&negative, &expect)?)?;
     }
     let executable = work.join("receipt");
     let receipt = here.join("receipt.rs");
@@ -330,8 +334,15 @@ fn main() -> Result {
         verus_command(work, &verus).arg(mutant),
         Some("postcondition not satisfied"),
     )?;
-    println!("{counts}");
-    println!("TLC (including liveness) and compiled Verus agree on eight terminal rows;");
-    println!("TLC's skip-sync and dropped-dispatch mutants and Verus's false-ack mutant failed.");
+    let mut output = io::stdout().lock();
+    writeln!(output, "{counts}")?;
+    writeln!(
+        output,
+        "TLC (including liveness) and compiled Verus agree on eight terminal rows;"
+    )?;
+    writeln!(
+        output,
+        "TLC's skip-sync and dropped-dispatch mutants and Verus's false-ack mutant failed."
+    )?;
     Ok(())
 }

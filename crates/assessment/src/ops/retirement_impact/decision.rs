@@ -134,11 +134,16 @@ pub(super) struct RetirementImpactCoverage {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(impacts: int, ambiguous: int, unresolved: int, unverified: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RetirementImpactCounts {
+    #[cfg_attr(flux, flux::field(usize[impacts]))]
     pub(super) impacts: usize,
+    #[cfg_attr(flux, flux::field(usize[ambiguous]))]
     pub(super) ambiguous: usize,
+    #[cfg_attr(flux, flux::field(usize[unresolved]))]
     pub(super) unresolved: usize,
+    #[cfg_attr(flux, flux::field(usize[unverified]))]
     pub(super) unverified: usize,
 }
 
@@ -168,8 +173,8 @@ pub(super) struct RetirementImpactCounts {
         && counts.impacts == 0 && counts.ambiguous == 0 && counts.unresolved == 0 && counts.unverified == 0),
 ))]
 pub(super) fn retirement_impact_decision(
-    coverage: RetirementImpactCoverage,
-    counts: RetirementImpactCounts,
+    coverage: &RetirementImpactCoverage,
+    counts: &RetirementImpactCounts,
 ) -> (RetirementImpactStatus, bool) {
     let coverage_complete = retirement_coverage_complete(
         coverage.snapshot_complete,
@@ -177,14 +182,7 @@ pub(super) fn retirement_impact_decision(
         coverage.complete_scopes,
         coverage.incompatible_observed_mapping,
     );
-    let status = classify_impact(
-        coverage.mapped,
-        coverage_complete,
-        counts.impacts,
-        counts.ambiguous,
-        counts.unresolved,
-        counts.unverified,
-    );
+    let status = classify_impact(coverage.mapped, coverage_complete, counts);
     let absence = absence_asserted(
         status,
         counts.impacts,
@@ -218,7 +216,11 @@ pub(super) fn endpoint_matches_text(
     )
 }
 
-#[cfg_attr(flux, flux::sig(fn(mapped: bool, complete: bool, impacts: usize, ambiguous: usize, unresolved: usize, unverified: usize) -> RetirementImpactStatus[
+#[cfg_attr(flux, flux::sig(fn(
+    mapped: bool,
+    complete: bool,
+    counts: &RetirementImpactCounts[@impacts, @ambiguous, @unresolved, @unverified],
+) -> RetirementImpactStatus[
     if !mapped { 5 }
     else if unresolved > 0 { 3 }
     else if unverified > 0 { 6 }
@@ -231,31 +233,28 @@ pub(super) fn endpoint_matches_text(
 #[cfg_attr(inventory_verus, verus_spec(status => ensures
     match status {
         RetirementImpactStatus::Unmapped => !mapped,
-        RetirementImpactStatus::Unresolved => mapped && unresolved > 0,
-        RetirementImpactStatus::Unverified => mapped && unresolved == 0 && unverified > 0,
-        RetirementImpactStatus::Ambiguous => mapped && unresolved == 0 && unverified == 0 && ambiguous > 0,
-        RetirementImpactStatus::Impacted => mapped && unresolved == 0 && unverified == 0 && ambiguous == 0 && impacts > 0,
-        RetirementImpactStatus::NoImpactWithinVerifiedScope => mapped && complete && impacts == 0 && ambiguous == 0 && unresolved == 0 && unverified == 0,
-        RetirementImpactStatus::Incomplete => mapped && !complete && impacts == 0 && ambiguous == 0 && unresolved == 0 && unverified == 0,
+        RetirementImpactStatus::Unresolved => mapped && counts.unresolved > 0,
+        RetirementImpactStatus::Unverified => mapped && counts.unresolved == 0 && counts.unverified > 0,
+        RetirementImpactStatus::Ambiguous => mapped && counts.unresolved == 0 && counts.unverified == 0 && counts.ambiguous > 0,
+        RetirementImpactStatus::Impacted => mapped && counts.unresolved == 0 && counts.unverified == 0 && counts.ambiguous == 0 && counts.impacts > 0,
+        RetirementImpactStatus::NoImpactWithinVerifiedScope => mapped && complete && counts.impacts == 0 && counts.ambiguous == 0 && counts.unresolved == 0 && counts.unverified == 0,
+        RetirementImpactStatus::Incomplete => mapped && !complete && counts.impacts == 0 && counts.ambiguous == 0 && counts.unresolved == 0 && counts.unverified == 0,
     },
 ))]
 pub(super) fn classify_impact(
     mapped: bool,
     complete: bool,
-    impacts: usize,
-    ambiguous: usize,
-    unresolved: usize,
-    unverified: usize,
+    counts: &RetirementImpactCounts,
 ) -> RetirementImpactStatus {
     if !mapped {
         RetirementImpactStatus::Unmapped
-    } else if unresolved > 0 {
+    } else if counts.unresolved > 0 {
         RetirementImpactStatus::Unresolved
-    } else if unverified > 0 {
+    } else if counts.unverified > 0 {
         RetirementImpactStatus::Unverified
-    } else if ambiguous > 0 {
+    } else if counts.ambiguous > 0 {
         RetirementImpactStatus::Ambiguous
-    } else if impacts > 0 {
+    } else if counts.impacts > 0 {
         RetirementImpactStatus::Impacted
     } else if complete {
         RetirementImpactStatus::NoImpactWithinVerifiedScope

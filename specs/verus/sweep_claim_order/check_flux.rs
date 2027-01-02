@@ -1,5 +1,6 @@
 use std::{
     env, fs, io,
+    io::Write as _,
     path::{Path, PathBuf},
     process::{Command, Output},
 };
@@ -259,8 +260,11 @@ fn main() -> io::Result<()> {
         ],
         "missing admission guard",
     )?;
-    println!(
+    if let Err(error) = writeln!(
+        io::stdout().lock(),
         "Flux: {POSITIVE_SUMMARY}; cap=255 denied at exact postcondition; missing guard denied at positive-capacity precondition"
-    );
+    ) {
+        panic!("failed printing to stdout: {error}");
+    }
     Ok(())
 }

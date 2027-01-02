@@ -704,6 +704,20 @@ fn record_index_capacity(count: usize, bytes: usize) -> Result<usize, FrameValid
     Ok(capacity)
 }
 
+fn push_index_key<'a>(
+    keys: &mut Vec<[&'a str; 4]>,
+    key: [&'a str; 4],
+    capacity: usize,
+) -> Result<(), FrameValidationError> {
+    if keys.len() == keys.capacity() {
+        let remaining = capacity.saturating_sub(keys.len());
+        keys.try_reserve_exact(remaining.min(keys.len().max(16)))
+            .map_err(|_| FrameValidationError::SizeLimit)?;
+    }
+    keys.push(key);
+    Ok(())
+}
+
 fn validate_record_list<'a>(
     section: &VerifiedSection<'a>,
     partition: Partition,
@@ -726,12 +740,7 @@ fn validate_record_list<'a>(
         let [_, region, _, _] = key;
         partition::validate_region(partition, region)?;
         if count > 1 {
-            if keys.len() == keys.capacity() {
-                let remaining = capacity.saturating_sub(keys.len());
-                keys.try_reserve_exact(remaining.min(keys.len().max(16)))
-                    .map_err(|_| FrameValidationError::SizeLimit)?;
-            }
-            keys.push(key);
+            push_index_key(&mut keys, key, capacity)?;
         }
     }
     if decoder.position() != section.bytes.len() {
@@ -818,9 +827,6 @@ fn verify_baseline(
     file: &mut File,
     directory: &SectionDirectory,
 ) -> io::Result<decision::ReaderPartition> {
-    use sha2::{Digest, Sha256};
-    use std::io::{Read, Seek, SeekFrom};
-
     let required = directory.required_bitmap();
     let length = usize::try_from(directory.file_length()).map_err(io::Error::other)?;
     if required & SectionKind::Identity.bit() == 0
@@ -845,20 +851,7 @@ fn verify_baseline(
         match frame.kind {
             SectionKind::Identity => continue,
             kind if opaque_section(kind, required) => {
-                file.seek(SeekFrom::Start(frame.offset))?;
-                let mut remaining = usize::try_from(frame.length).map_err(io::Error::other)?;
-                let mut hasher = Sha256::new();
-                while remaining != 0 {
-                    let n = remaining.min(buffer.len());
-                    let chunk = buffer.get_mut(..n).ok_or(io::ErrorKind::InvalidData)?;
-                    file.read_exact(chunk)?;
-                    hasher.update(&*chunk);
-                    remaining = remaining.saturating_sub(n);
-                }
-                let digest: [u8; 32] = hasher.finalize().into();
-                if digest != frame.digest {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
+                verify_opaque_frame(file, frame, &mut buffer)?;
             }
             SectionKind::Sweep
             | SectionKind::History
@@ -874,6 +867,27 @@ fn verify_baseline(
         }
     }
     Ok(partition)
+}
+
+fn verify_opaque_frame(file: &mut File, frame: &SectionFrame, buffer: &mut [u8]) -> io::Result<()> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Seek, SeekFrom};
+
+    file.seek(SeekFrom::Start(frame.offset))?;
+    let length = usize::try_from(frame.length).map_err(io::Error::other)?;
+    let capacity = buffer.len();
+    let mut hasher = Sha256::new();
+    for offset in (0..length).step_by(capacity) {
+        let n = length.saturating_sub(offset).min(capacity);
+        let chunk = buffer.get_mut(..n).ok_or(io::ErrorKind::InvalidData)?;
+        file.read_exact(chunk)?;
+        hasher.update(&*chunk);
+    }
+    let digest: [u8; 32] = hasher.finalize().into();
+    if digest != frame.digest {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
 }
 
 fn read_typed_frame<'a>(

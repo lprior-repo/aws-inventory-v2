@@ -207,7 +207,7 @@ impl DynamoDbRates {
         Ok(Self::from_resolved_quote(
             read.map(|(rate, _)| rate),
             write.map(|(rate, _)| rate),
-            authority,
+            &authority,
         ))
     }
 }
@@ -478,8 +478,10 @@ pub fn assess_dynamodb_with_quotes(
             if matching.any(|duplicate| duplicate != selector) {
                 return DynamoDbRates::unpriced();
             }
-            DynamoDbRates::from_quote(index, selector, input, present_finding)
-                .unwrap_or_else(|_| DynamoDbRates::unpriced())
+            match DynamoDbRates::from_quote(index, selector, input, present_finding) {
+                Ok(rates) => rates,
+                Err(_) => DynamoDbRates::unpriced(),
+            }
         });
     assessment_from_items(items)
 }
@@ -588,4 +590,54 @@ fn finding_for_result<'view>(
 live_consumer::impl_recommendations!(DynamoDbAssessment);
 
 #[cfg(not(inventory_verus))]
-live_consumer::impl_savings_input!(DynamoDbAssessment, coverage: crate::evidence::fact::CoverageClass::Fresh);
+pub fn savings_input<'view, 'data>(
+    view: &AssessmentView<'data>,
+    assessment: &DynamoDbAssessment,
+    recommendation: &SavingsRecommendation<'data>,
+    amount: Option<&'view str>,
+    currency: &'view str,
+    billing_period: BillingPeriod,
+) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
+where
+    'data: 'view,
+{
+    if matches!(
+        recommendation.outcome,
+        SavingsOutcome::Priced {
+            monthly_savings_micros,
+        } if monthly_savings_micros <= 0
+    ) {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    if recommendation.finding.coverage_class() != crate::evidence::fact::CoverageClass::Fresh {
+        return Ok(None);
+    }
+    let Some(validated) = live_consumer::validated_savings(
+        live_consumer::verified_result(
+            view,
+            &recommendation.finding,
+            assessment.items(),
+            |result| {
+                (result.check == recommendation.check
+                    && result_evidence_matches(result, &recommendation.finding))
+                .then_some(result.binding.source.as_bytes())
+            },
+            finding_for_result,
+        )?,
+        |result| outcome_from_classification(result.classification),
+        &recommendation.outcome,
+        |outcome: &SavingsOutcome| outcome.amount_text(),
+        amount,
+        |_| Ok(()),
+    )?
+    else {
+        return Ok(None);
+    };
+    if currency != "USD" {
+        return Err(SavingsInputError::InvalidCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    live_consumer::build_savings_input(validated, currency, billing_period).map(Some)
+}

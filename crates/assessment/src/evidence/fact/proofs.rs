@@ -4,9 +4,9 @@ use super::decision::{
     estimate_is_absent, estimate_is_known_zero, finding_position, next_action, observation_key_eq,
 };
 use super::{
-    CoverageClass, DedupOutcome, Eligibility, Envelope, EvidenceContext, EvidenceReference,
-    FactError, Field, Finding, FindingLog, LENGTH_PREFIX_BYTES, ObservationInput, ReasonCode,
-    frame_into,
+    CoverageClass, DedupOutcome, Eligibility, Envelope, EnvelopeInput, EvidenceContext,
+    EvidenceReference, FactError, Field, Finding, FindingLog, LENGTH_PREFIX_BYTES,
+    ObservationInput, ObservationKey, ReasonCode, frame_into,
 };
 
 mod adjacent;
@@ -22,15 +22,15 @@ fn any_coverage() -> CoverageClass {
 }
 
 fn one_identity(period: u64, envelope: Envelope) -> Finding {
-    Finding::new(
-        b"rule",
-        b"v1",
-        b"subject",
-        b"source",
-        EvidenceReference::from_bytes([1; 32]),
+    Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: b"rule",
+        rule_version: b"v1",
+        subject_key: b"subject",
+        evidence_source: b"source",
+        evidence_reference: EvidenceReference::from_bytes([1; 32]),
         period,
         envelope,
-    )
+    })
     .unwrap()
 }
 
@@ -58,38 +58,38 @@ fn known_context() -> EvidenceContext {
 }
 
 fn gross(amount: u64) -> Envelope {
-    Envelope::new(
-        known_context(),
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        900,
-        AmountBasis::Gross { usd_micros: amount },
-    )
+    Envelope::new(&EnvelopeInput {
+        context: known_context(),
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1,
+        confidence_permille: 900,
+        amount_basis: AmountBasis::Gross { usd_micros: amount },
+    })
     .unwrap()
 }
 
 fn known_zero() -> Envelope {
-    Envelope::new(
-        known_context(),
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1,
-        900,
-        AmountBasis::KnownZero,
-    )
+    Envelope::new(&EnvelopeInput {
+        context: known_context(),
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1,
+        confidence_permille: 900,
+        amount_basis: AmountBasis::KnownZero,
+    })
     .unwrap()
 }
 
 fn absent() -> Envelope {
-    Envelope::new(
-        known_context(),
-        CoverageClass::NoCoverage,
-        ReasonCode::FieldAbsent,
-        1,
-        0,
-        AmountBasis::Absent,
-    )
+    Envelope::new(&EnvelopeInput {
+        context: known_context(),
+        coverage_class: CoverageClass::NoCoverage,
+        reason_code: ReasonCode::FieldAbsent,
+        observed_at_ms: 1,
+        confidence_permille: 0,
+        amount_basis: AmountBasis::Absent,
+    })
     .unwrap()
 }
 
@@ -114,80 +114,80 @@ fn assert_next_action(envelope: Result<Envelope, FactError>, expected: NextActio
 #[kani::unwind(4)]
 fn accepted_envelopes_select_contract_actions() {
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1,
-            500,
-            AmountBasis::Gross { usd_micros: 1 },
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1,
+            confidence_permille: 500,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        }),
         NextAction::Assess,
     );
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::Fresh,
-            ReasonCode::RuleVersionMismatch,
-            1,
-            500,
-            AmountBasis::Gross { usd_micros: 1 },
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::RuleVersionMismatch,
+            observed_at_ms: 1,
+            confidence_permille: 500,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        }),
         NextAction::ReviewRule,
     );
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::Fresh,
-            ReasonCode::SuppressionExpired,
-            1,
-            500,
-            AmountBasis::Gross { usd_micros: 1 },
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::SuppressionExpired,
+            observed_at_ms: 1,
+            confidence_permille: 500,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        }),
         NextAction::ReviewSuppression,
     );
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::Stale,
-            ReasonCode::StaleWindow,
-            1,
-            500,
-            AmountBasis::Gross { usd_micros: 1 },
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::Stale,
+            reason_code: ReasonCode::StaleWindow,
+            observed_at_ms: 1,
+            confidence_permille: 500,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        }),
         NextAction::Refresh,
     );
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::Partial,
-            ReasonCode::PartialCoverage,
-            1,
-            500,
-            AmountBasis::Incremental { usd_micros: 1 },
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::Partial,
+            reason_code: ReasonCode::PartialCoverage,
+            observed_at_ms: 1,
+            confidence_permille: 500,
+            amount_basis: AmountBasis::Incremental { usd_micros: 1 },
+        }),
         NextAction::CollectMissing,
     );
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
-            1,
-            0,
-            AmountBasis::Absent,
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::NoCoverage,
+            reason_code: ReasonCode::FieldAbsent,
+            observed_at_ms: 1,
+            confidence_permille: 0,
+            amount_basis: AmountBasis::Absent,
+        }),
         NextAction::CollectMissing,
     );
     assert_next_action(
-        Envelope::new(
-            known_context(),
-            CoverageClass::Unreadable,
-            ReasonCode::RuleVersionMismatch,
-            1,
-            500,
-            AmountBasis::Uncertain { usd_micros: 1 },
-        ),
+        Envelope::new(&EnvelopeInput {
+            context: known_context(),
+            coverage_class: CoverageClass::Unreadable,
+            reason_code: ReasonCode::RuleVersionMismatch,
+            observed_at_ms: 1,
+            confidence_permille: 500,
+            amount_basis: AmountBasis::Uncertain { usd_micros: 1 },
+        }),
         NextAction::RestoreAccess,
     );
     kani::cover!(
@@ -296,23 +296,10 @@ fn finding_lookup_requires_exact_identity_and_opaque_period() {
     let same_rule = kani::any();
     let same_version = kani::any();
     let same_subject = kani::any();
-    let incoming = Identity {
-        rule: if same_rule { b"rule" } else { b"rul2" },
-        version: if same_version { b"v1" } else { b"v2" },
-        subject: if same_subject { b"subject" } else { b"subjec2" },
-        period,
-    };
+    let incoming = lookup_identity(same_rule, same_version, same_subject, period);
     let position = finding_position(&entries, incoming);
     let same_fields = same_rule && same_version && same_subject;
-    let expected = if !same_fields {
-        None
-    } else if period == target_period {
-        Some(1)
-    } else if period == first_period {
-        Some(0)
-    } else {
-        None
-    };
+    let expected = expected_lookup_position(same_fields, period, target_period, first_period);
     assert_eq!(position, expected);
 
     let miss = position.is_none();
@@ -327,6 +314,38 @@ fn finding_lookup_requires_exact_identity_and_opaque_period() {
     kani::cover!(miss && same_fields && target_period == u64::MAX - 1 && period == u64::MAX);
     kani::cover!(miss && same_fields && target_period == u64::MAX && period == 0);
     kani::cover!(miss && same_fields && target_period == 0 && period == u64::MAX);
+}
+
+fn lookup_identity(
+    same_rule: bool,
+    same_version: bool,
+    same_subject: bool,
+    period: u64,
+) -> Identity<'static> {
+    Identity {
+        rule: if same_rule { b"rule" } else { b"rul2" },
+        version: if same_version { b"v1" } else { b"v2" },
+        subject: if same_subject { b"subject" } else { b"subjec2" },
+        period,
+    }
+}
+
+fn expected_lookup_position(
+    same_fields: bool,
+    period: u64,
+    target_period: u64,
+    first_period: u64,
+) -> Option<usize> {
+    if !same_fields {
+        return None;
+    }
+    if period == target_period {
+        return Some(1);
+    }
+    if period == first_period {
+        return Some(0);
+    }
+    None
 }
 
 #[kani::proof]
@@ -427,24 +446,24 @@ fn constructed_periods_deduplicate_only_at_exact_period() {
     let first_period: u64 = kani::any();
     let second_period: u64 = kani::any();
     let envelope = gross(100);
-    let first = Finding::new(
-        b"rule",
-        b"v1",
-        b"subject",
-        b"source-a",
-        super::EvidenceReference::from_bytes([1; 32]),
-        first_period,
+    let first = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: b"rule",
+        rule_version: b"v1",
+        subject_key: b"subject",
+        evidence_source: b"source-a",
+        evidence_reference: super::EvidenceReference::from_bytes([1; 32]),
+        period: first_period,
         envelope,
-    );
-    let second = Finding::new(
-        b"rule",
-        b"v1",
-        b"subject",
-        b"source-b",
-        super::EvidenceReference::from_bytes([2; 32]),
-        second_period,
+    });
+    let second = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: b"rule",
+        rule_version: b"v1",
+        subject_key: b"subject",
+        evidence_source: b"source-b",
+        evidence_reference: super::EvidenceReference::from_bytes([2; 32]),
+        period: second_period,
         envelope,
-    );
+    });
     let (Ok(first), Ok(second)) = (first, second) else {
         assert!(false);
         return;
@@ -820,89 +839,17 @@ fn from_code_basis_gate_matrix() {
     let coverage = any_coverage();
     let amount: u64 = kani::any();
     let confidence = kani::any::<u16>() % 1000;
-    let result = Envelope::from_code(
-        known_context(),
-        coverage,
-        reason_for(coverage),
-        1_700_000_000_000,
-        confidence,
+    let result = Envelope::from_code(&super::CodedEnvelopeInput {
+        context: known_context(),
+        coverage_class: coverage,
+        reason_code: reason_for(coverage),
+        observed_at_ms: 1_700_000_000_000,
+        confidence_permille: confidence,
         code,
-        amount,
-    );
+        amount_micros: amount,
+    });
 
-    match code {
-        BASIS_ABSENT => {
-            if coverage != CoverageClass::NoCoverage || amount != 0 {
-                assert_eq!(
-                    result,
-                    Err(FactError::BasisCodeConflict { code: BASIS_ABSENT })
-                );
-            } else {
-                assert_eq!(
-                    result.map(|envelope| envelope.amount_basis()),
-                    Ok(AmountBasis::Absent)
-                );
-            }
-        }
-        BASIS_KNOWN_ZERO => {
-            if coverage != CoverageClass::Fresh {
-                assert!(matches!(
-                    result,
-                    Err(FactError::BasisCodeConflict {
-                        code: BASIS_KNOWN_ZERO
-                    })
-                ));
-            } else if amount != 0 {
-                assert!(matches!(
-                    result,
-                    Err(FactError::BasisCodeConflict {
-                        code: BASIS_KNOWN_ZERO
-                    })
-                ));
-            } else {
-                assert!(matches!(result, Ok(_)));
-            }
-        }
-        BASIS_GROSS => match coverage {
-            CoverageClass::NoCoverage | CoverageClass::Unreadable => {
-                assert!(matches!(
-                    result,
-                    Err(FactError::EnvelopeInconsistent {
-                        basis_code: BASIS_GROSS,
-                        ..
-                    })
-                ));
-            }
-            _ => assert!(matches!(result, Ok(_))),
-        },
-        BASIS_INCREMENTAL => {
-            if coverage != CoverageClass::Partial {
-                assert!(matches!(
-                    result,
-                    Err(FactError::EnvelopeInconsistent {
-                        basis_code: BASIS_INCREMENTAL,
-                        ..
-                    })
-                ));
-            } else {
-                assert!(matches!(result, Ok(_)));
-            }
-        }
-        BASIS_UNCERTAIN => {
-            if coverage == CoverageClass::NoCoverage {
-                assert!(matches!(
-                    result,
-                    Err(FactError::EnvelopeInconsistent {
-                        basis_code: BASIS_UNCERTAIN,
-                        ..
-                    })
-                ));
-            } else {
-                assert!(matches!(result, Ok(_)));
-            }
-        }
-        _ => assert_eq!(result, Err(FactError::BasisCodeConflict { code })),
-    }
+    assert_from_code_basis_gate(code, coverage, amount, result);
     kani::cover!(code == 5 && result.is_err());
     kani::cover!(code == 255 && result.is_err());
     kani::cover!(matches!(result, Ok(_)), "from_code success reachable");
@@ -930,6 +877,96 @@ fn from_code_basis_gate_matrix() {
     kani::cover!(amount == u64::MAX, "max amount boundary covered");
 }
 
+fn assert_from_code_basis_gate(
+    code: u8,
+    coverage: CoverageClass,
+    amount: u64,
+    result: Result<Envelope, FactError>,
+) {
+    match code {
+        BASIS_ABSENT => assert_absent_gate(coverage, amount, result),
+        BASIS_KNOWN_ZERO => assert_known_zero_gate(coverage, amount, result),
+        BASIS_GROSS => assert_gross_gate(coverage, result),
+        BASIS_INCREMENTAL => assert_incremental_gate(coverage, result),
+        BASIS_UNCERTAIN => assert_uncertain_gate(coverage, result),
+        _ => assert_eq!(result, Err(FactError::BasisCodeConflict { code })),
+    }
+}
+
+fn assert_absent_gate(coverage: CoverageClass, amount: u64, result: Result<Envelope, FactError>) {
+    if coverage != CoverageClass::NoCoverage || amount != 0 {
+        assert_eq!(
+            result,
+            Err(FactError::BasisCodeConflict { code: BASIS_ABSENT })
+        );
+        return;
+    }
+    assert_eq!(
+        result.map(|envelope| envelope.amount_basis()),
+        Ok(AmountBasis::Absent)
+    );
+}
+
+fn assert_known_zero_gate(
+    coverage: CoverageClass,
+    amount: u64,
+    result: Result<Envelope, FactError>,
+) {
+    if coverage != CoverageClass::Fresh || amount != 0 {
+        assert!(matches!(
+            result,
+            Err(FactError::BasisCodeConflict {
+                code: BASIS_KNOWN_ZERO
+            })
+        ));
+        return;
+    }
+    assert!(matches!(result, Ok(_)));
+}
+
+fn assert_gross_gate(coverage: CoverageClass, result: Result<Envelope, FactError>) {
+    match coverage {
+        CoverageClass::NoCoverage | CoverageClass::Unreadable => {
+            assert!(matches!(
+                result,
+                Err(FactError::EnvelopeInconsistent {
+                    basis_code: BASIS_GROSS,
+                    ..
+                })
+            ));
+        }
+        _ => assert!(matches!(result, Ok(_))),
+    }
+}
+
+fn assert_incremental_gate(coverage: CoverageClass, result: Result<Envelope, FactError>) {
+    if coverage != CoverageClass::Partial {
+        assert!(matches!(
+            result,
+            Err(FactError::EnvelopeInconsistent {
+                basis_code: BASIS_INCREMENTAL,
+                ..
+            })
+        ));
+        return;
+    }
+    assert!(matches!(result, Ok(_)));
+}
+
+fn assert_uncertain_gate(coverage: CoverageClass, result: Result<Envelope, FactError>) {
+    if coverage == CoverageClass::NoCoverage {
+        assert!(matches!(
+            result,
+            Err(FactError::EnvelopeInconsistent {
+                basis_code: BASIS_UNCERTAIN,
+                ..
+            })
+        ));
+        return;
+    }
+    assert!(matches!(result, Ok(_)));
+}
+
 #[kani::proof]
 #[kani::unwind(33)]
 fn record_transition_matrix() {
@@ -940,15 +977,15 @@ fn record_transition_matrix() {
     let amount = kani::any::<u64>();
     let coverage = any_coverage();
     let confidence = kani::any::<u16>() % 1001;
-    let incoming = Envelope::from_code(
-        known_context(),
-        coverage,
-        reason_for(coverage),
-        1,
-        confidence,
+    let incoming = Envelope::from_code(&super::CodedEnvelopeInput {
+        context: known_context(),
+        coverage_class: coverage,
+        reason_code: reason_for(coverage),
+        observed_at_ms: 1,
+        confidence_permille: confidence,
         code,
-        amount,
-    );
+        amount_micros: amount,
+    });
     kani::cover!(incoming.is_err());
     let Ok(env) = incoming else { return };
     let result = log.record(&one_identity(7, env));
@@ -963,51 +1000,22 @@ fn record_transition_matrix() {
             incoming_amount: amount,
         };
         assert!(result == Err(error));
-    } else if adverse {
-        assert!(
-            result
-                == Ok(DedupOutcome::Replaced {
-                    observation_key: key
-                })
-        );
-    } else {
-        if confidence == 900 {
-            assert!(
-                result
-                    == Ok(DedupOutcome::Duplicate {
-                        observation_key: key
-                    })
-            );
-        } else {
-            assert!(
-                result
-                    == Ok(DedupOutcome::Replaced {
-                        observation_key: key
-                    })
-            );
-            assert!(
-                matches!(log.entries(), [entry] if matches!(entry.provenance(), [_, secondary] if *secondary.observation() == env))
-            );
-        }
     }
-    if conflict && (coverage != CoverageClass::Fresh || code == BASIS_UNCERTAIN) {
-        assert!(log.is_empty());
-        kani::cover!(coverage == CoverageClass::Fresh && code == BASIS_UNCERTAIN && amount == 0);
-        kani::cover!(coverage == CoverageClass::Partial && code == BASIS_INCREMENTAL);
-    } else {
-        if !conflict && adverse {
-            assert!(matches!(
-                log.entries(),
-                [entry] if *entry.envelope() == env && entry.observation_key() == key
-            ));
-        } else {
-            assert!(matches!(
-                log.entries(),
-                [entry] if *entry.envelope() == *first.envelope()
-                    && entry.observation_key() == key
-            ));
-        }
+    if !conflict {
+        assert_record_outcome(&log, result, adverse, confidence, env, key);
     }
+    let state = RecordState {
+        log: &log,
+        first: &first,
+        conflict,
+        adverse,
+        coverage,
+        code,
+        amount,
+        env,
+        key,
+    };
+    assert_record_log_state(&state);
     kani::cover!(code == BASIS_ABSENT && !conflict && adverse);
     kani::cover!(code == BASIS_KNOWN_ZERO && conflict);
     kani::cover!(code == BASIS_GROSS && !conflict && !adverse);
@@ -1017,6 +1025,98 @@ fn record_transition_matrix() {
     kani::cover!(amount == 0 && conflict);
     kani::cover!(amount == 100 && !conflict);
     kani::cover!(amount == u64::MAX && conflict);
+}
+
+fn assert_record_outcome(
+    log: &FindingLog,
+    result: Result<DedupOutcome, FactError>,
+    adverse: bool,
+    confidence: u16,
+    env: Envelope,
+    key: ObservationKey,
+) {
+    if adverse {
+        assert!(
+            result
+                == Ok(DedupOutcome::Replaced {
+                    observation_key: key
+                })
+        );
+        return;
+    }
+    assert_consistent_outcome(log, result, confidence, env, key);
+}
+
+fn assert_consistent_outcome(
+    log: &FindingLog,
+    result: Result<DedupOutcome, FactError>,
+    confidence: u16,
+    env: Envelope,
+    key: ObservationKey,
+) {
+    if confidence == 900 {
+        assert!(
+            result
+                == Ok(DedupOutcome::Duplicate {
+                    observation_key: key
+                })
+        );
+        return;
+    }
+    assert!(
+        result
+            == Ok(DedupOutcome::Replaced {
+                observation_key: key
+            })
+    );
+    assert!(
+        matches!(log.entries(), [entry] if matches!(entry.provenance(), [_, secondary] if *secondary.observation() == env))
+    );
+}
+
+struct RecordState<'a> {
+    log: &'a FindingLog,
+    first: &'a Finding,
+    conflict: bool,
+    adverse: bool,
+    coverage: CoverageClass,
+    code: u8,
+    amount: u64,
+    env: Envelope,
+    key: ObservationKey,
+}
+
+fn assert_record_log_state(state: &RecordState<'_>) {
+    if rejected_record(state.conflict, state.coverage, state.code) {
+        assert!(state.log.is_empty());
+        kani::cover!(
+            state.coverage == CoverageClass::Fresh
+                && state.code == BASIS_UNCERTAIN
+                && state.amount == 0
+        );
+        kani::cover!(state.coverage == CoverageClass::Partial && state.code == BASIS_INCREMENTAL);
+        return;
+    }
+    assert_retained_record(state);
+}
+
+fn rejected_record(conflict: bool, coverage: CoverageClass, code: u8) -> bool {
+    conflict && (coverage != CoverageClass::Fresh || code == BASIS_UNCERTAIN)
+}
+
+fn assert_retained_record(state: &RecordState<'_>) {
+    if !state.conflict && state.adverse {
+        assert!(matches!(
+            state.log.entries(),
+            [entry] if *entry.envelope() == state.env && entry.observation_key() == state.key
+        ));
+        return;
+    }
+    assert!(matches!(
+        state.log.entries(),
+        [entry] if *entry.envelope() == *state.first.envelope()
+            && entry.observation_key() == state.key
+    ));
 }
 
 #[kani::proof]

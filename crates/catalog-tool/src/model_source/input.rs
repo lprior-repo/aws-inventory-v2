@@ -38,6 +38,11 @@ enum VisitState<'a> {
 
 type Memo<'a> = BTreeMap<&'a str, VisitState<'a>>;
 
+struct StructureVisit<'a> {
+    target: &'a str,
+    depth: usize,
+}
+
 pub(crate) fn resolve_input<'a>(
     model: &'a impl InputModel,
     spec: InputSpec<'a>,
@@ -47,18 +52,24 @@ pub(crate) fn resolve_input<'a>(
     };
     let mut memo = Memo::new();
     let mut members = BTreeMap::new();
-    resolve_structure(model, &spec, target, 0, &mut memo, &mut members)?;
+    resolve_structure(
+        model,
+        &spec,
+        StructureVisit { target, depth: 0 },
+        &mut memo,
+        &mut members,
+    )?;
     Ok(members.values().any(|required| *required))
 }
 
 fn resolve_structure<'a>(
     model: &'a impl InputModel,
     spec: &InputSpec<'a>,
-    target: &'a str,
-    depth: usize,
+    visit: StructureVisit<'a>,
     memo: &mut Memo<'a>,
     output: &mut BTreeMap<&'a str, bool>,
 ) -> Result<(), InputError> {
+    let StructureVisit { target, depth } = visit;
     check_depth(spec, target, depth)?;
     if merge_if_complete(target, spec, memo, output)? {
         return Ok(());
@@ -66,7 +77,13 @@ fn resolve_structure<'a>(
     check_structure(model, spec, target)?;
     memo.insert(target, VisitState::Active);
     let mut resolved = BTreeMap::new();
-    resolve_mixins(model, spec, target, depth, memo, &mut resolved)?;
+    resolve_mixins(
+        model,
+        spec,
+        StructureVisit { target, depth },
+        memo,
+        &mut resolved,
+    )?;
     model.members(target, &mut |name, required| {
         merge_member(&mut resolved, name, required)
     });
@@ -111,19 +128,28 @@ fn merge_if_complete<'a>(
 fn resolve_mixins<'a>(
     model: &'a impl InputModel,
     spec: &InputSpec<'a>,
-    target: &'a str,
-    depth: usize,
+    visit: StructureVisit<'a>,
     memo: &mut Memo<'a>,
     output: &mut BTreeMap<&'a str, bool>,
 ) -> Result<(), InputError> {
+    let StructureVisit { target, depth } = visit;
     let mut mixins = Vec::new();
     model.mixins(target, &mut |mixin| mixins.push(mixin));
     let next_depth = depth
         .checked_add(1)
         .ok_or_else(|| input_error(spec, target, InputFailure::DepthLimit))?;
-    mixins
-        .into_iter()
-        .try_for_each(|mixin| resolve_structure(model, spec, mixin, next_depth, memo, output))
+    mixins.into_iter().try_for_each(|mixin| {
+        resolve_structure(
+            model,
+            spec,
+            StructureVisit {
+                target: mixin,
+                depth: next_depth,
+            },
+            memo,
+            output,
+        )
+    })
 }
 
 fn check_depth(spec: &InputSpec<'_>, target: &str, depth: usize) -> Result<(), InputError> {

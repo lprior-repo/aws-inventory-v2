@@ -1,6 +1,6 @@
 use super::decision::{
-    ImportDecision, ImportEvidenceFreshness, ImportIdentityEvidence, ImportOwnership,
-    ImportProviderEvidence, decide_import_suggestion,
+    ImportDecision, ImportEvidence, ImportEvidenceFreshness, ImportIdentityEvidence,
+    ImportOwnership, ImportProviderEvidence, decide_import_suggestion,
 };
 use super::{
     ImportPreview, ImportRejection, ImportSuggestionError, ValidatedTarget, build_suggestion,
@@ -194,14 +194,11 @@ impl OwnershipScan {
     }
 
     fn finish(self) -> DeclarationMatch {
-        if self.ambiguous {
-            DeclarationMatch::Ambiguous
-        } else if self.unverified {
-            DeclarationMatch::Unverified
-        } else if self.exact {
-            DeclarationMatch::Exact
-        } else {
-            DeclarationMatch::None
+        match (self.ambiguous, self.unverified, self.exact) {
+            (true, _, _) => DeclarationMatch::Ambiguous,
+            (false, true, _) => DeclarationMatch::Unverified,
+            (false, false, true) => DeclarationMatch::Exact,
+            (false, false, false) => DeclarationMatch::None,
         }
     }
 }
@@ -248,9 +245,16 @@ impl TargetScan {
         result.identity = if self.exact > 1 {
             ImportIdentityEvidence::Ambiguous
         } else {
-            self.adverse.unwrap_or(ImportIdentityEvidence::Missing)
+            adverse_identity(self.adverse)
         };
         Some(result)
+    }
+}
+
+fn adverse_identity(adverse: Option<ImportIdentityEvidence>) -> ImportIdentityEvidence {
+    match adverse {
+        Some(identity) => identity,
+        None => ImportIdentityEvidence::Missing,
     }
 }
 
@@ -312,33 +316,25 @@ pub fn preview_import_suggestions<'a>(
         } else {
             ImportEvidenceFreshness::Stale
         };
-        let native_id = target_node
-            .target
-            .native_id
-            .as_deref()
-            .unwrap_or(key.id.as_str());
+        let native_id = match target_node.target.native_id.as_deref() {
+            Some(native_id) => native_id,
+            None => key.id.as_str(),
+        };
         let decision = decide_import_suggestion(
             native_id,
-            target_node.target.format_supported,
-            target_node.target.provider,
-            target_node.target.identity,
-            freshness,
-            target_node.target.relationship_verified,
-            ownership,
+            ImportEvidence {
+                identity: target_node.target.identity,
+                freshness,
+                relationship_verified: target_node.target.relationship_verified,
+                provider: target_node.target.provider,
+                format_supported: target_node.target.format_supported,
+                ownership,
+            },
         );
         let preview = match decision {
             ImportDecision::Rejected(reason) => ImportPreview::Rejected(reason),
             ImportDecision::Suggested(identity) => {
-                if !valid_text(identity, MAX_NATIVE_ID_BYTES) {
-                    ImportPreview::Rejected(ImportRejection::InvalidStableIdentity)
-                } else if let Some(native_target) =
-                    target_node.target.validated_target(resolved_target.format)
-                {
-                    build_suggestion(resolved_target.format, native_target, identity)
-                        .map(ImportPreview::Suggested)?
-                } else {
-                    ImportPreview::Rejected(ImportRejection::InvalidTarget)
-                }
+                suggested_preview(&target_node.target, resolved_target.format, identity)?
             }
         };
         output.push(preview);
@@ -346,14 +342,30 @@ pub fn preview_import_suggestions<'a>(
     Ok(output.into_boxed_slice())
 }
 
+fn suggested_preview(
+    target: &TargetAssessment,
+    format: DeclaredConfigSource,
+    identity: &str,
+) -> Result<ImportPreview, ImportSuggestionError> {
+    if !valid_text(identity, MAX_NATIVE_ID_BYTES) {
+        return Ok(ImportPreview::Rejected(
+            ImportRejection::InvalidStableIdentity,
+        ));
+    }
+    let Some(native_target) = target.validated_target(format) else {
+        return Ok(ImportPreview::Rejected(ImportRejection::InvalidTarget));
+    };
+    build_suggestion(format, &native_target, identity).map(ImportPreview::Suggested)
+}
+
 fn assess_template<'a>(
     graph: &CanonicalGraph<'a>,
     stack: &StackRecord,
     template: &[u8],
     mappings: &[CfnKindMapping],
-    context: (&StackCoverage<'a>, &[ScopeEvidence<'a, 'a>]),
+    context: &(&StackCoverage<'a>, &[ScopeEvidence<'a, 'a>]),
 ) -> Result<NativeAssessment, ImportSuggestionError> {
-    let (coverage, scopes) = context;
+    let (coverage, scopes) = *context;
     let index = CfnInventoryIndex::build(graph, scopes)
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
     let matched = index
@@ -379,9 +391,9 @@ fn assess_cdk<'a>(
     stack: &StackRecord,
     artifact: &(&[u8], &[ArtifactFile<'a>], &str),
     mappings: &[CfnKindMapping],
-    context: (&StackCoverage<'a>, &[ScopeEvidence<'a, 'a>]),
+    context: &(&StackCoverage<'a>, &[ScopeEvidence<'a, 'a>]),
 ) -> Result<NativeAssessment, ImportSuggestionError> {
-    let (coverage, scopes) = context;
+    let (coverage, scopes) = *context;
     let (manifest, files, artifact_id) = *artifact;
     let assembly = extract_declarations(manifest, files)
         .map_err(|_| ImportSuggestionError::InvalidNativeEvidence)?;
@@ -419,7 +431,7 @@ fn assess_native<'a>(
             mappings,
             coverage,
             scopes,
-        } => assess_template(graph, stack, template, mappings, (coverage, scopes)),
+        } => assess_template(graph, stack, template, mappings, &(coverage, scopes)),
         NativeImportEvidence::Cdk {
             stack,
             manifest,
@@ -433,7 +445,7 @@ fn assess_native<'a>(
             stack,
             &(*manifest, *files, *artifact_id),
             mappings,
-            (coverage, scopes),
+            &(coverage, scopes),
         ),
         NativeImportEvidence::Terraform {
             state,
@@ -497,67 +509,98 @@ fn assess_cfn_node(
     previews: &[DeclaredConfigPreview],
     artifact_id: Option<&str>,
 ) -> Result<NodeAssessment, ImportSuggestionError> {
-    let mut ownership = OwnershipScan::default();
-    let mut target = TargetScan::new();
+    let mut scan = CfnNodeScan {
+        format,
+        previews,
+        artifact_id,
+        ownership: OwnershipScan::default(),
+        target: TargetScan::new(),
+    };
     for matched in declarations {
-        let declaration = &matched.declaration;
-        let id_matches = declaration
+        let id_matches = matched
+            .declaration
             .physical_id
             .as_ref()
             .is_some_and(|id| id.as_str() == key.id.as_str());
         match &matched.identity {
             DeclarationIdentity::Linked(linked) if linked == key => {
-                if matched.relationship != RelationshipEvidence::Verified {
-                    ownership.offer(DeclarationMatch::Unverified);
-                    target.offer_adverse(ImportIdentityEvidence::Unverified);
-                    continue;
-                }
-                let native_id = declaration
-                    .physical_id
-                    .as_ref()
-                    .filter(|_| id_matches)
-                    .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
-                ownership.offer(DeclarationMatch::Exact);
-                let preview_matches = preview_match_count(
-                    previews,
-                    format,
-                    declaration.logical_id.as_str(),
-                    artifact_id,
-                );
-                let target_name = match artifact_id {
-                    Some(artifact) => join_declaration(artifact, declaration.logical_id.as_str())?,
-                    None => copy_string(declaration.logical_id.as_str())?,
-                };
-                let mut candidate = TargetAssessment::exact(
-                    format,
-                    OwnedTarget::Declaration(target_name),
-                    copy_string(native_id.as_str())?,
-                );
-                candidate.format_supported = preview_matches == 1
-                    && preview_source_matches(
-                        previews,
-                        format,
-                        declaration.logical_id.as_str(),
-                        artifact_id,
-                    );
-                target.offer_exact(candidate);
+                scan.offer_linked(matched, id_matches)?
             }
             DeclarationIdentity::Linked(_) => {}
-            DeclarationIdentity::Unresolved(_) if id_matches => {
-                ownership.offer(DeclarationMatch::from_declaration_identity(
-                    &matched.identity,
-                ));
-                target.offer_adverse(cfn_target_identity(&matched.identity));
-            }
+            DeclarationIdentity::Unresolved(_) if id_matches => scan.offer_unresolved(matched),
             DeclarationIdentity::Unresolved(_) => {}
         }
     }
     Ok(NodeAssessment {
-        ownership: ownership.finish(),
-        target: target
+        ownership: scan.ownership.finish(),
+        target: scan
+            .target
             .finish(format)
             .ok_or(ImportSuggestionError::InvalidNativeEvidence)?,
     })
+}
+
+struct CfnNodeScan<'a> {
+    format: DeclaredConfigSource,
+    previews: &'a [DeclaredConfigPreview],
+    artifact_id: Option<&'a str>,
+    ownership: OwnershipScan,
+    target: TargetScan,
+}
+
+impl CfnNodeScan<'_> {
+    fn offer_linked(
+        &mut self,
+        matched: &MatchedCfnDeclaration,
+        id_matches: bool,
+    ) -> Result<(), ImportSuggestionError> {
+        let declaration = &matched.declaration;
+        if matched.relationship != RelationshipEvidence::Verified {
+            self.ownership.offer(DeclarationMatch::Unverified);
+            self.target
+                .offer_adverse(ImportIdentityEvidence::Unverified);
+            return Ok(());
+        }
+        let native_id = declaration
+            .physical_id
+            .as_ref()
+            .filter(|_| id_matches)
+            .ok_or(ImportSuggestionError::InvalidNativeEvidence)?;
+        self.ownership.offer(DeclarationMatch::Exact);
+        let preview_matches = preview_match_count(
+            self.previews,
+            self.format,
+            declaration.logical_id.as_str(),
+            self.artifact_id,
+        );
+        let target_name = match self.artifact_id {
+            Some(artifact) => join_declaration(artifact, declaration.logical_id.as_str())?,
+            None => copy_string(declaration.logical_id.as_str())?,
+        };
+        let mut candidate = TargetAssessment::exact(
+            self.format,
+            OwnedTarget::Declaration(target_name),
+            copy_string(native_id.as_str())?,
+        );
+        candidate.format_supported = preview_matches == 1
+            && preview_source_matches(
+                self.previews,
+                self.format,
+                declaration.logical_id.as_str(),
+                self.artifact_id,
+            );
+        self.target.offer_exact(candidate);
+        Ok(())
+    }
+
+    fn offer_unresolved(&mut self, matched: &MatchedCfnDeclaration) {
+        self.ownership
+            .offer(DeclarationMatch::from_declaration_identity(
+                &matched.identity,
+            ));
+        self.target
+            .offer_adverse(cfn_target_identity(&matched.identity));
+    }
 }
 
 fn join_declaration(left: &str, right: &str) -> Result<String, ImportSuggestionError> {
@@ -663,17 +706,13 @@ fn assess_pulumi<'a>(
     for key in graph.nodes() {
         let mut ownership = OwnershipScan::default();
         let mut target = TargetScan::new();
-        if let Some(present_import) = import {
-            for matched in present_import.matches() {
-                assess_pulumi_match(
-                    present_import,
-                    matched,
-                    key,
-                    &(provider_scopes, previews.as_ref()),
-                    (&mut ownership, &mut target),
-                )?;
-            }
-        }
+        let mut context = NativeScanContext {
+            provider_scopes,
+            previews: previews.as_ref(),
+            ownership: &mut ownership,
+            target: &mut target,
+        };
+        offer_pulumi_matches(import, key, &mut context)?;
         nodes.push(NodeAssessment {
             ownership: ownership.finish(),
             target: target
@@ -686,6 +725,20 @@ fn assess_pulumi<'a>(
         coverage,
         nodes,
     })
+}
+
+fn offer_pulumi_matches(
+    import: Option<&PulumiImport<'_, '_, '_>>,
+    key: &ResourceKey,
+    context: &mut NativeScanContext<'_>,
+) -> Result<(), ImportSuggestionError> {
+    let Some(present_import) = import else {
+        return Ok(());
+    };
+    for matched in present_import.matches() {
+        assess_pulumi_match(present_import, matched, key, context)?;
+    }
+    Ok(())
 }
 
 fn pulumi_link<'a>(matched: &PulumiImportMatch<'a>) -> (usize, Option<&'a ResourceKey>) {
@@ -704,29 +757,32 @@ fn pulumi_link<'a>(matched: &PulumiImportMatch<'a>) -> (usize, Option<&'a Resour
     }
 }
 
+struct NativeScanContext<'a> {
+    provider_scopes: &'a [PulumiProviderScope<'a>],
+    previews: &'a [DeclaredConfigPreview],
+    ownership: &'a mut OwnershipScan,
+    target: &'a mut TargetScan,
+}
+
 fn assess_pulumi_match(
     import: &PulumiImport<'_, '_, '_>,
     matched: &PulumiImportMatch<'_>,
     key: &ResourceKey,
-    context: &(&[PulumiProviderScope<'_>], &[DeclaredConfigPreview]),
-    scans: (&mut OwnershipScan, &mut TargetScan),
+    context: &mut NativeScanContext<'_>,
 ) -> Result<(), ImportSuggestionError> {
-    let (provider_scopes, previews) = *context;
-    let (ownership, target) = scans;
     let (declaration_index, linked) = pulumi_link(matched);
     let Some(declaration) = import.declaration(declaration_index) else {
         return Err(ImportSuggestionError::InvalidNativeEvidence);
     };
     let id_matches = declaration.id() == Some(key.id.as_str());
     if let Some(present_linked) = linked {
-        if present_linked != key {
-            return Ok(());
-        }
-        if !id_matches {
-            return Err(ImportSuggestionError::InvalidNativeEvidence);
-        }
-        ownership.offer(DeclarationMatch::Exact);
-        return offer_linked_pulumi(declaration, key, provider_scopes, previews, target);
+        return offer_verified_pulumi_link(
+            present_linked == key,
+            id_matches,
+            declaration,
+            key,
+            context,
+        );
     }
     if !id_matches {
         return Ok(());
@@ -734,16 +790,41 @@ fn assess_pulumi_match(
     match matched {
         PulumiImportMatch::Linked { .. } => {}
         PulumiImportMatch::NonCloud { .. } => {
-            ownership.offer(DeclarationMatch::Unverified);
-            target.offer_adverse(ImportIdentityEvidence::Unsupported);
+            context.ownership.offer(DeclarationMatch::Unverified);
+            context
+                .target
+                .offer_adverse(ImportIdentityEvidence::Unsupported);
         }
         PulumiImportMatch::Unresolved { reason, .. } => {
             let (claim, identity) = unresolved_pulumi_evidence(*reason);
-            ownership.offer(claim);
-            target.offer_adverse(identity);
+            context.ownership.offer(claim);
+            context.target.offer_adverse(identity);
         }
     }
     Ok(())
+}
+
+fn offer_verified_pulumi_link(
+    linked_matches: bool,
+    id_matches: bool,
+    declaration: &crate::iac::pulumi_export::PulumiResource,
+    key: &ResourceKey,
+    context: &mut NativeScanContext<'_>,
+) -> Result<(), ImportSuggestionError> {
+    if !linked_matches {
+        return Ok(());
+    }
+    if !id_matches {
+        return Err(ImportSuggestionError::InvalidNativeEvidence);
+    }
+    context.ownership.offer(DeclarationMatch::Exact);
+    offer_linked_pulumi(
+        declaration,
+        key,
+        context.provider_scopes,
+        context.previews,
+        context.target,
+    )
 }
 
 fn unresolved_pulumi_evidence(
@@ -842,28 +923,21 @@ fn assess_terraform<'a>(
     let mut nodes =
         crate::try_vec_exact(graph.nodes().len(), ImportSuggestionError::AllocationFailed)?;
     for key in graph.nodes() {
-        let mut ownership = OwnershipScan::default();
-        let mut target = TargetScan::new();
+        let mut scan = TerraformNodeScan {
+            format,
+            mappings,
+            previews: &previews,
+            key,
+            ownership: OwnershipScan::default(),
+            target: TargetScan::new(),
+        };
         for resource in resources {
-            let Some(native_id) = managed_id(resource, key) else {
-                continue;
-            };
-            let mapping = native_mapping(mappings, resource.resource_type(), key);
-            if let Some((claim, identity)) = mapping.adverse_evidence(|| {
-                graph.coverage() == SnapshotCoverage::Complete
-                    && index.has_verified_target_relationship(key)
-            }) {
-                ownership.offer(claim);
-                target.offer_adverse(identity);
-                continue;
-            }
-            ownership.offer(DeclarationMatch::Exact);
-            let candidate = terraform_candidate(format, resource, native_id, &previews)?;
-            target.offer_exact(candidate);
+            scan.offer_resource(resource, graph, &index)?;
         }
         nodes.push(NodeAssessment {
-            ownership: ownership.finish(),
-            target: target
+            ownership: scan.ownership.finish(),
+            target: scan
+                .target
                 .finish(format)
                 .ok_or(ImportSuggestionError::InvalidNativeEvidence)?,
         });
@@ -873,6 +947,42 @@ fn assess_terraform<'a>(
         coverage,
         nodes,
     })
+}
+
+struct TerraformNodeScan<'a> {
+    format: DeclaredConfigSource,
+    mappings: &'a [NativeKindMapping],
+    previews: &'a [DeclaredConfigPreview],
+    key: &'a ResourceKey,
+    ownership: OwnershipScan,
+    target: TargetScan,
+}
+
+impl TerraformNodeScan<'_> {
+    fn offer_resource(
+        &mut self,
+        resource: &crate::iac::terraform_state::TfResource,
+        graph: &CanonicalGraph<'_>,
+        index: &CfnInventoryIndex<'_, '_, '_>,
+    ) -> Result<(), ImportSuggestionError> {
+        let Some(native_id) = managed_id(resource, self.key) else {
+            return Ok(());
+        };
+        let mapping = native_mapping(self.mappings, resource.resource_type(), self.key);
+        let adverse = mapping.adverse_evidence(|| {
+            graph.coverage() == SnapshotCoverage::Complete
+                && index.has_verified_target_relationship(self.key)
+        });
+        if let Some((claim, identity)) = adverse {
+            self.ownership.offer(claim);
+            self.target.offer_adverse(identity);
+            return Ok(());
+        }
+        self.ownership.offer(DeclarationMatch::Exact);
+        let candidate = terraform_candidate(self.format, resource, native_id, self.previews)?;
+        self.target.offer_exact(candidate);
+        Ok(())
+    }
 }
 
 fn terraform_previews(

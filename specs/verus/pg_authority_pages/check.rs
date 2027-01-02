@@ -1,3 +1,4 @@
+use std::io::Write as _;
 mod fixture;
 
 use std::{
@@ -12,6 +13,11 @@ use std::{
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+fn emit(args: std::fmt::Arguments<'_>) {
+    if let Err(error) = writeln!(std::io::stdout().lock(), "{args}") {
+        panic!("failed printing to stdout: {error}");
+    }
+}
 type Receipt = [u32; 8];
 const REL: &str = "specs/verus/pg_authority_pages";
 const JAR: &str = "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b";
@@ -37,7 +43,13 @@ impl Drop for Temp {
         if self.1
             && let Err(error) = fs::remove_dir_all(&self.0)
         {
-            eprintln!("cannot remove {}: {error}", self.0.display());
+            if let Err(output_error) = writeln!(
+                std::io::stderr().lock(),
+                "cannot remove {}: {error}",
+                self.0.display()
+            ) {
+                panic!("failed printing to stderr: {output_error}");
+            }
         }
     }
 }
@@ -209,34 +221,39 @@ fn prepare(repo: &Path, here: &Path, work: &Path) -> Result {
 
 type LockIdentity = (String, String, String, String);
 
+fn lock_fields(section: &str) -> Result<BTreeMap<&str, &str>> {
+    let mut values = BTreeMap::new();
+    for line in section.lines() {
+        if line.starts_with('[') {
+            break;
+        }
+        let Some((key, value)) = line.split_once(" = ") else {
+            continue;
+        };
+        if !["name", "version", "source", "checksum"].contains(&key) {
+            continue;
+        }
+        let literal = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .ok_or("invalid lock string")?;
+        require(
+            !literal.contains(['"', '\\']),
+            "unsupported canonical Cargo.lock string",
+        )?;
+        require(
+            values.insert(key, literal).is_none(),
+            "duplicate lock identity field",
+        )?;
+    }
+    Ok(values)
+}
+
 fn checkout_lock(path: &Path) -> Result<BTreeSet<LockIdentity>> {
     let text = fs::read_to_string(path)?;
     let mut selected = BTreeSet::new();
     for section in text.split("[[package]]").skip(1) {
-        let mut values = BTreeMap::new();
-        for line in section.lines() {
-            if line.starts_with('[') {
-                break;
-            }
-            let Some((key, value)) = line.split_once(" = ") else {
-                continue;
-            };
-            if !["name", "version", "source", "checksum"].contains(&key) {
-                continue;
-            }
-            let literal = value
-                .strip_prefix('"')
-                .and_then(|v| v.strip_suffix('"'))
-                .ok_or("invalid lock string")?;
-            require(
-                !literal.contains(['"', '\\']),
-                "unsupported canonical Cargo.lock string",
-            )?;
-            require(
-                values.insert(key, literal).is_none(),
-                "duplicate lock identity field",
-            )?;
-        }
+        let values = lock_fields(section)?;
         if let Some(checksum) = values.get("checksum") {
             let get = |key| {
                 values
@@ -275,6 +292,24 @@ fn csv_row(rows: &mut BTreeSet<Receipt>, line: &str) -> Result {
     uniq_row(rows, fields.into_iter())
 }
 
+fn pg_field(index: usize, name: &str, input: &str) -> Result<i64> {
+    let (field, value) = input
+        .split_once('=')
+        .ok_or("missing PostgreSQL field value")?;
+    require(
+        field == name,
+        format!("unexpected PostgreSQL field {field}"),
+    )?;
+    if index < 3 {
+        return value.parse().map_err(Into::into);
+    }
+    match value {
+        "true" => Ok(1),
+        "false" => Ok(0),
+        _ => Err("invalid PostgreSQL Boolean".into()),
+    }
+}
+
 fn parse_pg(log: &str) -> Result<BTreeSet<Receipt>> {
     let names = [
         "marker",
@@ -301,22 +336,7 @@ fn parse_pg(log: &str) -> Result<BTreeSet<Receipt>> {
             "unexpected PostgreSQL receipt width",
         )?;
         for (index, (name, value)) in names.iter().zip(input).enumerate() {
-            let (field, value) = value
-                .split_once('=')
-                .ok_or("missing PostgreSQL field value")?;
-            require(
-                field == *name,
-                format!("unexpected PostgreSQL field {field}"),
-            )?;
-            fields.push(if index < 3 {
-                value.parse()?
-            } else {
-                match value {
-                    "true" => 1,
-                    "false" => 0,
-                    _ => return Err("invalid PostgreSQL Boolean".into()),
-                }
-            });
+            fields.push(pg_field(index, name, value)?);
         }
         uniq_row(&mut rows, fields.into_iter())?;
     }
@@ -345,7 +365,7 @@ fn native(repo: &Path, work: &Path, build: bool) -> Result<Option<BTreeSet<Recei
         chosen.is_subset(&checkout_lock(&repo.join("Cargo.lock"))?),
         "fixture dependency drift",
     )?;
-    println!("{} exact locked identities", chosen.len());
+    emit(format_args!("{} exact locked identities", chosen.len()));
     if !build {
         return Ok(None);
     }
@@ -361,7 +381,7 @@ fn native(repo: &Path, work: &Path, build: bool) -> Result<Option<BTreeSet<Recei
         .lines()
         .filter(|line| line.starts_with("both-complete|") || line.starts_with("unrelated-partial|"))
     {
-        println!("{line}");
+        emit(format_args!("{line}"));
     }
     let source = work.join("src/inventory/postgres/completion/authorities.rs");
     let exact = fs::read_to_string(&source)?;
@@ -484,15 +504,18 @@ fn formal(here: &Path, work: &Path) -> Result<BTreeSet<Receipt>> {
         mutant.contains("postcondition not satisfied") && mutant.contains("0 verified, 1 errors"),
         "wrong Verus mutant",
     )?;
-    println!(
+    emit(format_args!(
         "32 identical TLC and compiled Verus receipts; 160 distinct states; both formal overwrite controls rejected"
-    );
+    ));
     Ok(projected)
 }
 
 fn main() -> Result {
     let mut args = env::args().skip(1);
-    let mode = args.next().unwrap_or_default();
+    let mode = match args.next() {
+        Some(mode) => mode,
+        None => String::new(),
+    };
     require(
         args.next().is_none()
             && ["", "--validate-fixture", "--prepare-only", "--formal-only"]
@@ -505,7 +528,9 @@ fn main() -> Result {
             row.contains("postgres|180007|on|on|true") && row.contains("server stopped"),
             "PostgreSQL fixture provenance or cleanup failed",
         )?;
-        print!("{row}");
+        if let Err(error) = write!(std::io::stdout().lock(), "{row}") {
+            panic!("failed printing to stdout: {error}");
+        }
         return Ok(());
     }
     let repo = fs::canonicalize(
@@ -524,7 +549,9 @@ fn main() -> Result {
             native == formal(&here, &work.0)?,
             "native, TLC and compiled Verus receipts differ",
         )?;
-        println!("32 native/TLC/Verus receipts, 160 distinct states, three overwrite controls");
+        emit(format_args!(
+            "32 native/TLC/Verus receipts, 160 distinct states, three overwrite controls"
+        ));
     }
     Ok(())
 }

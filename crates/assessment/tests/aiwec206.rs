@@ -80,30 +80,32 @@ fn finding_for(
     let mut scope = Vec::new();
     scope.try_reserve_exact(16)?;
     scope.extend_from_slice(b"aws/123456789012");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        if basis == AmountBasis::Absent {
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: if basis == AmountBasis::Absent {
             CoverageClass::NoCoverage
         } else {
             CoverageClass::Fresh
         },
-        if basis == AmountBasis::Absent {
+        reason_code: if basis == AmountBasis::Absent {
             ReasonCode::FieldAbsent
         } else {
             ReasonCode::None
         },
-        1_735_689_600_000,
-        1000,
-        basis,
-    )?;
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: basis,
+    })?;
     Ok(Finding::new(
-        rule_id,
-        b"2",
-        subject.as_bytes(),
-        source,
-        EvidenceReference::from_bytes([19; 32]),
-        17,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id,
+            rule_version: b"2",
+            subject_key: subject.as_bytes(),
+            evidence_source: source,
+            evidence_reference: EvidenceReference::from_bytes([19; 32]),
+            period: 17,
+            envelope,
+        },
     )?)
 }
 

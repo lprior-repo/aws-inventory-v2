@@ -33,10 +33,12 @@ fn plan_roots(
     let mut plan = plan_enumerations(
         RootPlanningInput {
             catalog,
-            account: &account,
-            home: &home,
-            sweep: &sweep,
-            regions,
+            scope: RootScopeInput {
+                account: &account,
+                home: &home,
+                sweep: &sweep,
+                regions,
+            },
             consumers: &index,
             standalone: page_slots.is_none_or(|slots| slots.standalone),
             cooling: &cooling,
@@ -631,18 +633,33 @@ async fn seed_history(
             .claim(sweep, 1, 60_000)
             .await?
             .ok_or("missing history claim")?;
-        if lease.scope() == &completed_scope {
-            store
-                .finish_scope(lease, ScopeOutcome::Complete, 1_000, None)
-                .await?;
-        } else if lease.scope() == &failed_scope || lease.scope() == &failed_unhinted_scope {
-            store
-                .finish_scope(lease, ScopeOutcome::Failed, 1_000, None)
-                .await?;
-        } else {
-            return Err("claimed an unexpected history scope".into());
-        }
+        finish_history_lease(
+            store,
+            lease,
+            &completed_scope,
+            &failed_scope,
+            &failed_unhinted_scope,
+        )
+        .await?;
     }
+    Ok(())
+}
+
+async fn finish_history_lease(
+    store: &PgStore,
+    lease: inventory_engine::inventory::WorkLease,
+    completed_scope: &ScopeKey,
+    failed_scope: &ScopeKey,
+    failed_unhinted_scope: &ScopeKey,
+) -> TestResult {
+    let outcome = if lease.scope() == completed_scope {
+        ScopeOutcome::Complete
+    } else if lease.scope() == failed_scope || lease.scope() == failed_unhinted_scope {
+        ScopeOutcome::Failed
+    } else {
+        return Err("claimed an unexpected history scope".into());
+    };
+    store.finish_scope(lease, outcome, 1_000, None).await?;
     Ok(())
 }
 

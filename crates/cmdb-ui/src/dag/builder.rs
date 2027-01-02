@@ -50,27 +50,36 @@ fn project<'a>(
     });
     for row in rows {
         let recent = recently_changed(now, row.last_changed_ms);
-        if relationships {
-            let node = dag.add_node(
-                NodeKind::from_facet(&row.kind),
-                &row.key,
-                resource_card_label(row),
-            );
-            mark_recent(&mut dag, node, recent);
-        } else {
-            add_row(&mut dag, row, recent);
-        }
+        add_projected_row(&mut dag, row, recent, relationships);
     }
     for edge in edges {
-        if let (Some(from), Some(to)) = (dag.index_of(&edge.from), dag.index_of(&edge.to)) {
-            if relationships {
-                dag.add_relationship_edge(from, to, edge.label.clone(), edge.provenance.clone());
-            } else {
-                dag.add_overlay_edge(from, to, edge.label.clone(), edge.provenance.clone());
-            }
-        }
+        add_projected_edge(&mut dag, edge, relationships);
     }
     dag
+}
+
+fn add_projected_row(dag: &mut DagGraph, row: &Row, recent: bool, relationships: bool) {
+    if relationships {
+        let node = dag.add_node(
+            NodeKind::from_facet(&row.kind),
+            &row.key,
+            resource_card_label(row),
+        );
+        mark_recent(dag, node, recent);
+        return;
+    }
+    add_row(dag, row, recent);
+}
+
+fn add_projected_edge(dag: &mut DagGraph, edge: &Edge, relationships: bool) {
+    let (Some(from), Some(to)) = (dag.index_of(&edge.from), dag.index_of(&edge.to)) else {
+        return;
+    };
+    if relationships {
+        dag.add_relationship_edge(from, to, edge.label.clone(), edge.provenance.clone());
+        return;
+    }
+    dag.add_overlay_edge(from, to, edge.label.clone(), edge.provenance.clone());
 }
 
 fn resource_card_label(row: &Row) -> String {
@@ -83,7 +92,7 @@ fn resource_card_label(row: &Row) -> String {
 
 #[must_use]
 pub fn kind_label(kind: &str) -> String {
-    let inner_kind = kind.rsplit("::").next().unwrap_or(kind);
+    let inner_kind = kind.rsplit_once("::").map_or(kind, |(_, inner)| inner);
     let inner_kind_2 = inner_kind.replace(['\n', '\r'], " ");
     let chars: Vec<char> = inner_kind_2.chars().collect();
     let mut subtitle = String::new();

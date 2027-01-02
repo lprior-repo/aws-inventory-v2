@@ -2,7 +2,7 @@ use super::{
     HealthCoverage, HealthCoverageError, HealthCoverageStatus, HealthCoverageUnknownReason,
     classify_health_coverage,
 };
-use crate::ops::health_change::{HealthEventStatus, ScheduledChange};
+use crate::ops::health_change::{HealthEventStatus, ScheduledChange, ScheduledChangeInput};
 use crate::snapshot::s02::{
     ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
 };
@@ -94,15 +94,15 @@ fn event(
     start: i64,
     end: Option<i64>,
 ) -> ScheduledChange {
-    match ScheduledChange::new(
-        "arn:aws:health:us-west-2::event/EC2/MAINTENANCE/abc".to_owned(),
-        "health:coverage-proof".to_owned(),
-        HealthEventStatus::Scheduled,
-        targets,
+    match ScheduledChange::new(ScheduledChangeInput {
+        event_arn: "arn:aws:health:us-west-2::event/EC2/MAINTENANCE/abc".to_owned(),
+        source_id: "health:coverage-proof".to_owned(),
+        status: HealthEventStatus::Scheduled,
+        affected_resources: targets,
         region,
-        instant(start),
-        end.map(instant),
-    ) {
+        start: instant(start),
+        end: end.map(instant),
+    }) {
         Ok(event) => event,
         Err(_) => kani::assert(false, "bounded scheduled-change fixture is valid"),
     }

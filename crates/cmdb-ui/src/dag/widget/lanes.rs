@@ -12,10 +12,14 @@ pub(super) struct Lane {
 
 fn offset(index: usize, total: usize) -> f64 {
     let intervals = total.saturating_sub(1);
-    let Some(width) = u32::try_from(intervals).ok().filter(|count| *count > 0) else {
-        return 0.0;
+    let width = match u32::try_from(intervals) {
+        Ok(count) if count > 0 => count,
+        _ => return 0.0,
     };
-    let at = u32::try_from(index).unwrap_or_default().min(width);
+    let at = match u32::try_from(index) {
+        Ok(value) => value.min(width),
+        Err(_) => 0,
+    };
     38.0 * (f64::from(at) / f64::from(width) - 0.5)
 }
 
@@ -26,45 +30,91 @@ pub(super) fn plan(graph: &DagGraph) -> Vec<Lane> {
     let left = graph.nodes().len().saturating_sub(1).div_ceil(2);
     let mut sides = [BTreeMap::<usize, Vec<usize>>::new(), BTreeMap::new()];
     for (index, edge) in graph.edges().iter().enumerate() {
-        if edge.from == edge.to || (edge.from != center && edge.to != center) {
-            continue;
-        }
-        let other = if edge.from == center {
-            edge.to
-        } else {
-            edge.from
-        };
-        let position = other.saturating_sub(usize::from(other > center));
-        if let Some(side) = sides.get_mut(usize::from(position >= left)) {
-            side.entry(other).or_default().push(index);
-        }
+        collect_edge(&mut sides, center, left, index, edge);
     }
     let mut lanes = vec![Lane::default(); graph.edges().len()];
     for side in sides {
-        let total = side.values().map(Vec::len).sum();
-        let mut start = 0usize;
-        for group in side.into_values() {
-            for (position, &slot) in group.iter().enumerate() {
-                let inner = offset(start.saturating_add(position), total);
-                let outer = offset(position, group.len());
-                if let Some((lane, edge)) = lanes.get_mut(slot).zip(graph.edges().get(slot)) {
-                    *lane = if edge.from == center {
-                        Lane {
-                            start: inner,
-                            end: outer,
-                        }
-                    } else {
-                        Lane {
-                            start: outer,
-                            end: inner,
-                        }
-                    };
-                }
-            }
-            start = start.saturating_add(group.len());
-        }
+        fill_side(&mut lanes, graph, center, side);
     }
     lanes
+}
+
+fn collect_edge(
+    sides: &mut [BTreeMap<usize, Vec<usize>>; 2],
+    center: usize,
+    left: usize,
+    index: usize,
+    edge: &crate::dag::graph::DagEdge,
+) {
+    if edge.from == edge.to || (edge.from != center && edge.to != center) {
+        return;
+    }
+    let other = if edge.from == center {
+        edge.to
+    } else {
+        edge.from
+    };
+    let position = other.saturating_sub(usize::from(other > center));
+    let side_index = usize::from(position >= left);
+    let Some(side) = sides.get_mut(side_index) else {
+        return;
+    };
+    side.entry(other).or_default().push(index);
+}
+
+struct SideFill<'a> {
+    lanes: &'a mut [Lane],
+    graph: &'a DagGraph,
+    center: usize,
+    total: usize,
+    start: usize,
+}
+
+impl SideFill<'_> {
+    fn group(&mut self, group: &[usize]) {
+        for (position, &slot) in group.iter().enumerate() {
+            self.slot(slot, position, group.len());
+        }
+        self.start = self.start.saturating_add(group.len());
+    }
+
+    fn slot(&mut self, slot: usize, position: usize, group_len: usize) {
+        let Some((lane, edge)) = self.lanes.get_mut(slot).zip(self.graph.edges().get(slot)) else {
+            return;
+        };
+        let inner = offset(self.start.saturating_add(position), self.total);
+        let outer = offset(position, group_len);
+        *lane = if edge.from == self.center {
+            Lane {
+                start: inner,
+                end: outer,
+            }
+        } else {
+            Lane {
+                start: outer,
+                end: inner,
+            }
+        };
+    }
+}
+
+fn fill_side(
+    lanes: &mut [Lane],
+    graph: &DagGraph,
+    center: usize,
+    side: BTreeMap<usize, Vec<usize>>,
+) {
+    let total = side.values().map(Vec::len).sum();
+    let mut fill = SideFill {
+        lanes,
+        graph,
+        center,
+        total,
+        start: 0,
+    };
+    for group in side.into_values() {
+        fill.group(&group);
+    }
 }
 
 impl DagView {

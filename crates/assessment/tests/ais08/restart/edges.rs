@@ -1,5 +1,7 @@
 use super::*;
-use inventory_assessment::snapshot::s05::{EndpointEvidence, ReferenceGrants, ResolutionStatus};
+use inventory_assessment::snapshot::s05::{
+    EndpointEvidence, ReferenceGrants, ReferenceRelation, ReferenceScope, ResolutionStatus,
+};
 
 #[path = "../../../test_support/reference_records.rs"]
 mod ais05_support;
@@ -12,9 +14,7 @@ pub(super) fn edge_payload_for_region(region: &str) -> Result<Vec<u8>, Box<dyn E
     let from = Endpoint::new("123456789012", region, "aws::s3::bucket", "bucket-1")?;
     let to = Endpoint::new("123456789012", region, "aws::s3::bucket", "bucket-2")?;
     let target = Reference::new(
-        "123456789012",
-        region,
-        "aws::s3::bucket",
+        &ReferenceScope::new("123456789012", region, "aws::s3::bucket"),
         RelationTargetMode::CanonicalId,
         &[],
         "bucket-2",
@@ -22,16 +22,13 @@ pub(super) fn edge_payload_for_region(region: &str) -> Result<Vec<u8>, Box<dyn E
     )?;
     let outcome = ReferenceOutcome::resolved(
         from,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         target,
         to,
         &["history.content_hash", "sweep.coverage"],
     )?;
     let by_name = Reference::new(
-        "123456789012",
-        region,
-        "aws::s3::bucket",
+        &ReferenceScope::new("123456789012", region, "aws::s3::bucket"),
         RelationTargetMode::SelectedFields,
         &[31],
         "shared",
@@ -44,8 +41,7 @@ pub(super) fn edge_payload_for_region(region: &str) -> Result<Vec<u8>, Box<dyn E
     )?])?;
     let ambiguous = ReferenceOutcome::ambiguous(
         from,
-        "selects",
-        EdgeSource::Model,
+        &ReferenceRelation::new("selects", EdgeSource::Model),
         by_name,
         &[from, to],
         &["sweep.coverage"],
@@ -252,9 +248,7 @@ fn assert_mismatched_evidence_rejected(
     to: Endpoint<'_>,
 ) -> TestResult {
     let mismatched_target = Reference::new(
-        to.account(),
-        to.region(),
-        to.kind(),
+        &ReferenceScope::new(to.account(), to.region(), to.kind()),
         RelationTargetMode::CanonicalId,
         &[],
         "bucket-1",

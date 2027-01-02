@@ -79,7 +79,7 @@ pub(super) fn prepare_scoped_recommendation<'data>(
     assessment: &Assessment<ObservationKey>,
     priced: &ScopedPrice<'_, '_>,
 ) -> Result<PreparedRecommendation<'data>, SavingsReportError> {
-    let finding = current_finding(view, log, assessment.subject)?;
+    let finding = current_finding(view, log, &assessment.subject)?;
     require_original(
         &finding,
         priced.original(),

@@ -107,23 +107,23 @@ fn setup(
         kind: Kind::parse(kind)?,
         id: ResourceId::parse("stream-a")?,
     };
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        START + LOOKBACK_MS,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
-    let finding = Finding::new(
-        rule.as_bytes(),
-        b"1",
-        b"stream-a",
-        source,
-        EvidenceReference::from_bytes(reference),
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: START + LOOKBACK_MS,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: rule.as_bytes(),
+        rule_version: b"1",
+        subject_key: b"stream-a",
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes(reference),
         period,
         envelope,
-    )?;
+    })?;
     Ok((finding, key))
 }
 

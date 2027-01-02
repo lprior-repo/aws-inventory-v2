@@ -44,126 +44,8 @@ pub(in crate::record::policy_gk_root_tests) fn all() -> Vec<Case> {
         row["PingBeacon"] = json!({"UDPEndpoint":{"Domain":"beacon.example.test","Port":7770}});
     }
     let mut result = vec![scripts, locations];
-    for (operation, kind, items, resource, build) in [
-        (
-            "ListComponentBuildVersions",
-            "AWS::ImageBuilder::Component",
-            "componentSummaryList",
-            "component",
-            true,
-        ),
-        (
-            "ListWorkflowBuildVersions",
-            "AWS::ImageBuilder::Workflow",
-            "workflowSummaryList",
-            "workflow/build",
-            true,
-        ),
-        (
-            "ListComponents",
-            "AWS::ApiOnly::ImageBuilderComponentSemanticVersion",
-            "componentVersionList",
-            "component",
-            false,
-        ),
-        (
-            "ListImages",
-            "AWS::ApiOnly::ImageBuilderImageSemanticVersion",
-            "imageVersionList",
-            "image",
-            false,
-        ),
-        (
-            "ListWorkflows",
-            "AWS::ApiOnly::ImageBuilderWorkflowSemanticVersion",
-            "workflowVersionList",
-            "workflow/build",
-            false,
-        ),
-    ] {
-        let ids = ["1.0.0", "2.0.0"].map(|version| {
-            format!(
-                "arn:aws:imagebuilder:us-east-1:123456789012:{resource}/same/{version}{}",
-                if build { "/1" } else { "" }
-            )
-        });
-        let mut entry = case(
-            ("imagebuilder", operation, kind, items),
-            "arn",
-            ids,
-            Some("nextToken"),
-            if build {
-                json!({})
-            } else {
-                json!({"owner":"Self"})
-            },
-        );
-        for row in &mut entry.rows {
-            row["name"] = json!("same");
-            row["version"] = json!("1.0.0");
-            row["owner"] = json!("123456789012");
-            row["description"] = json!("owned metadata");
-            row["type"] = json!("BUILD");
-            if resource == "component" {
-                row["platform"] = json!("Linux");
-            }
-            if build {
-                row["tags"] = json!({"environment":"fixture"});
-                row["state"] = json!({"status":"DISABLED","reason":"retained metadata"});
-            }
-        }
-        result.push(entry);
-    }
-    for (operation, kind, items) in [
-        ("ListBlueprints", "AWS::Glue::Blueprint", "Blueprints"),
-        (
-            "ListDevEndpoints",
-            "AWS::Glue::DevEndpoint",
-            "DevEndpointNames",
-        ),
-        ("ListMLTransforms", "AWS::Glue::MLTransform", "TransformIds"),
-        ("GetTriggers", "AWS::Glue::Trigger", "Triggers"),
-        (
-            "ListDataQualityRulesets",
-            "AWS::Glue::DataQualityRuleset",
-            "Rulesets",
-        ),
-        ("ListUsageProfiles", "AWS::Glue::UsageProfile", "Profiles"),
-        (
-            "GetSecurityConfigurations",
-            "AWS::Glue::SecurityConfiguration",
-            "SecurityConfigurations",
-        ),
-    ] {
-        let scalar = matches!(
-            operation,
-            "ListBlueprints" | "ListDevEndpoints" | "ListMLTransforms"
-        );
-        let mut entry = case(
-            ("glue", operation, kind, items),
-            if scalar { "$" } else { "Name" },
-            names(),
-            Some("NextToken"),
-            json!({}),
-        );
-        if operation == "ListBlueprints" {
-            entry.ids = entry
-                .ids
-                .map(|name| format!("arn:aws:glue:us-east-1:123456789012:blueprint/{name}"));
-        }
-        if operation == "ListDataQualityRulesets" {
-            for row in &mut entry.rows {
-                row["TargetTable"] = json!({"TableName":"target","DatabaseName":"database","CatalogId":"123456789012"});
-                row["RuleCount"] = json!(2);
-            }
-        }
-        if operation == "GetSecurityConfigurations" {
-            for row in &mut entry.rows {
-                row["EncryptionConfiguration"] = json!({"S3Encryption":[{"S3EncryptionMode":"SSE-KMS","KmsKeyArn":"arn:aws:kms:us-east-1:123456789012:key/key-id"}],"CloudWatchEncryption":{"CloudWatchEncryptionMode":"SSE-KMS"},"JobBookmarksEncryption":{"JobBookmarksEncryptionMode":"CSE-KMS"},"DataQualityEncryption":{"DataQualityEncryptionMode":"SSEKMS"}});
-            }
-        }
-        result.push(entry);
-    }
+    result.extend(imagebuilder_cases());
+    result.extend(glue_cases());
     let mut capacity = case(
         (
             "glacier",
@@ -255,4 +137,149 @@ pub(in crate::record::policy_gk_root_tests) fn all() -> Vec<Case> {
     }
     result.push(preferences);
     result
+}
+
+fn imagebuilder_cases() -> Vec<Case> {
+    let mut result = Vec::new();
+    for (operation, kind, items, resource, build) in [
+        (
+            "ListComponentBuildVersions",
+            "AWS::ImageBuilder::Component",
+            "componentSummaryList",
+            "component",
+            true,
+        ),
+        (
+            "ListWorkflowBuildVersions",
+            "AWS::ImageBuilder::Workflow",
+            "workflowSummaryList",
+            "workflow/build",
+            true,
+        ),
+        (
+            "ListComponents",
+            "AWS::ApiOnly::ImageBuilderComponentSemanticVersion",
+            "componentVersionList",
+            "component",
+            false,
+        ),
+        (
+            "ListImages",
+            "AWS::ApiOnly::ImageBuilderImageSemanticVersion",
+            "imageVersionList",
+            "image",
+            false,
+        ),
+        (
+            "ListWorkflows",
+            "AWS::ApiOnly::ImageBuilderWorkflowSemanticVersion",
+            "workflowVersionList",
+            "workflow/build",
+            false,
+        ),
+    ] {
+        result.push(imagebuilder_case(operation, kind, items, resource, build));
+    }
+    result
+}
+
+fn imagebuilder_case(
+    operation: &'static str,
+    kind: &'static str,
+    items: &'static str,
+    resource: &str,
+    build: bool,
+) -> Case {
+    let ids = ["1.0.0", "2.0.0"].map(|version| {
+        format!(
+            "arn:aws:imagebuilder:us-east-1:123456789012:{resource}/same/{version}{}",
+            if build { "/1" } else { "" }
+        )
+    });
+    let mut entry = case(
+        ("imagebuilder", operation, kind, items),
+        "arn",
+        ids,
+        Some("nextToken"),
+        if build {
+            json!({})
+        } else {
+            json!({"owner":"Self"})
+        },
+    );
+    for row in &mut entry.rows {
+        row["name"] = json!("same");
+        row["version"] = json!("1.0.0");
+        row["owner"] = json!("123456789012");
+        row["description"] = json!("owned metadata");
+        row["type"] = json!("BUILD");
+        if resource == "component" {
+            row["platform"] = json!("Linux");
+        }
+        if build {
+            row["tags"] = json!({"environment":"fixture"});
+            row["state"] = json!({"status":"DISABLED","reason":"retained metadata"});
+        }
+    }
+    entry
+}
+
+fn glue_cases() -> Vec<Case> {
+    let mut result = Vec::new();
+    for (operation, kind, items) in [
+        ("ListBlueprints", "AWS::Glue::Blueprint", "Blueprints"),
+        (
+            "ListDevEndpoints",
+            "AWS::Glue::DevEndpoint",
+            "DevEndpointNames",
+        ),
+        ("ListMLTransforms", "AWS::Glue::MLTransform", "TransformIds"),
+        ("GetTriggers", "AWS::Glue::Trigger", "Triggers"),
+        (
+            "ListDataQualityRulesets",
+            "AWS::Glue::DataQualityRuleset",
+            "Rulesets",
+        ),
+        ("ListUsageProfiles", "AWS::Glue::UsageProfile", "Profiles"),
+        (
+            "GetSecurityConfigurations",
+            "AWS::Glue::SecurityConfiguration",
+            "SecurityConfigurations",
+        ),
+    ] {
+        result.push(glue_case(operation, kind, items));
+    }
+    result
+}
+
+fn glue_case(operation: &'static str, kind: &'static str, items: &'static str) -> Case {
+    let scalar = matches!(
+        operation,
+        "ListBlueprints" | "ListDevEndpoints" | "ListMLTransforms"
+    );
+    let mut entry = case(
+        ("glue", operation, kind, items),
+        if scalar { "$" } else { "Name" },
+        names(),
+        Some("NextToken"),
+        json!({}),
+    );
+    if operation == "ListBlueprints" {
+        entry.ids = entry
+            .ids
+            .map(|name| format!("arn:aws:glue:us-east-1:123456789012:blueprint/{name}"));
+    }
+    if operation == "ListDataQualityRulesets" {
+        for row in &mut entry.rows {
+            row["TargetTable"] =
+                json!({"TableName":"target","DatabaseName":"database","CatalogId":"123456789012"});
+            row["RuleCount"] = json!(2);
+        }
+    }
+    if operation == "GetSecurityConfigurations" {
+        for row in &mut entry.rows {
+            row["EncryptionConfiguration"] = json!({"S3Encryption":[{"S3EncryptionMode":"SSE-KMS","KmsKeyArn":"arn:aws:kms:us-east-1:123456789012:key/key-id"}],"CloudWatchEncryption":{"CloudWatchEncryptionMode":"SSE-KMS"},"JobBookmarksEncryption":{"JobBookmarksEncryptionMode":"CSE-KMS"},"DataQualityEncryption":{"DataQualityEncryptionMode":"SSEKMS"}});
+        }
+    }
+    entry
 }

@@ -47,12 +47,77 @@ pub const DEFAULT_GRAPH_LIMITS: GraphLimits = GraphLimits {
     edges: 500,
 };
 
-pub fn parse_lod_config(config: &str) -> Result<GraphLimits, String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerError(String);
+
+impl WorkerError {
+    fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+impl std::fmt::Display for WorkerError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WorkerError {}
+
+impl std::ops::Deref for WorkerError {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl From<String> for WorkerError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for WorkerError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+impl From<WorkerError> for String {
+    fn from(error: WorkerError) -> Self {
+        error.0
+    }
+}
+
+impl PartialEq<String> for WorkerError {
+    fn eq(&self, other: &String) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<&str> for WorkerError {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+impl PartialEq<WorkerError> for String {
+    fn eq(&self, other: &WorkerError) -> bool {
+        *self == other.0
+    }
+}
+
+impl PartialEq<WorkerError> for &str {
+    fn eq(&self, other: &WorkerError) -> bool {
+        *self == other.0
+    }
+}
+
+pub fn parse_lod_config(config: &str) -> Result<GraphLimits, WorkerError> {
     let parts: Vec<&str> = config.split(':').collect();
     let [depth_part, nodes_part, edges_part] = parts.as_slice() else {
-        return Err(format!(
-            "CMDB_UI_LOD requires depth:nodes:edges, got: {config}"
-        ));
+        return Err(format!("CMDB_UI_LOD requires depth:nodes:edges, got: {config}").into());
     };
     let depth: u8 = depth_part
         .parse()
@@ -73,19 +138,22 @@ pub fn parse_lod_config(config: &str) -> Result<GraphLimits, String> {
         return Err(format!(
             "CMDB_UI_LOD depth must be between 1 and {}, got: {depth}",
             graph_tasks::POSTGRES_MAX_DEPTH
-        ));
+        )
+        .into());
     }
     if nodes == 0 || nodes > graph_tasks::POSTGRES_MAX_NODES {
         return Err(format!(
             "CMDB_UI_LOD nodes must be between 1 and {}, got: {nodes}",
             graph_tasks::POSTGRES_MAX_NODES
-        ));
+        )
+        .into());
     }
     if edges == 0 || edges > graph_tasks::POSTGRES_MAX_EDGES {
         return Err(format!(
             "CMDB_UI_LOD edges must be between 1 and {}, got: {edges}",
             graph_tasks::POSTGRES_MAX_EDGES
-        ));
+        )
+        .into());
     }
     Ok(limits)
 }
@@ -267,23 +335,28 @@ impl DataWorker {
         }
     }
 
-    pub fn refresh(&self, filter: Filter) -> Result<(), String> {
+    pub fn refresh(&self, filter: Filter) -> Result<(), WorkerError> {
         self.request_rows(filter, protocol::RefreshSource::Database)
     }
 
-    pub(crate) fn filter_rows(&self, filter: Filter) -> Result<(), String> {
+    pub(crate) fn filter_rows(&self, filter: Filter) -> Result<(), WorkerError> {
         self.request_rows(filter, protocol::RefreshSource::CurrentView)
     }
 
-    fn request_rows(&self, filter: Filter, source: protocol::RefreshSource) -> Result<(), String> {
+    fn request_rows(
+        &self,
+        filter: Filter,
+        source: protocol::RefreshSource,
+    ) -> Result<(), WorkerError> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
-        self.check_test_command()?;
+        self.check_test_command().map_err(WorkerError::from)?;
         let revision = self.revisions.refresh()?;
         #[cfg(test)]
         self.pending_test_events
             .borrow_mut()
-            .begin(revision, true)?;
+            .begin(revision, true)
+            .map_err(WorkerError::from)?;
         permit.send(Command::Refresh {
             revision,
             source,
@@ -292,7 +365,7 @@ impl DataWorker {
         Ok(())
     }
 
-    pub fn load_more(&self, filter: Filter) -> Result<(), String> {
+    pub fn load_more(&self, filter: Filter) -> Result<(), WorkerError> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         permit.send(Command::PageMore {
             revision: self.revisions.page(),
@@ -302,11 +375,11 @@ impl DataWorker {
     }
 
     #[cfg(test)]
-    pub fn expand(&self, node: GraphNode) -> Result<(), String> {
+    pub fn expand(&self, node: GraphNode) -> Result<(), WorkerError> {
         self.expand_wired(node, false)
     }
 
-    pub fn expand_wired(&self, node: GraphNode, wiring: bool) -> Result<(), String> {
+    pub fn expand_wired(&self, node: GraphNode, wiring: bool) -> Result<(), WorkerError> {
         self.expand_explored(node, wiring, None)
     }
 
@@ -315,10 +388,10 @@ impl DataWorker {
         node: GraphNode,
         wiring: bool,
         ticket: Option<u64>,
-    ) -> Result<(), String> {
+    ) -> Result<(), WorkerError> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
-        self.check_test_command()?;
+        self.check_test_command().map_err(WorkerError::from)?;
         let revision = if ticket.is_some() {
             self.revisions.explore()?
         } else {
@@ -327,7 +400,8 @@ impl DataWorker {
         #[cfg(test)]
         self.pending_test_events
             .borrow_mut()
-            .begin(revision, false)?;
+            .begin(revision, false)
+            .map_err(WorkerError::from)?;
         permit.send(Command::Expand {
             revision,
             node,
@@ -342,15 +416,16 @@ impl DataWorker {
         node: GraphNode,
         group: GroupPageRequest,
         ticket: u64,
-    ) -> Result<(), String> {
+    ) -> Result<(), WorkerError> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         #[cfg(test)]
-        self.check_test_command()?;
+        self.check_test_command().map_err(WorkerError::from)?;
         let revision = self.revisions.explore()?;
         #[cfg(test)]
         self.pending_test_events
             .borrow_mut()
-            .begin(revision, false)?;
+            .begin(revision, false)
+            .map_err(WorkerError::from)?;
         permit.send(Command::Page {
             revision,
             node,
@@ -360,14 +435,14 @@ impl DataWorker {
         Ok(())
     }
 
-    pub fn invalidate_graph(&self) -> Result<(), String> {
+    pub fn invalidate_graph(&self) -> Result<(), WorkerError> {
         self.revisions.expand()?;
         #[cfg(test)]
         self.pending_test_events.borrow_mut().cancel_graph();
         Ok(())
     }
 
-    pub fn ontology(&self, kind_counts: Vec<(String, usize)>) -> Result<(), String> {
+    pub fn ontology(&self, kind_counts: Vec<(String, usize)>) -> Result<(), WorkerError> {
         let permit = self.commands.try_reserve().map_err(command_error)?;
         let revision = self.revisions.ontology()?;
         permit.send(Command::Ontology {
@@ -450,20 +525,26 @@ impl Drop for DataWorker {
         if let Err(error) = self.commands.try_send(Command::Stop) {
             tracing::debug!(error = %error, "CMDB worker stop already signaled");
         }
-        if let Some(worker) = self.thread.take()
-            && worker.join().is_err()
-        {
-            tracing::error!("CMDB data worker panicked");
-        }
+        join_worker_thread(self.thread.take());
     }
 }
 
-fn command_error(error: tokio::sync::mpsc::error::TrySendError<()>) -> String {
+fn join_worker_thread(worker: Option<JoinHandle<()>>) {
+    if let Some(worker) = worker
+        && worker.join().is_err()
+    {
+        tracing::error!("CMDB data worker panicked");
+    }
+}
+
+fn command_error(error: tokio::sync::mpsc::error::TrySendError<()>) -> WorkerError {
     match error {
         tokio::sync::mpsc::error::TrySendError::Full(()) => {
-            "inventory worker queue is full".to_owned()
+            WorkerError::new("inventory worker queue is full")
         }
-        tokio::sync::mpsc::error::TrySendError::Closed(()) => "inventory worker stopped".to_owned(),
+        tokio::sync::mpsc::error::TrySendError::Closed(()) => {
+            WorkerError::new("inventory worker stopped")
+        }
     }
 }
 
@@ -534,20 +615,22 @@ impl PageState {
 
 fn report_timing(phase: &'static str, start: std::time::Instant) {
     if std::env::var("CMDB_UI_WORKER_TIMING").as_deref() == Ok("1") {
-        eprintln!(
-            "cmdb-worker phase={phase} elapsed_ms={}",
+        cmdb_ui::output::stderr(format_args!(
+            "cmdb-worker phase={phase} elapsed_ms={}\n",
             start.elapsed().as_millis()
-        );
+        ));
     }
 }
 
-async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, Option<WorkerEvent>), String> {
+async fn startup(
+    mut config: WorkerConfig,
+) -> Result<(WorkerState, Option<WorkerEvent>), WorkerError> {
     if let Some(portable) = config.portable.clone() {
         if config.database.is_some() {
-            return Err("specify only one inventory source".to_owned());
+            return Err("specify only one inventory source".into());
         }
         if config.graph_url.is_some() || config.graph_name.is_some() {
-            return Err("portable snapshots do not use a graph service".to_owned());
+            return Err("portable snapshots do not use a graph service".into());
         }
         let state = WorkerState {
             source: WorkerSource::Portable { config: portable },
@@ -561,22 +644,24 @@ async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, Option<Worker
     }
     let url = match config.database.take() {
         Some(url) => url,
-        None => return Err("missing --database URL".to_owned()),
+        None => return Err("missing --database URL".into()),
     };
     tokio::time::timeout(Duration::from_secs(10), setup(url, config))
         .await
-        .map_err(|_| "database startup timed out after 10 seconds".to_owned())?
+        .map_err(|_| WorkerError::new("database startup timed out after 10 seconds"))?
 }
 
 async fn setup(
     url: String,
     config: WorkerConfig,
-) -> Result<(WorkerState, Option<WorkerEvent>), String> {
+) -> Result<(WorkerState, Option<WorkerEvent>), WorkerError> {
     let database = Database::open_refresh_session(&url)
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| WorkerError::new(error.to_string()))?;
     let initial = if config.frame_harness.is_some() {
-        let (graph, resources, edges) = frame_harness::load(&database).await?;
+        let (graph, resources, edges) = frame_harness::load(&database)
+            .await
+            .map_err(WorkerError::new)?;
         Some(WorkerEvent::HarnessGraph {
             graph,
             resources,

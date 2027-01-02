@@ -11,6 +11,24 @@ use super::{
     prepare_refresh, protocol, query_graph, query_page, report_timing, startup,
 };
 
+struct WorkerRun<'a> {
+    runtime: &'a tokio::runtime::Runtime,
+    state: &'a mut WorkerState,
+}
+
+struct GraphRequest {
+    revision: u64,
+    node: Option<GraphNode>,
+    wiring: bool,
+}
+
+struct ExpandRequest {
+    revision: u64,
+    node: GraphNode,
+    wiring: bool,
+    ticket: Option<u64>,
+}
+
 pub(super) struct WorkerContext {
     commands: CommandReceiver<Command>,
     events: SyncSender<Output>,
@@ -109,108 +127,142 @@ impl WorkerContext {
         state: &mut WorkerState,
     ) -> bool {
         let _entered = runtime.enter();
+        let mut run = WorkerRun { runtime, state };
         match command {
             Command::Refresh {
                 revision,
                 source,
                 filter,
-            } => {
-                let refresh = if source == protocol::RefreshSource::CurrentView
-                    && state.deployed.can_filter(filter.class)
-                {
-                    Ok(PreparedRefresh::Unchanged)
-                } else {
-                    let Some(Some(refresh)) =
-                        runtime.block_on(self.cancellation.run(self.revisions.while_current(
-                            Scope::Page,
-                            revision,
-                            super::queries::prepare_class(state, filter.class),
-                        )))
-                    else {
-                        return !self.cancellation.is_stopped();
-                    };
-                    refresh
-                };
-                if !self.accept_refresh(state, revision, filter, refresh) {
-                    return false;
-                }
-                if state.portable_rejection.is_some() {
-                    return true;
-                }
-                self.run_graph(runtime, state, revision, None, false)
-            }
+            } => self.refresh(&mut run, revision, source, filter),
             Command::Expand {
                 revision,
                 node,
                 wiring,
-                ticket: None,
-            } => self.run_graph(runtime, state, revision, Some(node), wiring),
-            Command::Expand {
-                revision,
-                node,
-                wiring,
-                ticket: Some(ticket),
-            } => {
-                let event = runtime.block_on(self.cancellation.run(query_graph(
-                    state,
-                    Some(node),
+                ticket,
+            } => self.expand(
+                &mut run,
+                ExpandRequest {
+                    revision,
+                    node,
                     wiring,
-                )));
-                let status = match &event {
-                    Some(WorkerEvent::GraphStatus { error }) => WorkerEvent::GraphStatus {
-                        error: error.clone(),
-                    },
-                    _ => state.graph_status(),
-                };
-                self.emit(revision, status) && self.answer_explore(ticket, revision, event)
-            }
+                    ticket,
+                },
+            ),
             Command::Page {
                 revision,
                 node,
                 group,
                 ticket,
             } => {
-                let event = runtime.block_on(self.cancellation.run(query_page(state, node, group)));
+                let event = run
+                    .runtime
+                    .block_on(self.cancellation.run(query_page(run.state, node, group)));
                 self.answer_explore(ticket, revision, event)
             }
             Command::PageMore { revision, filter } => {
-                let event = load_more(state, filter);
+                let event = load_more(run.state, filter);
                 self.emit(revision, event)
             }
             Command::Stop => false,
             Command::Ontology {
                 revision,
                 kind_counts,
-            } => {
-                let event = runtime.block_on(
-                    self.cancellation
-                        .run(super::ontology::ontology_pass(state, &kind_counts)),
-                );
-                event.is_some_and(|item_event| self.emit(revision, item_event))
-            }
+            } => self.ontology(&mut run, revision, &kind_counts),
         }
     }
 
-    fn run_graph(
+    fn refresh(
         &mut self,
-        runtime: &tokio::runtime::Runtime,
-        state: &mut WorkerState,
+        run: &mut WorkerRun<'_>,
         revision: u64,
-        node: Option<GraphNode>,
-        wiring: bool,
+        source: protocol::RefreshSource,
+        filter: Filter,
     ) -> bool {
-        let Some(Some(event)) =
-            runtime.block_on(self.cancellation.run(self.revisions.while_current(
-                Scope::Graph,
+        let refresh = if source == protocol::RefreshSource::CurrentView
+            && run.state.deployed.can_filter(filter.class)
+        {
+            Ok(PreparedRefresh::Unchanged)
+        } else {
+            let Some(Some(refresh)) =
+                run.runtime
+                    .block_on(self.cancellation.run(self.revisions.while_current(
+                        Scope::Page,
+                        revision,
+                        super::queries::prepare_class(run.state, filter.class),
+                    )))
+            else {
+                return !self.cancellation.is_stopped();
+            };
+            refresh
+        };
+        if !self.accept_refresh(run.state, revision, filter, refresh) {
+            return false;
+        }
+        if run.state.portable_rejection.is_some() {
+            return true;
+        }
+        self.run_graph(
+            run,
+            GraphRequest {
                 revision,
-                query_graph(state, node, wiring),
-            )))
+                node: None,
+                wiring: false,
+            },
+        )
+    }
+
+    fn expand(&mut self, run: &mut WorkerRun<'_>, request: ExpandRequest) -> bool {
+        let Some(ticket) = request.ticket else {
+            return self.run_graph(
+                run,
+                GraphRequest {
+                    revision: request.revision,
+                    node: Some(request.node),
+                    wiring: request.wiring,
+                },
+            );
+        };
+        let event = run.runtime.block_on(self.cancellation.run(query_graph(
+            run.state,
+            Some(request.node),
+            request.wiring,
+        )));
+        let status = match &event {
+            Some(WorkerEvent::GraphStatus { error }) => WorkerEvent::GraphStatus {
+                error: error.clone(),
+            },
+            _ => run.state.graph_status(),
+        };
+        self.emit(request.revision, status) && self.answer_explore(ticket, request.revision, event)
+    }
+
+    fn ontology(
+        &mut self,
+        run: &mut WorkerRun<'_>,
+        revision: u64,
+        kind_counts: &[(String, usize)],
+    ) -> bool {
+        let event = run.runtime.block_on(
+            self.cancellation
+                .run(super::ontology::ontology_pass(run.state, kind_counts)),
+        );
+        event.is_some_and(|item_event| self.emit(revision, item_event))
+    }
+
+    fn run_graph(&mut self, run: &mut WorkerRun<'_>, request: GraphRequest) -> bool {
+        let Some(Some(event)) =
+            run.runtime
+                .block_on(self.cancellation.run(self.revisions.while_current(
+                    Scope::Graph,
+                    request.revision,
+                    query_graph(run.state, request.node, request.wiring),
+                )))
         else {
             return !self.cancellation.is_stopped();
         };
         (matches!(event, WorkerEvent::GraphStatus { .. })
-            || self.emit(revision, state.graph_status()))
-            && self.emit(revision, event)
+            || self.emit(request.revision, run.state.graph_status()))
+            && self.emit(request.revision, event)
     }
 
     fn answer_explore(&self, ticket: u64, revision: u64, event: Option<WorkerEvent>) -> bool {
@@ -314,7 +366,7 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
                 context.run_commands(&runtime, state);
             }
         }
-        Some(Err(error)) => context.report_failure(error),
+        Some(Err(error)) => context.report_failure(error.to_string()),
         None => tracing::debug!("CMDB worker startup cancelled"),
     }
     runtime.shutdown_timeout(Duration::from_millis(100));

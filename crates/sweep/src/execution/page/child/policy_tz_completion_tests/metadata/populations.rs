@@ -85,7 +85,11 @@ async fn given_two_wickr_networks_when_bot_summary_pages_execute_then_challenge_
         assert_eq!(plan.operation_name(), "ListBots");
         let network = text(request, "networkId")?;
         assert!(matches!(network, "11111111" | "22222222"));
-        assert!(!wire.uri().query().unwrap_or_default().contains("status="));
+        let has_status_query = match wire.uri().query() {
+            Some(query) => query.contains("status="),
+            None => false,
+        };
+        assert!(!has_status_query);
         assert_eq!(wire.uri().path(), format!("/networks/{network}/bots"));
         let p = if resumed { "2" } else { "1" };
         Ok(page("bots", json!({"botId":format!("bot-{p}"),"displayName":"metadata bot","username":"metadata","hasChallenge":true,"suspended":false}), !resumed, "nextToken"))

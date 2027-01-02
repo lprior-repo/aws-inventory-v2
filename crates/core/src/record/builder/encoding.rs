@@ -52,7 +52,7 @@ impl Write for Bounded<'_> {
 #[inline]
 pub(super) fn scalar(
     output: &mut Vec<u8>,
-    value: ValueRef<'_>,
+    value: &ValueRef<'_>,
     max_bytes: usize,
     buffer_limit: usize,
     buffered: usize,
@@ -60,12 +60,12 @@ pub(super) fn scalar(
     let mut encoder = Encoder::new(Bounded::new(output, max_bytes, buffer_limit, buffered));
     match value {
         ValueRef::Null => encode(encoder.null())?,
-        ValueRef::Bool(item) => encode(encoder.bool(item))?,
-        ValueRef::Int(item) => encode(encoder.i64(item))?,
+        ValueRef::Bool(item) => encode(encoder.bool(*item))?,
+        ValueRef::Int(item) => encode(encoder.i64(*item))?,
         ValueRef::Float(item) => encode(encoder.f64(item.to_f64()))?,
         ValueRef::Text(item) => encode(encoder.str(item))?,
         ValueRef::Bytes(item) => encode(encoder.bytes(item))?,
-        ValueRef::Time(item) => write_time(&mut encoder, item)?,
+        ValueRef::Time(item) => write_time(&mut encoder, *item)?,
         ValueRef::Map(_) | ValueRef::List(_) => {
             return Err(BuildError::State("container passed as scalar"));
         }

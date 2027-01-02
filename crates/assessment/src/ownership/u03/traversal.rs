@@ -6,10 +6,10 @@ use super::{
 };
 
 pub(super) struct TraversalContext<'a> {
-    directory_index: &'a [&'a ServiceOwnerDirectoryFact],
+    pub(super) directory_index: &'a [&'a ServiceOwnerDirectoryFact],
     queue: &'a mut VecDeque<WalkState>,
-    result: &'a mut WalkResult,
-    work: &'a mut usize,
+    pub(super) result: &'a mut WalkResult,
+    pub(super) work: &'a mut usize,
 }
 
 impl<'a> TraversalContext<'a> {
@@ -53,15 +53,7 @@ fn process_edge(
                 return Ok(());
             };
             if relation == AllowedRelation::ServiceOwner {
-                super::collect_directory(
-                    query,
-                    state,
-                    edge,
-                    depth,
-                    context.directory_index,
-                    context.result,
-                    context.work,
-                )
+                super::collect_directory(query, state, edge, depth, context)
             } else {
                 enqueue_target(state, edge, relation, depth, context.queue)
             }

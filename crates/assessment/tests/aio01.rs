@@ -78,16 +78,17 @@ struct HealthEventFixture {
 
 impl HealthEventFixture {
     fn build(self) -> Result<health_change::HealthEventRecord, health_change::HealthEvidenceError> {
-        let mut event = health_change::HealthEventRecord::new(
-            self.event_arn,
-            self.source_id,
-            self.category,
-            self.status,
-            self.region,
-            self.start,
-            self.end,
-        )?
-        .with_delivery(self.delivery);
+        let mut event =
+            health_change::HealthEventRecord::new(health_change::HealthEventRecordInput {
+                event_arn: self.event_arn,
+                source_id: self.source_id,
+                category: self.category,
+                status: self.status,
+                region: self.region,
+                start: self.start,
+                end: self.end,
+            })?
+            .with_delivery(self.delivery);
         if let Some(resources) = self.affected_resources {
             event = event.try_with_affected_resources(resources)?;
         }
@@ -145,15 +146,15 @@ fn parsed_health_events(count: usize) -> Vec<health_change::ScheduledChange> {
 }
 
 fn unrelated_event() -> health_change::HealthEventRecord {
-    health_change::HealthEventRecord::new(
-        String::new(),
-        String::new(),
-        health_change::HealthEventCategory::Other,
-        health_change::HealthEventStatus::Unknown,
-        Region::Global,
-        String::new(),
-        None,
-    )
+    health_change::HealthEventRecord::new(health_change::HealthEventRecordInput {
+        event_arn: String::new(),
+        source_id: String::new(),
+        category: health_change::HealthEventCategory::Other,
+        status: health_change::HealthEventStatus::Unknown,
+        region: Region::Global,
+        start: String::new(),
+        end: None,
+    })
     .expect("unrelated evidence does not require scheduled-change fields")
 }
 
@@ -346,15 +347,15 @@ fn direct_scheduled_change_interval_uses_inclusive_millisecond_bounds() {
     let arn = health_event_arn("us-west-2", "AWS_EC2_SYSTEM_MAINTENANCE_EVENT_interval");
     let region = Region::parse("us-west-2").expect("valid region");
     let direct = |start, end| {
-        health_change::ScheduledChange::new(
-            arn.clone(),
-            String::from("health:record:direct-interval"),
-            health_change::HealthEventStatus::Scheduled,
-            None,
-            region.clone(),
+        health_change::ScheduledChange::new(health_change::ScheduledChangeInput {
+            event_arn: arn.clone(),
+            source_id: String::from("health:record:direct-interval"),
+            status: health_change::HealthEventStatus::Scheduled,
+            affected_resources: None,
+            region: region.clone(),
             start,
             end,
-        )
+        })
     };
     let start = EpochMillis::new(1_933_156_800_000).expect("valid start");
     let adjacent = EpochMillis::new(1_933_156_800_001).expect("adjacent millisecond");

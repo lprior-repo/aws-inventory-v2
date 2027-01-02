@@ -71,23 +71,23 @@ pub fn assess_observation(
             AmountBasis::Absent,
         ),
     };
-    let envelope = Envelope::new(
-        input.context,
-        coverage,
-        reason,
-        input.observed_at_ms,
-        input.confidence_permille,
-        basis,
-    )?;
-    let finding = Finding::new(
-        assessment.id.as_bytes(),
-        input.rule_version,
-        input.subject_key,
-        policy_for(input.check).aws_source.as_bytes(),
-        input.evidence_reference,
-        input.period,
+    let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+        context: input.context,
+        coverage_class: coverage,
+        reason_code: reason,
+        observed_at_ms: input.observed_at_ms,
+        confidence_permille: input.confidence_permille,
+        amount_basis: basis,
+    })?;
+    let finding = Finding::new(&crate::evidence::fact::FindingInput {
+        rule_id: assessment.id.as_bytes(),
+        rule_version: input.rule_version,
+        subject_key: input.subject_key,
+        evidence_source: policy_for(input.check).aws_source.as_bytes(),
+        evidence_reference: input.evidence_reference,
+        period: input.period,
         envelope,
-    )?;
+    })?;
     Ok(PolicyFinding {
         assessment,
         finding,
@@ -173,30 +173,29 @@ pub fn project_policy_findings<'a>(
     .map_err(|_| PolicyFindingReportError::Allocation)?;
 
     for policy_finding in policy_findings {
-        let mut matched_view = None;
-        for finding_view in view.findings() {
-            if finding_view.finding() == &policy_finding.finding {
-                if matched_view.is_some() {
-                    return Err(PolicyFindingReportError::AmbiguousFinding);
-                }
-                matched_view = Some(finding_view);
-            }
+        let mut matching_views = view
+            .findings()
+            .filter(|finding_view| finding_view.finding() == &policy_finding.finding);
+        let finding_view = matching_views
+            .next()
+            .ok_or(PolicyFindingReportError::FindingNotInView)?;
+        if matching_views.next().is_some() {
+            return Err(PolicyFindingReportError::AmbiguousFinding);
         }
-        let finding_view = matched_view.ok_or(PolicyFindingReportError::FindingNotInView)?;
 
         let mut matched_row = None;
         for (ordinal, row) in safe_report.findings().enumerate() {
             let report_local_id =
                 u32::try_from(ordinal).map_err(|_| PolicyFindingReportError::FindingNotInReport)?;
-            if row.report_local_id().is_none_or(|id| id == report_local_id)
+            let row_matches = row.report_local_id().is_none_or(|id| id == report_local_id)
                 && safe_report.finding_matches(
                     report_local_id,
                     finding_view.finding(),
                     finding_view.resource(),
                     finding_view.rank(),
                 )
-                && row.period() == Some(policy_finding.finding.period())
-            {
+                && row.period() == Some(policy_finding.finding.period());
+            if row_matches {
                 if matched_row.is_some() {
                     return Err(PolicyFindingReportError::AmbiguousFinding);
                 }

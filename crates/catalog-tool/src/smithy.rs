@@ -119,9 +119,9 @@ fn io_error(file: &Path, source: io::Error) -> Error {
 fn read_model_file(file: &Path) -> Result<model::ModelFile, Error> {
     let model = crate::model_source::read_model(file)?;
     stats::validate_inputs(&model, file)?;
-    let inner_model = model::mixins::expand(model).map_err(|message| Error::InvalidModel {
+    let inner_model = model::mixins::expand(model).map_err(|error| Error::InvalidModel {
         file: file.to_path_buf(),
-        message,
+        message: error.to_string(),
     })?;
     Ok(inner_model)
 }

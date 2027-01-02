@@ -1,4 +1,5 @@
 use super::args::{Profile, SweepArgs};
+use crate::error::{BenchResult, text};
 use inventory_harness::{
     e2e::stack::Stack,
     inventory_seed::{
@@ -16,7 +17,7 @@ pub(crate) struct Plan {
     pub recipes: Vec<String>,
     pub services: Vec<String>,
 }
-pub(crate) fn plan(workspace: &Path, args: &SweepArgs) -> Result<Plan, String> {
+pub(crate) fn plan(workspace: &Path, args: &SweepArgs) -> BenchResult<Plan> {
     let seeds = workspace.join(match args.profile {
         Profile::Thin | Profile::Proxy => "crates/harness/seeds/bench",
         Profile::Full => "crates/harness/seeds",
@@ -29,7 +30,7 @@ pub(crate) fn plan(workspace: &Path, args: &SweepArgs) -> Result<Plan, String> {
                 .file_stem()
                 .and_then(|stem| stem.to_str())
                 .map(str::to_owned)
-                .ok_or("non-UTF8 seed filename".to_string())?;
+                .ok_or("non-UTF8 seed filename")?;
             let content = super::bounded::read_sync(path, super::bounded::RECIPE_LIMIT)?;
             let scenario = inventory_seed::load(&content).map_err(text)?;
             let step_services = scenario
@@ -43,7 +44,7 @@ pub(crate) fn plan(workspace: &Path, args: &SweepArgs) -> Result<Plan, String> {
                 step_services,
             })
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<BenchResult<Vec<_>>>()?;
     plan_recipes(seeds, args, recipes)
 }
 
@@ -53,11 +54,7 @@ struct ParsedRecipe {
     step_services: Vec<String>,
 }
 
-fn plan_recipes(
-    seeds: PathBuf,
-    args: &SweepArgs,
-    recipes: Vec<ParsedRecipe>,
-) -> Result<Plan, String> {
+fn plan_recipes(seeds: PathBuf, args: &SweepArgs, recipes: Vec<ParsedRecipe>) -> BenchResult<Plan> {
     let names: Vec<String> = recipes.iter().map(|recipe| recipe.name.clone()).collect();
     if names.is_empty() || args.services.iter().any(|service| !names.contains(service)) {
         return Err("requested seed service has no recipe".into());
@@ -77,7 +74,7 @@ fn plan_recipes(
         services,
     })
 }
-fn selected_paths(seeds: &Path, services: &[String]) -> Result<Vec<PathBuf>, String> {
+fn selected_paths(seeds: &Path, services: &[String]) -> BenchResult<Vec<PathBuf>> {
     let paths = std::fs::read_dir(seeds)
         .map_err(text)?
         .take(513)
@@ -109,7 +106,7 @@ pub(crate) async fn seed(
     args: &SweepArgs,
     stack: &Stack,
     work: &Path,
-) -> Result<(usize, usize), String> {
+) -> BenchResult<(usize, usize)> {
     let oracle = work.join("oracle.tsv");
     let matrix = work.join("seed-matrix.tsv");
     let seed = SeedRunArgs {
@@ -133,18 +130,13 @@ pub(crate) async fn seed(
         resolved_matrix.lines().count(),
     ))
 }
-fn text(error: impl std::fmt::Display) -> String {
-    error.to_string()
-}
 #[cfg(test)]
 mod tests {
     use super::{ParsedRecipe, plan_recipes};
+    use crate::error::BenchResult;
     use std::path::PathBuf;
 
-    fn parse_args(
-        profile: &str,
-        services: &[&str],
-    ) -> Result<super::super::args::SweepArgs, String> {
+    fn parse_args(profile: &str, services: &[&str]) -> BenchResult<super::super::args::SweepArgs> {
         let mut words: Vec<String> = vec![
             "--collector".into(),
             "c".into(),
@@ -205,7 +197,7 @@ mod tests {
         let error = plan_recipes(PathBuf::from("/seeds"), &args, recipes)
             .err()
             .ok_or("missing-service recipe accepted")?;
-        assert_eq!(error, "requested seed service has no recipe");
+        assert_eq!(error.to_string(), "requested seed service has no recipe");
         Ok(())
     }
 
@@ -215,7 +207,7 @@ mod tests {
         let error = plan_recipes(PathBuf::from("/seeds"), &args, Vec::new())
             .err()
             .ok_or("empty recipe set accepted")?;
-        assert_eq!(error, "requested seed service has no recipe");
+        assert_eq!(error.to_string(), "requested seed service has no recipe");
         Ok(())
     }
 
@@ -234,7 +226,7 @@ mod tests {
         let error = super::plan(directory.path(), &args)
             .err()
             .ok_or("oversized recipe accepted")?;
-        assert!(error.contains("1048576-byte"), "{error}");
+        assert!(error.to_string().contains("1048576-byte"), "{error}");
         Ok(())
     }
 }

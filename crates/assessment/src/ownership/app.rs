@@ -167,6 +167,16 @@ impl ServiceCatalogRef {
 
 record! {
     #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationTarget {
+        @new(pub);
+        application_id: ApplicationId => borrow &ApplicationId,
+        service_id: ServiceId => borrow &ServiceId,
+        environment_id: Option<EnvironmentId>,
+    }
+}
+
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ApprovedMapping {
         mapping_id: String => borrow &str,
         application_id: ApplicationId => borrow &ApplicationId,
@@ -180,15 +190,18 @@ record! {
 impl ApprovedMapping {
     pub fn new(
         mapping_id: String,
-        application_id: ApplicationId,
-        service_id: ServiceId,
-        environment_id: Option<EnvironmentId>,
+        target: ApplicationTarget,
         source_ref: SourceRef,
         verified: bool,
     ) -> Result<Self, AppError> {
         if !valid_identifier(&mapping_id, MAX_SOURCE_REF_BYTES) {
             return Err(AppError::InvalidMappingSource);
         }
+        let ApplicationTarget {
+            application_id,
+            service_id,
+            environment_id,
+        } = target;
         Ok(Self {
             mapping_id,
             application_id,
@@ -220,9 +233,7 @@ record! {
 impl StackRelationship {
     pub fn new(
         stack_id: String,
-        application_id: ApplicationId,
-        service_id: ServiceId,
-        environment_id: Option<EnvironmentId>,
+        target: ApplicationTarget,
         resources: Vec<ResourceKey>,
         source_ref: SourceRef,
     ) -> Result<Self, AppError> {
@@ -241,6 +252,11 @@ impl StackRelationship {
         {
             return Err(AppError::DuplicateMember);
         }
+        let ApplicationTarget {
+            application_id,
+            service_id,
+            environment_id,
+        } = target;
         Ok(Self {
             stack_id,
             application_id,
@@ -270,9 +286,7 @@ pub struct StackRelationEvidence {
 impl StackRelationEvidence {
     pub fn new(
         stack_id: String,
-        application_id: ApplicationId,
-        service_id: ServiceId,
-        environment_id: Option<EnvironmentId>,
+        target: ApplicationTarget,
         relation: Relation,
         source_ref: SourceRef,
     ) -> Result<Self, AppError> {
@@ -281,6 +295,11 @@ impl StackRelationEvidence {
         {
             return Err(AppError::InvalidStackReference);
         }
+        let ApplicationTarget {
+            application_id,
+            service_id,
+            environment_id,
+        } = target;
         Ok(Self {
             stack_id,
             application_id,
@@ -305,16 +324,31 @@ record! {
     }
 }
 
-impl ApplicationMembershipInput {
-    pub fn new(
-        resource: ResourceKey,
-        service_name: String,
+record! {
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ApplicationMembershipEvidence {
+        @new(pub);
         catalog_entries: Vec<CatalogEntry>,
         approved_mappings: Vec<ApprovedMapping>,
         stack_relations: Vec<StackRelationEvidence>,
         mapping_coverage: EvidenceCoverage,
         stack_coverage: EvidenceCoverage,
+    }
+}
+
+impl ApplicationMembershipInput {
+    pub fn new(
+        resource: ResourceKey,
+        service_name: String,
+        evidence: ApplicationMembershipEvidence,
     ) -> Result<Self, AppError> {
+        let ApplicationMembershipEvidence {
+            catalog_entries,
+            approved_mappings,
+            stack_relations,
+            mapping_coverage,
+            stack_coverage,
+        } = evidence;
         if !valid_identifier(&service_name, MAX_APPLICATION_NAME_BYTES) {
             return Err(AppError::InvalidServiceName);
         }

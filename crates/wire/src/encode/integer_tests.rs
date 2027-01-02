@@ -29,30 +29,34 @@ fn signed_integer_boundaries_preserve_values_or_reject_overflow() {
         (ShapeKind::IntEnum, -2_147_483_648, 2_147_483_647),
         (ShapeKind::Long, i64::MIN, i64::MAX),
     ] {
-        let target = shape(kind);
-        let probes = [
-            min,
-            min.saturating_add(1),
-            max,
-            max.saturating_sub(1),
-            0,
-            -1,
-            min.checked_sub(1).unwrap_or(-4_294_967_296),
-            max.checked_add(1).unwrap_or(4_294_967_296),
-        ];
-        for input in probes {
-            let encoded = integer(&target, &Value::Int(input));
-            let correct = if (min..=max).contains(&input) {
-                matches!(encoded, Ok(value) if value == input)
-            } else {
-                matches!(encoded, Err(EncodeError::Invalid(_)))
-            };
-            assert!(
-                correct,
-                "{} input {input} produced {encoded:?}",
-                target.name
-            );
-        }
+        check_boundaries(kind, min, max);
+    }
+}
+
+fn check_boundaries(kind: ShapeKind, min: i64, max: i64) {
+    let target = shape(kind);
+    let probes = [
+        min,
+        min.saturating_add(1),
+        max,
+        max.saturating_sub(1),
+        0,
+        -1,
+        min.checked_sub(1).map_or(-4_294_967_296, |input| input),
+        max.checked_add(1).map_or(4_294_967_296, |input| input),
+    ];
+    for input in probes {
+        let encoded = integer(&target, &Value::Int(input));
+        let correct = if (min..=max).contains(&input) {
+            matches!(encoded, Ok(value) if value == input)
+        } else {
+            matches!(encoded, Err(EncodeError::Invalid(_)))
+        };
+        assert!(
+            correct,
+            "{} input {input} produced {encoded:?}",
+            target.name
+        );
     }
 }
 

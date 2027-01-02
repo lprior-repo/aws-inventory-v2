@@ -61,6 +61,7 @@ fn object<K: Into<String>>(
 }
 
 type MatchEntry<'a> = (&'a serde_json::Value, ShapeRef<'a>, &'a FixedValue, usize);
+type ShapePair<'a> = (&'a serde_json::Value, &'a serde_json::Value);
 
 struct MatchWalk<'a> {
     pending: Vec<MatchEntry<'a>>,
@@ -71,11 +72,11 @@ struct MatchWalk<'a> {
 pub(crate) fn matches(
     model: &Model<'_>,
     member: &serde_json::Value,
-    shape: ShapeRef<'_>,
+    shape: &ShapeRef<'_>,
     value: &FixedValue,
 ) -> bool {
     let mut walk = MatchWalk {
-        pending: vec![(member, shape, value, 0usize)],
+        pending: vec![(member, *shape, value, 0usize)],
         nodes: 0,
         bytes: 0,
     };
@@ -104,7 +105,7 @@ impl<'a> MatchWalk<'a> {
         let kind = shape_type(shape.value).ok_or(())?;
         match value {
             FixedValue::Strings(values) if kind == "list" => {
-                self.strings(model, member, shape.value, values, depth)?;
+                self.strings(model, (member, shape.value), values, depth)?;
             }
             FixedValue::List(values) if kind == "list" => {
                 collection(member, shape.value, values.len())?;
@@ -115,10 +116,10 @@ impl<'a> MatchWalk<'a> {
                 });
             }
             FixedValue::Structure(values) if kind == "structure" => {
-                self.structure(model, member, shape.value, values, depth)?;
+                self.structure(model, (member, shape.value), values, depth)?;
             }
             FixedValue::Map(values) if kind == "map" => {
-                self.map(model, member, shape.value, values, depth)?;
+                self.map(model, (member, shape.value), values, depth)?;
             }
             FixedValue::Strings(_)
             | FixedValue::List(_)
@@ -195,36 +196,45 @@ impl<'a> MatchWalk<'a> {
     fn strings(
         &mut self,
         model: &Model<'a>,
-        member: &'a serde_json::Value,
-        shape: &'a serde_json::Value,
+        pair: ShapePair<'a>,
         values: &[String],
         depth: usize,
     ) -> Result<(), ()> {
+        let (member, shape) = pair;
         collection(member, shape, values.len())?;
-        let (edge, child) = child(model, shape, "member")?;
+        let (edge, child_shape) = child(model, shape, "member")?;
         self.nodes = self.nodes.checked_add(values.len()).ok_or(())?;
         if self.nodes > MAX_NODES || (depth >= MAX_DEPTH && !values.is_empty()) {
             return Err(());
         }
-        values.iter().try_for_each(|text| {
-            text_bound(text.len(), &mut self.bytes)?;
-            if !matches!(shape_type(child.value), Some("string" | "enum"))
-                || !string_matches(edge, child.value, text)
-            {
-                return Err(());
-            }
-            Ok(())
-        })
+        values
+            .iter()
+            .try_for_each(|text| self.string(edge, child_shape, text))
+    }
+
+    fn string(
+        &mut self,
+        member: &serde_json::Value,
+        shape: ShapeRef<'_>,
+        text: &str,
+    ) -> Result<(), ()> {
+        text_bound(text.len(), &mut self.bytes)?;
+        if !matches!(shape_type(shape.value), Some("string" | "enum"))
+            || !string_matches(member, shape.value, text)
+        {
+            return Err(());
+        }
+        Ok(())
     }
 
     fn structure(
         &mut self,
         model: &Model<'a>,
-        member: &'a serde_json::Value,
-        shape: &'a serde_json::Value,
+        pair: ShapePair<'a>,
         values: &'a BTreeMap<String, FixedValue>,
         depth: usize,
     ) -> Result<(), ()> {
+        let (member, shape) = pair;
         collection(member, shape, values.len())?;
         let members = shape
             .get("members")
@@ -239,24 +249,35 @@ impl<'a> MatchWalk<'a> {
         }) {
             return Err(());
         }
-        values.iter().try_for_each(|(name, value)| {
-            text_bound(name.len(), &mut self.bytes)?;
-            let edge = members.get(name).ok_or(())?;
-            let child = target(edge).and_then(|id| model.shape(id)).ok_or(())?;
-            self.pending
-                .push((edge, child, value, depth.saturating_add(1)));
-            Ok(())
-        })
+        values
+            .iter()
+            .try_for_each(|(name, value)| self.structure_member(model, members, name, value, depth))
+    }
+
+    fn structure_member(
+        &mut self,
+        model: &Model<'a>,
+        members: &'a serde_json::Map<String, serde_json::Value>,
+        name: &str,
+        value: &'a FixedValue,
+        depth: usize,
+    ) -> Result<(), ()> {
+        text_bound(name.len(), &mut self.bytes)?;
+        let edge = members.get(name).ok_or(())?;
+        let child_shape = target(edge).and_then(|id| model.shape(id)).ok_or(())?;
+        self.pending
+            .push((edge, child_shape, value, depth.saturating_add(1)));
+        Ok(())
     }
 
     fn map(
         &mut self,
         model: &Model<'a>,
-        member: &'a serde_json::Value,
-        shape: &'a serde_json::Value,
+        pair: ShapePair<'a>,
         values: &'a BTreeMap<String, FixedValue>,
         depth: usize,
     ) -> Result<(), ()> {
+        let (member, shape) = pair;
         collection(member, shape, values.len())?;
         let (key_edge, key) = child(model, shape, "key")?;
         let (edge, child) = child(model, shape, "value")?;

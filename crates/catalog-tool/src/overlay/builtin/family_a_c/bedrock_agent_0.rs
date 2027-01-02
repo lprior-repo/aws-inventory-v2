@@ -2,12 +2,12 @@ service_policy! { "bedrock-agent";
     calls plans [
         ("GetAgent", denied(DenyReason::Content)),
         ("GetFlow", denied(DenyReason::Content)),
-        ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], None, &Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId")))?),
+        ("GetKnowledgeBase", key_query_cursor("knowledgeBase", &["knowledgeBaseId"], Paginator::None, &["knowledgeBaseId"], key_query_options(None, &Some(("knowledgeBaseId", "ListKnowledgeBases", "knowledgeBaseId"))))?),
         ("GetPrompt", denied(DenyReason::Content)),
         ("ListAgentActionGroups", project!(
                 read("actionGroupSummaries", correlated(&["agentId", "agentVersion"], &["actionGroupId"])?, Scope::Region, same_token("nextToken")?)?, ["actionGroupId"],
                 expand: bindings_with_context(&[("agentVersion", "ListAgentVersions", "agentVersion")], &[("agentId", "ListAgentVersions", "agentId")])?)),
-        ("ListAgentAliases", expanded_correlated("agentAliasSummaries", "agentId", "ListAgents", "agentId", "agentAliasId", &["agentAliasId"], same_token("nextToken")?)?),
+        ("ListAgentAliases", expanded_correlated("agentAliasSummaries", ("agentId", "ListAgents", "agentId"), "agentAliasId", &["agentAliasId"], same_token("nextToken")?)?),
         ("ListAgentCollaborators", project!(
                 read("agentCollaboratorSummaries", correlated(&["agentId", "agentVersion"], &["collaboratorId"])?, Scope::Region, same_token("nextToken")?)?, ["collaboratorId"],
                 exclude: paths(&["agentCollaboratorSummaries.collaborationInstruction"])?,

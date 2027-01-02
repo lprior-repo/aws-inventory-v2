@@ -41,9 +41,12 @@ async fn given_large_valid_ancestry_and_many_small_rows_when_prepared_then_aggre
         request: Box::new([]),
     };
     let ancestry = DiscoveryContext::empty().push(DiscoveryFrame::project(
-        ServiceId::parse("transfer")?,
-        OperationId::parse("ListServers")?,
-        0,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: ServiceId::parse("transfer")?,
+            operation: OperationId::parse("ListServers")?,
+            ordinal: 0,
+            branch: None,
+        },
         &projection,
         &large,
         &empty,

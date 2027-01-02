@@ -30,7 +30,15 @@ pub(crate) fn requires_parent_branch(
 
 fn dependent(source: &inventory_core::catalog::runtime::BindingSource) -> bool {
     use inventory_core::catalog::runtime::BindingSource;
-    match source {
+    let mut current = source;
+    while let BindingSource::Transformed {
+        source: matched_source,
+        ..
+    } = current
+    {
+        current = matched_source;
+    }
+    match current {
         BindingSource::ParentIdentity { .. }
         | BindingSource::Operation { .. }
         | BindingSource::OperationArn { .. }
@@ -38,15 +46,12 @@ fn dependent(source: &inventory_core::catalog::runtime::BindingSource) -> bool {
         | BindingSource::Context { .. }
         | BindingSource::Alternatives(_)
         | BindingSource::ContextFromBranch { .. } => true,
-        BindingSource::Transformed {
-            source: matched_source,
-            ..
-        } => dependent(matched_source),
         BindingSource::Account
         | BindingSource::AccountList
         | BindingSource::Region
         | BindingSource::RegionList
-        | BindingSource::Fixed(_) => false,
+        | BindingSource::Fixed(_)
+        | BindingSource::Transformed { .. } => false,
     }
 }
 
@@ -92,7 +97,17 @@ fn binding_value(
     region: Option<&inventory_core::inventory::Region>,
 ) -> Result<Option<Value>, SweepError> {
     use inventory_core::catalog::runtime::BindingSource;
-    match source {
+    let mut current = source;
+    let mut transforms = Vec::new();
+    while let BindingSource::Transformed {
+        source: matched_source,
+        transform,
+    } = current
+    {
+        transforms.push(transform);
+        current = matched_source;
+    }
+    let mut value = match current {
         BindingSource::Account => account_value(account),
         BindingSource::AccountList => account_value(account)
             .map(|value| value.map(|list_value| Value::List(vec![list_value]))),
@@ -106,13 +121,14 @@ fn binding_value(
         | BindingSource::Context { .. }
         | BindingSource::Alternatives(_)
         | BindingSource::ContextFromBranch { .. } => Ok(None),
-        BindingSource::Transformed {
-            source: matched_source,
-            transform,
-        } => binding_value(matched_source, account, region)?
-            .map(|value| transform_value(value, transform))
-            .transpose(),
+        BindingSource::Transformed { .. } => Ok(None),
+    }?;
+    for transform in transforms.into_iter().rev() {
+        value = value
+            .map(|inner_value| transform_value(inner_value, transform))
+            .transpose()?;
     }
+    Ok(value)
 }
 
 fn account_value(

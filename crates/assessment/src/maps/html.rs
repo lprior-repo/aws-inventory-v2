@@ -383,19 +383,27 @@ fn reference_term_label_bytes(
     add_label(total, escaped_text_bytes(value)?)
 }
 
-fn decimal_digits(mut value: u32) -> usize {
+fn decimal_digits(value: u32) -> usize {
     let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
+    let mut remaining = value;
+    for _ in 1..=u32::MAX.ilog10() {
+        if remaining < 10 {
+            break;
+        }
+        remaining /= 10;
         digits = digits.saturating_add(1);
     }
     digits
 }
 
-fn decimal_usize_digits(mut value: usize) -> usize {
+fn decimal_usize_digits(value: usize) -> usize {
     let mut digits = 1usize;
-    while value >= 10 {
-        value /= 10;
+    let mut remaining = value;
+    for _ in 1..=usize::MAX.ilog10() {
+        if remaining < 10 {
+            break;
+        }
+        remaining /= 10;
         digits = digits.saturating_add(1);
     }
     digits

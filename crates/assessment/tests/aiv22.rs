@@ -22,7 +22,9 @@ use inventory_assessment::maps::mermaid::{
     RenderError, RenderLimits, render_mermaid,
 };
 use inventory_assessment::maps::scene::{ExportScene, prepare_scene};
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, ReferenceRelation, ReferenceScope,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
@@ -83,9 +85,7 @@ fn unverified_edge<'a>(
     let source = Endpoint::new(ACCOUNT, REGION, KIND, source_id)?;
     let target = Endpoint::new(ACCOUNT, REGION, KIND, target_id)?;
     let reference = Reference::new(
-        ACCOUNT,
-        REGION,
-        KIND,
+        &ReferenceScope::new(ACCOUNT, REGION, KIND),
         RelationTargetMode::CanonicalId,
         &[],
         target.id(),
@@ -93,8 +93,7 @@ fn unverified_edge<'a>(
     )?;
     ReferenceOutcome::resolved(
         source,
-        relation,
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new(relation, EdgeSource::ReviewedRule),
         reference,
         target,
         &["claim-only"],
@@ -280,12 +279,9 @@ fn unknown_claims_are_dashed_only_for_in_graph_endpoints_and_never_fabricate_nod
 
     let unresolved = ReferenceOutcome::unresolved(
         Endpoint::new(ACCOUNT, REGION, KIND, "a")?,
-        "references",
-        EdgeSource::ReviewedRule,
+        &ReferenceRelation::new("references", EdgeSource::ReviewedRule),
         Reference::new(
-            ACCOUNT,
-            REGION,
-            KIND,
+            &ReferenceScope::new(ACCOUNT, REGION, KIND),
             RelationTargetMode::CanonicalId,
             &[],
             "missing",

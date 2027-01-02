@@ -28,9 +28,12 @@ fn projected_work(
         request: path,
     };
     let context = DiscoveryContext::empty().push(DiscoveryFrame::project(
-        ServiceId::parse("workspaces-web")?,
-        OperationId::parse("ListPortals")?,
-        ordinal,
+        &inventory_core::inventory::DiscoveryFrameIdentity {
+            service: ServiceId::parse("workspaces-web")?,
+            operation: OperationId::parse("ListPortals")?,
+            ordinal,
+            branch: None,
+        },
         &projection,
         &projected("selected")?,
         &projected("response")?,

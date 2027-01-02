@@ -114,6 +114,15 @@ fn control_limits_preserve_queue_and_lease_progress_margins() -> TestResult {
 #[test]
 fn requests_reject_hidden_fields_excess_pages_and_control_labels() -> TestResult {
     assert!(serde_json::from_str::<Request>("{\"command\":\"ping\",\"unexpected\":1}").is_err());
+    assert!(serde_json::from_str::<Request>("{\"command\":\"drain\",\"unexpected\":1}").is_err());
+    assert!(matches!(
+        serde_json::from_str::<Request>("{\"command\":\"ping\"}")?,
+        Request::Ping {}
+    ));
+    assert!(matches!(
+        serde_json::from_str::<Request>("{\"command\":\"drain\"}")?,
+        Request::Drain {}
+    ));
     for request in [
         Request::List {
             after: -1,

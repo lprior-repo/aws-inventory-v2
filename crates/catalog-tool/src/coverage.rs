@@ -343,7 +343,7 @@ fn record_overlay_totals<'a>(fields: &[&'a str], totals: &mut BTreeMap<&'a str, 
 }
 
 fn overlay_key(input: &Input, status: &str, detail: &str) -> Result<&'static str, Error> {
-    let class = detail.split(',').next().unwrap_or_default();
+    let class = detail.split(',').next().unwrap_or("");
     let key = match (status, class) {
         ("enumerate", "class=overlay") => "enumerate",
         ("expand", "class=overlay") => "expand",
@@ -362,7 +362,10 @@ fn validate_overlay_totals(
     counts: &BTreeMap<&str, u64>,
     totals: &BTreeMap<&str, u64>,
 ) -> Result<OverlayCounts, Error> {
-    let count = |key: &str| counts.get(key).copied().unwrap_or(0);
+    let count = |key: &str| match counts.get(key) {
+        Some(count) => *count,
+        None => 0,
+    };
     let overlay = OverlayCounts {
         enumerate: count("enumerate"),
         expand: count("expand"),

@@ -46,106 +46,99 @@ pub fn assess_deployed(
     try_assess_deployed(deployed, reservations, window).unwrap_or_default()
 }
 
-pub fn try_assess_deployed(
-    deployed: &[DeployedDb],
-    reservations: &[ReservedDbScope],
-    window: Option<ObservationWindow>,
-) -> Result<Assessment, consumer::ReportAssessmentError> {
-    if deployed.len() > consumer::MAX_RDS_REPORT_ROWS
-        || reservations.len() > consumer::MAX_RDS_RESERVATION_SCOPES
-    {
-        return Err(consumer::ReportAssessmentError::TooManyRows);
+fn reservation_for_scope<'a>(
+    reservations: &'a [ReservedDbScope],
+    scope: &ReservationScope,
+) -> (Option<&'a ReservedDbScope>, bool) {
+    let mut exact_candidates = reservations.iter().filter(|r| r.scope == *scope);
+    let exact = exact_candidates.next();
+    if exact_candidates.next().is_some() {
+        return (None, true);
     }
-    let capacity = deployed
-        .len()
-        .checked_mul(2)
-        .ok_or(consumer::ReportAssessmentError::Allocation)?;
-    let mut inputs = crate::try_vec_exact(capacity, consumer::ReportAssessmentError::Allocation)?;
-    for db in deployed {
-        let (lookback_hours, observed_hours) = match window {
-            Some(w) => (Some(w.lookback_hours), Some(w.observed_hours)),
-            None => (None, None),
-        };
-        let (reservation, ambiguous_reservation_scope) = match db.scope {
-            Some(scope) => {
-                let mut exact_candidates = reservations.iter().filter(|r| r.scope == scope);
-                let exact = exact_candidates.next();
-                let exact_ambiguous = exact_candidates.next().is_some();
-                if exact_ambiguous {
-                    (None, true)
-                } else if exact.is_some() {
-                    (exact, false)
-                } else {
-                    let mismatch = reservations
-                        .iter()
-                        .filter(|r| {
-                            r.scope.account == scope.account && r.scope.region == scope.region
-                        })
-                        .min_by_key(|r| {
-                            (
-                                r.scope.account,
-                                r.scope.region,
-                                r.scope.engine,
-                                r.scope.db_class,
-                                r.scope.multi_az,
-                                r.reserved_units,
-                                r.active_matching_units,
-                                r.continuously_unmatched,
-                            )
-                        });
-                    (mismatch, false)
-                }
-            }
-            None => (None, false),
-        };
-        let base = Evidence {
-            subject: db.subject,
-            resource_kind: ResourceKind::RdsDbInstance,
-            lifecycle: db.lifecycle,
-            scope_complete: db.scope.is_some(),
-            lookback_hours,
-            observed_hours,
-            status_age_hours: db.status_age_hours,
-            continuously_stopped: db.continuously_stopped,
-            continuously_unmatched: reservation.and_then(|r| r.continuously_unmatched),
-            reservation_scope: reservation.map(|r| r.scope),
-            deployed_scope: db.scope,
-            reserved_units: reservation.and_then(|r| r.reserved_units),
-            active_matching_units: reservation.and_then(|r| r.active_matching_units),
-            retained_storage_gib: db.retained_storage_gib,
-            deletion_protected: db.deletion_protected,
-            backup_retention_blocks_deletion: db.backup_retention_blocks_deletion,
-        };
-        let unmatched =
-            if db.scope.is_some() && !ambiguous_reservation_scope && reservation.is_some() {
-                base
-            } else {
-                Evidence {
-                    continuously_unmatched: None,
-                    reservation_scope: None,
-                    reserved_units: None,
-                    active_matching_units: None,
-                    ..base
-                }
-            };
-        inputs.push(Input {
-            check: CheckId::UnmatchedReservedDb,
-            evidence: unmatched,
+    if exact.is_some() {
+        return (exact, false);
+    }
+    let mismatch = reservations
+        .iter()
+        .filter(|r| r.scope.account == scope.account && r.scope.region == scope.region)
+        .min_by_key(|r| {
+            (
+                r.scope.account,
+                r.scope.region,
+                r.scope.engine,
+                r.scope.db_class,
+                r.scope.multi_az,
+                r.reserved_units,
+                r.active_matching_units,
+                r.continuously_unmatched,
+            )
         });
-        let stopped = Evidence {
+    (mismatch, false)
+}
+
+fn deployed_inputs(
+    db: &DeployedDb,
+    reservations: &[ReservedDbScope],
+    window: Option<&ObservationWindow>,
+) -> [Input; 2] {
+    let (lookback_hours, observed_hours) = match window {
+        Some(w) => (Some(w.lookback_hours), Some(w.observed_hours)),
+        None => (None, None),
+    };
+    let (reservation, ambiguous_reservation_scope) = match db.scope {
+        Some(scope) => reservation_for_scope(reservations, &scope),
+        None => (None, false),
+    };
+    let base = Evidence {
+        subject: db.subject,
+        resource_kind: ResourceKind::RdsDbInstance,
+        lifecycle: db.lifecycle,
+        scope_complete: db.scope.is_some(),
+        lookback_hours,
+        observed_hours,
+        status_age_hours: db.status_age_hours,
+        continuously_stopped: db.continuously_stopped,
+        continuously_unmatched: reservation.and_then(|r| r.continuously_unmatched),
+        reservation_scope: reservation.map(|r| r.scope),
+        deployed_scope: db.scope,
+        reserved_units: reservation.and_then(|r| r.reserved_units),
+        active_matching_units: reservation.and_then(|r| r.active_matching_units),
+        retained_storage_gib: db.retained_storage_gib,
+        deletion_protected: db.deletion_protected,
+        backup_retention_blocks_deletion: db.backup_retention_blocks_deletion,
+    };
+    let unmatched = if db.scope.is_some() && !ambiguous_reservation_scope && reservation.is_some() {
+        base
+    } else {
+        Evidence {
             continuously_unmatched: None,
             reservation_scope: None,
-            deployed_scope: db.scope,
             reserved_units: None,
             active_matching_units: None,
             ..base
-        };
-        inputs.push(Input {
+        }
+    };
+    let stopped = Evidence {
+        continuously_unmatched: None,
+        reservation_scope: None,
+        deployed_scope: db.scope,
+        reserved_units: None,
+        active_matching_units: None,
+        ..base
+    };
+    [
+        Input {
+            check: CheckId::UnmatchedReservedDb,
+            evidence: unmatched,
+        },
+        Input {
             check: CheckId::StoppedRetainedCapacity,
             evidence: stopped,
-        });
-    }
-    let mut assessment = assess_all(&inputs);
+        },
+    ]
+}
+
+fn apply_conflicts(assessment: &mut Assessment, deployed: &[DeployedDb]) {
     #[derive(Clone, Copy)]
     enum Seen<'a> {
         First(&'a DeployedDb),
@@ -169,16 +162,38 @@ pub fn try_assess_deployed(
     .filter_map(|(subject, conflicting)| conflicting.then_some(subject))
     .collect::<std::collections::BTreeSet<_>>();
     for item in &mut assessment.items {
-        if conflicting_subjects.contains(&item.subject) {
-            item.classification =
-                Classification::NotAssessed(NotAssessedReason::MissingObservation);
-            item.cleanup_guidance = if item.check == CheckId::StoppedRetainedCapacity {
-                CleanupGuidance::Blocked
-            } else {
-                CleanupGuidance::NotApplicable
-            };
+        if !conflicting_subjects.contains(&item.subject) {
+            continue;
         }
+        item.classification = Classification::NotAssessed(NotAssessedReason::MissingObservation);
+        item.cleanup_guidance = if item.check == CheckId::StoppedRetainedCapacity {
+            CleanupGuidance::Blocked
+        } else {
+            CleanupGuidance::NotApplicable
+        };
     }
+}
+
+pub fn try_assess_deployed(
+    deployed: &[DeployedDb],
+    reservations: &[ReservedDbScope],
+    window: Option<ObservationWindow>,
+) -> Result<Assessment, consumer::ReportAssessmentError> {
+    if deployed.len() > consumer::MAX_RDS_REPORT_ROWS
+        || reservations.len() > consumer::MAX_RDS_RESERVATION_SCOPES
+    {
+        return Err(consumer::ReportAssessmentError::TooManyRows);
+    }
+    let capacity = deployed
+        .len()
+        .checked_mul(2)
+        .ok_or(consumer::ReportAssessmentError::Allocation)?;
+    let mut inputs = crate::try_vec_exact(capacity, consumer::ReportAssessmentError::Allocation)?;
+    for db in deployed {
+        inputs.extend(deployed_inputs(db, reservations, window.as_ref()));
+    }
+    let mut assessment = assess_all(&inputs);
+    apply_conflicts(&mut assessment, deployed);
     assessment
         .items
         .retain(|item| item.classification != Classification::NotEligible);
@@ -208,7 +223,7 @@ pub struct Assessment {
 
 fn cleanup_guidance(
     check: CheckId,
-    evidence: Evidence,
+    evidence: &Evidence,
     classification: Classification,
 ) -> CleanupGuidance {
     if check != CheckId::StoppedRetainedCapacity {
@@ -252,7 +267,11 @@ fn assess_all(inputs: &[Input]) -> Assessment {
                     subject: input.evidence.subject,
                     evidence: input.evidence,
                     classification,
-                    cleanup_guidance: cleanup_guidance(input.check, input.evidence, classification),
+                    cleanup_guidance: cleanup_guidance(
+                        input.check,
+                        &input.evidence,
+                        classification,
+                    ),
                 },
                 false,
             )

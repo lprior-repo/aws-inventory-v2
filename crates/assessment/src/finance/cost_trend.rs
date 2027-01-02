@@ -97,10 +97,20 @@ record! {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrendScopeInput<'a> {
+    pub payer_account: &'a str,
+    pub usage_account: Option<&'a str>,
+    pub region: &'a str,
+    pub service: &'a str,
+    pub usage: &'a str,
+    pub resource_id: Option<&'a str>,
+    pub currency: Currency,
+}
+
 record! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TrendScope<'a> {
-        @new(pub const);
         payer_account: &'a str => const_take,
         usage_account: Option<&'a str> => const_take,
         region: &'a str => const_take,
@@ -108,6 +118,30 @@ record! {
         usage: &'a str => const_take,
         resource_id: Option<&'a str> => const_take,
         currency: Currency => const_take,
+    }
+}
+
+impl<'a> TrendScope<'a> {
+    #[must_use]
+    pub const fn new(input: TrendScopeInput<'a>) -> Self {
+        let TrendScopeInput {
+            payer_account,
+            usage_account,
+            region,
+            service,
+            usage,
+            resource_id,
+            currency,
+        } = input;
+        Self {
+            payer_account,
+            usage_account,
+            region,
+            service,
+            usage,
+            resource_id,
+            currency,
+        }
     }
 }
 
@@ -220,7 +254,7 @@ impl Ord for TrendAmount<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.scope
             .cmp(&other.scope)
-            .then_with(|| compare_period(self.period, other.period))
+            .then_with(|| compare_period(&self.period, &other.period))
             .then_with(|| self.amount.scaled_units().cmp(&other.amount.scaled_units()))
     }
 }
@@ -270,7 +304,7 @@ fn validate_periods(periods: &[BillingPeriod<'_>]) -> Result<(), TrendError> {
         let [previous, current] = pair else {
             continue;
         };
-        if compare_period(*previous, *current) != Ordering::Less {
+        if compare_period(previous, current) != Ordering::Less {
             return Err(TrendError::InvalidPeriodOrder);
         }
     }
@@ -313,7 +347,7 @@ fn validate_coverage(
     for pair in coverage.windows(2) {
         if let [previous, current] = pair
             && previous.scope == current.scope
-            && compare_period(previous.period, current.period) == Ordering::Equal
+            && compare_period(&previous.period, &current.period) == Ordering::Equal
         {
             return Err(TrendError::DuplicateCoveragePeriod);
         }
@@ -325,7 +359,7 @@ fn validate_coverage(
                 amount
                     .scope
                     .cmp(&item.scope)
-                    .then_with(|| compare_period(amount.period, item.period))
+                    .then_with(|| compare_period(&amount.period, &item.period))
             })
             .is_ok();
         if item.status == CoverageStatus::Unobserved && found {
@@ -363,20 +397,28 @@ fn build_coverage<'a>(
     let mut result = crate::try_vec_exact(output_count, TrendError::AllocationFailure)?;
     for scope in scopes {
         for period in requested {
-            let status = match coverage_status(source, scope, period) {
-                Some(CoverageStatus::Complete) => PeriodCoverage::Complete,
-                Some(CoverageStatus::Partial) => PeriodCoverage::Partial,
-                Some(CoverageStatus::Unobserved) => PeriodCoverage::Unobserved,
-                None => PeriodCoverage::Missing,
-            };
-            result.push(TrendPeriodCoverage {
-                scope: *scope,
-                period: *period,
-                status,
-            });
+            result.push(make_coverage(source, scope, period));
         }
     }
     Ok(result)
+}
+
+fn make_coverage<'a>(
+    source: &[CoverageEvidence<'a>],
+    scope: &TrendScope<'a>,
+    period: &BillingPeriod<'a>,
+) -> TrendPeriodCoverage<'a> {
+    let status = match coverage_status(source, scope, period) {
+        Some(CoverageStatus::Complete) => PeriodCoverage::Complete,
+        Some(CoverageStatus::Partial) => PeriodCoverage::Partial,
+        Some(CoverageStatus::Unobserved) => PeriodCoverage::Unobserved,
+        None => PeriodCoverage::Missing,
+    };
+    TrendPeriodCoverage {
+        scope: *scope,
+        period: *period,
+        status,
+    }
 }
 
 fn collect_amounts<'a>(
@@ -451,7 +493,7 @@ fn build_points<'a>(
     let mut cursor = 0;
     for (period_index, period) in periods.iter().enumerate() {
         let total =
-            aggregate_period_amount(amounts, &mut cursor, amounts.len(), *period, scope.currency)?;
+            aggregate_period_amount(amounts, &mut cursor, amounts.len(), period, scope.currency)?;
         let index = scope_index
             .checked_mul(periods.len())
             .and_then(|start| start.checked_add(period_index))
@@ -473,22 +515,19 @@ fn aggregate_period_amount(
     amounts: &[TrendAmount<'_>],
     cursor: &mut usize,
     end: usize,
-    period: BillingPeriod<'_>,
+    period: &BillingPeriod<'_>,
     currency: Currency,
 ) -> Result<Option<i128>, TrendError> {
     let mut first_equal = None;
     for index in *cursor..end {
         let amount = amounts.get(index).ok_or(TrendError::TooManyLedgerTotals)?;
-        match compare_period(amount.period, period) {
+        match compare_period(&amount.period, period) {
             Ordering::Less => {}
-            Ordering::Equal => {
-                if amount.amount.currency() != currency {
-                    return Err(TrendError::CoverageConflict);
-                }
-                if first_equal.is_none() {
-                    first_equal = Some(*cursor);
-                }
+            Ordering::Equal if amount.amount.currency() != currency => {
+                return Err(TrendError::CoverageConflict);
             }
+            Ordering::Equal if first_equal.is_none() => first_equal = Some(*cursor),
+            Ordering::Equal => {}
             Ordering::Greater => break,
         }
         *cursor = cursor
@@ -603,7 +642,7 @@ fn previous_baseline(previous: &TrendPoint<'_>) -> Result<i128, DriftUnavailable
 fn compare_coverage(left: &CoverageEvidence<'_>, right: &CoverageEvidence<'_>) -> Ordering {
     left.scope
         .cmp(&right.scope)
-        .then_with(|| compare_period(left.period, right.period))
+        .then_with(|| compare_period(&left.period, &right.period))
 }
 
 fn coverage_status(
@@ -614,7 +653,7 @@ fn coverage_status(
     match source.binary_search_by(|item| {
         item.scope
             .cmp(scope)
-            .then_with(|| compare_period(item.period, *period))
+            .then_with(|| compare_period(&item.period, period))
     }) {
         Ok(index) => source.get(index).map(|item| item.status),
         Err(_) => None,
@@ -630,7 +669,7 @@ fn coverage_entry<'a>(
     let entry = coverage
         .get(index)
         .ok_or(TrendError::UnexpectedCoveragePeriod)?;
-    if &entry.scope != scope || compare_period(entry.period, *period) != Ordering::Equal {
+    if &entry.scope != scope || compare_period(&entry.period, period) != Ordering::Equal {
         return Err(TrendError::UnexpectedCoveragePeriod);
     }
     Ok(entry.status)
@@ -642,7 +681,7 @@ fn periods_are_adjacent(previous: &BillingPeriod<'_>, current: &BillingPeriod<'_
 
 fn contains_period(periods: &[BillingPeriod<'_>], target: &BillingPeriod<'_>) -> bool {
     periods
-        .binary_search_by(|period| compare_period(*period, *target))
+        .binary_search_by(|period| compare_period(period, target))
         .is_ok()
 }
 
@@ -655,7 +694,7 @@ fn contains_period(periods: &[BillingPeriod<'_>], target: &BillingPeriod<'_>) ->
         right.month(),
     )),
 ))]
-fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> Ordering {
+fn compare_period(left: &BillingPeriod<'_>, right: &BillingPeriod<'_>) -> Ordering {
     match decision::period_order_code(left.year(), left.month(), right.year(), right.month()) {
         code if code < 0 => Ordering::Less,
         code if code > 0 => Ordering::Greater,
@@ -668,15 +707,15 @@ mod tests {
     use super::*;
 
     fn scope() -> TrendScope<'static> {
-        TrendScope::new(
-            "123456789012",
-            Some("210987654321"),
-            "us-east-1",
-            "AmazonEC2",
-            "Compute",
-            None,
-            Currency::USD,
-        )
+        TrendScope::new(TrendScopeInput {
+            payer_account: "123456789012",
+            usage_account: Some("210987654321"),
+            region: "us-east-1",
+            service: "AmazonEC2",
+            usage: "Compute",
+            resource_id: None,
+            currency: Currency::USD,
+        })
     }
 
     #[test]
@@ -842,17 +881,17 @@ mod tests {
         ];
         let mut cursor = 0;
         assert_eq!(
-            aggregate_period_amount(&rows, &mut cursor, rows.len(), before, Currency::USD),
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), &before, Currency::USD),
             Ok(None)
         );
         assert_eq!(cursor, 0);
         assert_eq!(
-            aggregate_period_amount(&rows, &mut cursor, rows.len(), feb, Currency::USD),
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), &feb, Currency::USD),
             Ok(Some(-2))
         );
         assert_eq!(cursor, 4);
         assert_eq!(
-            aggregate_period_amount(&rows, &mut cursor, rows.len(), mar, Currency::USD),
+            aggregate_period_amount(&rows, &mut cursor, rows.len(), &mar, Currency::USD),
             Ok(Some(42))
         );
         assert_eq!(cursor, 5);

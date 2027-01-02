@@ -453,16 +453,12 @@ fn amount_text(monthly_savings: i128) -> Result<String, SavingsProjectionError> 
     let whole = monthly_savings / 1_000_000;
     let fraction = u64::try_from(monthly_savings % 1_000_000)
         .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(7)
+    let leading_power = whole
+        .checked_ilog10()
+        .map_or(Ok(0), usize::try_from)
+        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
+    let capacity = leading_power
+        .checked_add(8)
         .filter(|size| *size <= MAX_SAVINGS_AMOUNT_BYTES)
         .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
     let mut text = String::new();
@@ -573,10 +569,10 @@ fn validate_observation_binding(
         return Err(SavingsProjectionError::ObservationReferenceMismatch);
     }
     if !evidence_binding_matches(
-        *finding.resource().digest().as_bytes(),
-        evidence.deployed_resource_digest,
-        *finding_reference.as_bytes(),
-        *evidence.evidence_reference.as_bytes(),
+        finding.resource().digest().as_bytes(),
+        &evidence.deployed_resource_digest,
+        finding_reference.as_bytes(),
+        evidence.evidence_reference.as_bytes(),
     ) {
         return Err(SavingsProjectionError::EvidenceReferenceMismatch);
     }
@@ -818,27 +814,27 @@ pub(crate) mod consumer_tests {
     fn finding(case: Case, resource: &ResourceKey, period: u64) -> Result<Finding, Box<dyn Error>> {
         let observation =
             DbObservation::for_deployed_resource(resource, case.check, period, case.evidence);
-        let envelope = Envelope::new(
-            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            1_770_000_000_000,
-            1000,
-            AmountBasis::Gross { usd_micros: 1 },
-        )?;
+        let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            coverage_class: CoverageClass::Fresh,
+            reason_code: ReasonCode::None,
+            observed_at_ms: 1_770_000_000_000,
+            confidence_permille: 1000,
+            amount_basis: AmountBasis::Gross { usd_micros: 1 },
+        })?;
         let version: &[u8] = match case.check {
             CheckId::ExcessThroughput => b"2",
             CheckId::UnderusedStorage => b"3",
         };
-        Ok(Finding::new(
-            case.check.finding_rule_id(),
-            version,
-            resource.id.as_str().as_bytes(),
-            b"cloudwatch://lookback",
-            observation.evidence_reference(),
+        Ok(Finding::new(&crate::evidence::fact::FindingInput {
+            rule_id: case.check.finding_rule_id(),
+            rule_version: version,
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_source: b"cloudwatch://lookback",
+            evidence_reference: observation.evidence_reference(),
             period,
             envelope,
-        )?)
+        })?)
     }
 
     const RDS_PRICE_DOCUMENT: &[u8] = br#"{
@@ -1151,13 +1147,13 @@ pub(crate) mod consumer_tests {
         let resource = [1; 32];
         let reference = [2; 32];
         assert!(evidence_binding_matches(
-            resource, resource, reference, reference
+            &resource, &resource, &reference, &reference
         ));
         assert!(!evidence_binding_matches(
-            resource, [3; 32], reference, reference
+            &resource, &[3; 32], &reference, &reference
         ));
         assert!(!evidence_binding_matches(
-            resource, resource, reference, [4; 32]
+            &resource, &resource, &reference, &[4; 32]
         ));
     }
 

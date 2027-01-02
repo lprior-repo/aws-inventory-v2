@@ -232,7 +232,7 @@ pub(super) fn fixed_matches(
     value: &FixedValue,
     model: &Model<'_>,
 ) -> bool {
-    crate::overlay::fixed_input::matches(model, member, *target, value)
+    crate::overlay::fixed_input::matches(model, member, target, value)
 }
 
 pub(in crate::overlay::check::validation) fn explicit_selected<'m>(

@@ -505,34 +505,36 @@ pub(super) fn validate_resource_evidence<'a>(
         {
             return Err(INVALID);
         }
-        if let Some(identity) = &row.parent_identity {
-            if accounts.get(scope).copied() != Some(identity.account) {
-                return Err(INVALID);
-            }
-            if identities.is_none() {
-                identities = Some(EdgeRetirementIndex::new(
-                    snapshot,
-                    indices,
-                    links,
-                    inherited.as_ref(),
-                )?);
-            }
+        if let Some(identity) = &row.parent_identity
+            && accounts.get(scope).copied() != Some(identity.account)
+        {
+            return Err(INVALID);
         }
-        let valid = if let Some(edge) = &row.edge_retirement {
-            identities
-                .as_ref()
-                .is_some_and(|edges| edges.permits(row, sweeps, edge))
+        if row.parent_identity.is_some() && identities.is_none() {
+            identities = Some(EdgeRetirementIndex::new(
+                snapshot,
+                indices,
+                links,
+                inherited.as_ref(),
+            )?);
+        }
+        let native = if row.edge_retirement.is_none()
+            && inherited.is_some()
+            && row.evidence.missing_complete == 2
+        {
+            edge_retirement::native_sequences(
+                completions.get_mut(scope).ok_or(INVALID)?,
+                sweeps,
+                row,
+            )?
         } else {
-            let native = if inherited.is_some() && row.evidence.missing_complete == 2 {
-                edge_retirement::native_sequences(
-                    completions.get_mut(scope).ok_or(INVALID)?,
-                    sweeps,
-                    row,
-                )?
-            } else {
-                &[]
-            };
-            row.valid_without_edge(sweeps, inherited.as_ref(), native)
+            &[]
+        };
+        let valid = match &row.edge_retirement {
+            Some(edge) => identities
+                .as_ref()
+                .is_some_and(|edges| edges.permits(row, sweeps, edge)),
+            None => row.valid_without_edge(sweeps, inherited.as_ref(), native),
         };
         if !valid {
             return Err(INVALID);

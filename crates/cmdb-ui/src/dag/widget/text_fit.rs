@@ -31,27 +31,38 @@ pub(super) fn fit_label(
     let mut cluster: Option<(usize, f32)> = None;
     let mut first_cluster = true;
     for glyph in glyphs {
-        let start = match cluster {
-            Some((byte, left)) if byte == glyph.cluster => (byte, left),
-            Some(_) => {
-                first_cluster = false;
-                (glyph.cluster, glyph.left)
-            }
-            None => (glyph.cluster, glyph.left),
-        };
+        let start = next_cluster(cluster, glyph, &mut first_cluster);
         cluster = Some(start);
         if glyph.right > budget {
-            return if first_cluster || !start.1.is_finite() || start.1 < 0.0 || start.1 > budget {
-                LabelFit::Hidden
-            } else {
-                LabelFit::Truncated {
-                    end: start.0,
-                    width: start.1,
-                }
-            };
+            return over_budget_fit(first_cluster, start, budget);
         }
     }
     LabelFit::Hidden
+}
+
+fn next_cluster(
+    cluster: Option<(usize, f32)>,
+    glyph: GlyphSpan,
+    first_cluster: &mut bool,
+) -> (usize, f32) {
+    match cluster {
+        Some((byte, left)) if byte == glyph.cluster => (byte, left),
+        Some(_) => {
+            *first_cluster = false;
+            (glyph.cluster, glyph.left)
+        }
+        None => (glyph.cluster, glyph.left),
+    }
+}
+
+fn over_budget_fit(first_cluster: bool, start: (usize, f32), budget: f32) -> LabelFit {
+    if first_cluster || !start.1.is_finite() || start.1 < 0.0 || start.1 > budget {
+        return LabelFit::Hidden;
+    }
+    LabelFit::Truncated {
+        end: start.0,
+        width: start.1,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,38 +149,53 @@ pub(super) fn title_lines(
         let final_row = row.saturating_add(1) >= inner_limit;
         let fit = measure(text, final_row);
         if fit.fit == LabelFit::Whole || final_row {
-            if fit.fit != LabelFit::Hidden {
-                *line = Some((text, fit));
-            }
+            place_line(line, text, fit);
             break;
         }
         // Intermediate rows are split probes, not ellipsized draw results.
         // If a safe split cannot be drawn whole, fall back to the normal fit.
-        if let LabelFit::Truncated { end, .. } = fit.fit
-            && end != 0
-            && let Some(prefix) = text.get(..end)
-        {
-            let cut = prefix
-                .rfind(['-', '_', '/', ' '])
-                .map(|position| position.saturating_add(1))
-                .filter(|&position| position >= end.saturating_mul(2) / 3)
-                .unwrap_or(end);
-            if let Some((head, tail)) = text.split_at_checked(cut) {
-                let head_fit = measure(head, true);
-                if head_fit.fit == LabelFit::Whole {
-                    *line = Some((head, head_fit));
-                    text = tail;
-                    continue;
-                }
-            }
+        if let Some(tail) = split_probe(line, text, fit.fit, &mut measure) {
+            text = tail;
+            continue;
         }
         let fallback = measure(text, true);
-        if fallback.fit != LabelFit::Hidden {
-            *line = Some((text, fallback));
-        }
+        place_line(line, text, fallback);
         break;
     }
     lines
+}
+
+fn place_line<'a>(line: &mut Option<(&'a str, FittedText)>, text: &'a str, fit: FittedText) {
+    if fit.fit != LabelFit::Hidden {
+        *line = Some((text, fit));
+    }
+}
+
+fn split_probe<'a>(
+    line: &mut Option<(&'a str, FittedText)>,
+    text: &'a str,
+    fit: LabelFit,
+    measure: &mut impl FnMut(&str, bool) -> FittedText,
+) -> Option<&'a str> {
+    let LabelFit::Truncated { end, .. } = fit else {
+        return None;
+    };
+    if end == 0 {
+        return None;
+    }
+    let prefix = text.get(..end)?;
+    let cut = prefix
+        .rfind(['-', '_', '/', ' '])
+        .map(|position| position.saturating_add(1))
+        .filter(|&position| position >= end.saturating_mul(2) / 3)
+        .unwrap_or(end);
+    let (head, tail) = text.split_at_checked(cut)?;
+    let head_fit = measure(head, true);
+    if head_fit.fit != LabelFit::Whole {
+        return None;
+    }
+    *line = Some((head, head_fit));
+    Some(tail)
 }
 
 pub(crate) fn draw(

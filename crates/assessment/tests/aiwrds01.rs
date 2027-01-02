@@ -78,22 +78,24 @@ fn resource(subject: &str) -> TestResult<ResourceKey> {
 }
 
 fn finding(check: CheckId, subject: &str, evidence_byte: u8, period: u64) -> TestResult<Finding> {
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        1_735_689_600_000,
-        1000,
-        AmountBasis::Gross { usd_micros: 1 },
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+        amount_basis: AmountBasis::Gross { usd_micros: 1 },
+    })?;
     Ok(Finding::new(
-        check.as_str().as_bytes(),
-        b"1",
-        subject.as_bytes(),
-        SOURCE.as_bytes(),
-        EvidenceReference::from_bytes([evidence_byte; 32]),
-        period,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: check.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: subject.as_bytes(),
+            evidence_source: SOURCE.as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+            period,
+            envelope,
+        },
     )?)
 }
 

@@ -3,9 +3,9 @@ use super::fixtures::{
 };
 use inventory_assessment::ownership::u02::{OwnerId, SourceRef};
 use inventory_assessment::ownership::u03::{
-    AccountClass, AllowedRelation, CandidateOrigin, DirectoryScope, InheritanceConflictReason,
-    InheritanceEdge, InheritanceError, InheritanceOutcome, InheritanceRelation,
-    InheritanceUnknownReason, MAX_RELATION_HOPS, ServiceOwnerDirectoryFact,
+    AccountClass, AllowedRelation, CandidateOrigin, DirectoryOwner, DirectoryScope,
+    InheritanceConflictReason, InheritanceEdge, InheritanceError, InheritanceOutcome,
+    InheritanceRelation, InheritanceUnknownReason, MAX_RELATION_HOPS, ServiceOwnerDirectoryFact,
     resolve_inherited_owner,
 };
 use inventory_core::inventory::{EdgeSource, ScopeOutcome, TagCoverage};
@@ -40,9 +40,11 @@ fn partial_service_owner_edge_is_unknown_and_a_fresh_complete_query_recovers()
     let fact = ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource,
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:recovery")?,
+        DirectoryOwner::new(
+            owner_resource,
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:recovery")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?;
@@ -284,9 +286,12 @@ proptest! {
             EdgeSource::ReviewedRule, coverage,
         );
         let fact = ServiceOwnerDirectoryFact::new(
-            service.clone(), DirectoryScope::for_service(&service), owner_resource,
-            OwnerId::parse("team-blue").map_err(prop_error)?,
-            SourceRef::parse("directory:coverage").map_err(prop_error)?,
+            service.clone(), DirectoryScope::for_service(&service),
+            DirectoryOwner::new(
+                owner_resource,
+                OwnerId::parse("team-blue").map_err(prop_error)?,
+                SourceRef::parse("directory:coverage").map_err(prop_error)?,
+            ),
             EdgeSource::ReviewedRule, ScopeOutcome::Complete,
         ).map_err(prop_error)?;
         let edges = [edge];
@@ -323,9 +328,12 @@ proptest! {
             EdgeSource::ReviewedRule, ScopeOutcome::Complete,
         );
         let fact = ServiceOwnerDirectoryFact::new(
-            service.clone(), DirectoryScope::for_service(&service), owner_resource,
-            OwnerId::parse("team-blue").map_err(prop_error)?,
-            SourceRef::parse("directory:incomplete-fact").map_err(prop_error)?,
+            service.clone(), DirectoryScope::for_service(&service),
+            DirectoryOwner::new(
+                owner_resource,
+                OwnerId::parse("team-blue").map_err(prop_error)?,
+                SourceRef::parse("directory:incomplete-fact").map_err(prop_error)?,
+            ),
             EdgeSource::ReviewedRule, fact_coverage,
         ).map_err(prop_error)?;
         let edges = [edge];
@@ -353,9 +361,12 @@ proptest! {
             EdgeSource::ReviewedRule, ScopeOutcome::Complete,
         );
         let fact = ServiceOwnerDirectoryFact::new(
-            service.clone(), DirectoryScope::for_service(&service), owner_resource,
-            OwnerId::parse("team-blue").map_err(prop_error)?,
-            SourceRef::parse("directory:hop").map_err(prop_error)?,
+            service.clone(), DirectoryScope::for_service(&service),
+            DirectoryOwner::new(
+                owner_resource,
+                OwnerId::parse("team-blue").map_err(prop_error)?,
+                SourceRef::parse("directory:hop").map_err(prop_error)?,
+            ),
             EdgeSource::ReviewedRule, ScopeOutcome::Complete,
         ).map_err(prop_error)?;
         let edges = [edge];
@@ -426,9 +437,11 @@ fn resolve_owner_chain(
     let fact = ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(service),
-        owner_resource.clone(),
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:chain")?,
+        DirectoryOwner::new(
+            owner_resource.clone(),
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:chain")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?;
@@ -543,9 +556,11 @@ fn intermediate_missing_direct_observation_blocks_directory_assignment_and_recov
     let facts = [ServiceOwnerDirectoryFact::new(
         parent.clone(),
         DirectoryScope::for_service(&parent),
-        owner,
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:intermediate")?,
+        DirectoryOwner::new(
+            owner,
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:intermediate")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?];
@@ -610,9 +625,11 @@ fn directory_fact_without_matching_edge_cannot_create_an_owner() -> Result<(), B
     let fact = ServiceOwnerDirectoryFact::new(
         service.clone(),
         DirectoryScope::for_service(&service),
-        owner_resource,
-        OwnerId::parse("team-blue")?,
-        SourceRef::parse("directory:claimed")?,
+        DirectoryOwner::new(
+            owner_resource,
+            OwnerId::parse("team-blue")?,
+            SourceRef::parse("directory:claimed")?,
+        ),
         EdgeSource::ReviewedRule,
         ScopeOutcome::Complete,
     )?;

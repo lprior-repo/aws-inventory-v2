@@ -1115,22 +1115,24 @@ fn ebs_snapshot_finding() -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
     scope.try_reserve_exact(4usize.saturating_add(12))?;
     scope.extend_from_slice(b"aws/111122223333");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        SNAPSHOT_OBSERVED_AT_MS,
-        0,
-        AmountBasis::KnownZero,
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
+        confidence_permille: 0,
+        amount_basis: AmountBasis::KnownZero,
+    })?;
     Ok(Finding::new(
-        CheckId::UnreferencedEbsSnapshot.as_str().as_bytes(),
-        b"1",
-        EBS_ARN.as_bytes(),
-        EBS_SCOPE_SOURCE.as_bytes(),
-        EvidenceReference::from_bytes([8; 32]),
-        30,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: CheckId::UnreferencedEbsSnapshot.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: EBS_ARN.as_bytes(),
+            evidence_source: EBS_SCOPE_SOURCE.as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([8; 32]),
+            period: 30,
+            envelope,
+        },
     )?)
 }
 
@@ -1138,22 +1140,24 @@ fn snapshot_finding() -> Result<Finding, Box<dyn Error>> {
     let mut scope = Vec::new();
     scope.try_reserve_exact(4usize.saturating_add(12))?;
     scope.extend_from_slice(b"aws/111122223333");
-    let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
-        CoverageClass::Fresh,
-        ReasonCode::None,
-        SNAPSHOT_OBSERVED_AT_MS,
-        0,
-        AmountBasis::KnownZero,
-    )?;
+    let envelope = Envelope::new(&inventory_assessment::evidence::fact::EnvelopeInput {
+        context: EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        coverage_class: CoverageClass::Fresh,
+        reason_code: ReasonCode::None,
+        observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
+        confidence_permille: 0,
+        amount_basis: AmountBasis::KnownZero,
+    })?;
     Ok(Finding::new(
-        CheckId::OldManualDbSnapshot.as_str().as_bytes(),
-        b"1",
-        RDS_ARN.as_bytes(),
-        SNAPSHOT_SOURCE,
-        EvidenceReference::from_bytes([7; 32]),
-        30,
-        envelope,
+        &inventory_assessment::evidence::fact::FindingInput {
+            rule_id: CheckId::OldManualDbSnapshot.as_str().as_bytes(),
+            rule_version: b"1",
+            subject_key: RDS_ARN.as_bytes(),
+            evidence_source: SNAPSHOT_SOURCE,
+            evidence_reference: EvidenceReference::from_bytes([7; 32]),
+            period: 30,
+            envelope,
+        },
     )?)
 }
 

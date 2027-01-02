@@ -158,10 +158,7 @@ pub(super) fn outcome_complete(lines: &[SpendFoldLine]) -> bool {
                 ==> #[trigger] lines@[line_index].model_known,
         decreases lines.len() - index,
     ))]
-    while index < lines.len() {
-        let Some(line) = lines.get(index) else {
-            return false;
-        };
+    while let Some(line) = lines.get(index) {
         if !line.model_known {
             return false;
         }

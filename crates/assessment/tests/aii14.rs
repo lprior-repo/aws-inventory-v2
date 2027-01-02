@@ -20,14 +20,15 @@ use inventory_assessment::evidence::edge::{
 use inventory_assessment::iac::cdk_assembly::ArtifactFile;
 use inventory_assessment::iac::cloudformation_stack::{StackRecord, parse_stack};
 use inventory_assessment::iac::config_comparison::{
-    CloudFormationReadOnlyOptIn, CloudFormationTemplateCapture, ComparisonUnknownReason,
-    DeploymentScopedPreview, PropertyResult, compare_cloudformation_stack,
-    compare_declared_configurations,
+    CloudFormationReadOnlyOptIn, CloudFormationStackComparisonInput, CloudFormationTemplateCapture,
+    ComparisonUnknownReason, ConfigComparisonInput, DeploymentScopedPreview, PropertyResult,
+    compare_cloudformation_stack, compare_declared_configurations,
 };
 use inventory_assessment::iac::declared_config::DeclaredConfigPreviewInput;
 use inventory_assessment::iac::declared_config::preview::preview_declared_configurations;
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+    ReferenceRelation, ReferenceScope,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::{
@@ -71,9 +72,7 @@ macro_rules! verified_index {
         let $evidence = EndpointEvidenceSet::new(&$entries, &$directory, &$file)?;
         let $native = NativeAuthorityEvidence::new(&$evidence)?;
         let target = Reference::new(
-            endpoint.account(),
-            endpoint.region(),
-            endpoint.kind(),
+            &ReferenceScope::new(endpoint.account(), endpoint.region(), endpoint.kind()),
             RelationTargetMode::SelectedRootText,
             &[],
             endpoint.id(),
@@ -81,12 +80,10 @@ macro_rules! verified_index {
         )?;
         let $outcome = ReferenceOutcome::resolved_with_evidence(
             endpoint,
-            "attached-to",
-            EdgeSource::ReviewedRule,
+            &ReferenceRelation::new("attached-to", EdgeSource::ReviewedRule),
             target,
             endpoint,
-            &$evidence,
-            EVIDENCE_KEYS,
+            &(&$evidence, EVIDENCE_KEYS),
         )?;
     };
 }
@@ -98,11 +95,13 @@ macro_rules! compare_into {
         let observations = $observations;
         let $report = compare_declared_configurations(
             $input,
-            endpoints,
-            properties,
-            observations,
-            $index,
-            $catalog,
+            ConfigComparisonInput {
+                declaration_endpoints: endpoints,
+                properties,
+                observations,
+                index: $index,
+                catalog: $catalog,
+            },
         );
     };
 }
@@ -503,17 +502,19 @@ pub(crate) async fn compare_captured_batch<'a>(
         .map(|mapping| (*mapping).to_owned())
         .collect::<Vec<_>>();
     let response = tokio::spawn(async move { serve_capture(listener, template, resources).await });
-    let report = compare_cloudformation_stack(
-        CloudFormationReadOnlyOptIn::explicitly_allow(),
-        &context,
-        &runtime,
-        &stack,
-        endpoints,
-        properties,
-        observations,
-        index,
-        catalog,
-    )
+    let report = compare_cloudformation_stack(CloudFormationStackComparisonInput {
+        read_only: CloudFormationReadOnlyOptIn::explicitly_allow(),
+        context: &context,
+        runtime: &runtime,
+        stack: &stack,
+        comparison: ConfigComparisonInput {
+            declaration_endpoints: endpoints,
+            properties,
+            observations,
+            index,
+            catalog,
+        },
+    })
     .await?;
     response
         .await?

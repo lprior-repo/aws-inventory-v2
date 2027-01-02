@@ -10,9 +10,14 @@ pub use miss::{MissScopeCompletion, MissScopeOutcome};
 use super::base::SnapshotIdentity;
 use super::s01::{SectionDirectory, SectionKind};
 use super::s02::{SweepCompletion, SweepMode, SweepSnapshot};
-use super::s05::{Endpoint, EndpointEvidence, EndpointEvidenceSet, ReferenceSection};
+use super::s05::{
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, ReferenceOutcome, ReferenceSection,
+};
 use super::s06::{AuthoritySnapshot, MAX_RESOURCE_COUNT};
-use inventory_core::catalog::runtime::{Emission, PlanPurpose, PlanScope, RuntimeCatalog};
+use inventory_core::catalog::runtime::{
+    Emission, KindClassificationPlan, PlanPurpose, PlanScope, RelationshipPlan, ResourceEmissions,
+    RuntimeCatalog,
+};
 use inventory_core::inventory::page_charge;
 use inventory_core::inventory::{
     AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceKey, ScopeOutcome,
@@ -152,19 +157,27 @@ fn validate_active_reference_liveness(
 ) -> Result<(), SnapshotError> {
     for outcome in references.entries() {
         validate_endpoint_liveness(&outcome.from(), evidence)?;
-        match outcome.claimed_resolution() {
-            super::s05::Resolution::Resolved(endpoint) => {
-                validate_endpoint_liveness(endpoint, evidence)?;
-            }
-            super::s05::Resolution::Ambiguous(endpoints) => {
-                for endpoint in endpoints.iter() {
-                    validate_endpoint_liveness(endpoint, evidence)?;
-                }
-            }
-            super::s05::Resolution::Unresolved => {}
-        }
+        validate_resolution_liveness(outcome.claimed_resolution(), evidence)?;
     }
     Ok(())
+}
+
+fn validate_resolution_liveness(
+    resolution: &super::s05::Resolution<'_>,
+    evidence: &EndpointEvidenceSet<'_>,
+) -> Result<(), SnapshotError> {
+    match resolution {
+        super::s05::Resolution::Resolved(endpoint) => {
+            validate_endpoint_liveness(endpoint, evidence)
+        }
+        super::s05::Resolution::Ambiguous(endpoints) => {
+            for endpoint in endpoints.iter() {
+                validate_endpoint_liveness(endpoint, evidence)?;
+            }
+            Ok(())
+        }
+        super::s05::Resolution::Unresolved => Ok(()),
+    }
 }
 
 fn validate_endpoint_liveness(
@@ -230,15 +243,24 @@ fn validate_active_reference_sweep(
         return Ok(());
     }
     for outcome in references.entries() {
-        let account =
-            AccountId::parse(outcome.target().account()).map_err(|_| SnapshotError::Incomplete)?;
-        let region =
-            Region::parse(outcome.target().region()).map_err(|_| SnapshotError::Incomplete)?;
-        for name in outcome.target().candidate_kinds() {
-            let kind = Kind::parse(name).map_err(|_| SnapshotError::Incomplete)?;
-            if !enumeration_complete(sweep, sources, index_complete, &(&account, &region, &kind)) {
-                return Err(SnapshotError::Incomplete);
-            }
+        validate_outcome_sweep(outcome, sweep, sources, index_complete)?;
+    }
+    Ok(())
+}
+
+fn validate_outcome_sweep(
+    outcome: &ReferenceOutcome<'_>,
+    sweep: &SweepSnapshot,
+    sources: &[EnumerationSource],
+    index_complete: bool,
+) -> Result<(), SnapshotError> {
+    let account =
+        AccountId::parse(outcome.target().account()).map_err(|_| SnapshotError::Incomplete)?;
+    let region = Region::parse(outcome.target().region()).map_err(|_| SnapshotError::Incomplete)?;
+    for name in outcome.target().candidate_kinds() {
+        let kind = Kind::parse(name).map_err(|_| SnapshotError::Incomplete)?;
+        if !enumeration_complete(sweep, sources, index_complete, &(&account, &region, &kind)) {
+            return Err(SnapshotError::Incomplete);
         }
     }
     Ok(())
@@ -318,6 +340,36 @@ fn find_scope_coverage<'a>(
     sweep.coverage().get(index)
 }
 
+fn collect_enumeration_kinds(
+    kinds: &mut Vec<Kind>,
+    emissions: &ResourceEmissions,
+) -> Result<bool, SnapshotError> {
+    for emission in emissions.iter() {
+        if !insert_enumeration_kind(kinds, emission.kind())? {
+            return Ok(false);
+        }
+        if !insert_classification_kinds(kinds, emission.classification())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn insert_classification_kinds(
+    kinds: &mut Vec<Kind>,
+    classification: Option<&KindClassificationPlan>,
+) -> Result<bool, SnapshotError> {
+    let Some(classification) = classification else {
+        return Ok(true);
+    };
+    for (_, kind) in classification.variants.iter() {
+        if !insert_enumeration_kind(kinds, kind)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn catalog_enumeration_sources(
     catalog: &RuntimeCatalog<'_>,
 ) -> Result<(Vec<EnumerationSource>, bool), SnapshotError> {
@@ -331,17 +383,8 @@ fn catalog_enumeration_sources(
             return Ok((sources, false));
         }
         let mut kinds = Vec::<Kind>::new();
-        for emission in plan.resource_emissions().iter() {
-            if !insert_enumeration_kind(&mut kinds, emission.kind())? {
-                return Ok((sources, false));
-            }
-            if let Some(classification) = emission.classification() {
-                for (_, kind) in classification.variants.iter() {
-                    if !insert_enumeration_kind(&mut kinds, kind)? {
-                        return Ok((sources, false));
-                    }
-                }
-            }
+        if !collect_enumeration_kinds(&mut kinds, plan.resource_emissions())? {
+            return Ok((sources, false));
         }
         total_kinds = total_kinds
             .checked_add(kinds.len())
@@ -542,17 +585,19 @@ impl<'a> CompleteInventory<'a> {
     pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
         let endpoint = Endpoint::from_key(key);
         let Some((index, entry)) = self._evidence.census_entry(&endpoint) else {
-            return if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
-                InventoryMembership::Absent
-            } else {
-                InventoryMembership::Unobserved
-            };
+            return self.unobserved_membership(key);
         };
         if entry.endpoint() == endpoint && self._evidence.is_live(index) {
-            InventoryMembership::Present
-        } else if entry.endpoint() == endpoint {
-            InventoryMembership::Retired
-        } else if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
+            return InventoryMembership::Present;
+        }
+        if entry.endpoint() == endpoint {
+            return InventoryMembership::Retired;
+        }
+        self.unobserved_membership(key)
+    }
+
+    fn unobserved_membership(&self, key: &ResourceKey) -> InventoryMembership {
+        if self.has_complete_enumeration(&key.account, &key.region, &key.kind) {
             InventoryMembership::Absent
         } else {
             InventoryMembership::Unobserved
@@ -725,23 +770,32 @@ impl<'a> CompleteInventory<'a> {
                     .any(|kind| kind == &target.kind)
         }) {
             found_relation = true;
-            let mut found_enumerator = false;
-            for source in self.enumerators.iter().filter(|source| {
-                source
-                    .kinds
-                    .iter()
-                    .any(|kind| kind == &relation.source_kind)
-            }) {
-                found_enumerator = true;
-                if !self.trigger_source_complete(catalog, target, source) {
-                    return false;
-                }
-            }
-            if !found_enumerator {
+            if !self.trigger_relation_enumerated(catalog, target, relation) {
                 return false;
             }
         }
         found_relation
+    }
+
+    fn trigger_relation_enumerated(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+        target: &ResourceKey,
+        relation: &RelationshipPlan,
+    ) -> bool {
+        let mut found_enumerator = false;
+        for source in self.enumerators.iter().filter(|source| {
+            source
+                .kinds
+                .iter()
+                .any(|kind| kind == &relation.source_kind)
+        }) {
+            found_enumerator = true;
+            if !self.trigger_source_complete(catalog, target, source) {
+                return false;
+            }
+        }
+        found_enumerator
     }
 
     fn trigger_source_complete(

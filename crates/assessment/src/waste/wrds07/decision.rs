@@ -283,6 +283,37 @@ pub(crate) fn stopped_storage_is_retained(gib: i128) -> bool {
 }
 #[cfg(inventory_verus)]
 verus! {
+    pub open spec fn classify_unmatched_scopes_spec(e: Evidence) -> Classification {
+        match (e.reservation_scope, e.deployed_scope, e.reserved_units, e.active_matching_units) {
+            (Some(reservation), Some(deployed), Some(reserved), Some(active)) => {
+                if reservation.account != deployed.account
+                    || reservation.region != deployed.region
+                    || reservation.engine != deployed.engine
+                    || reservation.db_class != deployed.db_class
+                    || reservation.multi_az != deployed.multi_az
+                {
+                    Classification::NotEligible
+                } else if reserved < 0 || active < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                } else if reserved > active {
+                    Classification::Unpriced { reason: UnpricedReason::ReservationCommitmentNotAvoidable }
+                } else {
+                    Classification::NotEligible
+                }
+            }
+            _ => Classification::NotAssessed(NotAssessedReason::MissingReservationQuantity),
+        }
+    }
+
+    pub open spec fn classify_retained_storage_spec(retained_storage_gib: Option<i128>) -> Classification {
+        match retained_storage_gib {
+            None => Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity),
+            Some(gib) if gib < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+            Some(0) => Classification::NotEligible,
+            Some(_) => Classification::Unpriced { reason: UnpricedReason::RetainedStoragePriceUnbound },
+        }
+    }
+
     pub open spec fn classify_unmatched_spec(e: Evidence, threshold: i128) -> Classification {
         if !match (e.resource_kind, e.lifecycle) {
             (ResourceKind::RdsDbInstance, Lifecycle::Available) => true,
@@ -387,8 +418,8 @@ verus! {
 #[must_use]
 pub fn classify(check: CheckId, e: Evidence) -> Classification {
     let result = match check {
-        CheckId::UnmatchedReservedDb => classify_unmatched(e, UNMATCHED_THRESHOLD_HOURS),
-        CheckId::StoppedRetainedCapacity => classify_stopped(e, STOPPED_THRESHOLD_HOURS),
+        CheckId::UnmatchedReservedDb => classify_unmatched(&e, UNMATCHED_THRESHOLD_HOURS),
+        CheckId::StoppedRetainedCapacity => classify_stopped(&e, STOPPED_THRESHOLD_HOURS),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -403,201 +434,180 @@ pub fn classify(check: CheckId, e: Evidence) -> Classification {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_unmatched_spec(e, threshold),
+    result == classify_unmatched_scopes_spec(*e),
 ))]
-fn classify_unmatched(e: Evidence, threshold: i128) -> Classification {
+fn classify_unmatched_scopes(e: &Evidence) -> Classification {
+    let (Some(reservation), Some(deployed), Some(reserved), Some(active)) = (
+        e.reservation_scope,
+        e.deployed_scope,
+        e.reserved_units,
+        e.active_matching_units,
+    ) else {
+        return Classification::NotAssessed(NotAssessedReason::MissingReservationQuantity);
+    };
+    let scope_matches = reservation_scopes_match(reservation, deployed);
+    let reserved_valid = quantity_is_nonnegative(reserved);
+    let active_valid = quantity_is_nonnegative(active);
+    let unmatched = unmatched_reservation_exceeds(scope_matches, reserved, active);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(scope_matches == (
+            reservation.account == deployed.account
+                && reservation.region == deployed.region
+                && reservation.engine == deployed.engine
+                && reservation.db_class == deployed.db_class
+                && reservation.multi_az == deployed.multi_az
+        ));
+        assert(reserved_valid == (reserved >= 0));
+        assert(active_valid == (active >= 0));
+        assert(unmatched == (scope_matches && reserved >= 0 && active >= 0 && reserved > active));
+    }
+    if !scope_matches {
+        return Classification::NotEligible;
+    }
+    if !reserved_valid || !active_valid {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if unmatched {
+        Classification::Unpriced {
+            reason: UnpricedReason::ReservationCommitmentNotAvoidable,
+        }
+    } else {
+        Classification::NotEligible
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_unmatched_spec(*e, threshold),
+))]
+fn classify_unmatched(e: &Evidence, threshold: i128) -> Classification {
     #[cfg(inventory_verus)]
     proof! { reveal(classify_unmatched_spec); }
     if !matches!(
         (e.resource_kind, e.lifecycle),
         (ResourceKind::RdsDbInstance, Lifecycle::Available)
     ) {
-        Classification::NotEligible
-    } else if !e.scope_complete {
-        Classification::NotAssessed(NotAssessedReason::MissingScope)
-    } else {
-        match (e.lookback_hours, e.observed_hours, e.continuously_unmatched) {
-            (Some(lookback), Some(observed), Some(continuously_unmatched)) => {
-                let lookback_valid = quantity_is_nonnegative(lookback);
-                let observed_valid = quantity_is_nonnegative(observed);
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(lookback_valid == (lookback >= 0));
-                    assert(observed_valid == (observed >= 0));
-                }
-                if !lookback_valid || !observed_valid {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else {
-                    let observation_window_valid =
-                        observation_window_meets_threshold(lookback, observed, threshold);
-                    #[cfg(inventory_verus)]
-                    proof! {
-                        assert(observation_window_valid == (lookback >= threshold && observed >= threshold));
-                    }
-                    if !observation_window_valid {
-                        Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
-                    } else if !continuously_unmatched {
-                        Classification::NotEligible
-                    } else {
-                        match (
-                            e.reservation_scope,
-                            e.deployed_scope,
-                            e.reserved_units,
-                            e.active_matching_units,
-                        ) {
-                            (Some(reservation), Some(deployed), Some(reserved), Some(active)) => {
-                                let scope_matches = reservation_scopes_match(reservation, deployed);
-                                #[cfg(inventory_verus)]
-                                proof! {
-                                    assert(scope_matches == (
-                                        reservation.account == deployed.account
-                                            && reservation.region == deployed.region
-                                            && reservation.engine == deployed.engine
-                                            && reservation.db_class == deployed.db_class
-                                            && reservation.multi_az == deployed.multi_az
-                                    ));
-                                }
-                                if !scope_matches {
-                                    Classification::NotEligible
-                                } else {
-                                    let reserved_valid = quantity_is_nonnegative(reserved);
-                                    let active_valid = quantity_is_nonnegative(active);
-                                    #[cfg(inventory_verus)]
-                                    proof! {
-                                        assert(reserved_valid == (reserved >= 0));
-                                        assert(active_valid == (active >= 0));
-                                    }
-                                    if !reserved_valid || !active_valid {
-                                        Classification::NotAssessed(
-                                            NotAssessedReason::InvalidQuantity,
-                                        )
-                                    } else {
-                                        let unmatched =
-                                            unmatched_reservation_exceeds(true, reserved, active);
-                                        #[cfg(inventory_verus)]
-                                        proof! {
-                                            assert(unmatched == (reserved >= 0 && active >= 0 && reserved > active));
-                                        }
-                                        if unmatched {
-                                            Classification::Unpriced {
-                                                reason: UnpricedReason::ReservationCommitmentNotAvoidable,
-                                            }
-                                        } else {
-                                            Classification::NotEligible
-                                        }
-                                    }
-                                }
-                            }
-                            _ => Classification::NotAssessed(
-                                NotAssessedReason::MissingReservationQuantity,
-                            ),
-                        }
-                    }
-                }
-            }
-            _ => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        return Classification::NotEligible;
+    }
+    if !e.scope_complete {
+        return Classification::NotAssessed(NotAssessedReason::MissingScope);
+    }
+    let (Some(lookback), Some(observed), Some(continuously_unmatched)) =
+        (e.lookback_hours, e.observed_hours, e.continuously_unmatched)
+    else {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    };
+    let lookback_valid = quantity_is_nonnegative(lookback);
+    let observed_valid = quantity_is_nonnegative(observed);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(lookback_valid == (lookback >= 0));
+        assert(observed_valid == (observed >= 0));
+    }
+    if !lookback_valid || !observed_valid {
+        return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+    }
+    let observation_window_valid =
+        observation_window_meets_threshold(lookback, observed, threshold);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(observation_window_valid == (lookback >= threshold && observed >= threshold));
+    }
+    if !observation_window_valid {
+        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
+    }
+    if !continuously_unmatched {
+        return Classification::NotEligible;
+    }
+    classify_unmatched_scopes(e)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_retained_storage_spec(retained_storage_gib),
+))]
+fn classify_retained_storage(retained_storage_gib: Option<i128>) -> Classification {
+    let Some(gib) = retained_storage_gib else {
+        return Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity);
+    };
+    let gib_valid = quantity_is_nonnegative(gib);
+    let storage_retained = stopped_storage_is_retained(gib);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(gib_valid == (gib >= 0));
+        assert(storage_retained == (gib > 0));
+    }
+    if !gib_valid {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if storage_retained {
+        Classification::Unpriced {
+            reason: UnpricedReason::RetainedStoragePriceUnbound,
         }
+    } else {
+        Classification::NotEligible
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_stopped_spec(e, threshold),
+    result == classify_stopped_spec(*e, threshold),
 ))]
-fn classify_stopped(e: Evidence, threshold: i128) -> Classification {
+fn classify_stopped(e: &Evidence, threshold: i128) -> Classification {
     #[cfg(inventory_verus)]
     proof! { reveal(classify_stopped_spec); }
     if !matches!(
         (e.resource_kind, e.lifecycle),
         (ResourceKind::RdsDbInstance, Lifecycle::Stopped)
     ) {
-        Classification::NotEligible
-    } else if !e.scope_complete {
-        Classification::NotAssessed(NotAssessedReason::MissingScope)
-    } else {
-        match (
-            e.lookback_hours,
-            e.observed_hours,
-            e.status_age_hours,
-            e.continuously_stopped,
-            e.deletion_protected,
-            e.backup_retention_blocks_deletion,
-        ) {
-            (
-                Some(lookback),
-                Some(observed),
-                Some(status_age),
-                Some(continuously_stopped),
-                Some(_),
-                Some(_),
-            ) => {
-                let lookback_valid = quantity_is_nonnegative(lookback);
-                let observed_valid = quantity_is_nonnegative(observed);
-                let status_age_valid = quantity_is_nonnegative(status_age);
-                #[cfg(inventory_verus)]
-                proof! {
-                    assert(lookback_valid == (lookback >= 0));
-                    assert(observed_valid == (observed >= 0));
-                    assert(status_age_valid == (status_age >= 0));
-                }
-                if !lookback_valid || !observed_valid || !status_age_valid {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else {
-                    let observation_window_valid =
-                        observation_window_meets_threshold(lookback, observed, threshold);
-                    #[cfg(inventory_verus)]
-                    proof! {
-                        assert(observation_window_valid == (lookback >= threshold && observed >= threshold));
-                    }
-                    if !observation_window_valid {
-                        Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
-                    } else {
-                        let next_status_age_valid =
-                            stopped_age_exceeds_threshold(status_age, threshold);
-                        #[cfg(inventory_verus)]
-                        proof! {
-                            assert(status_age_valid == (status_age > threshold));
-                        }
-                        if !next_status_age_valid || !continuously_stopped {
-                            Classification::NotEligible
-                        } else {
-                            match e.retained_storage_gib {
-                                None => Classification::NotAssessed(
-                                    NotAssessedReason::MissingStorageQuantity,
-                                ),
-                                Some(gib) => {
-                                    let gib_valid = quantity_is_nonnegative(gib);
-                                    #[cfg(inventory_verus)]
-                                    proof! {
-                                        assert(gib_valid == (gib >= 0));
-                                    }
-                                    if !gib_valid {
-                                        Classification::NotAssessed(
-                                            NotAssessedReason::InvalidQuantity,
-                                        )
-                                    } else {
-                                        let storage_retained = stopped_storage_is_retained(gib);
-                                        #[cfg(inventory_verus)]
-                                        proof! {
-                                            assert(storage_retained == (gib > 0));
-                                        }
-                                        if storage_retained {
-                                            Classification::Unpriced {
-                                                reason: UnpricedReason::RetainedStoragePriceUnbound,
-                                            }
-                                        } else {
-                                            Classification::NotEligible
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            _ => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        }
+        return Classification::NotEligible;
     }
+    if !e.scope_complete {
+        return Classification::NotAssessed(NotAssessedReason::MissingScope);
+    }
+    let (
+        Some(lookback),
+        Some(observed),
+        Some(status_age),
+        Some(continuously_stopped),
+        Some(_),
+        Some(_),
+    ) = (
+        e.lookback_hours,
+        e.observed_hours,
+        e.status_age_hours,
+        e.continuously_stopped,
+        e.deletion_protected,
+        e.backup_retention_blocks_deletion,
+    )
+    else {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    };
+    let lookback_valid = quantity_is_nonnegative(lookback);
+    let observed_valid = quantity_is_nonnegative(observed);
+    let status_age_valid = quantity_is_nonnegative(status_age);
+    let observation_window_valid =
+        observation_window_meets_threshold(lookback, observed, threshold);
+    let status_age_exceeds = stopped_age_exceeds_threshold(status_age, threshold);
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(lookback_valid == (lookback >= 0));
+        assert(observed_valid == (observed >= 0));
+        assert(status_age_valid == (status_age >= 0));
+        assert(observation_window_valid == (lookback >= threshold && observed >= threshold));
+        assert(status_age_exceeds == (status_age > threshold));
+    }
+    if !lookback_valid || !observed_valid || !status_age_valid {
+        return Classification::NotAssessed(NotAssessedReason::InvalidObservation);
+    }
+    if !observation_window_valid {
+        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
+    }
+    if !status_age_exceeds || !continuously_stopped {
+        return Classification::NotEligible;
+    }
+    classify_retained_storage(e.retained_storage_gib)
 }
 
 #[cfg(test)]

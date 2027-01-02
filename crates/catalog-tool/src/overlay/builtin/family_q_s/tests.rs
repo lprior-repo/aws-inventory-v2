@@ -11,7 +11,7 @@ use crate::overlay::{
     ServiceOverlay, TagEndpointRequest, TagEndpointSelector, TokenPair,
 };
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn operation<'a>(
     policies: &'a [ServiceOverlay],
@@ -31,26 +31,36 @@ fn source() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/aws-models")
 }
 
-fn model_files(root: &Path, files: &mut Vec<PathBuf>) -> TestResult {
-    for entry in fs::read_dir(root)? {
+fn model_files(root: &Path) -> TestResult<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        collect_dir(&directory, &mut pending, &mut files)?;
+    }
+    Ok(files)
+}
+
+fn collect_dir(
+    directory: &Path,
+    pending: &mut Vec<PathBuf>,
+    files: &mut Vec<PathBuf>,
+) -> TestResult<()> {
+    for entry in fs::read_dir(directory)? {
         let resolved_entry = entry?;
+        let path = resolved_entry.path();
         if resolved_entry.file_type()?.is_dir() {
-            model_files(&resolved_entry.path(), files)?;
-        } else if resolved_entry
-            .path()
+            pending.push(path);
+        } else if path
             .extension()
             .is_some_and(|extension| extension == "json")
         {
-            files.push(resolved_entry.path());
+            files.push(path);
         }
     }
     Ok(())
 }
 
-#[test]
-fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResult {
-    let policies = super::overlays()?;
-    let excluded = ["rds", "route-53", "s3", "sfn", "sns", "sqs", "sts"];
+fn expected_services(excluded: &[&str]) -> TestResult<BTreeSet<String>> {
     let mut expected_services = BTreeSet::new();
     for entry in fs::read_dir(source().join("models"))? {
         let resolved_entry = entry?;
@@ -66,41 +76,70 @@ fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResu
             expected_services.insert(name);
         }
     }
+    Ok(expected_services)
+}
+
+fn collect_operations(file: &Path, expected_operations: &mut BTreeSet<String>) -> TestResult<()> {
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(file)?)?;
+    let shapes = value
+        .get("shapes")
+        .and_then(serde_json::Value::as_object)
+        .ok_or("pinned model has no shapes")?;
+    for (name, shape) in shapes {
+        if shape.get("type").and_then(serde_json::Value::as_str) == Some("operation") {
+            expected_operations.insert(
+                name.rsplit('#')
+                    .next()
+                    .ok_or("missing shape name")?
+                    .to_owned(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn model_operations(policy: &ServiceOverlay) -> TestResult<BTreeSet<String>> {
+    let files = model_files(
+        &source()
+            .join("models")
+            .join(policy.service())
+            .join("service"),
+    )?;
+    let mut expected_operations = BTreeSet::new();
+    for file in files {
+        collect_operations(&file, &mut expected_operations)?;
+    }
+    Ok(expected_operations)
+}
+
+fn report_operation_diff(expected: &BTreeSet<String>, actual: &BTreeSet<String>) {
+    let in_model_not_overlay = expected.difference(actual).collect::<Vec<_>>();
+    let in_overlay_not_model = actual.difference(expected).collect::<Vec<_>>();
+    eprintln!("sagemaker diff - in model not overlay: {in_model_not_overlay:?}");
+    eprintln!("sagemaker diff - in overlay not model: {in_overlay_not_model:?}");
+}
+
+fn defer_reason(decision: &OperationOverlay) -> &str {
+    match decision.defer_reason.as_deref() {
+        Some(reason) => reason,
+        None => "",
+    }
+}
+
+#[test]
+fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResult {
+    let policies = super::overlays()?;
+    let excluded = ["rds", "route-53", "s3", "sfn", "sns", "sqs", "sts"];
     assert_eq!(
         policies
             .iter()
             .map(|policy| policy.service().to_owned())
             .collect::<BTreeSet<_>>(),
-        expected_services
+        expected_services(&excluded)?
     );
     assert_eq!(policies.len(), 84);
     for policy in &policies {
-        let mut files = Vec::new();
-        model_files(
-            &source()
-                .join("models")
-                .join(policy.service())
-                .join("service"),
-            &mut files,
-        )?;
-        let mut expected_operations = BTreeSet::new();
-        for file in files {
-            let value: serde_json::Value = serde_json::from_slice(&fs::read(file)?)?;
-            let shapes = value
-                .get("shapes")
-                .and_then(serde_json::Value::as_object)
-                .ok_or("pinned model has no shapes")?;
-            for (name, shape) in shapes {
-                if shape.get("type").and_then(serde_json::Value::as_str) == Some("operation") {
-                    expected_operations.insert(
-                        name.rsplit('#')
-                            .next()
-                            .ok_or("missing shape name")?
-                            .to_owned(),
-                    );
-                }
-            }
-        }
+        let expected_operations = model_operations(policy)?;
         assert!(!expected_operations.is_empty(), "{}", policy.service());
         let actual = policy
             .operations()
@@ -108,28 +147,13 @@ fn every_pinned_q_s_service_and_operation_has_an_explicit_decision() -> TestResu
             .map(ToString::to_string)
             .collect::<BTreeSet<_>>();
         if actual != expected_operations {
-            let in_model_not_overlay = expected_operations.difference(&actual);
-            let in_overlay_not_model = actual.difference(&expected_operations);
-            eprintln!(
-                "sagemaker diff - in model not overlay: {:?}",
-                in_model_not_overlay.collect::<Vec<_>>()
-            );
-            eprintln!(
-                "sagemaker diff - in overlay not model: {:?}",
-                in_overlay_not_model.collect::<Vec<_>>()
-            );
+            report_operation_diff(&expected_operations, &actual);
         }
         assert_eq!(actual, expected_operations, "{}", policy.service());
         for decision in policy.operations().values() {
             assert!(decision.class.is_some());
             if decision.class == Some(OverlayClass::Defer) {
-                assert!(
-                    !decision
-                        .defer_reason
-                        .as_deref()
-                        .unwrap_or_default()
-                        .is_empty()
-                );
+                assert!(!defer_reason(decision).is_empty());
                 assert_eq!(decision.identity, None);
                 assert_eq!(decision.items, None);
             }
@@ -364,14 +388,7 @@ fn incomplete_union_and_foreign_scope_enumerations_are_explicitly_noncallable() 
         let decision = operation(&policies, service, name)?;
         assert_eq!(decision.class, Some(OverlayClass::Defer));
         assert_eq!(decision.items, None);
-        assert!(
-            decision
-                .defer_reason
-                .as_deref()
-                .unwrap_or_default()
-                .contains(reason),
-            "{service}/{name}"
-        );
+        assert!(defer_reason(decision).contains(reason), "{service}/{name}");
     }
     Ok(())
 }

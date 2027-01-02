@@ -1,7 +1,7 @@
 use super::{
-    Binding, ContextSource, MemberPath, OperationName, RuntimeCatalogCompileError, Value,
-    binding_alternatives, binding_record, branch_binding, encode, nulls, operation_binding,
-    path_error, selected_path, selection,
+    Binding, BranchRef, ContextSource, MemberPath, OperationName, OperationRef,
+    RuntimeCatalogCompileError, Value, binding_alternatives, binding_record, branch_binding,
+    encode, nulls, operation_binding, path_error, selected_path, selection,
 };
 use crate::overlay::{ArnResourceKind, UrlResourceKind};
 use crate::runtime_catalog::ServiceIndex;
@@ -87,7 +87,13 @@ impl Encoder<'_, '_> {
         path: &MemberPath,
         tag: i64,
     ) -> Result<Value, RuntimeCatalogCompileError> {
-        operation_binding(service, self.target, operation, path, tag, self.services)
+        operation_binding(
+            OperationRef { service, operation },
+            self.target,
+            path,
+            tag,
+            self.services,
+        )
     }
 
     fn branch(
@@ -98,11 +104,12 @@ impl Encoder<'_, '_> {
         path: &MemberPath,
     ) -> Result<Value, RuntimeCatalogCompileError> {
         branch_binding(
-            self.service,
+            OperationRef {
+                service: self.service,
+                operation,
+            },
             self.target,
-            operation,
-            branch,
-            source,
+            BranchRef { branch, source },
             path,
             self.services,
         )
