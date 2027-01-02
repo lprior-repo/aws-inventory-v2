@@ -122,6 +122,19 @@ pub fn group_member_count(estate: &Estate) -> usize {
     estate.nodes.len()
 }
 
+pub fn grouping_counts(estate: &Estate, key: &str) -> (Vec<(String, usize)>, usize, usize) {
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for row in estate.nodes.iter() {
+        for tag in row.tags.iter().filter(|tag| tag.key == key) {
+            if seen.insert(row.key.as_str()) {
+                *counts.entry(tag.value.clone()).or_default() += 1;
+            }
+        }
+    }
+    (counts.into_iter().collect(), untagged_count(estate, key), unknown_count(estate, key))
+}
+
 pub fn untagged_count(estate: &Estate, key: &str) -> usize {
     estate
         .nodes
@@ -545,6 +558,35 @@ mod tests {
     }
 
     #[test]
+    fn grouping_counts_every_resource_once_and_totals_match() {
+        let estate = Estate {
+            nodes: vec![
+                row("a", &[("Team", "Ops")]),
+                row("b", &[("Team", "Ops")]),
+                row("c", &[("Team", "Dev")]),
+                row("d", &[("env", "prod")]),
+                row("e", &[]),
+            ]
+            .into(),
+            ..Estate::default()
+        };
+        let (groups, untagged, unknown) = grouping_counts(&estate, "Team");
+        let total: usize = groups.iter().map(|(_, count)| *count).sum::<usize>() + untagged + unknown;
+        assert_eq!(total, estate.nodes.len());
+        assert_eq!(groups.len(), 2);
+    }
+
+    #[test]
+    fn tag_value_containing_equals_keeps_distinct_group() {
+        let estate = Estate {
+            nodes: vec![row("a", &[("Team", "Ops=Dev")]), row("b", &[("Team", "Ops")])].into(),
+            ..Estate::default()
+        };
+        let (groups, _, _) = grouping_counts(&estate, "Team");
+        assert_eq!(groups.len(), 2);
+        assert!(groups.iter().any(|(value, _)| value == "Ops=Dev"));
+    }
+
     fn membership_limit_marks_dense_maps_partial() {
         let estate = Estate {
             nodes: (0..=MAX_EDGES / 2)
