@@ -417,8 +417,8 @@ fn counts_real_child_resources_but_not_settings_quotas_or_log_streams() -> Resul
     assert_eq!(
         counts,
         Counts {
-            deployed: 5,
-            excluded: 5,
+            deployed: 6,
+            excluded: 4,
             unclassified: 1,
             unclassified_kinds: BTreeMap::from([("AWS::Fictional::Resource".to_owned(), 1)]),
         }
@@ -428,6 +428,7 @@ fn counts_real_child_resources_but_not_settings_quotas_or_log_streams() -> Resul
         [
             Some("orders.fifo"),
             Some("/aws/lambda/orders"),
+            Some("/aws/lambda/orders:2026/12/07/[$LATEST]9f1c"),
             Some("app-lb"),
             Some("app-listener"),
             Some("app-targets"),

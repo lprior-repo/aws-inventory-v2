@@ -92,6 +92,7 @@ pub fn exclusion_reason(kind: &str) -> Option<&'static str> {
         }
         | Rule::LambdaAlias
         | Rule::LambdaChild
+        | Rule::LogChild
         | Rule::Role => None,
     }
 }

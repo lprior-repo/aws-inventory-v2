@@ -169,6 +169,10 @@ fn decide(
             Some(deployment) => deployment,
             None => Deployment::Unclassified,
         },
+        Rule::LogChild => match evidence.log_parent(*stored) {
+            Some(deployment) => deployment,
+            None => Deployment::Unclassified,
+        },
         Rule::EngineGroup { engine, name } => engine_group(root, catalog, engine, name)?,
         Rule::Role => role(root, catalog)?,
         Rule::RolePolicy => evidence::role_policy(root, stored.id, catalog, scope)?,

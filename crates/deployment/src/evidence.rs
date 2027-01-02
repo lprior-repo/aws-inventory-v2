@@ -12,6 +12,8 @@ const ALIAS: &str = "AWS::KMS::Alias";
 const FUNCTION: &str = "AWS::Lambda::Function";
 const VERSION: &str = "AWS::Lambda::Version";
 const ALIAS_KIND: &str = "AWS::Lambda::Alias";
+const LOG_GROUP: &str = "AWS::Logs::LogGroup";
+const LOG_STREAM: &str = "AWS::Logs::LogStream";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
@@ -111,6 +113,8 @@ pub(crate) struct Scope {
     keys: HashMap<String, LinkedFlag>,
 
     functions: BTreeSet<Box<str>>,
+
+    log_groups: BTreeSet<Box<str>>,
 }
 
 impl Scope {
@@ -214,6 +218,19 @@ impl Evidence {
         }
         let function = super::lambda_function_of(stored.id, stored.account, stored.region)?;
         Some(if self.scope(&stored).functions.contains(function) {
+            Deployment::Deployed
+        } else {
+            Deployment::Unclassified
+        })
+    }
+
+    #[must_use]
+    pub fn log_parent(&self, stored: Stored<'_>) -> Option<Deployment> {
+        if stored.kind != LOG_STREAM {
+            return None;
+        }
+        let parent = stored.id.split(':').next()?;
+        Some(if self.scope(&stored).log_groups.contains(parent) {
             Deployment::Deployed
         } else {
             Deployment::Unclassified
@@ -444,7 +461,7 @@ impl Evidence {
 
     #[must_use]
     pub fn observes(kind: &str) -> bool {
-        matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS | FUNCTION)
+        matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS | FUNCTION | LOG_GROUP)
     }
 
     pub fn observe(
@@ -503,6 +520,11 @@ impl Evidence {
                         .is_some()
                 {
                     self.scope_mut(&stored).functions.insert(stored.id.into());
+                }
+            }
+            LOG_GROUP => {
+                if let Some(name) = text(root, &["logGroupName"], &catalog)? {
+                    self.scope_mut(&stored).log_groups.insert(name.into());
                 }
             }
             _ => {
