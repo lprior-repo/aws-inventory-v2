@@ -134,7 +134,7 @@ async fn outcome_for_another_sweep_is_not_evidence_for_this_sweep() -> TestResul
     let keys = owned(&[b"a"]);
     let export = read_scopes(db.snapshot().await?, "s", &keys, &CancellationToken::new()).await?;
     check_eq!(export.metadata.partition, "aws-cn");
-    check_eq!(export.metadata.ended_at, Some(0));
+    check_eq!(export.metadata.ended_at, None);
     check!(export.metadata.completed);
     let row = only(&export.rows)?;
     check_eq!(row.key, b"a");

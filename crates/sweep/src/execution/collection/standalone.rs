@@ -1,8 +1,8 @@
 use super::{
     AccountId, CredentialSource, Future, Instant, InventoryStore, Progress, ProjectionStore,
-    Region, Resources, RuntimeCatalog, StandaloneTransport, SweepConfig, SweepError, SweepSummary,
-    WorkSpec, bootstrap, collection, context, elapsed_ms, evidence, lambda, page, seed_and_drain,
-    shared, supervise, sweep_id,
+    Region, Resources, RuntimeCatalog, StandaloneTransport, SweepConfig, SweepError, SweepId,
+    SweepSummary, WorkSpec, bootstrap, collection, context, elapsed_ms, evidence, lambda, page,
+    seed_and_drain, shared, supervise, sweep_id,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -47,6 +47,7 @@ pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     page_slots: Option<shared::PageSlots>,
     bulk_lambda: Option<inventory_core::record::FieldId>,
     listed_identities: Option<&'a [String]>,
+    sweep: Option<SweepId>,
 }
 
 impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
@@ -118,6 +119,7 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             page_slots: None,
             bulk_lambda: None,
             listed_identities: None,
+            sweep: None,
         })
     }
 
@@ -135,6 +137,15 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
 
     pub const fn account(&self) -> &AccountId {
         &self.account
+    }
+
+    pub async fn bind_sweep(
+        mut self,
+        store: &impl InventoryStore,
+    ) -> Result<(Self, SweepId), SweepError> {
+        let sweep = sweep_id(store, &self.config, &self.account).await?;
+        self.sweep = Some(sweep.clone());
+        Ok((self, sweep))
     }
 
     pub async fn run(
@@ -188,7 +199,10 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             if self.cancel.is_cancelled() {
                 return Err(inventory_engine::limiter::ApiError::Cancelled.into());
             }
-            let sweep = sweep_id(store, &self.config, &self.account).await?;
+            let sweep = match &self.sweep {
+                Some(sweep) => sweep.clone(),
+                None => sweep_id(store, &self.config, &self.account).await?,
+            };
             let mut metrics = crate::SweepMetrics {
                 bootstrap_ms: elapsed_ms(self.started),
                 ..Default::default()

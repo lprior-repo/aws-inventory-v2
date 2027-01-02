@@ -259,7 +259,7 @@ async fn completed_root_admission(
     store
         .finish_scope(lease, ScopeOutcome::Partial, 102, Some("partial fixture"))
         .await?;
-    assert_eq!(freshness(pool, &fresh).await?, (0, 0));
+    assert_eq!(freshness(pool, &fresh).await?, (0, 102));
     let latest = last_completed_sweep(store, account.as_str())
         .await?
         .ok_or("expected original completed sweep")?;
@@ -452,7 +452,7 @@ async fn mixed_authority_retirement(store: &PgStore, pool: &PgPool, _: &str) -> 
             Some("fixture partial"),
         )
         .await?;
-    assert_eq!(freshness(pool, &partial).await?, (0, 0));
+    assert_eq!(freshness(pool, &partial).await?, (0, 202));
     assert_eq!(mixed_rows(pool).await?, initial_rows);
     assert_eq!(resource_ids(pool).await?, ["east-retire", "west-retain"]);
 

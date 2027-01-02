@@ -28,3 +28,4 @@ pub use inventory_core::inventory::{ScopeOutcome, TagCoverage};
 pub use inventory_graph::GraphError;
 
 pub use inventory_read::pg::RecordVisitError;
+pub use inventory_read::{ScanProgress, ServiceWait};

@@ -448,6 +448,26 @@ makepad_widgets::script_mod! {
         ops_summary := ScrollYView{
             width: Fill height: Fill flow: Down spacing: 16
             padding: Inset{bottom: 24}
+            ops_scan_card := mod.widgets.Card{
+                visible: false
+                flow: Down spacing: 4
+                padding: Inset{left: 20 right: 20 top: 12 bottom: 12}
+                ops_scan_headline := Label{
+                    width: Fill height: Fit
+                    draw_text.color: mod.tokens.text
+                    draw_text.text_style: theme.font_bold
+                }
+                ops_scan_counts := Label{
+                    width: Fill height: Fit
+                    draw_text.color: mod.tokens.text_secondary
+                    draw_text.text_style: theme.font_body_s
+                }
+                ops_scan_waiting := Label{
+                    width: Fill height: Fit
+                    draw_text.color: mod.tokens.text_secondary
+                    draw_text.text_style: theme.font_body_s
+                }
+            }
             ops_summary_data := View{
                 width: Fill height: Fit visible: false
                 flow: Down spacing: 16

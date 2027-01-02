@@ -1,6 +1,7 @@
+use cmdb_ui::age::now_ms;
 use cmdb_ui::freshness::{FreshnessPanel, FreshnessRow};
 use cmdb_ui::naming::grouped;
-use cmdb_view::{Database, ScopeOutcome};
+use cmdb_view::{Database, ScanProgress, ScopeOutcome};
 use inventory_read::model::{
     DatabaseCounts, LodSummary, ScopeFreshnessQuery, ScopeOutcomeCounts, ScopeOutcomeSelection,
 };
@@ -10,16 +11,16 @@ use makepad_widgets::{
     DrawStep, DrawStepApi, Event, LabelRef, LabelWidgetExt, LabelWidgetRefExt, LiveId, NextFrame,
     PortalList, PortalListWidgetExt, PortalListWidgetRefExt, Scope, Script, ScriptApply,
     ScriptDeriveMarker, ScriptHook, ScriptMod, ScriptNew, ScriptObject, ScriptTypeId,
-    ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx, TextInputWidgetExt, Vec2d, View, ViewRef,
-    ViewWidgetExt, ViewWidgetRefExt, Walk, Widget, WidgetActionsApi, WidgetNode, WidgetRef,
-    WidgetRegister, WidgetUid, dvec2, id, ids, live_id, register_widget, script_apply_eval,
-    script_proto_build_c, script_proto_inner, script_type_check_c,
+    ScriptTypeProps, ScriptValue, ScriptVm, ScriptVmCx, TextInputWidgetExt, Timer, Vec2d, View,
+    ViewRef, ViewWidgetExt, ViewWidgetRefExt, Walk, Widget, WidgetActionsApi, WidgetNode,
+    WidgetRef, WidgetRegister, WidgetUid, dvec2, id, ids, live_id, register_widget,
+    script_apply_eval, script_proto_build_c, script_proto_inner, script_type_check_c,
 };
 #[cfg(test)]
 use makepad_widgets::{
     ButtonWidgetRefExt, DrawEvent, DrawList2d, DrawListExt, DrawPass, KeyCode, KeyEvent,
-    KeyFocusEvent, KeyModifiers, Layout, MouseButton, MouseDownEvent, MouseUpEvent, WindowId,
-    script_eval,
+    KeyFocusEvent, KeyModifiers, Layout, MouseButton, MouseDownEvent, MouseUpEvent, TimerEvent,
+    WindowId, script_eval,
 };
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -180,6 +181,7 @@ pub struct OperationsReport {
     pub freshness: FreshnessPanel,
     pub counts: DatabaseCounts,
     pub lod: LodSummary,
+    pub scan: Option<ScanProgress>,
 
     pub view: QueueView,
 }
@@ -344,6 +346,8 @@ impl Drop for OperationsWorker {
     }
 }
 
+pub const SCAN_POLL_SECONDS: f64 = 10.0;
+
 #[derive(Script, ScriptHook, Widget)]
 pub struct OperationsPanel {
     #[deref]
@@ -391,6 +395,8 @@ pub struct OperationsPanel {
     reduced_motion: bool,
     #[rust]
     next_frame: NextFrame,
+    #[rust]
+    scan_timer: Timer,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -834,7 +840,45 @@ impl OperationsPanel {
         } else {
             self.sync_summary(cx);
         }
+        self.sync_scan(cx);
+        self.update_scan_timer(cx);
         self.view.redraw(cx);
+    }
+
+    fn scan_running(&self) -> bool {
+        self.report
+            .as_ref()
+            .and_then(|report| report.scan.as_ref())
+            .is_some_and(|scan| scan.ended_at_ms.is_none() && scan.pending() != 0)
+    }
+
+    fn update_scan_timer(&mut self, cx: &mut Cx) {
+        match (self.scan_running(), self.scan_timer.is_empty()) {
+            (true, true) => self.scan_timer = cx.start_interval(SCAN_POLL_SECONDS),
+            (false, false) => {
+                cx.stop_timer(std::mem::take(&mut self.scan_timer));
+            }
+            _ => {}
+        }
+    }
+
+    fn sync_scan(&self, cx: &mut Cx) {
+        let scan = self.report.as_ref().and_then(|report| report.scan.as_ref());
+        let card = self.view.widget(cx, ids!(ops_scan_card));
+        card.set_visible(cx, scan.is_some());
+        let Some(scan) = scan else {
+            return;
+        };
+        self.view
+            .label(cx, ids!(ops_scan_headline))
+            .set_text(cx, &scan.headline(now_ms()));
+        self.view
+            .label(cx, ids!(ops_scan_counts))
+            .set_text(cx, &scan.counts_line());
+        let waiting = scan.waiting_summary().unwrap_or_default();
+        let label = self.view.widget(cx, ids!(ops_scan_waiting));
+        label.set_text(cx, &waiting);
+        label.set_visible(cx, !waiting.is_empty());
     }
 
     fn sync_summary(&self, cx: &mut Cx) {
@@ -1186,6 +1230,11 @@ impl Widget for OperationsPanel {
         if let Some(frame) = self.next_frame.is_event(event) {
             self.tick(cx, frame.time);
         }
+        if !self.scan_timer.is_empty() && self.scan_timer.is_event(event).is_some() {
+            if self.scan_running() {
+                self.refresh(cx);
+            }
+        }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
         }
@@ -1473,10 +1522,15 @@ async fn load_report(target: &str, view: QueueView) -> Result<OperationsReport, 
             )
             .await
             .map_err(|error| error.to_string())?;
+        let scan = snapshot
+            .scan_progress()
+            .await
+            .map_err(|error| error.to_string())?;
         Ok::<_, String>(OperationsReport {
             freshness: FreshnessPanel::from_report(&report),
             counts,
             lod,
+            scan,
             view,
         })
     }
