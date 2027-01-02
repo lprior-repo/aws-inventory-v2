@@ -11,7 +11,7 @@ const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
 const FUNCTION: &str = "AWS::Lambda::Function";
 const VERSION: &str = "AWS::Lambda::Version";
-const ALIAS_KIND: &str = "AWS::Lambda::Alias";
+const FUNCTION_ALIAS: &str = "AWS::Lambda::Alias";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
@@ -110,8 +110,8 @@ pub(crate) struct Scope {
 
     keys: HashMap<String, LinkedFlag>,
 
+    pub(crate) functions: HashMap<String, EvidenceSource>,
     pub(crate) functions: BTreeSet<Box<str>>,
-}
 
 impl Scope {
     pub(crate) fn vpc_state(&self, vpc: &str) -> VpcEvidenceState {
@@ -174,7 +174,6 @@ fn evidence_family(kind: &str) -> Option<EvidenceFamily> {
     }
 }
 
-fn linked_provenance(
     key: Result<Option<&str>, ClassifyError>,
     values: &HashMap<String, LinkedFlag>,
     result: &mut EvidenceProvenance,
@@ -260,6 +259,359 @@ impl Evidence {
                 None => result.missing = true,
             },
             "AWS::KMS::Key" => self.key_provenance(root, &stored, &catalog, &mut result),
+            },
             _ => {}
         }
-                result.sources.sort_unstable_by(source_order);
+        result.sources.sort_unstable_by(source_order);
+        result
+    }
+
+    fn group_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        match text(root, &["GroupId"], catalog) {
+            Ok(Some(group)) => {
+                linked_provenance(Ok(Some(group)), &self.scope(stored).security_groups, result)
+            }
+            Ok(None) => result.missing = true,
+            Err(_) => result.unresolved_field = true,
+        }
+    }
+
+    fn role_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        match super::role_name(root, catalog) {
+            Ok(role) => linked_provenance(Ok(Some(role)), &self.scope(stored).roles, result),
+            Err(_) => result.unresolved_field = true,
+        }
+    }
+
+    fn alias_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        match text(root, &["TargetKeyId"], catalog) {
+            Ok(Some(key)) => linked_provenance(Ok(Some(key)), &self.scope(stored).keys, result),
+            Ok(None) => result.missing = true,
+            Err(_) => result.unresolved_field = true,
+        }
+    }
+
+    fn vpc_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        match text(root, &["VpcId"], catalog) {
+            Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
+            Ok(None) => self.add_vpc_provenance(stored, stored.id, result),
+            Err(_) => result.unresolved_field = true,
+        }
+        match flag(root, "IsDefault", catalog) {
+            Ok(Some(_)) => {}
+            Ok(None) => result.incomplete_vpc = true,
+            Err(_) => result.unresolved_field = true,
+        }
+    }
+
+    fn route_table_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        match text(root, &["VpcId"], catalog) {
+            Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
+            Ok(None) => result.missing = true,
+            Err(_) => result.unresolved_field = true,
+        }
+        let associations = match field(root, "Associations", catalog) {
+            Ok(Some(ValueRef::List(associations))) => associations,
+            Ok(_) => {
+                result.incomplete_resource = true;
+                return;
+            }
+            Err(_) => {
+                result.unresolved_field = true;
+                return;
+            }
+        };
+        let Ok(resolved_associations) = associations.try_iter() else {
+            result.incomplete_resource = true;
+            return;
+        };
+        for association in resolved_associations {
+            let Ok(ValueRef::Map(map_association)) = association else {
+                result.incomplete_resource = true;
+                continue;
+            };
+            match flag(map_association, "Main", catalog) {
+                Ok(Some(true)) => result.main_route_table = true,
+                Ok(Some(false)) => {}
+                Ok(None) => result.incomplete_resource = true,
+                Err(_) => result.unresolved_field = true,
+            }
+        }
+    }
+
+    fn gateway_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        let attachments = match field(root, "Attachments", catalog) {
+            Ok(Some(ValueRef::List(attachments))) => attachments,
+            Ok(_) => {
+                result.incomplete_resource = true;
+                return;
+            }
+            Err(_) => {
+                result.unresolved_field = true;
+                return;
+            }
+        };
+        let Ok(resolved_attachments) = attachments.try_iter() else {
+            result.incomplete_resource = true;
+            return;
+        };
+        for attachment in resolved_attachments {
+            match attachment {
+                Ok(ValueRef::Map(map_attachment)) => {
+                    match text(map_attachment, &["VpcId"], catalog) {
+                        Ok(Some(vpc)) => self.add_vpc_provenance(stored, vpc, result),
+                        Ok(None) => result.missing = true,
+                        Err(_) => result.unresolved_field = true,
+                    }
+                }
+                Ok(_) | Err(_) => result.incomplete_resource = true,
+            }
+        }
+    }
+
+    fn key_provenance(
+        &self,
+        root: MapRef<'_>,
+        stored: &Stored<'_>,
+        catalog: &Catalog<'_>,
+        result: &mut EvidenceProvenance,
+    ) {
+        match text(root, &["KeyManager"], catalog) {
+            Ok(Some("AWS" | "CUSTOMER")) => {}
+            Err(_) => result.unresolved_field = true,
+            _ => linked_provenance(
+                text(root, &["KeyId"], catalog),
+                &self.scope(stored).keys,
+                result,
+            ),
+        }
+    }
+
+    fn add_vpc_provenance(&self, stored: &Stored<'_>, vpc: &str, result: &mut EvidenceProvenance) {
+        match self.scope(stored).vpc_state(vpc) {
+            VpcEvidenceState::Missing => result.missing = true,
+            VpcEvidenceState::Default => result.default_vpc = true,
+            VpcEvidenceState::OwnerCreated => result.owner_created_vpc = true,
+            VpcEvidenceState::Incomplete => result.incomplete_vpc = true,
+            VpcEvidenceState::Ambiguous => result.ambiguous = true,
+        }
+        if let Some(sources) = self.scope(stored).vpc_sources.get(vpc) {
+            result.sources.extend(
+                sources
+                    .default
+                    .iter()
+                    .chain(&sources.owner_created)
+                    .chain(&sources.incomplete)
+                    .chain(&sources.ambiguous)
+                    .cloned(),
+            );
+        }
+    }
+
+    #[must_use]
+    pub fn observes(kind: &str) -> bool {
+        matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS | FUNCTION)
+    }
+
+    pub fn observe(
+        &mut self,
+        stored: Stored<'_>,
+        catalog: Catalog<'_>,
+    ) -> Result<(), ClassifyError> {
+        if !Self::observes(stored.kind) {
+            return Ok(());
+        }
+        let root = MapRef::from_bytes(stored.record)?;
+        match stored.kind {
+            VPC => {
+                let id = match text(root, &["VpcId"], &catalog)? {
+                    Some(vpc_id) => vpc_id,
+                    None => stored.id,
+                };
+                let default = flag(root, "IsDefault", &catalog)?;
+                let scope = self.scope_mut(&stored);
+                let sources = scope.vpc_sources.entry(id.to_owned()).or_default();
+                sources.observe(default, evidence_source(&stored));
+            }
+            SECURITY_GROUP => {
+                if let (Some(id), Some(name)) = (
+                    text(root, &["GroupId"], &catalog)?,
+                    text(root, &["GroupName"], &catalog)?,
+                ) {
+                    observe_linked(
+                        &mut self.scope_mut(&stored).security_groups,
+                        id,
+                        name == "default",
+                        evidence_source(&stored),
+                    );
+                }
+            }
+            ROLE => {
+                if !super::identity::consistent(&stored, root, &catalog)? {
+                    return Ok(());
+                }
+                let name = super::role_name(root, &catalog)?;
+                let Some(path) = text(root, &["Path"], &catalog)?.filter(|path| !path.is_empty())
+                else {
+                    return Ok(());
+                };
+                let aws = aws_role(name, path);
+                observe_linked(
+                    &mut self.scope_mut(&stored).roles,
+                    name,
+                    aws,
+                    evidence_source(&stored),
+                );
+            }
+            ALIAS => {
+                if let (Some(alias), Some(key)) = (
+                    text(root, &["AliasName"], &catalog)?,
+                    text(root, &["TargetKeyId"], &catalog)?,
+                ) {
+                    let aws = alias.starts_with(AWS_ALIAS_PREFIX);
+                    observe_linked(
+                        &mut self.scope_mut(&stored).keys,
+                        key,
+                        aws,
+                        evidence_source(&stored),
+                    );
+                }
+            }
+        Ok(())
+    }
+
+    pub(crate) fn scope(&self, stored: &Stored<'_>) -> &Scope {
+        match self
+            .scopes
+            .get(stored.account)
+            .and_then(|regions| regions.get(stored.region))
+        {
+            Some(scope) => scope,
+            None => &self.empty,
+        }
+    }
+
+    fn scope_mut(&mut self, stored: &Stored<'_>) -> &mut Scope {
+        self.scopes
+            .entry(stored.account.to_owned())
+            .or_default()
+            .entry(stored.region.to_owned())
+            .or_default()
+    }
+}
+
+#[must_use]
+pub fn needs_evidence(kind: &str) -> bool {
+    matches!(
+        kind,
+        "AWS::EC2::VPC"
+            | "AWS::EC2::InternetGateway"
+            | "AWS::EC2::RouteTable"
+            | "AWS::ApiOnly::Ec2SecurityGroupRule"
+            | "AWS::IAM::RolePolicy"
+            | "AWS::KMS::Key"
+}
+
+pub(super) fn role_policy(
+    root: MapRef<'_>,
+    id: &str,
+    catalog: &Catalog<'_>,
+    scope: &Scope,
+) -> Result<Deployment, ClassifyError> {
+    let policy_name = text(root, &["$"], catalog)?
+        .filter(|name| !name.is_empty())
+        .ok_or(ClassifyError::InvalidField { field: "$" })?;
+    let Some((role, policy)) = components(id) else {
+        return Ok(Deployment::Unclassified);
+    };
+    if policy != policy_name {
+        return Ok(Deployment::Unclassified);
+    }
+    Ok(match scope.roles.get(role).map(|evidence| evidence.value) {
+        Some(true) => Deployment::Excluded,
+        Some(false) => Deployment::Deployed,
+        None => Deployment::Unclassified,
+    })
+}
+
+pub(super) fn kms_key(
+    root: MapRef<'_>,
+    catalog: &Catalog<'_>,
+    scope: &Scope,
+) -> Result<Deployment, ClassifyError> {
+    match text(root, &["KeyManager"], catalog)? {
+        Some("CUSTOMER") => return Ok(Deployment::Deployed),
+        Some("AWS") => return Ok(Deployment::Excluded),
+        Some(_) => return Ok(Deployment::Unclassified),
+        None => {}
+    }
+    Ok(
+        match text(root, &["KeyId"], catalog)?
+            .and_then(|key| scope.keys.get(key))
+            .map(|evidence| evidence.value)
+        {
+            Some(true) => Deployment::Excluded,
+            Some(false) => Deployment::Deployed,
+            None => Deployment::Unclassified,
+        },
+    )
+}
+
+fn components(id: &str) -> Option<(&str, &str)> {
+    let (role, rest) = component(id)?;
+    if role.is_empty() {
+        return None;
+    }
+    let (policy, trailing) = component(rest.strip_prefix('|')?)?;
+    if policy.is_empty() || !trailing.is_empty() {
+        return None;
+    }
+    Some((role, policy))
+}
+
+fn component(input: &str) -> Option<(&str, &str)> {
+    let (length, rest) = input.split_once(':')?;
+    if !matches!(length.as_bytes().first(), Some(b'1'..=b'9')) {
+        return None;
+    }
+    rest.split_at_checked(length.parse().ok()?)
+}
+
+#[cfg(test)]
+mod invariant_tests;
