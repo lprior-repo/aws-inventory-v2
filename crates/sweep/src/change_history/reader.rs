@@ -45,24 +45,30 @@ pub struct LookupEventsReader<'a> {
     region: String,
 }
 
+pub struct HistoryRuntime<'a> {
+    pub catalog: &'a RuntimeCatalog<'a>,
+    pub context: &'a Context,
+    pub executor: &'a ApiExecutor,
+    pub metrics: &'a crate::metrics::Accumulators,
+}
+
+pub struct HistoryScope {
+    pub account: String,
+    pub region: String,
+}
+
 impl<'a> LookupEventsReader<'a> {
-    pub fn new(
-        catalog: &'a RuntimeCatalog<'a>,
-        context: &'a Context,
-        executor: &'a ApiExecutor,
-        metrics: &'a crate::metrics::Accumulators,
-        account: &str,
-        region: &str,
-    ) -> Result<Self, HistoryError> {
-        let services = Services::from_runtime(catalog).map_err(|_| HistoryError::Unreadable)?;
+    pub fn new(runtime: HistoryRuntime<'a>, scope: HistoryScope) -> Result<Self, HistoryError> {
+        let services =
+            Services::from_runtime(runtime.catalog).map_err(|_| HistoryError::Unreadable)?;
         Ok(Self {
             services: std::sync::Arc::new(services),
-            catalog,
-            context,
-            executor,
-            metrics,
-            account: account.to_owned(),
-            region: region.to_owned(),
+            catalog: runtime.catalog,
+            context: runtime.context,
+            executor: runtime.executor,
+            metrics: runtime.metrics,
+            account: scope.account,
+            region: scope.region,
         })
     }
 
@@ -172,9 +178,11 @@ impl HistoryReader for LookupEventsReader<'_> {
                     read_only: read_only_field,
                     error_code: shape_member(event_shape, "ErrorCode").ok().map(|m| m.field),
                 },
-                event_source,
-                parent_kind,
-                known_event_names,
+                EventFilter {
+                    event_source,
+                    parent_kind,
+                    known_event_names,
+                },
                 &mut events,
             )?;
             if events.len() > MAX_EVENTS {
@@ -226,14 +234,21 @@ fn member_element_shape<'a>(
         .map_err(|_| HistoryError::Unreadable)
 }
 
+struct EventFilter<'a> {
+    event_source: &'a str,
+    parent_kind: &'a str,
+    known_event_names: &'a BTreeSet<&'a str>,
+}
+
 fn append_page(
     record: &Record,
     fields: EventFields,
-    event_source: &str,
-    parent_kind: &str,
-    known_event_names: &BTreeSet<&str>,
+    filter: EventFilter<'_>,
     events: &mut Vec<ChangeEvent>,
 ) -> Result<(), HistoryError> {
+    let event_source = filter.event_source;
+    let parent_kind = filter.parent_kind;
+    let known_event_names = filter.known_event_names;
     let ValueRef::List(items) = record
         .root()
         .get_field(fields.events)
@@ -470,7 +485,7 @@ mod tests {
         let record = event_record(&service, "CreateFunction", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", Some("next"));
         let (fields, token_field) = fields_for(&service);
         let mut events = Vec::new();
-        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events).expect("append");
+        append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events).expect("append");
         assert_eq!(next_token(&record, token_field).expect("token").as_deref(), Some("next"));
     }
 
@@ -481,7 +496,7 @@ mod tests {
         let record = event_record(&service, "CreateAlias", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
-        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateAlias"]), &mut events).expect("append");
+        append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateAlias"]) }, &mut events).expect("append");
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].parent.kind, "AWS::Lambda::Function");
         assert_eq!(events[0].parent.id, "fn-1");
@@ -494,7 +509,7 @@ mod tests {
         let record = event_record(&service, "CreateStateMachineVersion", "states.amazonaws.com", "AWS::StepFunctions::StateMachine", "sm-1", None);
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
-        append_page(&record, fields, "states.amazonaws.com", "AWS::StepFunctions::StateMachine", &BTreeSet::from(["CreateStateMachineVersion"]), &mut events).expect("append");
+        append_page(&record, fields, EventFilter { event_source: "states.amazonaws.com", parent_kind: "AWS::StepFunctions::StateMachine", known_event_names: &BTreeSet::from(["CreateStateMachineVersion"]) }, &mut events).expect("append");
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].parent.kind, "AWS::StepFunctions::StateMachine");
         assert_eq!(events[0].parent.id, "sm-1");
@@ -517,7 +532,7 @@ mod tests {
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
         assert!(matches!(
-            append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events),
+            append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events),
             Err(HistoryError::UnknownEvent(_))
         ));
     }
@@ -530,7 +545,7 @@ mod tests {
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
         assert!(matches!(
-            append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events),
+            append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events),
             Err(HistoryError::UnresolvableParent)
         ));
     }
@@ -572,7 +587,7 @@ mod version_suffix_tests {
         let record = event_record(&service, "UpdateFunctionCode20150331v2", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
-        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["UpdateFunctionCode", "CreateFunction"]), &mut events).expect("append");
+        append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["UpdateFunctionCode", "CreateFunction"]) }, &mut events).expect("append");
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].name.0, "UpdateFunctionCode20150331v2");
         assert_eq!(events[0].parent.id, "fn-1");
@@ -585,7 +600,7 @@ mod version_suffix_tests {
         let record = event_record(&service, "CreateFunction20150331", "lambda.amazonaws.com", "AWS::Lambda::Function", "fn-1", None);
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
-        append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events).expect("append");
+        append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events).expect("append");
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].name.0, "CreateFunction20150331");
     }
@@ -598,7 +613,7 @@ mod version_suffix_tests {
         let (fields, _) = fields_for(&service);
         let mut events = Vec::new();
         assert!(matches!(
-            append_page(&record, fields, "lambda.amazonaws.com", "AWS::Lambda::Function", &BTreeSet::from(["CreateFunction"]), &mut events),
+            append_page(&record, fields, EventFilter { event_source: "lambda.amazonaws.com", parent_kind: "AWS::Lambda::Function", known_event_names: &BTreeSet::from(["CreateFunction"]) }, &mut events),
             Err(HistoryError::UnknownEvent(_))
         ));
         assert!(events.is_empty());

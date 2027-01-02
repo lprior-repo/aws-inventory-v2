@@ -12,8 +12,14 @@ const MAX_SWEEP_ID: usize = 128;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkContextError {
-    #[error("schema or stored data is invalid: {0}")]
-    Invalid(&'static str),
+    #[error("schema or stored data is invalid: work discovery context exceeds bounds")]
+    ExceedsBounds,
+    #[error("schema or stored data is invalid: invalid work discovery context")]
+    InvalidContext,
+    #[error("schema or stored data is invalid: invalid work discovery context digest")]
+    InvalidContextDigest,
+    #[error("schema or stored data is invalid: work discovery context digest mismatch")]
+    ContextDigestMismatch,
 }
 
 pub fn persisted_scope(bytes: &[u8]) -> Result<ScopeKey, StoreError> {
@@ -122,24 +128,21 @@ impl WorkSpec {
 
     pub(super) fn validate_context(&self) -> Result<(), WorkContextError> {
         if self.context.len() > 1_048_576 {
-            return Err(WorkContextError::Invalid(
-                "work discovery context exceeds bounds",
-            ));
+            return Err(WorkContextError::ExceedsBounds);
         }
-        let digest =
-            if self.context.is_empty() {
-                None
-            } else {
-                let context = inventory_core::inventory::DiscoveryContext::decode(&self.context)
-                    .map_err(|_| WorkContextError::Invalid("invalid work discovery context"))?;
-                Some(context.discriminator().map_err(|_| {
-                    WorkContextError::Invalid("invalid work discovery context digest")
-                })?)
-            };
+        let digest = if self.context.is_empty() {
+            None
+        } else {
+            let context = inventory_core::inventory::DiscoveryContext::decode(&self.context)
+                .map_err(|_| WorkContextError::InvalidContext)?;
+            Some(
+                context
+                    .discriminator()
+                    .map_err(|_| WorkContextError::InvalidContextDigest)?,
+            )
+        };
         if self.scope.context() != digest {
-            return Err(WorkContextError::Invalid(
-                "work discovery context digest mismatch",
-            ));
+            return Err(WorkContextError::ContextDigestMismatch);
         }
         Ok(())
     }
@@ -322,3 +325,30 @@ pub(crate) fn kept_until_from(
 
 #[cfg(test)]
 mod lease_tests;
+#[cfg(test)]
+mod work_context_error_tests {
+    use super::WorkContextError;
+
+    #[test]
+    fn exceeds_bounds_and_invalid_context_are_distinct() {
+        assert!(matches!(WorkContextError::ExceedsBounds, WorkContextError::ExceedsBounds));
+        assert!(matches!(WorkContextError::InvalidContext, WorkContextError::InvalidContext));
+        assert!(!matches!(WorkContextError::ExceedsBounds, WorkContextError::InvalidContext));
+        assert_eq!(
+            WorkContextError::ExceedsBounds.to_string(),
+            "schema or stored data is invalid: work discovery context exceeds bounds"
+        );
+        assert_eq!(
+            WorkContextError::InvalidContext.to_string(),
+            "schema or stored data is invalid: invalid work discovery context"
+        );
+        assert_eq!(
+            WorkContextError::InvalidContextDigest.to_string(),
+            "schema or stored data is invalid: invalid work discovery context digest"
+        );
+        assert_eq!(
+            WorkContextError::ContextDigestMismatch.to_string(),
+            "schema or stored data is invalid: work discovery context digest mismatch"
+        );
+    }
+}

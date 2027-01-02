@@ -119,7 +119,17 @@ async fn send(
         Default::default(),
         MAX_CAPTURE,
     )?;
-    let result = inventory_wire::invoke(services, &scoped, service, operation_name, input).await;
+    let result = inventory_wire::invoke(
+        services,
+        &scoped,
+        inventory_wire::OperationTarget {
+            service,
+            operation: operation_name,
+            signing_name: None,
+        },
+        input,
+    )
+    .await;
     let capture = transport.take_capture(&result)?;
     let page = result.map_err(|error| {
         format!("golden invocation for {service}.{operation_name} failed: {error:?}")

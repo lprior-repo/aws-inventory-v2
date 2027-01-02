@@ -286,10 +286,12 @@ impl<'a, 'catalog> SharedSweep<'a, 'catalog> {
         runtime.set_attempts(control.attempts);
         let progress = crate::control::Progress::new(control.progress);
         let collection = Box::pin(collection::collect_shared(
-            self,
-            store,
-            config,
-            credentials,
+            collection::SharedCollection {
+                shared: self,
+                store,
+                config,
+                credentials,
+            },
             &runtime,
             *target,
             &progress,

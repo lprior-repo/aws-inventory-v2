@@ -631,9 +631,7 @@ mod error_tests {
 
     #[test]
     fn sweep_plan_error_scope_key_wraps_scope_key_error() {
-        let error: SweepPlanError =
-            crate::inventory::work::transitions::ScopeKeyError::Invalid("scope key exceeds bounds")
-                .into();
+        let error: SweepPlanError = crate::inventory::work::transitions::ScopeKeyError::ExceedsBounds.into();
         assert!(matches!(error, SweepPlanError::ScopeKey(_)));
     }
 }

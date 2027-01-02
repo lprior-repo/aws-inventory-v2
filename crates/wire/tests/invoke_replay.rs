@@ -36,7 +36,7 @@ use inventory_core::record::{Key, MemberExclusions, Record, Value};
 use inventory_sdk_runtime::{
     Context, ContextOptions, HttpClientOptions, Page, Region, SdkServiceError, shared_http_client,
 };
-use inventory_wire::{ServiceIr, Services, ShapeIr, ShapeKind, invoke, supports};
+use inventory_wire::{OperationTarget, ServiceIr, Services, ShapeIr, ShapeKind, invoke, supports};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -249,7 +249,17 @@ async fn call(
 ) -> TestResult<Outcome> {
     let (address, seen) = replay(reply).await?;
     let context = context(&format!("http://{address}"), exclusions).await?;
-    let result = invoke(services()?, &context, service, operation, input).await;
+    let result = invoke(
+        services()?,
+        &context,
+        OperationTarget {
+            service,
+            operation,
+            signing_name: None,
+        },
+        input,
+    )
+    .await;
     let exchanges = seen
         .lock()
         .map_err(|_| "exchange log poisoned")?
@@ -462,8 +472,11 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     let west_page = invoke(
         services()?,
         &scoped,
-        "dynamodb",
-        "ListTables",
+        OperationTarget {
+            service: "dynamodb",
+            operation: "ListTables",
+            signing_name: None,
+        },
         limited_list_tables_input()?,
     )
     .await?;
@@ -485,8 +498,11 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     let alternate_page = invoke(
         services()?,
         &alternate_scope,
-        "dynamodb",
-        "ListTables",
+        OperationTarget {
+            service: "dynamodb",
+            operation: "ListTables",
+            signing_name: None,
+        },
         limited_list_tables_input()?,
     )
     .await?;
@@ -500,8 +516,11 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     let europe_page = invoke(
         services()?,
         &cross_region,
-        "dynamodb",
-        "ListTables",
+        OperationTarget {
+            service: "dynamodb",
+            operation: "ListTables",
+            signing_name: None,
+        },
         limited_list_tables_input()?,
     )
     .await?;
@@ -520,8 +539,11 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     let home_page = invoke(
         services()?,
         &home_context,
-        "dynamodb",
-        "ListTables",
+        OperationTarget {
+            service: "dynamodb",
+            operation: "ListTables",
+            signing_name: None,
+        },
         limited_list_tables_input()?,
     )
     .await?;
@@ -789,7 +811,17 @@ async fn rpc_v2_cbor_round_trip() -> TestResult {
     let ungated = Services::new(runtime.catalog())?;
     let (address, seen) = replay(reply).await?;
     let context = context(&format!("http://{address}"), MemberExclusions::default()).await?;
-    let result = invoke(&ungated, &context, "cloudwatch", "ListMetrics", record([])).await;
+    let result = invoke(
+        &ungated,
+        &context,
+        OperationTarget {
+            service: "cloudwatch",
+            operation: "ListMetrics",
+            signing_name: None,
+        },
+        record([]),
+    )
+    .await;
     let exchanges = seen
         .lock()
         .map_err(|_| "exchange log poisoned")?
@@ -818,10 +850,12 @@ async fn resolved_signing_scope_and_base_path_reach_the_transport() -> TestResul
     inventory_wire::invoke_at(
         services()?,
         &context,
-        "dynamodb",
-        "ListTables",
+        OperationTarget {
+            service: "dynamodb",
+            operation: "ListTables",
+            signing_name: Some("resolved"),
+        },
         record([]),
-        "resolved",
     )
     .await?;
     let requests = seen.lock().map_err(|_| "exchange log poisoned")?;
@@ -944,8 +978,11 @@ async fn s3_control_list_access_points_invokes_with_specialized_signing() -> Tes
     let response = invoke(
         services()?,
         &context,
-        "s3-control",
-        "ListAccessPoints",
+        OperationTarget {
+            service: "s3-control",
+            operation: "ListAccessPoints",
+            signing_name: None,
+        },
         record([(Key::Field(account_id.field), text("123456789012"))]),
     )
     .await?;
@@ -1124,7 +1161,17 @@ async fn input_faults_are_reported_before_any_request() -> TestResult {
         ),
     ];
     for (service, operation, input, message) in cases {
-        let Err(error) = invoke(services, &context, service, operation, input).await else {
+        let Err(error) = invoke(
+            services,
+            &context,
+            OperationTarget {
+                service,
+                operation,
+                signing_name: None,
+            },
+            input,
+        )
+        .await else {
             return Err(format!("{service}.{operation} accepted a faulty input").into());
         };
         same(&error.message.as_str(), &message, operation)?;

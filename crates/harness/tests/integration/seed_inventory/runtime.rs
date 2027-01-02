@@ -78,8 +78,11 @@ impl NativeRuntime {
         let page = inventory_wire::invoke(
             &services,
             &context,
-            "organizations",
-            "DescribeOrganization",
+            inventory_wire::OperationTarget {
+                service: "organizations",
+                operation: "DescribeOrganization",
+                signing_name: None,
+            },
             Value::Map(BTreeMap::new()),
         )
         .await?;

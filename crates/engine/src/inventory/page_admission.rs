@@ -231,9 +231,7 @@ mod error_tests {
 
     #[test]
     fn page_admission_error_work_context_wraps_work_context_error() {
-        let error: PageAdmissionError =
-            crate::inventory::work::WorkContextError::Invalid("invalid work discovery context")
-                .into();
+        let error: PageAdmissionError = crate::inventory::work::WorkContextError::InvalidContext.into();
         assert!(matches!(error, PageAdmissionError::WorkContext(_)));
     }
 

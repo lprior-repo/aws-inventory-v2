@@ -226,7 +226,18 @@ fn quicksight_approval_policy_absence_requires_a_specific_denial() {
     let code = "AccessDeniedException";
     let disabled = "Governance approval workflows is not enabled for this account.";
     assert_eq!(
-        messages::verdict(service, operation, code, disabled, ACCOUNT, REGION),
+        messages::verdict(
+            messages::ServiceOperationCode {
+                service,
+                operation,
+                code,
+            },
+            disabled,
+            messages::AccountRegion {
+                account: ACCOUNT,
+                region: REGION,
+            },
+        ),
         Some(Verdict::Absent)
     );
     for (source, action, reason, message) in [
@@ -236,7 +247,18 @@ fn quicksight_approval_policy_absence_requires_a_specific_denial() {
         ("other", operation, code, disabled),
     ] {
         assert_eq!(
-            messages::verdict(source, action, reason, message, ACCOUNT, REGION),
+            messages::verdict(
+                messages::ServiceOperationCode {
+                    service: source,
+                    operation: action,
+                    code: reason,
+                },
+                message,
+                messages::AccountRegion {
+                    account: ACCOUNT,
+                    region: REGION,
+                },
+            ),
             None
         );
     }

@@ -458,9 +458,7 @@ async fn collect_late(store: &impl InventoryStore, seeds: &LateSeeds) -> TestRes
 
     assert!(matches!(
         store.seed_works(&seeds.rejected).await,
-        Err(StoreError::WorkContext(WorkContextError::Invalid(
-            "work discovery context digest mismatch"
-        )))
+        Err(StoreError::WorkContext(WorkContextError::ContextDigestMismatch))
     ));
     store.seed_works(&seeds.after_page).await?;
     store

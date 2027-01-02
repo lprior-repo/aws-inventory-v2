@@ -71,7 +71,16 @@ pub(super) async fn call(
 ) -> Result<Record, SeedError> {
     let service = operation.service.name()?;
     let name = operation.operation.name()?;
-    inventory_wire::invoke(services, context, service, name, input)
+    inventory_wire::invoke(
+        services,
+        context,
+        inventory_wire::OperationTarget {
+            service,
+            operation: name,
+            signing_name: None,
+        },
+        input,
+    )
         .await
         .map(|page| page.record)
         .map_err(service_error)

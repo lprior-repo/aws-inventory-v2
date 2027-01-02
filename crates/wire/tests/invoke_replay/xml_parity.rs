@@ -11,7 +11,17 @@ async fn invoke_xml(
 ) -> TestResult<Page> {
     let (address, _seen) = replay(ok("content-type: text/xml\r\n", body)).await?;
     let context = context(&format!("http://{address}"), MemberExclusions::default()).await?;
-    Ok(invoke(services, &context, service, operation, record([])).await?)
+    Ok(invoke(
+        services,
+        &context,
+        inventory_wire::OperationTarget {
+            service,
+            operation,
+            signing_name: None,
+        },
+        record([]),
+    )
+    .await?)
 }
 
 fn test_services() -> TestResult<(RuntimeCatalog<'static>, Services<'static>)> {

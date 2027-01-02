@@ -2,8 +2,36 @@ use super::StoreError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScopeKeyError {
-    #[error("schema or stored data is invalid: {0}")]
-    Invalid(&'static str),
+    #[error("schema or stored data is invalid: scope key exceeds bounds")]
+    ExceedsBounds,
+    #[error("schema or stored data is invalid: scope parent marker")]
+    ParentMarker,
+    #[error("schema or stored data is invalid: scope extension version")]
+    ExtensionVersion,
+    #[error("schema or stored data is invalid: scope context offset overflow")]
+    ContextOffsetOverflow,
+    #[error("schema or stored data is invalid: truncated scope context")]
+    TruncatedScopeContext,
+    #[error("schema or stored data is invalid: invalid scope context digest")]
+    InvalidScopeContextDigest,
+    #[error("schema or stored data is invalid: scope context marker")]
+    ContextMarker,
+    #[error("schema or stored data is invalid: empty scope extension")]
+    EmptyScopeExtension,
+    #[error("schema or stored data is invalid: trailing scope bytes")]
+    TrailingScopeBytes,
+    #[error("schema or stored data is invalid: trailing resource bytes")]
+    TrailingResourceBytes,
+    #[error("schema or stored data is invalid: binary key field too large")]
+    BinaryKeyFieldTooLarge,
+    #[error("schema or stored data is invalid: truncated binary key")]
+    TruncatedBinaryKey,
+    #[error("schema or stored data is invalid: binary offset overflow")]
+    BinaryOffsetOverflow,
+    #[error("schema or stored data is invalid: binary length overflow")]
+    BinaryLengthOverflow,
+    #[error("schema or stored data is invalid: invalid UTF-8 in binary key")]
+    InvalidUtf8BinaryKey,
     #[error(transparent)]
     Domain(#[from] inventory_core::inventory::InventoryError),
 }
@@ -11,7 +39,7 @@ use inventory_core::inventory::{ResourceKey, ScopeKey};
 
 pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, ScopeKeyError> {
     inventory_core::inventory::page_charge::encode_scope_key(scope)
-        .map_err(|_| ScopeKeyError::Invalid("scope key exceeds bounds"))
+        .map_err(|_| ScopeKeyError::ExceedsBounds)
 }
 
 pub fn ownership_scope_bytes(scope: &ScopeKey, bindings: &[u8]) -> Result<Vec<u8>, ScopeKeyError> {
@@ -57,7 +85,7 @@ fn encode_scope_context_legacy(
         }
     }
     if bytes.len() > 16_384 {
-        return Err(ScopeKeyError::Invalid("scope key exceeds bounds"));
+        return Err(ScopeKeyError::ExceedsBounds);
     }
     Ok(bytes)
 }
@@ -71,12 +99,12 @@ pub fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, ScopeKeyError> {
     let parent = match cursor.byte()? {
         0 => None,
         1 => Some(decode_resource_from(&mut cursor)?),
-        2..=u8::MAX => return Err(ScopeKeyError::Invalid("scope parent marker")),
+        2..=u8::MAX => return Err(ScopeKeyError::ParentMarker),
     };
     let mut scope = ScopeKey::new(account, region, service, operation, parent)?;
     if !cursor.finished() {
         if cursor.byte()? != 1 {
-            return Err(ScopeKeyError::Invalid("scope extension version"));
+            return Err(ScopeKeyError::ExtensionVersion);
         }
         let branch = cursor.text()?;
         if !branch.is_empty() {
@@ -88,24 +116,24 @@ pub fn decode_scope(bytes: &[u8]) -> Result<ScopeKey, ScopeKeyError> {
                 let end = cursor
                     .offset
                     .checked_add(32)
-                    .ok_or(ScopeKeyError::Invalid("scope context offset overflow"))?;
+                    .ok_or(ScopeKeyError::ContextOffsetOverflow)?;
                 let digest = cursor
                     .bytes
                     .get(cursor.offset..end)
-                    .ok_or(ScopeKeyError::Invalid("truncated scope context"))?
+                    .ok_or(ScopeKeyError::TruncatedScopeContext)?
                     .try_into()
-                    .map_err(|_| ScopeKeyError::Invalid("invalid scope context digest"))?;
+                    .map_err(|_| ScopeKeyError::InvalidScopeContextDigest)?;
                 cursor.offset = end;
                 scope = scope.with_context(inventory_core::record::ContentHash::from_bytes(digest));
             }
-            2..=u8::MAX => return Err(ScopeKeyError::Invalid("scope context marker")),
+            2..=u8::MAX => return Err(ScopeKeyError::ContextMarker),
         }
         if scope.branch().is_none() && scope.context().is_none() {
-            return Err(ScopeKeyError::Invalid("empty scope extension"));
+            return Err(ScopeKeyError::EmptyScopeExtension);
         }
     }
     if !cursor.finished() {
-        return Err(ScopeKeyError::Invalid("trailing scope bytes"));
+        return Err(ScopeKeyError::TrailingScopeBytes);
     }
     Ok(scope)
 }
@@ -126,7 +154,7 @@ pub(in super::super) fn decode_resource(bytes: &[u8]) -> Result<ResourceKey, Sco
     let mut cursor = Cursor::new(bytes);
     let key = decode_resource_from(&mut cursor)?;
     if !cursor.finished() {
-        return Err(ScopeKeyError::Invalid("trailing resource bytes"));
+        return Err(ScopeKeyError::TrailingResourceBytes);
     }
     Ok(key)
 }
@@ -139,8 +167,8 @@ fn decode_resource_from(cursor: &mut Cursor<'_>) -> Result<ResourceKey, ScopeKey
     })
 }
 pub(in crate::inventory) fn put_text(out: &mut Vec<u8>, text: &str) -> Result<(), ScopeKeyError> {
-    let size = u32::try_from(text.len())
-        .map_err(|_| ScopeKeyError::Invalid("binary key field too large"))?;
+    let size =
+        u32::try_from(text.len()).map_err(|_| ScopeKeyError::BinaryKeyFieldTooLarge)?;
     out.extend_from_slice(&size.to_be_bytes());
     out.extend_from_slice(text.as_bytes());
     Ok(())
@@ -159,31 +187,102 @@ impl<'a> Cursor<'a> {
             .bytes
             .get(self.offset)
             .copied()
-            .ok_or(ScopeKeyError::Invalid("truncated binary key"))?;
+            .ok_or(ScopeKeyError::TruncatedBinaryKey)?;
         self.offset = self
             .offset
             .checked_add(1)
-            .ok_or(ScopeKeyError::Invalid("binary offset overflow"))?;
+            .ok_or(ScopeKeyError::BinaryOffsetOverflow)?;
         Ok(byte)
     }
     pub(in crate::inventory) fn text(&mut self) -> Result<&'a str, ScopeKeyError> {
         let length = u32::from_be_bytes([self.byte()?, self.byte()?, self.byte()?, self.byte()?]);
-        let size = usize::try_from(length)
-            .map_err(|_| ScopeKeyError::Invalid("binary length overflow"))?;
+        let size =
+            usize::try_from(length).map_err(|_| ScopeKeyError::BinaryLengthOverflow)?;
         let end = self
             .offset
             .checked_add(size)
-            .ok_or(ScopeKeyError::Invalid("binary offset overflow"))?;
+            .ok_or(ScopeKeyError::BinaryOffsetOverflow)?;
         let value = std::str::from_utf8(
             self.bytes
                 .get(self.offset..end)
-                .ok_or(ScopeKeyError::Invalid("truncated binary key"))?,
+                .ok_or(ScopeKeyError::TruncatedBinaryKey)?,
         )
-        .map_err(|_| ScopeKeyError::Invalid("invalid UTF-8 in binary key"))?;
+        .map_err(|_| ScopeKeyError::InvalidUtf8BinaryKey)?;
         self.offset = end;
         Ok(value)
     }
     pub(in crate::inventory) fn finished(&self) -> bool {
         self.offset == self.bytes.len()
+    }
+}
+#[cfg(test)]
+mod scope_key_error_tests {
+    use super::ScopeKeyError;
+
+    #[test]
+    fn exceeds_bounds_and_trailing_scope_bytes_are_distinct() {
+        assert!(matches!(ScopeKeyError::ExceedsBounds, ScopeKeyError::ExceedsBounds));
+        assert!(matches!(ScopeKeyError::TrailingScopeBytes, ScopeKeyError::TrailingScopeBytes));
+        assert!(!matches!(ScopeKeyError::ExceedsBounds, ScopeKeyError::TrailingScopeBytes));
+        assert_eq!(
+            ScopeKeyError::ExceedsBounds.to_string(),
+            "schema or stored data is invalid: scope key exceeds bounds"
+        );
+        assert_eq!(
+            ScopeKeyError::TrailingScopeBytes.to_string(),
+            "schema or stored data is invalid: trailing scope bytes"
+        );
+        assert_eq!(
+            ScopeKeyError::ParentMarker.to_string(),
+            "schema or stored data is invalid: scope parent marker"
+        );
+        assert_eq!(
+            ScopeKeyError::ExtensionVersion.to_string(),
+            "schema or stored data is invalid: scope extension version"
+        );
+        assert_eq!(
+            ScopeKeyError::ContextOffsetOverflow.to_string(),
+            "schema or stored data is invalid: scope context offset overflow"
+        );
+        assert_eq!(
+            ScopeKeyError::TruncatedScopeContext.to_string(),
+            "schema or stored data is invalid: truncated scope context"
+        );
+        assert_eq!(
+            ScopeKeyError::InvalidScopeContextDigest.to_string(),
+            "schema or stored data is invalid: invalid scope context digest"
+        );
+        assert_eq!(
+            ScopeKeyError::ContextMarker.to_string(),
+            "schema or stored data is invalid: scope context marker"
+        );
+        assert_eq!(
+            ScopeKeyError::EmptyScopeExtension.to_string(),
+            "schema or stored data is invalid: empty scope extension"
+        );
+        assert_eq!(
+            ScopeKeyError::TrailingResourceBytes.to_string(),
+            "schema or stored data is invalid: trailing resource bytes"
+        );
+        assert_eq!(
+            ScopeKeyError::BinaryKeyFieldTooLarge.to_string(),
+            "schema or stored data is invalid: binary key field too large"
+        );
+        assert_eq!(
+            ScopeKeyError::TruncatedBinaryKey.to_string(),
+            "schema or stored data is invalid: truncated binary key"
+        );
+        assert_eq!(
+            ScopeKeyError::BinaryOffsetOverflow.to_string(),
+            "schema or stored data is invalid: binary offset overflow"
+        );
+        assert_eq!(
+            ScopeKeyError::BinaryLengthOverflow.to_string(),
+            "schema or stored data is invalid: binary length overflow"
+        );
+        assert_eq!(
+            ScopeKeyError::InvalidUtf8BinaryKey.to_string(),
+            "schema or stored data is invalid: invalid UTF-8 in binary key"
+        );
     }
 }
