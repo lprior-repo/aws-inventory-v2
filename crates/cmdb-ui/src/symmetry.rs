@@ -119,7 +119,15 @@ mod tests {
     #[test]
     fn space_scale_is_on_the_four_point_grid_and_grows() {
         let mut previous = 0.0;
-        for space in [Space::Xs, Space::Sm, Space::Md, Space::Lg, Space::Xl, Space::Xxl, Space::Xxxl] {
+        for space in [
+            Space::Xs,
+            Space::Sm,
+            Space::Md,
+            Space::Lg,
+            Space::Xl,
+            Space::Xxl,
+            Space::Xxxl,
+        ] {
             assert!(space.value() > previous);
             assert!(SymLayout::on_grid(space.value()));
             previous = space.value();
@@ -129,7 +137,15 @@ mod tests {
     #[test]
     fn type_scale_shrinks_from_display_to_caption() {
         let mut previous = f64::MAX;
-        for scale in [TypeScale::Display, TypeScale::Title, TypeScale::Headline, TypeScale::Body, TypeScale::BodySmall, TypeScale::Label, TypeScale::Caption] {
+        for scale in [
+            TypeScale::Display,
+            TypeScale::Title,
+            TypeScale::Headline,
+            TypeScale::Body,
+            TypeScale::BodySmall,
+            TypeScale::Label,
+            TypeScale::Caption,
+        ] {
             assert!(scale.size() < previous);
             previous = scale.size();
         }

@@ -36,6 +36,6 @@ pub mod portable;
 pub mod age;
 #[path = "dag/hierarchy.rs"]
 pub mod hierarchy;
+pub mod symmetry;
 #[path = "templates.rs"]
 pub mod templates;
-pub mod symmetry;
