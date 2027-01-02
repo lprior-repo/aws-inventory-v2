@@ -273,3 +273,11 @@ fn overlap_extended_since_never_exceeds_supplied_since() {
     let w = window();
     assert_eq!(w.effective_since_ms(), T0 - OVERLAP);
 }
+
+#[test]
+fn overlap_applied_exactly_once_in_window() {
+    let w = window();
+    assert_eq!(w.effective_since_ms(), w.since_ms - w.overlap_ms);
+    assert!(w.contains(w.since_ms - w.overlap_ms));
+    assert!(!w.contains(w.since_ms - w.overlap_ms - 1));
+}

@@ -182,7 +182,7 @@ impl PreviousComplete {
 
     #[must_use]
     pub fn window_since_ms(&self) -> i64 {
-        self.min_observed_at().saturating_sub(HISTORY_OVERLAP_MS)
+        self.min_observed_at()
     }
 
     #[must_use]

@@ -167,7 +167,7 @@ fn min_observed_at_uses_earliest_scope_not_latest() {
     let s2 = scope("lambda", "ListAliases", Some(resource("AWS::Lambda::Function", "fn-2")));
     let previous = previous(vec![(s1.clone(), 2000), (s2.clone(), 1000)]);
     assert_eq!(previous.min_observed_at(), 1000);
-    assert_eq!(previous.window_since_ms(), 1000 - 300_000);
+    assert_eq!(previous.window_since_ms(), 1000);
 }
 
 #[test]
