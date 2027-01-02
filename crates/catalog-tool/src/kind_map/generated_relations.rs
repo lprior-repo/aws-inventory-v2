@@ -109,7 +109,7 @@ impl KindMap {
 fn hand_relation(index: usize, column: &'static str, reason: &'static str) -> KindMapError {
     KindMapError::HandRelation {
         file: crate::relations::HAND_PATH,
-        line: index + 1,
+        line: index.saturating_add(1),
         column,
         reason,
     }
