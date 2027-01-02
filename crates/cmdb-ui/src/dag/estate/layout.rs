@@ -471,6 +471,19 @@ impl EstateLayout {
     }
 
     #[must_use]
+    pub fn largest_service_group(&self) -> Option<&Group> {
+        self.groups
+            .iter()
+            .filter(|group| group.service.is_some())
+            .max_by_key(|group| (group.size, std::cmp::Reverse(group.service)))
+    }
+
+    #[must_use]
+    pub fn service_group(&self, rank: usize) -> Option<&Group> {
+        self.groups.iter().find(|group| group.service == Some(rank))
+    }
+
+    #[must_use]
     pub const fn node_count(&self) -> usize {
         self.points.len()
     }

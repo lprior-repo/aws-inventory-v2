@@ -26,6 +26,43 @@ impl NeighbourRow {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdentityHeader {
+    pub name: String,
+    pub kind: String,
+    pub account: String,
+    pub region: String,
+    pub id: String,
+}
+
+impl IdentityHeader {
+    #[must_use]
+    pub fn from_row(name: &str, kind: &str, account: &str, region: &str, id: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            kind: kind.to_owned(),
+            account: account.to_owned(),
+            region: region.to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    #[must_use]
+    pub fn title(&self) -> String {
+        self.name.clone()
+    }
+
+    #[must_use]
+    pub fn meta(&self) -> String {
+        format!("{} · {} · {}", self.kind, self.account, self.region)
+    }
+
+    #[must_use]
+    pub fn id_line(&self) -> String {
+        format!("ID · {}", self.id)
+    }
+}
+
 impl ExploreGraph {
     #[must_use]
     pub fn neighbour_rows(&self, id: &str) -> Vec<NeighbourRow> {
@@ -282,6 +319,21 @@ mod tests {
             return Err("shown again should clear the hidden state".to_owned());
         }
         Ok(())
+    }
+
+    #[test]
+    fn given_selected_resource_when_identity_header_built_then_every_identity_field_shows() {
+        let header = IdentityHeader::from_row(
+            "web",
+            "AWS::EC2::Instance",
+            "123456789012",
+            "us-east-1",
+            "i-1",
+        );
+        assert_eq!(header.title(), "web");
+        assert!(header.meta().contains("AWS::EC2::Instance"));
+        assert!(header.meta().contains("123456789012"));
+        assert!(header.id_line().contains("i-1"));
     }
 
     #[test]

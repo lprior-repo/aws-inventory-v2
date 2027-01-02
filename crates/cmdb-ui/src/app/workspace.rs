@@ -827,6 +827,10 @@ impl App {
                 if present_table.estate().edges_truncated || connections_error.is_some() {
                     status.push_str(" · connections incomplete");
                 }
+                if let Some(missing) = missing_connections(map.model()) {
+                    status.push_str(" · ");
+                    status.push_str(&missing);
+                }
             }
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
@@ -1259,7 +1263,18 @@ fn estate_status(
     if layout.dropped_nodes() > 0 {
         parts.push(format!("{} not drawn", layout.dropped_nodes()));
     }
+    parts.extend(missing_connections(model));
     parts.join(" · ")
+}
+
+fn missing_connections(model: &crate::dag::estate::model::EstateModel) -> Option<String> {
+    let missing = model.missing_connections();
+    (missing > 0).then(|| {
+        format!(
+            "{} to resources not on this map",
+            cmdb_ui::naming::items(missing, "connection", "connections")
+        )
+    })
 }
 
 impl App {

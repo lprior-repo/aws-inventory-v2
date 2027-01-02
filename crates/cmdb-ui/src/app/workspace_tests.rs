@@ -667,7 +667,7 @@ fn estate_chip_wrappers_follow_visible_services_on_every_page() -> TestResult {
 }
 
 #[test]
-fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_again_clears_it()
+fn given_the_map_opens_on_the_largest_service_when_its_chip_is_clicked_then_the_scope_clears_and_stays_cleared()
 -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
@@ -682,11 +682,17 @@ fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_a
             .borrow::<crate::dag::estate::EstateMap>()
             .and_then(|map| map.scope().map(str::to_owned))
     };
-    assert_eq!(scope(&app, &mut cx), None);
-    click(&mut app, &mut cx, ids!(estate_service_0));
     assert_eq!(scope(&app, &mut cx).as_deref(), Some("Example"));
     click(&mut app, &mut cx, ids!(estate_service_0));
     assert_eq!(scope(&app, &mut cx), None);
+    let refreshed = Estate {
+        nodes: vec![row("a"), row("b"), row("c")].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, refreshed, None);
+    assert_eq!(scope(&app, &mut cx), None);
+    click(&mut app, &mut cx, ids!(estate_service_0));
+    assert_eq!(scope(&app, &mut cx).as_deref(), Some("Example"));
     Ok(())
 }
 

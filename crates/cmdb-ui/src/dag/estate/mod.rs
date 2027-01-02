@@ -191,6 +191,8 @@ pub struct EstateMap {
     tip_held: bool,
     #[rust]
     chip_page: usize,
+    #[rust]
+    home_scope_seeded: bool,
 }
 
 fn build_display_model(
@@ -327,6 +329,19 @@ impl EstateMap {
             .scope
             .take()
             .filter(|name| scope::is_service(self.model.services(), name));
+        if !self.home_scope_seeded {
+            let largest = self
+                .model
+                .largest_service_group()
+                .and_then(|group| group.service)
+                .and_then(|rank| self.model.services().get(rank));
+            if let Some(service) = largest {
+                self.home_scope_seeded = true;
+                if self.scope.is_none() {
+                    self.scope = Some(service.name.clone());
+                }
+            }
+        }
         self.camera.stop();
         self.needs_fit = true;
         self.tip_changed(cx);
@@ -382,6 +397,7 @@ impl EstateMap {
         if scope == self.scope {
             return;
         }
+        self.home_scope_seeded = true;
         self.scope = scope;
         self.tip_changed(cx);
         self.redraw(cx);
@@ -483,6 +499,23 @@ impl EstateMap {
 
     fn home_view(&self) -> ViewTransform {
         let layout = self.model.layout();
+        let scoped = self
+            .scope_rank()
+            .and_then(|rank| layout.service_group(rank));
+        if let Some(group) = scoped {
+            let radius = group.radius;
+            return ViewTransform::frame_floored(
+                self.map_rect,
+                [
+                    group.centre[0] - radius,
+                    group.centre[1] - radius,
+                    radius * 2.0,
+                    radius * 2.0,
+                ],
+                crate::dag::view::MAX_SCALE,
+                paint::LABEL_SCALE,
+            );
+        }
         ViewTransform::fit_within(
             self.map_rect,
             layout.width(),
