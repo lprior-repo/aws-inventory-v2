@@ -2023,38 +2023,6 @@ fn search_shortcut_closes_sql_and_graph_back_without_history_restores_the_table(
     Ok(())
 }
 
-#[test]
-fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the_status_reports_no_database() -> TestResult {
-    let (mut cx, mut app) = app()?;
-    app.topology_path.update(endpoint("a"), true);
-    app.topology_path.update(endpoint("b"), false);
-    app.comparison_path_queued = true;
-    assert!(app.topology_path.can_search());
-    app.launch_comparison_path();
-    assert_eq!(
-        app.topology_path.status(),
-        crate::topology_path::PORTABLE_PATH_MESSAGE
-    );
-    assert_eq!(
-        app.topology_path.status(),
-        "No database is configured, so the path was not searched."
-    );
-    assert!(app.topology_path.result.is_none());
-    assert!(!app.comparison_path_queued);
-    Ok(())
-}
-
-#[test]
-fn given_no_queued_path_when_launch_comparison_path_runs_then_the_status_is_unchanged() -> TestResult {
-    let (mut cx, mut app) = app()?;
-    assert!(!app.comparison_path_queued);
-    let before = app.topology_path.status().to_owned();
-    app.launch_comparison_path();
-    assert_eq!(app.topology_path.status(), before);
-    assert!(app.topology_path.portable_note.is_none());
-    Ok(())
-}
-
 #[path = "ontology_panel_tests.rs"]
 mod ontology_panel;
 

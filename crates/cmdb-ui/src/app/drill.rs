@@ -97,9 +97,6 @@ impl App {
         if self.ui.button(cx, toggle).clicked(actions) {
             self.remember_location(cx);
             self.tag_mode = !self.tag_mode;
-            if self.tag_mode {
-                self.tag_key = self.table(cx).borrow::<ResourceTable>().and_then(|table| crate::app::tag_map::pick_grouping_key(table.estate())).unwrap_or_default();
-            }
             self.tag_query.clear();
             for id in [ids!(estate_tag_search), ids!(ontology_tag_search)] {
                 self.ui.text_input(cx, id).set_text(cx, "");

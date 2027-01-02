@@ -2,7 +2,7 @@ wait_frame
 wait_gpu
 expect_text path=estate_tags "Shared tags"
 expect_text path=estate_service_page "1–12 of 23"
-expect_text path=estate_service_page "1–12 of 23"
+expect_text path=estate_scope "All services"
 query ui
 expect "2,986 resources ·"
 snapshot deployed-direct-estate
