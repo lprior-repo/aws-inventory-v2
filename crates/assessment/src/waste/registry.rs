@@ -422,12 +422,12 @@ mod tests {
             (
                 "network.nat_without_route_references",
                 "AWS::EC2::NatGateway",
-                "NAT gateway identity and route table NatGatewayId; 24-hour route coverage and billed hour unknown",
+                "NAT gateway identity and route table NatGatewayId, 24-hour route coverage and billed hour unknown",
             ),
             (
                 "network.unreferenced_endpoint_service",
                 "AWS::EC2::VPCEndpoint",
-                "endpoint identity and route table GatewayId; consumer and billed hour unknown",
+                "endpoint identity and route table GatewayId, consumer and billed hour unknown",
             ),
             (
                 "network.disabled_region_retained_address_charge",
@@ -547,17 +547,17 @@ mod tests {
             (
                 "balancing.empty_listener_set",
                 "AWS::ElasticLoadBalancingV2::LoadBalancer",
-                "load balancer identity and Listeners; listener health and billed hour unknown",
+                "load balancer identity and Listeners, listener health and billed hour unknown",
             ),
             (
                 "balancing.lb_no_targets",
                 "AWS::ElasticLoadBalancingV2::LoadBalancer",
-                "load balancer identity and target group LoadBalancerArns; target health is not collected (DescribeTargetHealth is deferred in the catalog)",
+                "load balancer identity and target group LoadBalancerArns, target health is not collected (DescribeTargetHealth is deferred in the catalog)",
             ),
             (
                 "balancing.unattached_target_group",
                 "AWS::ElasticLoadBalancingV2::TargetGroup",
-                "target group identity and LoadBalancerArns; listener and billed hour unknown",
+                "target group identity and LoadBalancerArns, listener and billed hour unknown",
             ),
             (
                 "balancing.unreferenced_shared_listener",
@@ -767,7 +767,7 @@ mod tests {
             (
                 "network.empty_transit_gateway",
                 "AWS::EC2::TransitGateway",
-                "transit gateway identity and attachment ResourceId; attachment and billed hour unknown",
+                "transit gateway identity and attachment ResourceId, attachment and billed hour unknown",
             ),
             (
                 "network.endpoint_zero_traffic",
@@ -797,7 +797,7 @@ mod tests {
             (
                 "network.unreferenced_resolver_endpoint",
                 "AWS::Route53Resolver::ResolverEndpoint",
-                "resolver endpoint identity and rule ResolverEndpointId; rule and billed hour unknown",
+                "resolver endpoint identity and rule ResolverEndpointId, rule and billed hour unknown",
             ),
             (
                 "network.unused_accelerator",
@@ -980,7 +980,7 @@ mod tests {
             match actual.runner {
                 Runner::Snapshot(_) => {
                     snapshot_count += 1;
-                    assert!(!actual.required_evidence.is_empty());
+                    assert!(!actual.required_evidence.contains("; "));
                 }
                 Runner::Unavailable(missing) => {
                     unavailable_count += 1;

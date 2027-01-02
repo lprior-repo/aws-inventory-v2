@@ -296,13 +296,14 @@ struct Refs<'a> {
     lb_unreadable: bool,
     tg_unreadable: bool,
     listener_unreadable: bool,
-    rule_unreadless: bool,
+    rule_unreadable: bool,
     route_unreadable: bool,
     route_nat_unreadable: bool,
     route_gateway_unreadable: bool,
     tgw_unreadable: bool,
     resolver_unreadable: bool,
     asg_unreadable: bool,
+    incomplete_ops: BTreeSet<(&'static str, &'static str)>,
 }
 
 impl<'a> Inventory<'a> {
@@ -348,6 +349,23 @@ impl<'a> Inventory<'a> {
         });
         let asg = item_field(catalog, ASG, "DescribeAutoScalingGroups", "TargetGroupARNs").map(|tg_arns| ASGFields { tg_arns });
         let mut scoped: BTreeMap<(&str, &str), Refs> = BTreeMap::new();
+        for (resource, _record) in records {
+            let op: Option<(&'static str, &'static str)> = match resource.kind.as_str() {
+                LISTENER_KIND => Some((ELBV2, "DescribeListeners")),
+                TARGET_GROUP_KIND => Some((ELBV2, "DescribeTargetGroups")),
+                RULE_KIND => Some((ELBV2, "DescribeRules")),
+                ROUTE_TABLE_KIND => Some((EC2, "DescribeRouteTables")),
+                TGW_ATTACHMENT_KIND => Some((EC2, "DescribeTransitGatewayAttachments")),
+                RESOLVER_RULE_KIND => Some((RESOLVER, "ListResolverRules")),
+                ASG_KIND => Some((ASG, "DescribeAutoScalingGroups")),
+                _ => None,
+            };
+            if let Some((svc, op)) = op {
+                if !complete(resource, svc, op) {
+                    scoped.entry(scope(resource)).or_default().incomplete_ops.insert((svc, op));
+                }
+            }
+        }
         for (resource, record) in records {
             let refs = scoped.entry(scope(resource)).or_default();
             match resource.kind.as_str() {
@@ -387,10 +405,10 @@ impl<'a> Inventory<'a> {
                         let root = record.root();
                         let (tgs, bad) = collect_list_text_optional(root, f.action_tg.0, |action| present_text(action, f.action_tg.1));
                         refs.rule_tg_arns.extend(tgs);
-                        refs.rule_unreadless |= bad;
+                        refs.rule_unreadable |= bad;
                         let (fwd, bad) = forward_text_set(root, f.forward_tg);
                         refs.rule_tg_arns.extend(fwd);
-                        refs.rule_unreadless |= bad;
+                        refs.rule_unreadable |= bad;
                     }
                 }
                 NAT_KIND if complete(resource, EC2, "DescribeNatGateways") => {
@@ -419,7 +437,7 @@ impl<'a> Inventory<'a> {
                         let root = record.root();
                         if let Some(id) = text_field(root, f.attach_tgw) {
                             if let Some(state) = text_field(root, f.attach_state) {
-                                if state == "available" || state == "attached" {
+                                if (state == "available" || state == "attached") && !matches!(state, "deleted" | "deleting" | "failed" | "rejected") {
                                     refs.tgw_attach_ids.insert(id);
                                 }
                             } else if field(root, f.attach_state).is_some() {
@@ -475,6 +493,10 @@ fn refs_complete(context: &Context<'_>, resource: &ResourceKey, service: &str, o
     context.scope_complete(resource, service, operation)
 }
 
+fn incomplete_scope(refs: &Refs, ops: &[(&str, &str)]) -> bool {
+    ops.iter().any(|(svc, op)| refs.incomplete_ops.contains(&(*svc, *op)))
+}
+
 pub fn lb_empty_listeners(context: &Context<'_>, resource: &ResourceKey, record: &Record) -> Disposition {
     let Some(inv) = &context.network else {
         return Disposition::NotAssessed("reviewed ELBv2 catalog schema");
@@ -488,7 +510,10 @@ pub fn lb_empty_listeners(context: &Context<'_>, resource: &ResourceKey, record:
     let Some(arn) = text_field(record.root(), lb.lb_arn) else {
         return Disposition::NotAssessed("LoadBalancerArn matching the inventory resource ID");
     };
-    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeListeners scope for this load balancer's account and region"); };
+    let Some(refs) = inv.scoped.get(&scope(resource)) else {
+        return Disposition::Finding { reason: "load balancer with no listener in complete DescribeListeners scope; listener health and billed hour unknown", age_days: None, savings: None };
+    };
+    if incomplete_scope(refs, &[(ELBV2, "DescribeListeners")]) { return Disposition::NotAssessed("complete DescribeListeners scope for this load balancer's account and region"); }
     if refs.lb_unreadable { return Disposition::NotAssessed("readable LoadBalancerArn in DescribeListeners scope"); }
     match Some(refs) {
         Some(refs) if !refs.lb_unreadable && refs.lb_listeners.contains(arn) => Disposition::NoFinding,
@@ -518,10 +543,11 @@ pub fn lb_no_targets(context: &Context<'_>, resource: &ResourceKey, record: &Rec
     let Some(arn) = text_field(record.root(), lb.lb_arn) else {
         return Disposition::NotAssessed("LoadBalancerArn matching the inventory resource ID");
     };
-    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners and DescribeRules scope for this load balancer's account and region"); };
-    if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadless { return Disposition::NotAssessed("readable target group evidence in complete ELBv2 scope"); }
+    let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::Finding { reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown", age_days: None, savings: None }; };
+    if incomplete_scope(refs, &[(ELBV2, "DescribeTargetGroups"), (ELBV2, "DescribeListeners"), (ELBV2, "DescribeRules")]) { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners and DescribeRules scope for this load balancer's account and region"); }
+    if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadable { return Disposition::NotAssessed("readable target group evidence in complete ELBv2 scope"); }
     match Some(refs) {
-        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && (refs.tg_lb_arns.contains(arn) || refs.lb_redirect_listeners.contains(arn)) => Disposition::NoFinding,
+        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadable && (refs.tg_lb_arns.contains(arn) || refs.lb_redirect_listeners.contains(arn)) => Disposition::NoFinding,
         _ => Disposition::Finding {
             reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown",
             age_days: None,
@@ -555,6 +581,7 @@ pub fn nat_without_route_references(context: &Context<'_>, resource: &ResourceKe
         return Disposition::NoFinding;
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this NAT gateway's account and region"); };
+    if incomplete_scope(refs, &[(EC2, "DescribeRouteTables")]) { return Disposition::NotAssessed("complete DescribeRouteTables scope for this NAT gateway's account and region"); }
     if refs.route_nat_unreadable || refs.route_unreadable { return Disposition::NotAssessed("readable NatGatewayId in DescribeRouteTables scope"); }
     match Some(refs) {
         Some(refs) if !refs.route_unreadable && refs.route_nat_ids.contains(id) => Disposition::NoFinding,
@@ -585,9 +612,13 @@ pub fn unattached_target_group(context: &Context<'_>, resource: &ResourceKey, re
         return Disposition::NotAssessed("TargetGroupArn matching the inventory resource ID");
     };
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners, DescribeRules and DescribeAutoScalingGroups scope for this target group's account and region"); };
-    if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadless || refs.asg_unreadable { return Disposition::NotAssessed("readable target group evidence in complete scope"); }
+    if incomplete_scope(refs, &[(ELBV2, "DescribeTargetGroups"), (ELBV2, "DescribeListeners"), (ELBV2, "DescribeRules"), (ASG, "DescribeAutoScalingGroups")]) { return Disposition::NotAssessed("complete DescribeTargetGroups, DescribeListeners, DescribeRules and DescribeAutoScalingGroups scope for this target group's account and region"); }
+    if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadable || refs.asg_unreadable { return Disposition::NotAssessed("readable target group evidence in complete scope"); }
+    let (own, bad) = list_text_set(record.root(), tg.lb_arns);
+    if bad { return Disposition::NotAssessed("readable LoadBalancerArns in target group record"); }
+    if !own.is_empty() { return Disposition::NoFinding; }
     match Some(refs) {
-        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && !refs.asg_unreadable && (refs.tg_lb_arns.contains(arn) || refs.listener_tg_arns.contains(arn) || refs.rule_tg_arns.contains(arn) || refs.asg_tg_arns.contains(arn)) => Disposition::NoFinding,
+        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadable && !refs.asg_unreadable && (refs.tg_lb_arns.contains(arn) || refs.listener_tg_arns.contains(arn) || refs.rule_tg_arns.contains(arn) || refs.asg_tg_arns.contains(arn)) => Disposition::NoFinding,
         _ => Disposition::Finding {
             reason: "target group with no listener, rule or Auto Scaling group reference in complete scope; listener and billed hour unknown",
             age_days: None,
@@ -615,6 +646,7 @@ pub fn empty_transit_gateway(context: &Context<'_>, resource: &ResourceKey, reco
         return Disposition::NotAssessed("TransitGatewayId matching the inventory resource ID");
     };
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeTransitGatewayAttachments scope for this transit gateway's account and region"); };
+    if incomplete_scope(refs, &[(EC2, "DescribeTransitGatewayAttachments")]) { return Disposition::NotAssessed("complete DescribeTransitGatewayAttachments scope for this transit gateway's account and region"); }
     if refs.tgw_unreadable { return Disposition::NotAssessed("readable TransitGatewayId and State in DescribeTransitGatewayAttachments scope"); }
     match Some(refs) {
         Some(refs) if !refs.tgw_unreadable && refs.tgw_attach_ids.contains(id) => Disposition::NoFinding,
@@ -651,6 +683,7 @@ pub fn unreferenced_endpoint(context: &Context<'_>, resource: &ResourceKey, reco
         return Disposition::NotAssessed("Gateway endpoint type; Interface and GatewayLoadBalancer endpoints are used through DNS or ENIs");
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this endpoint's account and region"); };
+    if incomplete_scope(refs, &[(EC2, "DescribeRouteTables")]) { return Disposition::NotAssessed("complete DescribeRouteTables scope for this endpoint's account and region"); }
     if refs.route_gateway_unreadable || refs.route_unreadable { return Disposition::NotAssessed("readable GatewayId in DescribeRouteTables scope"); }
     match Some(refs) {
         Some(refs) if !refs.route_unreadable && refs.route_gateway_ids.contains(id) => Disposition::NoFinding,
@@ -687,6 +720,7 @@ pub fn unreferenced_resolver_endpoint(context: &Context<'_>, resource: &Resource
         return Disposition::NotAssessed("OUTBOUND direction; only OUTBOUND endpoints have rules");
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete ListResolverRules scope for this resolver endpoint's account and region"); };
+    if incomplete_scope(refs, &[(RESOLVER, "ListResolverRules")]) { return Disposition::NotAssessed("complete ListResolverRules scope for this resolver endpoint's account and region"); }
     if refs.resolver_unreadable { return Disposition::NotAssessed("readable ResolverEndpointId in ListResolverRules scope"); }
     match Some(refs) {
         Some(refs) if !refs.resolver_unreadable && refs.resolver_rule_ep_ids.contains(id) => Disposition::NoFinding,
@@ -915,4 +949,50 @@ mod tests {
         assert!(matches!(eval(cat.clone(), vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("INBOUND".into())))], true, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
         assert!(matches!(eval(cat, vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into())))], false, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
     }
+
+    #[test]
+    fn incomplete_reference_scope_not_assessed() {
+        let cat = catalog();
+        // lb_empty_listeners: only a listener record, incomplete scope
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").unwrap();
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1111111111111111";
+        assert!(matches!(eval(cat.clone(), vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))], false, lb_empty_listeners), Disposition::NotAssessed(_)));
+        // lb_no_targets: target group record, incomplete scope
+        let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "LoadBalancerArns").unwrap();
+        assert!(matches!(eval(cat.clone(), vec![(key(TARGET_GROUP_KIND, "tg-1"), record_with(tg, Value::List(vec![Value::Text(arn.into())])))], false, lb_no_targets), Disposition::NotAssessed(_)));
+        // nat_without_route_references: route table record, incomplete scope
+        let (nat, state) = (item_field(&cat, EC2, "DescribeNatGateways", "NatGatewayId").unwrap(), item_field(&cat, EC2, "DescribeNatGateways", "State").unwrap());
+        assert!(matches!(eval(cat.clone(), vec![(key(NAT_KIND, "nat-01234567"), record_two(nat, Value::Text("nat-01234567".into()), state, Value::Text("available".into())))], false, nat_without_route_references), Disposition::NotAssessed(_)));
+        // unattached_target_group: listener record, incomplete scope
+        let tg_arn = item_field(&cat, ELBV2, "DescribeTargetGroups", "TargetGroupArn").unwrap();
+        assert!(matches!(eval(cat.clone(), vec![(key(TARGET_GROUP_KIND, "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1111111111111111"), record_with(tg_arn, Value::Text("arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1111111111111111".into())))], false, unattached_target_group), Disposition::NotAssessed(_)));
+        // empty_transit_gateway: attachment record, incomplete scope
+        let attach = item_field(&cat, EC2, "DescribeTransitGatewayAttachments", "TransitGatewayId").unwrap();
+        assert!(matches!(eval(cat.clone(), vec![(key(TGW_ATTACHMENT_KIND, "tgw-attach-1"), record_with(attach, Value::Text("tgw-07654321".into())))], false, empty_transit_gateway), Disposition::NotAssessed(_)));
+        // unreferenced_endpoint: route table record, incomplete scope
+        let ep = item_field(&cat, EC2, "DescribeVpcEndpoints", "VpcEndpointId").unwrap();
+        assert!(matches!(eval(cat.clone(), vec![(key(VPC_ENDPOINT_KIND, "vpce-07654321"), record_with(ep, Value::Text("vpce-07654321".into())))], false, unreferenced_endpoint), Disposition::NotAssessed(_)));
+        // unreferenced_resolver_endpoint: resolver rule record, incomplete scope
+        let rule_ep = item_field(&cat, RESOLVER, "ListResolverRules", "ResolverEndpointId").unwrap();
+        assert!(matches!(eval(cat, vec![(key(RESOLVER_RULE_KIND, "res-01234567"), record_with(rule_ep, Value::Text("res-01234567".into())))], false, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn empty_listener_scope_idle_lb_is_finding() {
+        let cat = catalog();
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").unwrap();
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/web/1111111111111111";
+        assert!(matches!(eval(cat, vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))], true, lb_empty_listeners), Disposition::Finding { .. }));
+    }
+
+    #[test]
+    fn tgw_deleted_attachment_does_not_count() {
+        let cat = catalog();
+        let tgw = item_field(&cat, EC2, "DescribeTransitGateways", "TransitGatewayId").unwrap();
+        let attach = item_field(&cat, EC2, "DescribeTransitGatewayAttachments", "TransitGatewayId").unwrap();
+        let state = item_field(&cat, EC2, "DescribeTransitGatewayAttachments", "State").unwrap();
+        let id = "tgw-07654321";
+        assert!(matches!(eval(cat, vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into()))), (key(TGW_ATTACHMENT_KIND, "tgw-attach-1"), record_two(attach, Value::Text(id.into()), state, Value::Text("deleted".into())))], true, empty_transit_gateway), Disposition::Finding { .. }));
+    }
 }
+
