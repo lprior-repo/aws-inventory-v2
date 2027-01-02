@@ -1,4 +1,4 @@
-#[cfg(test)
+#[cfg(test)]
 mod status;
 #[cfg(test)]
 mod search;
