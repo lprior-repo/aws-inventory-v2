@@ -89,7 +89,7 @@ impl ScanProgress {
         let mut remaining = self.waiting_services;
         for (index, wait) in self.services.iter().take(3).enumerate() {
             remaining = remaining.saturating_sub(1);
-            let separator = if index == 0 { ' ' } else { ", " };
+            let separator = if index == 0 { " " } else { ", " };
             let _ = write!(text, "{separator}{} ({})", wait.service, wait_detail(wait));
         }
         if remaining != 0 {
