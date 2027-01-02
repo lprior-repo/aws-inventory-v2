@@ -648,11 +648,12 @@ impl<'view> SavingsRecommendation<'view> {
     }
 
     #[must_use]
-    pub fn window_amount_text(&self) -> Option<String> {
-        let micros = self.priced_window_savings_micros()?;
+    pub fn monthly_amount_text(&self) -> Option<String> {
+        let daily = self.priced_window_savings_micros()?;
+        let monthly = daily.checked_mul(30)?;
         let mut text = String::new();
         text.try_reserve(40).ok()?;
-        write_micros(&mut text, micros, Style::Fixed).ok()?;
+        write_micros(&mut text, monthly, Style::Fixed).ok()?;
         Some(text)
     }
 }
@@ -983,7 +984,7 @@ pub fn assess_lambda_savings_csv(
     let mut amounts = crate::try_vec_exact(priced_count, SavingsProjectionError::Allocation)?;
     amounts.extend(recommendations.iter().filter_map(|recommendation| {
         recommendation
-            .window_amount_text()
+            .monthly_amount_text()
             .map(|amount| (recommendation.finding, amount))
     }));
     if amounts.len() != priced_count {
@@ -992,7 +993,7 @@ pub fn assess_lambda_savings_csv(
     let mut rows = crate::try_vec_exact(priced_count, SavingsProjectionError::Allocation)?;
     for (finding, amount) in &amounts {
         rows.push(
-            SavingsRecommendationInput::new(*finding, Some(amount), "USD", BillingPeriod::Daily)
+            SavingsRecommendationInput::new(*finding, Some(amount), "USD", BillingPeriod::Monthly)
                 .map_err(|_| SavingsProjectionError::UnboundEvidence)?,
         );
     }
@@ -1023,7 +1024,7 @@ where
     if matched.next().is_some() || lambda_outcome(result.classification) != recommendation.outcome {
         return Err(SavingsInputError::InvalidAmount);
     }
-    let Some(expected) = recommendation.window_amount_text() else {
+    let Some(expected) = recommendation.monthly_amount_text() else {
         if amount.is_some() {
             return Err(SavingsInputError::InvalidAmount);
         }
@@ -1032,7 +1033,7 @@ where
     if amount != Some(expected.as_str()) {
         return Err(SavingsInputError::InvalidAmount);
     }
-    if billing_period != BillingPeriod::Daily {
+    if billing_period != BillingPeriod::Monthly {
         return Err(SavingsInputError::InvalidAmount);
     }
     SavingsRecommendationInput::new(recommendation.finding, amount, currency, billing_period)

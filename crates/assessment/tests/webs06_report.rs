@@ -1776,6 +1776,73 @@ fn verify_resource_mismatches(
 }
 
 #[test]
+fn unpriced_amount_basis_before_usd_monthly_order() -> Result<(), Box<dyn Error>> {
+    let key = resource_key()?;
+    let source = b"cur://webs06-incremental";
+    let context = EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?;
+    let envelope = inventory_assessment::evidence::fact::Envelope::new(
+        &inventory_assessment::evidence::fact::EnvelopeInput {
+            context,
+            coverage_class: CoverageClass::Partial,
+            reason_code: ReasonCode::PartialCoverage,
+            observed_at_ms: 1_735_689_600_000,
+            confidence_permille: 1000,
+            amount_basis: inventory_assessment::evidence::fact::AmountBasis::Incremental {
+                usd_micros: 200,
+            },
+        },
+    )?;
+    let finding = Finding::new(&inventory_assessment::evidence::fact::FindingInput {
+        rule_id: identity().rule_id,
+        rule_version: RULE_VERSION,
+        subject_key: SUBJECT_KEY,
+        evidence_source: source,
+        evidence_reference: EvidenceReference::from_bytes([23; 32]),
+        period: PERIOD,
+        envelope,
+    })?;
+    let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
+    let mut amount = String::new();
+    assert!(
+        current_savings_recommendation(
+            &view,
+            &identity(),
+            SECTION_ID,
+            "EUR",
+            BillingPeriod::Monthly,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut amount
+        )
+        .is_ok()
+    );
+    assert!(
+        current_savings_recommendation(
+            &view,
+            &identity(),
+            SECTION_ID,
+            "USD",
+            BillingPeriod::Annual,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut amount
+        )
+        .is_ok()
+    );
+    assert!(
+        current_savings_recommendation(
+            &view,
+            &identity(),
+            SECTION_ID,
+            "USD",
+            BillingPeriod::Monthly,
+            pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+            &mut amount
+        )
+        .is_ok()
+    );
+    Ok(())
+}
+
+#[test]
 fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<(), Box<dyn Error>>
 {
     let key = resource_key()?;

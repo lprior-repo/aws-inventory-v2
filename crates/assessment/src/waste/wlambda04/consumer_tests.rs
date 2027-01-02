@@ -146,7 +146,7 @@ fn project_single_priced_csv<'a>(
     assert_eq!(recommendations.len(), 1);
     assert_eq!(recommendations[0].check, expected_check);
     let amount = recommendations[0]
-        .window_amount_text()
+        .monthly_amount_text()
         .expect("priced amount");
     assert_eq!(amount, expected_amount);
     assert!(matches!(
@@ -156,7 +156,7 @@ fn project_single_priced_csv<'a>(
             &recommendations[0],
             Some(&amount),
             "EUR",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         ),
         Err(crate::report::csv::savings::SavingsInputError::InvalidCurrency)
     ));
@@ -166,7 +166,7 @@ fn project_single_priced_csv<'a>(
         &recommendations[0],
         Some(&amount),
         "USD",
-        BillingPeriod::Daily,
+        BillingPeriod::Monthly,
     )
     .expect("savings input")
     .expect("priced row");
@@ -339,11 +339,11 @@ proptest! {
 #[test]
 fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
     for (check, evidence, amount) in [
-        (CheckId::HighRetrySpend, evidence(), "10.000000"),
+        (CheckId::HighRetrySpend, evidence(), "300.000000"),
         (
             CheckId::RecursiveInvocationCost,
             recursive_evidence(),
-            "12.000000",
+            "360.000000",
         ),
     ] {
         let key = resource();
@@ -373,7 +373,7 @@ fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
         .expect("production savings projection");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,daily,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n")
         );
         let assessment = assess_lambda_bound(
             &view,
@@ -420,7 +420,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     let recommendations = lambda_recommendations(&view, &accepted);
     assert_eq!(recommendations.len(), 1);
     let amount = recommendations[0]
-        .window_amount_text()
+        .monthly_amount_text()
         .expect("priced amount");
     let savings = lambda_savings_input(
         &view,
@@ -428,7 +428,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
         &recommendations[0],
         Some(&amount),
         "USD",
-        BillingPeriod::Daily,
+        BillingPeriod::Monthly,
     )
     .expect("savings input")
     .expect("priced row");
@@ -440,7 +440,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     let csv = encode_savings_csv(&view, &report, &[savings]).expect("CSV");
     assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,10.000000,USD,daily,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,300.000000,USD,monthly,known\r\n")
     );
 
     let mut broken = valid.clone();
@@ -467,7 +467,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
             &adverse_recommendations[0],
             None,
             "USD",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         ),
         Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
     ));
@@ -478,7 +478,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
             &recommendations[0],
             Some(&amount),
             "USD",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         ),
         Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
     ));
@@ -513,7 +513,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
             &missing_recommendations[0],
             None,
             "USD",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         ),
         Ok(None)
     ));
@@ -524,7 +524,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
             &missing_recommendations[0],
             Some(&amount),
             "USD",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         ),
         Err(crate::report::csv::savings::SavingsInputError::InvalidAmount)
     ));
@@ -546,7 +546,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
     let recovered_recommendations = lambda_recommendations(&view, &recovered);
     assert_eq!(recovered_recommendations.len(), 1);
     let recovered_amount = recovered_recommendations[0]
-        .window_amount_text()
+        .monthly_amount_text()
         .expect("recovered amount");
     let recovered_savings = lambda_savings_input(
         &view,
@@ -554,7 +554,7 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
         &recovered_recommendations[0],
         Some(&recovered_amount),
         "USD",
-        BillingPeriod::Daily,
+        BillingPeriod::Monthly,
     )
     .expect("recovered savings projection")
     .expect("recovered priced row");
@@ -567,11 +567,11 @@ fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
 #[test]
 fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
     for (check, evidence, amount) in [
-        (CheckId::HighRetrySpend, evidence(), "10.000000"),
+        (CheckId::HighRetrySpend, evidence(), "300.000000"),
         (
             CheckId::RecursiveInvocationCost,
             recursive_evidence(),
-            "12.000000",
+            "360.000000",
         ),
     ] {
         let key = resource();
@@ -604,7 +604,7 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
         assert_eq!(isolated_csv, valid_csv);
         assert_eq!(
             valid_csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,daily,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n")
         );
         assert_eq!(
             assess_lambda_savings_csv(
@@ -661,11 +661,11 @@ fn lambda_public_consumer_rejects_adverse_and_recovers_each_signal() {
 #[test]
 fn wrong_deployed_identity_is_rejected_and_conflicts_with_an_authentic_duplicate() {
     for (check, check_evidence, amount) in [
-        (CheckId::HighRetrySpend, evidence(), "10.000000"),
+        (CheckId::HighRetrySpend, evidence(), "300.000000"),
         (
             CheckId::RecursiveInvocationCost,
             recursive_evidence(),
-            "12.000000",
+            "360.000000",
         ),
     ] {
         let key = resource();
@@ -736,7 +736,7 @@ fn wrong_deployed_identity_is_rejected_and_conflicts_with_an_authentic_duplicate
             .expect("authentic CSV");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,daily,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n")
         );
         let conflicting_csv =
             assess_lambda_savings_csv(&view, &report, &[mismatched, authentic], policy, rates)
@@ -769,16 +769,16 @@ fn recursion_result_reaches_savings_consumer_and_report() {
     assert_eq!(recommendations.len(), 1);
     assert_eq!(recommendations[0].check, CheckId::RecursiveInvocationCost);
     let amount = recommendations[0]
-        .window_amount_text()
+        .monthly_amount_text()
         .expect("recursive amount");
-    assert_eq!(amount, "12.000000");
+    assert_eq!(amount, "360.000000");
     let savings = lambda_savings_input(
         &view,
         &assessment,
         &recommendations[0],
         Some(&amount),
         "USD",
-        BillingPeriod::Daily,
+        BillingPeriod::Monthly,
     )
     .expect("recursive savings input")
     .expect("priced recursive row");
@@ -790,7 +790,7 @@ fn recursion_result_reaches_savings_consumer_and_report() {
     let csv = encode_savings_csv(&view, &report, &[savings]).expect("recursive CSV");
     assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,12.000000,USD,daily,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,360.000000,USD,monthly,known\r\n")
     );
 }
 
@@ -811,18 +811,22 @@ fn recursion_repeated_accepted_case_has_stable_consumer_projection() {
     let first = assess_lambda_bound(&view, &[input.clone()], policy, rates);
     let second = assess_lambda_bound(&view, &[input], policy, rates);
     assert_eq!(first, second);
-    let first_csv =
-        project_single_priced_csv(&view, &first, CheckId::RecursiveInvocationCost, "12.000000");
+    let first_csv = project_single_priced_csv(
+        &view,
+        &first,
+        CheckId::RecursiveInvocationCost,
+        "360.000000",
+    );
     let second_csv = project_single_priced_csv(
         &view,
         &second,
         CheckId::RecursiveInvocationCost,
-        "12.000000",
+        "360.000000",
     );
     assert_eq!(first_csv, second_csv);
     assert_eq!(
         first_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,12.000000,USD,daily,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,360.000000,USD,monthly,known\r\n")
     );
 }
 
@@ -845,11 +849,11 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
         &view,
         &accepted,
         CheckId::RecursiveInvocationCost,
-        "12.000000",
+        "360.000000",
     );
     let accepted_recommendation = lambda_recommendations(&view, &accepted)[0].clone();
     let stale_amount = accepted_recommendation
-        .window_amount_text()
+        .monthly_amount_text()
         .expect("stale amount");
 
     let mut broken = valid.clone();
@@ -881,7 +885,7 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
             &rejected_recommendations[0],
             None,
             "USD",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         )
         .expect("unpriced projection")
         .is_none()
@@ -893,7 +897,7 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
             &accepted_recommendation,
             Some(&stale_amount),
             "USD",
-            BillingPeriod::Daily,
+            BillingPeriod::Monthly,
         )
         .is_err()
     );
@@ -903,7 +907,7 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
         &view,
         &recovered,
         CheckId::RecursiveInvocationCost,
-        "12.000000",
+        "360.000000",
     );
     assert_eq!(recovered_csv, accepted_csv);
 }
@@ -911,12 +915,17 @@ fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
 #[test]
 fn duplicate_evidence_is_one_subject_check_publication() {
     let cases = [
-        (CheckId::HighRetrySpend, evidence(), 10_000_000, "10.000000"),
+        (
+            CheckId::HighRetrySpend,
+            evidence(),
+            10_000_000,
+            "300.000000",
+        ),
         (
             CheckId::RecursiveInvocationCost,
             recursive_evidence(),
             12_000_000,
-            "12.000000",
+            "360.000000",
         ),
     ];
     for (check, check_evidence, expected_micros, expected_amount) in cases {
@@ -942,7 +951,7 @@ fn duplicate_evidence_is_one_subject_check_publication() {
         let csv = project_single_priced_csv(&view, &assessment, check, expected_amount);
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,daily,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
         );
 
         if check == CheckId::HighRetrySpend {
@@ -1173,7 +1182,7 @@ fn same_resource_publishes_both_independently_bound_check_findings() {
     assert_eq!(
         csv,
         format!(
-            "{SAVINGS_CSV_HEADER}123456789012,10.000000,USD,daily,known\r\n123456789012,12.000000,USD,daily,known\r\n"
+            "{SAVINGS_CSV_HEADER}123456789012,300.000000,USD,monthly,known\r\n123456789012,360.000000,USD,monthly,known\r\n"
         )
     );
 }
@@ -1277,7 +1286,7 @@ fn stale_assessment_cannot_project_when_observation_is_now_unbound() {
         super::Classification::NotAssessed(super::NotAssessedReason::MissingQuantity)
     );
     let amount = accepted_recommendation
-        .window_amount_text()
+        .monthly_amount_text()
         .expect("old amount");
     assert!(
         lambda_savings_input(
@@ -1286,7 +1295,53 @@ fn stale_assessment_cannot_project_when_observation_is_now_unbound() {
             &accepted_recommendation,
             Some(&amount),
             "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn daily_period_and_unconverted_daily_amount_are_rejected() {
+    let key = resource();
+    let finding = finding_for(CheckId::HighRetrySpend);
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let input = LambdaInput {
+        check: CheckId::HighRetrySpend,
+        resource: key.clone(),
+        evidence: evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let assessment = assess_lambda_bound(
+        &view,
+        &[input],
+        LambdaPolicy::default_policy(),
+        LambdaRates::resolved(1_000 * 10_000),
+    );
+    let recommendation = lambda_recommendations(&view, &assessment)[0].clone();
+    let monthly = recommendation
+        .monthly_amount_text()
+        .expect("monthly amount");
+    assert!(
+        lambda_savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            Some(&monthly),
+            "USD",
             BillingPeriod::Daily,
+        )
+        .is_err()
+    );
+    assert!(
+        lambda_savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            Some("10.000000"),
+            "USD",
+            BillingPeriod::Monthly,
         )
         .is_err()
     );

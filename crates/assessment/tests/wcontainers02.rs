@@ -1200,6 +1200,57 @@ fn generated_policy_ids_preserve_memory_savings_and_withhold_reservations()
     run_generated_policy_cases()
 }
 #[test]
+fn priced_monthly_before_usd_price_identity_and_amount_basis() -> Result<(), Box<dyn Error>> {
+    let source = b"cur://wcontainers02-memory";
+    let current_evidence = mem(1024, Observed::Known(256), Some(1));
+    let (finding, key) = container_finding_for_memory_observation(source, current_evidence)?;
+    let view = container_view(&finding, &key, source)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let price_index = container_price_index(
+        "us-east-1",
+        "1024",
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )?;
+    let price = priced_container(&price_index, "0.75")?;
+    let priced = mem(1024, Observed::Known(256), Some(1));
+    let mut monthly_buffer = String::new();
+    let monthly = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        priced,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Monthly,
+        },
+        &mut monthly_buffer,
+    );
+    ensure(
+        matches!(monthly.projection, Ok(Some(_))),
+        "priced Monthly must project",
+    )?;
+    let mut annual_buffer = String::new();
+    let annual = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        priced,
+        &ProjectionContext {
+            price,
+            period: BillingPeriod::Annual,
+        },
+        &mut annual_buffer,
+    );
+    ensure(
+        matches!(
+            annual.projection,
+            Err(RecommendationError::UnsupportedBillingPeriod)
+        ),
+        "priced Annual must be UnsupportedBillingPeriod",
+    )?;
+    Ok(())
+}
+
+#[test]
 fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dyn Error>> {
     use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
 

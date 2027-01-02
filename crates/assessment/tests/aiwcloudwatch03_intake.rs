@@ -604,6 +604,97 @@ fn monthly_cloudwatch_amount_rejects_annual_period_without_csv_claim() -> Result
 }
 
 #[test]
+fn amount_basis_before_usd_monthly_order() -> Result<(), Box<dyn Error>> {
+    let key = alarm_key("alarm/monthly-only")?;
+    let mut log = FindingLog::new();
+    let mut snapshot = Vec::new();
+    let mut amount_buffer = String::new();
+    let mut builder = ViewBuilder::new();
+    let alarm = observation(CheckId::OrphanedPaidAlarms, alarm_evidence(1), &key, 1);
+    assert_eq!(
+        turn(
+            &mut log,
+            &mut builder,
+            &mut snapshot,
+            alarm,
+            "cloudwatch-alarm"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    assert_eq!(
+        current_savings_recommendation(
+            &builder,
+            &alarm,
+            "cloudwatch-alarm",
+            &mut amount_buffer,
+            "EUR",
+            BillingPeriod::Monthly
+        ),
+        Err(CloudWatchProjectionError::UnsupportedCurrency)
+    );
+    assert_eq!(
+        current_savings_recommendation(
+            &builder,
+            &alarm,
+            "cloudwatch-alarm",
+            &mut amount_buffer,
+            "USD",
+            BillingPeriod::Annual
+        ),
+        Err(CloudWatchProjectionError::UnsupportedBillingPeriod)
+    );
+    let unpriced_key = alarm_key("alarm/unpriced")?;
+    let mut log2 = FindingLog::new();
+    let mut snapshot2 = Vec::new();
+    let mut builder2 = ViewBuilder::new();
+    let unpriced = CloudWatchObservation {
+        policy: CloudWatchPolicy {
+            alarms_flag_threshold: 10_000_001,
+            ..CloudWatchPolicy::default_policy()
+        },
+        ..observation(
+            CheckId::OrphanedPaidAlarms,
+            alarm_evidence(1),
+            &unpriced_key,
+            1,
+        )
+    };
+    assert_eq!(
+        turn(
+            &mut log2,
+            &mut builder2,
+            &mut snapshot2,
+            unpriced,
+            "cloudwatch-alarm"
+        ),
+        Ok(CloudWatchIntakeOutcome::Published)
+    );
+    assert_eq!(
+        current_savings_recommendation(
+            &builder2,
+            &unpriced,
+            "cloudwatch-alarm",
+            &mut amount_buffer,
+            "EUR",
+            BillingPeriod::Monthly
+        ),
+        Err(CloudWatchProjectionError::NoPricedAmount)
+    );
+    assert_eq!(
+        current_savings_recommendation(
+            &builder2,
+            &unpriced,
+            "cloudwatch-alarm",
+            &mut amount_buffer,
+            "USD",
+            BillingPeriod::Annual
+        ),
+        Err(CloudWatchProjectionError::NoPricedAmount)
+    );
+    Ok(())
+}
+
+#[test]
 fn rule_ids_stay_stable_per_check() {
     assert_eq!(rule_id_for(CheckId::UnusedCustomMetrics), METRIC_RULE_ID);
     assert_eq!(rule_id_for(CheckId::OrphanedPaidAlarms), ALARM_RULE_ID);

@@ -827,12 +827,6 @@ pub fn current_savings_recommendation<'a>(
     currency: &str,
     billing_period: BillingPeriod,
 ) -> Result<Webs01SavingsRecommendation<'a>, Webs01ProjectionError> {
-    if currency != "USD" {
-        return Err(Webs01ProjectionError::UnsupportedCurrency);
-    }
-    if billing_period != BillingPeriod::Monthly {
-        return Err(Webs01ProjectionError::UnsupportedBillingPeriod);
-    }
     let section = builder
         .section(section_id)
         .filter(|section| section.status() != SectionStatus::Unavailable)
@@ -845,12 +839,13 @@ pub fn current_savings_recommendation<'a>(
     {
         return Err(Webs01ProjectionError::SectionNotCurrent);
     }
-    recommendation_from_findings(section.findings(), identity, billing_period)
+    recommendation_from_findings(section.findings(), identity, currency, billing_period)
 }
 
 fn recommendation_from_findings<'a>(
     findings: &[FindingView<'a>],
     identity: &Webs01FindingIdentity<'_>,
+    currency: &str,
     billing_period: BillingPeriod,
 ) -> Result<Webs01SavingsRecommendation<'a>, Webs01ProjectionError> {
     let finding = *findings
@@ -861,6 +856,12 @@ fn recommendation_from_findings<'a>(
         .ok_or(Webs01ProjectionError::IdentityNotBound)?;
     let amount =
         priced_amount_micros(finding.finding()).ok_or(Webs01ProjectionError::NoPricedAmount)?;
+    if currency != "USD" {
+        return Err(Webs01ProjectionError::UnsupportedCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(Webs01ProjectionError::UnsupportedBillingPeriod);
+    }
     let resolved_amount = decimal_string(amount)?;
     let currency =
         CurrencyCode::new("USD").map_err(|_| Webs01ProjectionError::UnsupportedCurrency)?;
