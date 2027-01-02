@@ -179,7 +179,9 @@ impl ReportConsumer {
             let price = priced_micros(publication, interval_hours(request))?
                 .filter(|(_, currency)| currency == b"USD");
             all_priced &= price.is_some();
-            amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
+            let positive_price = price.filter(|(amount, _)| *amount != 0);
+            amounts
+                .push(positive_price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
             observed_at_ms = observed_at_ms.max(finding_period(request));
         }
@@ -255,6 +257,10 @@ fn encode_priced_recommendation<'a>(
     amount: Option<&'a str>,
     currency: &'a str,
 ) -> Result<SavingsRecommendationInput<'a>, ReportError> {
+    if amount.is_none() && finding.amount_basis() == AmountBasis::KnownZero {
+        return SavingsRecommendationInput::known_zero(finding, currency, BillingPeriod::Monthly)
+            .map_err(ReportError::SavingsInput);
+    }
     validate_priced(amount, currency)?;
     SavingsRecommendationInput::new(finding, amount, currency, BillingPeriod::Monthly)
         .map_err(ReportError::SavingsInput)
@@ -402,6 +408,11 @@ fn build_finding(
             AmountBasis::Uncertain { usd_micros: 0 },
         ),
         Decision::Match => match priced_micros(publication, interval_hours(request))? {
+            Some((0, currency)) if currency == *b"USD" => (
+                CoverageClass::Fresh,
+                ReasonCode::None,
+                AmountBasis::KnownZero,
+            ),
             Some((usd_micros, currency)) if currency == *b"USD" => (
                 CoverageClass::Fresh,
                 ReasonCode::None,
@@ -460,7 +471,7 @@ fn monthly_micros(minor: i128, hours: i128) -> Result<Option<u64>, ReportError> 
         .ok_or(ReportError::InvalidPrice)?;
     let micros =
         u64::try_from(monthly_minor / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
-    if micros == 0 && monthly_minor > 0 {
+    if micros == 0 && minor > 0 {
         return Ok(None);
     }
     Ok(Some(micros))
@@ -639,6 +650,13 @@ mod tests {
             monthly_micros(10_000_000_000, 7).unwrap(),
             Some(104_285_714)
         );
+    }
+
+    #[test]
+    fn monthly_micros_distinguishes_exact_zero_from_submicro_positive() {
+        assert_eq!(monthly_micros(0, 720).unwrap(), Some(0));
+        assert_eq!(monthly_micros(1, 720).unwrap(), None);
+        assert_eq!(monthly_micros(1, 731).unwrap(), None);
     }
 
     #[test]
