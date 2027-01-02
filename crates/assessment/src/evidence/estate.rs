@@ -238,6 +238,7 @@ impl InputBudget {
 
 pub struct EstateClassifier {
     evidence: Evidence,
+    extra: ExtraEvidence,
     incomplete_evidence: HashMap<String, HashMap<String, IncompleteEvidence>>,
     unreadable_evidence_rows: HashSet<[String; 4]>,
     observed: InputBudget,
@@ -251,6 +252,25 @@ pub struct EstateClassifier {
         Catalog<'_>,
         &Evidence,
     ) -> Result<Deployment, inventory_deployment::ClassifyError>,
+}
+
+#[derive(Clone, Default)]
+pub struct ExtraEvidence {
+    pub confirmed_kms: HashSet<[String; 4]>,
+    pub assigned_roles: HashSet<[String; 4]>,
+    pub inactive_task_definitions: HashSet<[String; 4]>,
+}
+
+impl EstateClassifier {
+    pub fn mark_kms_confirmed(&mut self, identity: [String; 4]) {
+        self.extra.confirmed_kms.insert(identity);
+    }
+    pub fn mark_role_assigned(&mut self, identity: [String; 4]) {
+        self.extra.assigned_roles.insert(identity);
+    }
+    pub fn mark_task_definition_inactive(&mut self, identity: [String; 4]) {
+        self.extra.inactive_task_definitions.insert(identity);
+    }
 }
 
 impl Default for EstateClassifier {
@@ -269,6 +289,7 @@ impl EstateClassifier {
     ) -> Self {
         Self {
             evidence: Evidence::default(),
+            extra: ExtraEvidence::default(),
             incomplete_evidence: HashMap::new(),
             unreadable_evidence_rows: HashSet::new(),
             observed: InputBudget::default(),
@@ -479,6 +500,7 @@ impl EstateClassifier {
             requires_evidence,
             evidence.ambiguous,
         );
+        let decision = self.extra_evidence_decision(&stored, decision);
         Ok(EstateRecord {
             account: stored.account.to_owned(),
             region: stored.region.to_owned(),
@@ -492,6 +514,22 @@ impl EstateClassifier {
                 .flatten(),
             evidence,
         })
+    }
+}
+
+impl EstateClassifier {
+    fn extra_evidence_decision(&self, stored: &Stored<'_>, mut decision: EstateDecision) -> EstateDecision {
+        let identity = record_identity(stored);
+        if decision == EstateDecision::Unknown && stored.kind == "AWS::KMS::Key" && self.extra.confirmed_kms.contains(&identity) {
+            return EstateDecision::Deployed;
+        }
+        if decision == EstateDecision::Excluded && stored.kind == "AWS::IAM::Role" && self.extra.assigned_roles.contains(&identity) {
+            return EstateDecision::Deployed;
+        }
+        if decision == EstateDecision::Deployed && stored.kind == "AWS::ECS::TaskDefinition" && self.extra.inactive_task_definitions.contains(&identity) {
+            return EstateDecision::Excluded;
+        }
+        decision
     }
 }
 

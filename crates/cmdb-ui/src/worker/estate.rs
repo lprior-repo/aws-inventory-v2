@@ -4,7 +4,7 @@ use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_ui::portable::DeployedParts;
 use cmdb_view::DatabaseSnapshot;
 use inventory_assessment::evidence::estate::{
-    EstateClassifier, EstateDisposition, EstateReason, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
+    EstateClassifier, EstateDisposition, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
 };
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::ResourceKey;
@@ -287,28 +287,22 @@ impl Deployed {
             }
             let record = input.stored();
             let parts = [record.account, record.region, record.kind, record.id];
-            let mut classified = classifier
-                .classify(record, catalog)
-                .map_err(|error| error.to_string())?;
-            if classified.disposition == EstateDisposition::Unknown
-                && record.kind == "AWS::KMS::Key"
-                && confirmed.contains(&parts.map(str::to_owned))
-            {
-                classified.disposition = EstateDisposition::Deployed;
+            if confirmed.contains(&parts.map(str::to_owned)) {
+                classifier.mark_kms_confirmed(parts.map(str::to_owned));
             }
-            if classified.disposition == EstateDisposition::Excluded
-                && record.kind == "AWS::IAM::Role"
-                && assigned.contains(&parts.map(str::to_owned))
-            {
-                classified.disposition = EstateDisposition::Deployed;
-                classified.reason = EstateReason::OwnerCreated;
-                classified.exclusion = None;
+            if assigned.contains(&parts.map(str::to_owned)) {
+                classifier.mark_role_assigned(parts.map(str::to_owned));
             }
-            if input.inactive && classified.disposition == EstateDisposition::Deployed {
-                classified.disposition = EstateDisposition::Excluded;
-                classified.reason = EstateReason::RuleExcluded;
-                classified.exclusion = Some("recorded task definition revision is inactive");
-            }
+            let classified = if input.inactive {
+                classifier.mark_task_definition_inactive(parts.map(str::to_owned));
+                classifier
+                    .classify(record, catalog)
+                    .map_err(|error| error.to_string())?
+            } else {
+                classifier
+                    .classify(record, catalog)
+                    .map_err(|error| error.to_string())?
+            };
             self.record_classification(&classified, &parts)?;
             std::sync::Arc::make_mut(&mut self.records).push(classified);
         }
