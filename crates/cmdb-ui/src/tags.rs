@@ -232,19 +232,13 @@ impl TagsPanel {
             tagged,
             incomplete,
             visible,
-            unsourced,
+            unsourced: _,
         } = summary;
         let total = items(visible, "resource", "resources");
         let scope = if filtered { " in this view" } else { "" };
         let mut notes = String::new();
         if incomplete {
             notes.push_str("  ·  Some tags may be missing.");
-        }
-        if !unsourced.is_empty() {
-            notes.push_str(&format!(
-                "  ·  No tag source for {}.",
-                items(unsourced.len(), "resource type", "resource types")
-            ));
         }
         let note = notes.as_str();
         self.view.label(cx, ids!(tags_summary)).set_text(
