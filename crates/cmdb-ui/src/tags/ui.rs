@@ -36,10 +36,11 @@ makepad_widgets::script_mod! {
         mod.widgets.SymHeader{
             mod.widgets.SymTitle{text: "Tags"}
             tags_summary := Note{text: ""}
-            tags_unsourced := Note{visible: false text: "" draw_text.color: mod.tokens.warning}
             tags_show_all := mod.widgets.InspectorAction{visible: false height: 32 text: "Show all resources"}
         }
+        tags_unsourced := Note{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.warning}
         mod.widgets.SymToolbar{
+            padding: Inset{left: 0 right: 0 top: 16 bottom: 12}
             find_tag_name := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Find a tag name"}
             find_tag_value := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Find a value"}
             tags_blank := mod.widgets.RailCheck{width: Fit text: "No value"}
@@ -49,8 +50,9 @@ makepad_widgets::script_mod! {
         tags_empty := Note{visible: false align: Align{x: 0.5 y: 0.5} height: 100}
         tags_table := mod.widgets.SymSection{
             height: Fill
+            padding: Inset{left: 0 right: 0 top: 0 bottom: 0}
             RowLayout{
-                padding: Inset{left: 20 right: 20 top: 2 bottom: 2}
+                padding: Inset{left: 0 right: 0 top: 2 bottom: 2}
                 draw_bg.color: mod.tokens.surface_raised
                 tags_by_name := TagColumn{text: "Tag name"}
                 tags_by_value := TagColumn{text: "Value"}
