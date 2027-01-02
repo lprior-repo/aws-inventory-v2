@@ -3,7 +3,7 @@ use sqlx::{
     Column, Row, TypeInfo, ValueRef,
     postgres::{PgRow, PgValueFormat},
 };
-mod binary;
+pub(crate) mod binary;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SqlValue {
@@ -21,18 +21,20 @@ pub(super) fn decode(row: &PgRow, index: usize, budget: &mut Budget) -> Result<S
     let column = row
         .columns()
         .get(index)
-        .ok_or(SqlError::InvalidValue("missing column"))?;
+        .ok_or(binary::BinaryError::InvalidValue("missing column"))
+        .map_err(SqlError::from)?;
     let raw = row.try_get_raw(index)?;
-    let kind = binary::Kind::parse(column.name(), column.type_info().name())?;
+    let kind = binary::Kind::parse(column.name(), column.type_info().name()).map_err(SqlError::from)?;
     if raw.is_null() {
         return Ok(SqlValue::Null);
     }
     if raw.format() != PgValueFormat::Binary {
-        return Err(SqlError::InvalidValue("expected binary protocol"));
+        return Err(binary::BinaryError::InvalidValue("expected binary protocol").into());
     }
     let bytes = raw
         .as_bytes()
-        .map_err(|_| SqlError::InvalidValue("missing binary payload"))?;
-    budget.charge_bytes(bytes.len())?;
-    kind.decode(bytes)
+        .map_err(|_| binary::BinaryError::InvalidValue("missing binary payload"))
+        .map_err(SqlError::from)?;
+    budget.charge_bytes(bytes.len()).map_err(SqlError::from)?;
+    kind.decode(bytes).map_err(SqlError::from)
 }

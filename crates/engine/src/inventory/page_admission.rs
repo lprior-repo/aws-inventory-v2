@@ -1,5 +1,11 @@
 use super::{PageCommit, SchemaRegistry, StoreError};
 
+#[derive(Debug, thiserror::Error)]
+pub enum PageAdmissionError {
+    #[error("schema or stored data is invalid: {0}")]
+    Invalid(String),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,15 +135,11 @@ mod tests {
         let unregistered = page(lease, vec![child]);
         assert!(matches!(
             registry.admit_page(&unregistered),
-            Err(StoreError::Invalid(
-                "child work is not in this sweep, account, or bound catalog"
-            ))
+            Err(StoreError::PageAdmission(PageAdmissionError::Invalid(_)))
         ));
         assert!(matches!(
             registry.admit_page(&unregistered),
-            Err(StoreError::Invalid(
-                "child work is not in this sweep, account, or bound catalog"
-            ))
+            Err(StoreError::PageAdmission(PageAdmissionError::Invalid(_)))
         ));
         Ok(())
     }
@@ -162,7 +164,7 @@ impl<'a> AdmittedPage<'a> {
 
 impl SchemaRegistry {
     pub fn admit_page<'a>(&'a self, page: &'a PageCommit) -> Result<AdmittedPage<'a>, StoreError> {
-        validate_page(self, page)?;
+        validate_page(self, page).map_err(StoreError::from)?;
         super::commit::edges::references(self, page)?;
         Ok(AdmittedPage {
             page,
@@ -174,23 +176,29 @@ impl SchemaRegistry {
 pub(super) fn validate_page(
     registry: &SchemaRegistry,
     page: &PageCommit,
-) -> Result<(), StoreError> {
+) -> Result<(), PageAdmissionError> {
     let charge = page.page_charge();
     charge
         .validate_bounds()
         .and_then(|()| charge.validate_continuation())
         .and_then(|()| charge.validate_identity())
-        .map_err(|error| StoreError::Invalid(error.as_str()))?;
+        .map_err(|error| PageAdmissionError::Invalid(error.as_str().to_owned()))?;
     for child in &page.children {
-        child.validate_context()?;
+        child.validate_context().map_err(StoreError::from).map_err(|error| match error {
+            StoreError::Invalid(message) => PageAdmissionError::Invalid(message.to_owned()),
+            _ => PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog".to_owned()),
+        })?;
         if child.sweep() != page.lease.sweep()
             || child.scope().account() != page.lease.scope().account()
             || !registry.allows(child.scope())
         {
-            return Err(StoreError::Invalid(
-                "child work is not in this sweep, account, or bound catalog",
+            return Err(PageAdmissionError::Invalid(
+                "child work is not in this sweep, account, or bound catalog".to_owned(),
             ));
         }
     }
-    registry.permissions.validate_page(page)
+    registry.permissions.validate_page(page).map_err(|error| match error {
+        StoreError::Invalid(message) => PageAdmissionError::Invalid(message.to_owned()),
+        _ => PageAdmissionError::Invalid("child work is not in this sweep, account, or bound catalog".to_owned()),
+    })
 }

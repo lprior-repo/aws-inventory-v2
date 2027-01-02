@@ -29,8 +29,8 @@ impl Accumulator {
         bounds: &Bounds,
         names: impl ExactSizeIterator<Item = &'a str> + Clone,
     ) -> Result<Self, SqlError> {
-        let mut budget = Budget::new(*bounds)?;
-        budget.charge_columns(names.clone())?;
+        let mut budget = Budget::new(*bounds).map_err(SqlError::from)?;
+        budget.charge_columns(names.clone()).map_err(SqlError::from)?;
         let mut columns = Vec::new();
         columns
             .try_reserve_exact(names.len())
@@ -55,7 +55,7 @@ impl Accumulator {
         width: usize,
         mut decode: impl FnMut(usize, &mut Budget) -> Result<SqlValue, SqlError>,
     ) -> Result<Self, SqlError> {
-        self.budget.charge_row(width)?;
+        self.budget.charge_row(width).map_err(SqlError::from)?;
         let mut values = Vec::new();
         values
             .try_reserve_exact(width)
@@ -94,7 +94,7 @@ mod tests {
         };
         assert!(matches!(
             Accumulator::new(&bounds, ["a", "b"].into_iter()),
-            Err(SqlError::ResultTooLarge { bound: "columns" })
+            Err(SqlError::Bounds(crate::sql::bounds::BoundsError::ResultTooLarge { bound: "columns" }))
         ));
     }
 
@@ -150,7 +150,7 @@ mod tests {
             }
             let actual = match result {
                 Ok(a) => { prop_assert_eq!(a.finish().rows.len(), count); None },
-                Err(SqlError::ResultTooLarge { bound }) => Some(bound),
+                Err(SqlError::Bounds(crate::sql::bounds::BoundsError::ResultTooLarge { bound })) => Some(bound),
                 Err(error) => return Err(TestCaseError::fail(error.to_string())),
             };
             prop_assert_eq!(actual, expected);

@@ -1,4 +1,4 @@
-use super::{MAX_SQL_BYTES, SqlError, validate};
+use super::{MAX_SQL_BYTES, PolicyError, validate};
 
 const ACCEPTED: &[&str] = &[
     "select 1",
@@ -19,13 +19,13 @@ const UNTERMINATED: &str = "unterminated SQL literal or comment";
 
 fn assert_denied(query: &str, expected: &str) {
     assert!(
-        matches!(validate(query), Err(SqlError::QueryDenied(reason)) if reason == expected),
+        matches!(validate(query), Err(PolicyError::QueryDenied(reason)) if reason == expected),
         "expected {expected}: {query}"
     );
 }
 
 #[test]
-fn accepts_read_only_sql_with_inert_literals_and_comments() -> Result<(), SqlError> {
+fn accepts_read_only_sql_with_inert_literals_and_comments() -> Result<(), PolicyError> {
     for query in ACCEPTED {
         validate(query)?;
     }
@@ -74,7 +74,7 @@ fn denies_writes_control_functions_and_broken_lexing() {
 }
 
 #[test]
-fn size_limit_boundary_is_exact() -> Result<(), SqlError> {
+fn size_limit_boundary_is_exact() -> Result<(), PolicyError> {
     let padding = MAX_SQL_BYTES.saturating_sub("select ".len());
     let boundary = format!("select {}", "a".repeat(padding));
     assert_eq!(boundary.len(), MAX_SQL_BYTES);
@@ -86,7 +86,7 @@ fn size_limit_boundary_is_exact() -> Result<(), SqlError> {
 }
 
 #[test]
-fn comments_and_quoted_names_preserve_statement_boundaries() -> Result<(), SqlError> {
+fn comments_and_quoted_names_preserve_statement_boundaries() -> Result<(), PolicyError> {
     validate("/* outer /* inner */ */ SeLeCt $$; pg_notify$$; -- tail")?;
     assert_denied(
         "select 1; -- tail\rselect 2",

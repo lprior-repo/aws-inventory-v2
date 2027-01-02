@@ -65,6 +65,7 @@ impl DiscoveryFailure {
             | SweepError::InvalidIdleTimeout { .. }
             | SweepError::InvalidPoolIdlePerHost { .. }
             | SweepError::Store(_)
+            | SweepError::SweepPlan(_)
             | SweepError::WorkerStart(_)
             | SweepError::WorkerPanicked
             | SweepError::ShutdownIncomplete { .. } => Self::Unknown,

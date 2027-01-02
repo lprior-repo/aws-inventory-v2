@@ -12,7 +12,7 @@ mod memory_sweep;
 mod page_admission;
 #[cfg(feature = "memory-shadow")]
 pub use memory_sweep::{MemorySeed, MemorySweep, MemorySweepLimits, MemoryTrace};
-pub use page_admission::AdmittedPage;
+pub use page_admission::{AdmittedPage, PageAdmissionError};
 pub mod postgres;
 pub use postgres::{
     DatabaseUrl, FleetLease, FleetOwner, PgFleetRenewal, PgFleetStore, PgStore, PgWriteConfig,
@@ -44,7 +44,8 @@ pub fn encode_scope_key(
 
 pub use sweep_plan::{
     MAX_SWEEP_PLAN_BYTES, MAX_SWEEP_PLAN_SCOPES, SWEEP_PLAN_VERSION, SweepPartition, SweepPlan,
-    SweepPlanFingerprintInput, SweepSelection, SweepSelectionMode, sweep_plan_fingerprint,
+    SweepPlanError, SweepPlanFingerprintInput, SweepSelection, SweepSelectionMode,
+    sweep_plan_fingerprint,
 };
 #[cfg(test)]
 mod scope_key_tests;
@@ -130,6 +131,10 @@ pub enum StoreError {
         inventory_core::inventory::AccountId,
         Option<inventory_core::inventory::AccountId>,
     ),
+    #[error(transparent)]
+    SweepPlan(#[from] sweep_plan::SweepPlanError),
+    #[error(transparent)]
+    PageAdmission(#[from] page_admission::PageAdmissionError),
 }
 
 #[derive(Clone, Debug)]

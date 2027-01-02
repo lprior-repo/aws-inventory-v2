@@ -1,4 +1,14 @@
-use super::{Backend, SqlError};
+use super::Backend;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ReaderPolicyError {
+    #[error("invalid SQL reader URL")]
+    InvalidUrl,
+    #[error("SQL reader must be the active backend")]
+    ReaderRequired,
+    #[error("SQL reader setting {name} must be {required}")]
+    SettingRequired { name: &'static str, required: &'static str },
+}
 use std::time::Duration;
 
 pub(super) const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -6,9 +16,9 @@ pub(super) const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 pub(super) const SEARCH_PATH: &str = "SET search_path = pg_catalog";
 pub(super) const PRODUCT_SCHEMAS: [&str; 2] = ["inventory", "native_scan"];
 
-pub(super) fn validate_url(url: &str) -> Result<(), SqlError> {
+pub(super) fn validate_url(url: &str) -> Result<(), ReaderPolicyError> {
     if url.len() > 8_192 || !(url.starts_with("postgres://") || url.starts_with("postgresql://")) {
-        return Err(SqlError::InvalidUrl);
+        return Err(ReaderPolicyError::InvalidUrl);
     }
     Ok(())
 }
@@ -17,11 +27,11 @@ pub(super) fn checked_backend(
     reader: bool,
     pid: i32,
     started: Option<i64>,
-) -> Result<Backend, SqlError> {
+) -> Result<Backend, ReaderPolicyError> {
     if !reader {
-        return Err(SqlError::ReaderRequired);
+        return Err(ReaderPolicyError::ReaderRequired);
     }
-    let inner_started = started.ok_or(SqlError::SettingRequired {
+    let inner_started = started.ok_or(ReaderPolicyError::SettingRequired {
         name: "track_activities",
         required: "on",
     })?;
@@ -31,9 +41,9 @@ pub(super) fn checked_backend(
     })
 }
 
-pub(super) fn require_standard_strings(standard: bool) -> Result<(), SqlError> {
+pub(super) fn require_standard_strings(standard: bool) -> Result<(), ReaderPolicyError> {
     if !standard {
-        return Err(SqlError::SettingRequired {
+        return Err(ReaderPolicyError::SettingRequired {
             name: "standard_conforming_strings",
             required: "on",
         });
@@ -50,11 +60,11 @@ mod tests {
     fn reader_denial_precedes_missing_activity() {
         assert!(matches!(
             checked_backend(false, 42, None),
-            Err(SqlError::ReaderRequired)
+            Err(ReaderPolicyError::ReaderRequired)
         ));
         assert!(matches!(
             checked_backend(true, 42, None),
-            Err(SqlError::SettingRequired {
+            Err(ReaderPolicyError::SettingRequired {
                 name: "track_activities",
                 required: "on"
             })
@@ -68,7 +78,7 @@ mod tests {
         ));
         assert!(matches!(
             require_standard_strings(false),
-            Err(SqlError::SettingRequired {
+            Err(ReaderPolicyError::SettingRequired {
                 name: "standard_conforming_strings",
                 required: "on"
             })
@@ -85,7 +95,7 @@ mod tests {
             " postgresql://db",
             "mysql://db",
         ] {
-            assert!(matches!(validate_url(url), Err(SqlError::InvalidUrl)));
+            assert!(matches!(validate_url(url), Err(ReaderPolicyError::InvalidUrl)));
         }
     }
 

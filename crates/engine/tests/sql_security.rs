@@ -16,7 +16,7 @@
 mod postgres_support;
 mod sql_support;
 
-use inventory_engine::sql::{Bounds, SqlError, run};
+use inventory_engine::sql::{Bounds, PolicyError, SqlError, run};
 use postgres_support::TestResult;
 use sql_support::Fixture;
 use sqlx::{Connection, PgConnection};
@@ -50,7 +50,7 @@ async fn nested_actions(fixture: &Fixture) -> TestResult {
             );
             assert!(matches!(
                 error,
-                SqlError::QueryDenied("SQL-executing functions are forbidden")
+                 SqlError::Policy(PolicyError::QueryDenied("SQL-executing functions are forbidden"))
             ));
         }
     }
@@ -79,7 +79,7 @@ async fn config_overrides(fixture: &Fixture) -> TestResult {
         );
         assert!(matches!(
             error,
-            SqlError::QueryDenied("session configuration functions are forbidden")
+             SqlError::Policy(PolicyError::QueryDenied("session configuration functions are forbidden"))
         ));
     }
     for sql in [
@@ -227,7 +227,7 @@ async fn assert_effect_refused(fixture: &Fixture, sql: &str) -> TestResult {
     );
     assert!(matches!(
         error,
-        SqlError::QueryDenied("notification and logical message functions are forbidden")
+         SqlError::Policy(PolicyError::QueryDenied("notification and logical message functions are forbidden"))
     ));
     Ok(())
 }
@@ -362,7 +362,7 @@ async fn text_search_executors(fixture: &Fixture) -> TestResult {
         );
         assert!(matches!(
             error,
-            SqlError::QueryDenied("SQL-executing functions are forbidden")
+             SqlError::Policy(PolicyError::QueryDenied("SQL-executing functions are forbidden"))
         ));
     }
     Ok(())
@@ -428,7 +428,7 @@ async fn extension_executors(fixture: &Fixture) -> TestResult {
         );
         assert!(matches!(
             error,
-            SqlError::QueryDenied("SQL-executing functions are forbidden")
+             SqlError::Policy(PolicyError::QueryDenied("SQL-executing functions are forbidden"))
         ));
     }
     Ok(())
@@ -456,7 +456,7 @@ async fn backend_controls(fixture: &Fixture) -> TestResult {
         );
         assert!(matches!(
             error,
-            SqlError::QueryDenied("advisory locks and backend control functions are forbidden")
+             SqlError::Policy(PolicyError::QueryDenied("advisory locks and backend control functions are forbidden"))
         ));
     }
     Ok(())
