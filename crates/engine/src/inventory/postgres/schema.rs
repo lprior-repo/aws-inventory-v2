@@ -183,9 +183,7 @@ async fn initialize_shared(
                 StoreError::Invalid("inventory schema already exists")
             }
             (SchemaState::Ready, None) => StoreError::Invalid("inventory schema already exists"),
-            (SchemaState::Ready, Some(_)) => {
-                StoreError::Invalid("inventory schema already exists")
-            }
+            (SchemaState::Ready, Some(_)) => StoreError::Invalid("inventory schema already exists"),
             (SchemaState::Absent, None) => StoreError::Invalid("inventory schema already exists"),
             (SchemaState::Absent, Some(_)) => {
                 StoreError::Invalid("inventory schema already exists")

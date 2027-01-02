@@ -310,6 +310,7 @@ mod tests {
         assert_eq!(report.entries.len(), CHECKS.len());
         assert_eq!(report.counts.not_assessed, CHECKS.len());
         assert_eq!(report.counts.clear, 0);
+        assert_eq!(report.counts.ran, 0);
         assert!(
             report
                 .entries
@@ -351,6 +352,7 @@ mod tests {
         ]);
         assert_eq!(report.counts.clear, 0);
         assert_eq!(report.counts.not_assessed, 1);
+        assert_eq!(report.counts.ran, 1);
         assert_eq!(report.entries.len(), 2);
     }
 
