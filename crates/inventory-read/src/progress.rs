@@ -89,36 +89,14 @@ impl ScanProgress {
     }
 
     #[must_use]
-    pub fn headline_growing(&self, now_ms: i64, previous_known_total: Option<u64>) -> String {
-        self.headline_growing_grown(now_ms, self.total_still_growing(previous_known_total))
-    }
-
-    #[must_use]
-    pub fn headline_growing_grown(&self, now_ms: i64, grown: bool) -> String {
-        if self.outcome.is_ended() {
-            return self.ended_headline(now_ms);
+    pub fn headline_growing(&self, now_ms: i64) -> String {
+        if self.outcome.is_ended() || self.pending() == 0 {
+            return self.headline(now_ms);
         }
-        if self.pending() == 0 {
-            return format!(
-                "All planned checks finished in {}",
-                duration(self.elapsed_ms(now_ms))
-            );
-        }
-        if grown {
-            format!(
-                "Scan in progress · {} of {} done · {} remaining (total still growing)",
-                grouped(self.finished),
-                grouped(self.total()),
-                grouped(self.pending())
-            )
-        } else {
-            format!(
-                "Scan in progress · {} of {} done · {} remaining",
-                grouped(self.finished),
-                grouped(self.total()),
-                grouped(self.pending())
-            )
-        }
+        format!(
+            "Scan in progress · total still growing · {} elapsed",
+            duration(self.elapsed_ms(now_ms))
+        )
     }
 
     #[must_use]
@@ -300,7 +278,9 @@ mod tests {
         progress.finished = progress.total();
         progress.ready = 0;
         progress.leased = 0;
-        progress.outcome = ScanOutcome::Completed { ended_at_ms: 1_000 + 90_000 };
+        progress.outcome = ScanOutcome::Completed {
+            ended_at_ms: 1_000 + 90_000,
+        };
         assert_eq!(progress.headline(9_000_000), "Scan finished in 1m 30s");
         assert_eq!(progress.counts_line(), "43,144 checks done");
         assert_eq!(progress.waiting_summary(), None);
@@ -325,9 +305,17 @@ mod tests {
         progress.ready = 0;
         progress.leased = 0;
         progress.finished = progress.total();
-        progress.outcome = ScanOutcome::EndedIncomplete { ended_at_ms: 1_000 + 90_000 };
-        assert_eq!(progress.headline(9_000_000), "Scan ended incomplete in 1m 30s");
-        assert_eq!(progress.headline_growing(9_000_000, None), "Scan ended incomplete in 1m 30s");
+        progress.outcome = ScanOutcome::EndedIncomplete {
+            ended_at_ms: 1_000 + 90_000,
+        };
+        assert_eq!(
+            progress.headline(9_000_000),
+            "Scan ended incomplete in 1m 30s"
+        );
+        assert_eq!(
+            progress.headline_growing(9_000_000),
+            "Scan ended incomplete in 1m 30s"
+        );
         assert_eq!(progress.waiting_summary(), None);
     }
 
@@ -339,7 +327,10 @@ mod tests {
         progress.finished = 0;
         progress.waiting_services = 0;
         progress.services.clear();
-        assert_eq!(progress.headline(2_000), "All planned checks finished in 1s");
+        assert_eq!(
+            progress.headline(2_000),
+            "All planned checks finished in 1s"
+        );
     }
 
     #[test]
@@ -352,13 +343,15 @@ mod tests {
     #[test]
     fn ended_incomplete_with_pending_work_reports_ended_incomplete() {
         let mut progress = progress();
-        progress.outcome = ScanOutcome::EndedIncomplete { ended_at_ms: 1_000 + 90_000 };
+        progress.outcome = ScanOutcome::EndedIncomplete {
+            ended_at_ms: 1_000 + 90_000,
+        };
         assert_eq!(
             progress.headline(9_000_000),
             "Scan ended incomplete in 1m 30s · 8,928 remaining"
         );
         assert_eq!(
-            progress.headline_growing(9_000_000, None),
+            progress.headline_growing(9_000_000),
             "Scan ended incomplete in 1m 30s · 8,928 remaining"
         );
     }

@@ -17,9 +17,12 @@ impl ScanStatusPanel {
             self.previous_known_total = None;
             self.grown_in_sweep = false;
         }
-        let grown = self.grown_in_sweep
-            || scan.total_still_growing(self.previous_known_total);
-        self.headline = scan.headline_growing_grown(now_ms, grown);
+        let grown = self.grown_in_sweep || scan.total_still_growing(self.previous_known_total);
+        self.headline = if grown {
+            scan.headline_growing(now_ms)
+        } else {
+            scan.headline(now_ms)
+        };
         self.counts = scan.counts_line();
         self.wait = scan.waiting_summary().unwrap_or_default();
         self.grown_in_sweep = grown;
@@ -73,7 +76,7 @@ mod tests {
         panel.apply(&scan_in_sweep("b", 20, 5, 110), 3_000);
         assert_eq!(
             panel.headline,
-            "Scan in progress · 110 of 135 done · 25 remaining"
+            "Scan in progress · 81% complete · 2s elapsed"
         );
     }
 
@@ -85,7 +88,7 @@ mod tests {
         panel.apply(&scan(20, 5, 110), 4_000);
         assert_eq!(
             panel.headline,
-            "Scan in progress · 110 of 135 done · 25 remaining (total still growing)"
+            "Scan in progress · total still growing · 3s elapsed"
         );
     }
 
@@ -95,7 +98,7 @@ mod tests {
         panel.apply(&scan(10, 5, 100), 2_000);
         assert_eq!(
             panel.headline,
-            "Scan in progress · 100 of 115 done · 15 remaining"
+            "Scan in progress · 86% complete · 1s elapsed"
         );
         assert_eq!(
             panel.counts,
@@ -111,7 +114,7 @@ mod tests {
         panel.apply(&scan(20, 5, 110), 3_000);
         assert_eq!(
             panel.headline,
-            "Scan in progress · 110 of 135 done · 25 remaining (total still growing)"
+            "Scan in progress · total still growing · 2s elapsed"
         );
     }
 
