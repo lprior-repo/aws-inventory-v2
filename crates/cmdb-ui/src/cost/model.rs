@@ -44,7 +44,8 @@ pub(crate) struct Counts {
 
 impl Counts {
     pub(crate) fn savings(&self) -> Option<String> {
-        let known = self.usd_micros > 0 || (self.not_assessed == 0 && self.unpriced == 0);
+        let known = self.usd_micros > 0
+            || (self.checks > 0 && self.not_assessed == 0 && self.unpriced == 0);
         known.then(|| dollars(self.usd_micros))
     }
 }
@@ -294,17 +295,19 @@ mod tests {
 
     #[test]
     fn savings_stay_unknown_until_money_is_found_or_every_check_ran() {
-        let counts = |usd_micros, not_assessed, unpriced| Counts {
+        let counts = |checks, usd_micros, not_assessed, unpriced| Counts {
+            checks,
             usd_micros,
             not_assessed,
             unpriced,
             ..Counts::default()
         };
-        assert_eq!(counts(0, 159, 0).savings(), None);
-        assert_eq!(counts(0, 0, 1).savings(), None);
-        assert_eq!(counts(0, 0, 0).savings(), Some(dollars(0)));
+        assert_eq!(counts(0, 0, 0, 0).savings(), None);
+        assert_eq!(counts(160, 0, 159, 0).savings(), None);
+        assert_eq!(counts(160, 0, 0, 1).savings(), None);
+        assert_eq!(counts(160, 0, 0, 0).savings(), Some(dollars(0)));
         assert_eq!(
-            counts(5_000_000, 159, 1).savings(),
+            counts(160, 5_000_000, 159, 1).savings(),
             Some(dollars(5_000_000))
         );
     }
