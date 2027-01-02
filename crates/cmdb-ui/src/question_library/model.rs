@@ -273,6 +273,83 @@ pub(crate) fn matching(entries: &[Entry], query: &str, state: Option<State>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inventory_assessment::query::library::capture::{
+        build_capture, captured_coverage, planned_roots,
+    };
+    use inventory_assessment::query::library::run::run_library;
+    use inventory_core::catalog::runtime::RuntimeCatalog;
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use inventory_core::record::{FieldId, KeyRef, Record, RecordBuilder, ValueRef};
+    use inventory_read::native::NativeReadContract;
+    use inventory_read::pg::StoredScopeOutcome;
+    use inventory_read::pg::ScopeOutcome;
+    use tokio_util::sync::CancellationToken;
+
+    fn catalog() -> RuntimeCatalog<'static> {
+        RuntimeCatalog::from_bytes(include_bytes!("../../../../catalog/aws-api.catalog")).unwrap()
+    }
+
+    fn contract(catalog: &RuntimeCatalog<'_>) -> NativeReadContract {
+        NativeReadContract {
+            endpoint_host: "fixture".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: *catalog.source_digest(),
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: None,
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: None,
+        }
+    }
+
+    fn record(text: &str) -> Record {
+        let mut builder = RecordBuilder::new(text.len().saturating_add(1_024).min(inventory_core::record::MAX_RECORD_BYTES), 8, 4).unwrap();
+        builder.begin_map(None).unwrap();
+        builder.scalar(Some(KeyRef::Field(FieldId::new(13_214).unwrap())), ValueRef::Text(text)).unwrap();
+        builder.end().unwrap();
+        builder.finish().unwrap()
+    }
+
+    #[tokio::test]
+    async fn branched_root_missing_is_not_assessed_never_answered() {
+        let catalog = catalog();
+        let registration = inventory_assessment::query::library::subject_fields::subject_registration(&catalog, Subject::Instances).unwrap();
+        let kind = Kind::parse(Subject::Instances.catalog_kind()).unwrap();
+        let planned = planned_roots(&catalog, Subject::Instances).unwrap();
+        let observed = captured_coverage(
+            planned.iter().take(1).map(|root| {
+                let account = AccountId::parse("111111111111").unwrap();
+                let region = Region::parse("us-east-1").unwrap();
+                let key = inventory_assessment::query::library::capture::planned_key(&account, &region, root).unwrap();
+                StoredScopeOutcome {
+                    scope_key: key.into_boxed_slice(),
+                    account,
+                    region,
+                    service: root.service.clone(),
+                    operation: root.operation.clone(),
+                    has_parent: false,
+                    outcome: ScopeOutcome::Complete,
+                }
+            }).collect::<Vec<_>>(),
+            &planned,
+            &kind,
+        );
+        let capture = build_capture(contract(&catalog), &registration, &kind, observed, vec![
+            (ResourceKey {
+                account: AccountId::parse("111111111111").unwrap(),
+                region: Region::parse("us-east-1").unwrap(),
+                kind: kind.clone(),
+                id: ResourceId::parse("i-1").unwrap(),
+            }, record("running")),
+        ]).unwrap();
+        let answer = run_library(&capture, Subject::Instances, Question::Identifiers, None, None, inventory_assessment::query::q03::QueryBudget::default(), &CancellationToken::new()).await;
+        assert!(answer.is_err());
+        let entry = from_library_error(Subject::Instances, Question::Identifiers, inventory_assessment::query::library::LibraryRunError::CoverageIncomplete);
+        assert_eq!(entry.state, State::NotAssessed);
+        assert_ne!(entry.state, State::Answered);
+    }
 
     fn complete_entry() -> Entry {
         from_outcome(

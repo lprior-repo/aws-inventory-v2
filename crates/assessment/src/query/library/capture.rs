@@ -96,7 +96,7 @@ const fn coverage(fold: Fold) -> CapturedCoverage {
     }
 }
 
-fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Option<Vec<u8>> {
+pub fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Option<Vec<u8>> {
     let key = ScopeKey::new(
         account.clone(),
         region.clone(),

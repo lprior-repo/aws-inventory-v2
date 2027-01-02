@@ -590,6 +590,7 @@ enum WorkerSource {
 struct DatabaseWorkerSource {
     graph: GraphAccess,
     database: Database,
+    url: String,
 }
 
 struct WorkerState {
@@ -706,7 +707,7 @@ async fn setup(
     };
     let graph = GraphAccess::new(config.graph_url, config.graph_name, config.graph_limits);
     let state = WorkerState {
-        source: WorkerSource::Database(Box::new(DatabaseWorkerSource { graph, database })),
+        source: WorkerSource::Database(Box::new(DatabaseWorkerSource { graph, database, url })),
         page: PageState::new(Filter::default(), None, 0, 0),
         deployment: config.deployment,
         timeouts: config.timeouts,
