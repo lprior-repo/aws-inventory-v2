@@ -23,9 +23,15 @@ impl KindMap {
     pub fn with_hand_relations(mut self, bytes: &[u8]) -> Result<Self, KindMapError> {
         let known = operations::known_kinds(&self.entries, &self.api_only);
         let mut seen = std::collections::BTreeSet::new();
-        for (index, held, row) in
-            parse_rows(bytes, "relation row requires seven tab-separated columns")?
-        {
+        for (index, held, row) in parse_rows(bytes, "relation row requires seven tab-separated columns").map_err(|error| match error {
+            KindMapError::InvalidRow { line, reason } => KindMapError::HandRelation {
+                file: crate::relations::HAND_PATH,
+                line,
+                column: "row",
+                reason,
+            },
+            other => other,
+        })? {
             if held {
                 return Err(KindMapError::HandRelation {
                     file: crate::relations::HAND_PATH,
