@@ -37,6 +37,10 @@ impl Snapshot {
         Ok(())
     }
 
+    pub async fn stored_kinds(&mut self) -> Result<Vec<String>, StoreError> {
+        queries::stored_kinds(self).await
+    }
+
     pub async fn counts(&mut self) -> Result<DatabaseCounts, StoreError> {
         let row = sqlx::query("SELECT count(*) AS resources,count(DISTINCT account) AS accounts,count(DISTINCT region) AS regions,count(DISTINCT split_part(kind,'::',2)) AS services FROM inventory.resources")
             .fetch_one(&mut *self.tx).await?;

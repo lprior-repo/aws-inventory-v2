@@ -236,6 +236,17 @@ pub(super) async fn table_for<'a>(
     snapshot.tables.get(kind).ok_or(StoreError::StoredRow)
 }
 
+pub(super) async fn stored_kinds(snapshot: &mut Snapshot) -> Result<Vec<String>, StoreError> {
+    let rows = sqlx::query(
+        "SELECT DISTINCT kind COLLATE \"C\" AS kind FROM inventory.resources ORDER BY kind COLLATE \"C\"",
+    )
+    .fetch_all(&mut *snapshot.tx)
+    .await?;
+    rows.iter()
+        .map(|row| row.try_get("kind").map_err(StoreError::from))
+        .collect()
+}
+
 pub(super) async fn included_kind_tables(
     snapshot: &mut Snapshot,
     include: impl Fn(&str) -> bool,
