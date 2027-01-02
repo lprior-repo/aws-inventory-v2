@@ -431,7 +431,7 @@ fn versions_scope(fixture: &Fixture) -> TestResult<inventory_core::inventory::Sc
         account: fixture.scope.account().clone(),
         region: fixture.scope.region().clone(),
         kind: inventory_core::inventory::Kind::parse("AWS::StepFunctions::StateMachine")?,
-        id: inventory_core::inventory::ResourceId::parse("state-machine-1")?,
+        id: inventory_core::inventory::ResourceId::parse(MACHINE)?,
     };
     Ok(inventory_core::inventory::ScopeKey::new(
         fixture.scope.account().clone(),
@@ -450,14 +450,46 @@ fn versions_catalog() -> TestResult<Vec<u8>> {
     )])
 }
 
-async fn seed_versions_lease(fixture: &Fixture) -> TestResult<WorkLease> {
+const MACHINE: &str = "arn:aws:states:us-east-1:123456789012:stateMachine:example";
+
+fn versions_request(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+) -> TestResult<Vec<u8>> {
+    use inventory_core::{
+        catalog::runtime::{BindingSource, BindingValue},
+        record::{Key, Record, Value},
+    };
+    let fields = catalog
+        .lookup("sfn", "ListStateMachineVersions")
+        .ok_or("versions plan absent")?
+        .bindings()
+        .iter()
+        .map(|binding| {
+            let [field] = binding.path.as_ref() else {
+                return Err("versions request field is nested".into());
+            };
+            let value = match &binding.source {
+                BindingSource::Fixed(BindingValue::Integer(value)) => Value::Int(*value),
+                BindingSource::Operation { .. } => Value::Text(MACHINE.into()),
+                _ => return Err("unexpected versions request binding".into()),
+            };
+            Ok((Key::Field(*field), value))
+        })
+        .collect::<TestResult<std::collections::BTreeMap<_, _>>>()?;
+    Ok(Record::encode(&Value::Map(fields))?.into_bytes())
+}
+
+async fn seed_versions_lease(
+    fixture: &Fixture,
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+) -> TestResult<WorkLease> {
     fixture
         .store
         .seed_works(&[inventory_engine::inventory::WorkSpec::new(
             fixture.sweep.clone(),
             versions_scope(fixture)?,
             None,
-            Vec::new(),
+            versions_request(catalog)?,
         )?])
         .await?;
     Ok(fixture
@@ -486,7 +518,7 @@ async fn alias_signal(
     let bytes = versions_catalog()?;
     let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&bytes)?;
     let fixture = Fixture::with_catalog(name, &catalog, "sfn", "ListStateMachines").await?;
-    let lease = seed_versions_lease(&fixture).await?;
+    let lease = seed_versions_lease(&fixture, &catalog).await?;
     let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
     let evidence = crate::execution::evidence::Evidence::test_machines();
     let progress = crate::control::Progress::new(None);
@@ -520,7 +552,7 @@ fn version_row(fixture: &Fixture) -> TestResult<inventory_core::inventory::Obser
             account: fixture.scope.account().clone(),
             region: fixture.scope.region().clone(),
             kind: inventory_core::inventory::Kind::parse("AWS::StepFunctions::StateMachineVersion")?,
-            id: inventory_core::inventory::ResourceId::parse("state-machine-1:1")?,
+            id: inventory_core::inventory::ResourceId::parse(&format!("{MACHINE}:1"))?,
         },
         Record::encode(&Value::Map(std::collections::BTreeMap::new()))?,
         &Exclusions::none(),
