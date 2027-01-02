@@ -90,7 +90,25 @@ impl Lane {
             return Err(error::closed());
         }
         let request = Arc::clone(&self.slots).acquire_owned();
-        tokio::pin!(request);
+        let admitted = async {
+            tokio::select! {
+                biased;
+                () = shared.closing.cancelled() => Err(error::closed()),
+                permit = request => permit.map_err(|_| error::closed()),
+            }
+        };
+        self.while_progressing(shared.options.enqueue_timeout, deadline, admitted)
+            .await
+            .unwrap_or_else(|| Err(error::admission_timeout()))
+    }
+
+    pub async fn while_progressing<F: Future>(
+        &self,
+        timeout: Duration,
+        deadline: Instant,
+        work: F,
+    ) -> Option<F::Output> {
+        tokio::pin!(work);
         let mut last_progress = self.progress.generation.load(Ordering::Acquire);
         let mut next_deadline = Some(deadline);
         while let Some(mut stall_deadline) = next_deadline {
@@ -99,29 +117,23 @@ impl Lane {
             let observed_progress = self.progress.generation.load(Ordering::Acquire);
             if observed_progress != last_progress {
                 last_progress = observed_progress;
-                stall_deadline =
-                    progress_deadline(Instant::now(), shared.options.enqueue_timeout, deadline);
+                stall_deadline = progress_deadline(Instant::now(), timeout, deadline);
             }
             let elapsed = tokio::select! {
                 biased;
-                () = shared.closing.cancelled() => return Err(error::closed()),
-                permit = &mut request => return permit.map_err(|_| error::closed()),
+                output = &mut work => return Some(output),
                 () = tokio::time::sleep_until(stall_deadline) => true,
                 () = &mut changed => false,
             };
             let current = self.progress.generation.load(Ordering::Acquire);
             next_deadline = if current != last_progress {
                 last_progress = current;
-                Some(progress_deadline(
-                    Instant::now(),
-                    shared.options.enqueue_timeout,
-                    deadline,
-                ))
+                Some(progress_deadline(Instant::now(), timeout, deadline))
             } else {
                 (!elapsed).then_some(stall_deadline)
             };
         }
-        Err(error::admission_timeout())
+        None
     }
 
     pub fn try_slot(&self) -> Result<mpsc::Permit<'_, Queued>, StoreError> {

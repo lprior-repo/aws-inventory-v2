@@ -162,6 +162,64 @@ async fn lane_progress_moves_a_waiters_stall_deadline_past_the_caller_deadline()
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_flush_outlives_its_deadline_while_its_lane_keeps_moving() -> TestResult {
+    let shared = Arc::new(shared(STALL)?);
+    let (sender, mut receiver) = mpsc::channel(3);
+    let lane = Lane::new(sender);
+    let start = Instant::now();
+    let first = hold(&lane, &shared, after(start, STALL)?).await?;
+    let second = hold(&lane, &shared, after(start, STALL)?).await?;
+    let producer = crate::producer::Producer {
+        shared,
+        lanes: Arc::from([lane]),
+    };
+
+    let flush = producer.flush_lane(0);
+    tokio::pin!(flush);
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    tokio::time::advance(Duration::from_secs(9)).await;
+    drop(first);
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+    tokio::time::advance(Duration::from_secs(9)).await;
+    drop(second);
+    check!(futures_util::poll!(flush.as_mut()).is_pending());
+
+    let queued = receiver.try_recv()?;
+    let Command::Barrier(acknowledge) = queued.into_command() else {
+        return Err("the flush did not enqueue a barrier".into());
+    };
+    acknowledge
+        .send(())
+        .map_err(|()| "the flush stopped waiting while its lane was moving")?;
+    flush.await?;
+    check_eq!(
+        Instant::now().duration_since(start),
+        Duration::from_secs(18)
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flush_on_a_stalled_lane_reports_an_unknown_outcome() -> TestResult {
+    let shared = Arc::new(shared(STALL)?);
+    let (sender, _receiver) = mpsc::channel(1);
+    let producer = crate::producer::Producer {
+        shared,
+        lanes: Arc::from([Lane::new(sender)]),
+    };
+    let start = Instant::now();
+
+    match producer.flush_lane(0).await {
+        Ok(()) => Err("a flush with no acknowledgement reported success".into()),
+        Err(failure) => {
+            check!(same_error(&failure, &error::unknown()));
+            check_eq!(Instant::now().duration_since(start), STALL);
+            Ok(())
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn closing_the_writer_releases_a_waiter_without_waiting_for_its_deadline() -> TestResult {
     let shared = shared(STALL)?;
     let (sender, _receiver) = mpsc::channel(1);

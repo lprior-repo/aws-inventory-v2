@@ -174,7 +174,7 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         )
         .await?;
         let inner_prepared = if options.details {
-            prepared
+            prepared.with_full_listings(&options.services)?
         } else {
             writeln!(
                 &mut std::io::stderr().lock(),

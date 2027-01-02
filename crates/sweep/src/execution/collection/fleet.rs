@@ -1,7 +1,8 @@
 use super::{
     AccountId, BootstrapContext, CredentialSource, Instant, InventoryStore, Progress, RegionId,
     Resources, RuntimeContext, SweepConfig, SweepError, SweepId, SweepSummary, WorkSpec,
-    bootstrap_account, collection, discover_regions, elapsed_ms, evidence, page, seed_and_drain,
+    bootstrap_account, collection, discover_regions, elapsed_ms, evidence, lambda, page,
+    seed_and_drain,
 };
 use crate::execution::{ResumeMode, SharedSweep, SweepTarget, shared};
 use inventory_core::inventory::Region;
@@ -33,7 +34,7 @@ pub(in crate::execution) async fn collect_shared(
         endpoints: Default::default(),
         consumers: page::consumer_index::ConsumerIndexRef::Shared(&shared.index),
         child_scope_census: Default::default(),
-        bulk_lambda: None,
+        bulk_lambda: lambda::bulk_version_field(shared.catalog(), &[])?,
         lambda_versions: None,
         evidence: evidence::Evidence::default(),
         lead_roots: Default::default(),
