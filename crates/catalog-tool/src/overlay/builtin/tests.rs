@@ -596,3 +596,25 @@ fn all_reported_side_effecting_operations_are_denied_as_mutating() -> TestResult
     }
     Ok(())
 }
+
+#[test]
+fn ec2_describe_regions_runs_once_in_home_region() -> TestResult {
+    let policies = super::overlays()?;
+    let regions = operation(&policies, "ec2", "DescribeRegions")?;
+    assert_eq!(regions.scope, Some(Scope::HomeRegion));
+    assert_eq!(regions.class, Some(OverlayClass::Enumerate));
+    Ok(())
+}
+
+#[test]
+fn ec2_root_lists_use_model_maximum_page_size() -> TestResult {
+    let policies = super::overlays()?;
+    for name in ["DescribeVpcs", "DescribeSubnets", "DescribeSecurityGroups"] {
+        assert_eq!(
+            operation(&policies, "ec2", name)?.page_size,
+            Some(1000),
+            "ec2/{name}"
+        );
+    }
+    Ok(())
+}

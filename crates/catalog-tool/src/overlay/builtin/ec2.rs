@@ -14,7 +14,7 @@ super::lowering::reviewed_service! {
         let mut plans = operations! {
             "DescribeVpcs" => tagged_list("Vpcs", "VpcId")?,
             "DescribeSubnets" => tagged_list("Subnets", "SubnetId")?,
-            "DescribeRegions" => plan!(Enumerate Account "Regions", keys(&["RegionName"])?, Paginator::None,
+            "DescribeRegions" => plan!(Enumerate HomeRegion "Regions", keys(&["RegionName"])?, Paginator::None,
                 fixed: [(path("AllRegions")?, FixedValue::Boolean(false))].into_iter().collect()),
             "DescribeInstances" => OperationOverlay {
             class: Some(OverlayClass::Enumerate),
@@ -437,13 +437,16 @@ fn required_next_token() -> Result<Paginator, NameError> {
 }
 
 fn regional_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
-    lowering::operation(
-        OverlayClass::Enumerate,
-        Scope::Region,
-        items,
-        lowering::keys(&[key])?,
-        required_next_token()?,
-    )
+    Ok(OperationOverlay {
+        page_size: Some(1000),
+        ..lowering::operation(
+            OverlayClass::Enumerate,
+            Scope::Region,
+            items,
+            lowering::keys(&[key])?,
+            required_next_token()?,
+        )?
+    })
 }
 
 fn tagged_list(items: &str, key: &str) -> Result<OperationOverlay, NameError> {
