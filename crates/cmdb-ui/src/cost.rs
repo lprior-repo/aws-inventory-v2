@@ -87,30 +87,7 @@ impl CostPanel {
         if searching {
             return "No matches".to_owned();
         }
-        let missed = report.counts.not_assessed;
-        let ran = report.counts.checks.saturating_sub(missed);
-        let reason = report.not_assessed_reason();
-        match self.state {
-            State::Finding if missed > 0 && ran == 0 => {
-                format!(
-                    "No findings yet. None of the {} checks could run. {reason}",
-                    number(missed)
-                )
-            }
-            State::Finding if missed > 0 => format!(
-                "No findings from the {} checks that ran. {reason}",
-                number(ran)
-            ),
-            State::Finding if ran == 0 => "No checks ran.".to_owned(),
-            State::Finding => format!(
-                "No findings from any of the {} checks that ran.",
-                number(ran)
-            ),
-            State::NoFinding if missed > 0 => format!("No checks have passed yet. {reason}"),
-            State::NoFinding => "No checks have passed".to_owned(),
-            State::NotAssessed if missed == 0 => "Every check ran".to_owned(),
-            State::NotAssessed => format!("{} checks need more data. {reason}", number(missed)),
-        }
+        report_empty_message(report, self.state)
     }
 
     fn refresh(&mut self, cx: &mut Cx) {
@@ -251,6 +228,33 @@ impl CostPanel {
     }
 }
 
+fn report_empty_message(report: &CostReport, state: State) -> String {
+    let missed = report.counts.not_assessed;
+    let ran = report.counts.ran;
+    let reason = report.not_assessed_reason();
+    match state {
+        State::Finding if missed > 0 && ran == 0 => {
+            format!(
+                "No findings yet. None of the {} checks could run. {reason}",
+                number(missed)
+            )
+        }
+        State::Finding if missed > 0 => format!(
+            "No findings from the {} checks that ran. {reason}",
+            number(ran)
+        ),
+        State::Finding if ran == 0 => "No checks ran.".to_owned(),
+        State::Finding => format!(
+            "No findings from any of the {} checks that ran.",
+            number(ran)
+        ),
+        State::NoFinding if missed > 0 => format!("No checks have passed yet. {reason}"),
+        State::NoFinding => "No checks have passed".to_owned(),
+        State::NotAssessed if missed == 0 => "Every check ran".to_owned(),
+        State::NotAssessed => format!("{} checks need more data. {reason}", number(missed)),
+    }
+}
+
 fn number(value: usize) -> String {
     grouped(u64::try_from(value).unwrap_or(u64::MAX))
 }
@@ -270,5 +274,44 @@ impl Widget for CostPanel {
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
         self.view.handle_event(cx, event, scope);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{State, model::build_report, report_empty_message};
+    use inventory_assessment::waste::registry::{Assessment, CHECKS, Disposition};
+
+    #[test]
+    fn findings_empty_message_uses_actual_checks_run() -> Result<(), &'static str> {
+        let check = CHECKS.first().ok_or("no registered checks")?;
+        let row = |disposition| Assessment {
+            check,
+            item: None,
+            disposition,
+        };
+        let partial = build_report(&[
+            row(Disposition::NoFinding),
+            row(Disposition::NotAssessed("tags")),
+        ]);
+        assert_eq!(partial.counts.ran, 1);
+        assert_eq!(partial.counts.not_assessed, 1);
+        assert_eq!(
+            report_empty_message(&partial, State::Finding),
+            "No findings from the 1 checks that ran. Not checked: tags (1)."
+        );
+
+        let missing = build_report(&[row(Disposition::NotAssessed("tags"))]);
+        assert_eq!(
+            report_empty_message(&missing, State::Finding),
+            "No findings yet. None of the 1 checks could run. Not checked: tags (1)."
+        );
+
+        let clear = build_report(&[row(Disposition::NoFinding)]);
+        assert_eq!(
+            report_empty_message(&clear, State::Finding),
+            "No findings from any of the 1 checks that ran."
+        );
+        Ok(())
     }
 }
