@@ -489,6 +489,7 @@ async fn immediate_parent_scope(
     .bind(root_key)
     .fetch_optional(&mut **tx)
     .await
+    .map_err(StoreError::from)
 }
 
 async fn status(
