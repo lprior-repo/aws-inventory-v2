@@ -36,10 +36,8 @@ pub fn stored_kinds_without_tag_source<'a>(
         .iter()
         .map(|schema| schema.kind().as_str())
         .collect();
-    let unsourced: BTreeSet<&str> = kinds_without_tag_source(catalog)
-        .iter()
-        .map(|kind| kind.as_str())
-        .collect();
+    let missing = kinds_without_tag_source(catalog);
+    let unsourced: BTreeSet<&str> = missing.iter().map(|kind| kind.as_str()).collect();
     stored_kinds
         .into_iter()
         .filter(|kind| !declared.contains(kind) || unsourced.contains(kind))
