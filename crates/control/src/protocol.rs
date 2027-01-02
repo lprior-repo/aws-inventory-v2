@@ -83,8 +83,8 @@ pub async fn write(writer: &mut (impl AsyncWrite + Unpin), kind: Kind, body: &[u
 }
 
 pub async fn write_json(
-    writer: &mut (impl AsyncWrite + Unpin),
-    value: &impl serde::Serialize,
+    writer: &mut (impl AsyncWrite + Unpin + Send),
+    value: &(impl serde::Serialize + Sync),
 ) -> Result<()> {
     let bounded = Report::encode_json(
         value,

@@ -13,7 +13,7 @@ pub struct ResourceEmissionPlan {
     pub(crate) classification: Option<KindClassificationPlan>,
 }
 
-pub(crate) struct PrimaryEmissionInput<'a> {
+pub struct PrimaryEmissionInput<'a> {
     pub(crate) kind: &'a Kind,
     pub(crate) items: &'a ItemPlan,
     pub(crate) identity: &'a IdentityPlan,
@@ -24,7 +24,7 @@ pub(crate) struct PrimaryEmissionInput<'a> {
 }
 
 impl ResourceEmissionPlan {
-    pub(crate) fn primary(input: PrimaryEmissionInput<'_>) -> Self {
+    pub(crate) fn primary(input: &PrimaryEmissionInput<'_>) -> Self {
         Self {
             key: "primary".into(),
             kind: input.kind.clone(),

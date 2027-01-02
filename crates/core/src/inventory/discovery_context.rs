@@ -256,10 +256,11 @@ impl DiscoveryContext {
         let mut current = self.tail.as_deref();
         for _ in 0..MAX_DISCOVERY_FRAMES {
             let Some(node) = current else { return Ok(None) };
-            if let Some(found) = frame_value(node, query)? {
-                return Ok(found);
+            match frame_value(node, query)? {
+                FrameValue::Next => current = node.previous.as_deref(),
+                FrameValue::Missing => return Ok(None),
+                FrameValue::Found(found) => return Ok(Some(found)),
             }
-            current = node.previous.as_deref();
         }
         if current.is_some() {
             return Err(ContextError::Bounds);
@@ -268,23 +269,32 @@ impl DiscoveryContext {
     }
 }
 
+enum FrameValue<'a> {
+    Next,
+    Missing,
+    Found(ValueRef<'a>),
+}
+
 fn frame_value<'a>(
     node: &'a FrameNode,
     query: &DiscoveryValueQuery<'_>,
-) -> Result<Option<Option<ValueRef<'a>>>, ContextError> {
+) -> Result<FrameValue<'a>, ContextError> {
     let frame = &node.frame;
     if frame.service.as_str() != query.service
         || frame.operation.as_str() != query.operation
         || (query.branch.is_some() && frame.branch.as_deref() != query.branch)
     {
-        return Ok(None);
+        return Ok(FrameValue::Next);
     }
     let record = match query.source {
         ContextSource::SelectedItem => &frame.selected,
         ContextSource::Response => &frame.response,
         ContextSource::Request => &frame.request,
     };
-    projection::value(record, query.path).map(Some)
+    projection::value(record, query.path).map(|value| match value {
+        Some(value) => FrameValue::Found(value),
+        None => FrameValue::Missing,
+    })
 }
 
 #[cfg(test)]
