@@ -1,4 +1,9 @@
 use super::decision::{ReportInputDecision, report_input_decision};
+fn extract_text_lopdf(bytes: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
+    let doc = lopdf::Document::load_mem(bytes)?;
+    let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+    Ok(doc.extract_text(&pages)?)
+}
 use super::encode::{encode_document, page_content, paginate};
 use super::{MAX_PDF_BYTES, PdfError, PdfLimits, pdf_text, publish_pdf};
 
@@ -68,7 +73,7 @@ fn ordinary_pdf_text_keeps_literals_distinct_from_generated_escapes()
         ]
     );
     let pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
-    let extracted = pdf_extract::extract_text_from_mem(&pdf)?;
+    let extracted = extract_text_lopdf(&pdf)?;
     assert_eq!(extracted.matches(expected).count(), 3);
     Ok(())
 }
