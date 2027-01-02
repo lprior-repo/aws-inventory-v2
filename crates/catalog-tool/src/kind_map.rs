@@ -83,6 +83,13 @@ pub enum KindMapError {
     CfnSource(#[from] serde_json::Error),
     #[error("relation {relation} references unknown kind {kind}")]
     UnknownRelationKind { relation: String, kind: String },
+    #[error("{file}:{line} {column}: {reason}")]
+    HandRelation {
+        file: &'static str,
+        line: usize,
+        column: &'static str,
+        reason: &'static str,
+    },
     #[error("invalid SQL name for {kind}: {source}")]
     Name {
         kind: String,
