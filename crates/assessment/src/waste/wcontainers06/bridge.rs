@@ -364,12 +364,6 @@ pub fn recommendation_input<'a>(
     {
         return Err(ProjectionError::SubjectMismatch);
     }
-    if currency != "USD" {
-        return Err(ProjectionError::CurrencyMismatch);
-    }
-    if billing_period != BillingPeriod::Monthly {
-        return Err(ProjectionError::BillingPeriodMismatch);
-    }
     let scope = match finding_ref.selected_context().scope() {
         ResourceScope::Known(scope) => scope,
         ResourceScope::Unknown => {
@@ -387,14 +381,18 @@ pub fn recommendation_input<'a>(
         return Err(ProjectionError::SubjectMismatch);
     }
     let resolved = resolve_amount_text(subject.monthly_savings, amount)?;
-    match resolved {
-        None => Ok(None),
-        Some(text) => {
-            SavingsRecommendationInput::new(finding, Some(text), currency, billing_period)
-                .map(Some)
-                .map_err(ProjectionError::Price)
-        }
+    let Some(text) = resolved else {
+        return Ok(None);
+    };
+    if currency != "USD" {
+        return Err(ProjectionError::CurrencyMismatch);
     }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(ProjectionError::BillingPeriodMismatch);
+    }
+    SavingsRecommendationInput::new(finding, Some(text), currency, billing_period)
+        .map(Some)
+        .map_err(ProjectionError::Price)
 }
 
 #[must_use]

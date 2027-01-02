@@ -1804,6 +1804,44 @@ fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
         ),
         Err(SavingsInputError::InvalidAmount)
     );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            &SavingsInputOptions {
+                amount: Some("999.00"),
+                currency: "EUR",
+                billing_period: BillingPeriod::Annual,
+            },
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    let unpriced_assessment = assess_lambda(
+        &view,
+        &request(
+            vec![idle_input("fn-currency-period", 10, 720, 0)],
+            unresolved(),
+        ),
+    );
+    let unpriced = current_recommendations(&view, &unpriced_assessment)
+        .into_iter()
+        .find(|item| item.check == CheckId::IdleProvisionedConcurrency)
+        .expect("unpriced idle recommendation");
+    assert!(
+        savings_input(
+            &view,
+            &unpriced_assessment,
+            &unpriced,
+            &SavingsInputOptions {
+                amount: None,
+                currency: "EUR",
+                billing_period: BillingPeriod::Annual,
+            },
+        )
+        .expect("unpriced is not an error")
+        .is_none()
+    );
 }
 
 proptest! {

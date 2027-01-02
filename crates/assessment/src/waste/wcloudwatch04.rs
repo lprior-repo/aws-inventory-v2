@@ -229,7 +229,21 @@ pub fn savings_recommendation<'a>(
     currency: &'a str,
     period: BillingPeriod,
 ) -> Result<SavingsRecommendationInput<'a>, SavingsProjectionError> {
-    validate_recommendation(check, finding, classification, amount, currency, period)?;
+    validate_recommendation(check, finding, classification, amount)?;
+    if amount.is_none() {
+        return SavingsRecommendationInput::new(finding, None, currency, period)
+            .map_err(SavingsProjectionError::InvalidInput);
+    }
+    if currency != "USD" {
+        return Err(SavingsProjectionError::InvalidInput(
+            SavingsInputError::InvalidCurrency,
+        ));
+    }
+    if period != BillingPeriod::Monthly {
+        return Err(SavingsProjectionError::InvalidInput(
+            SavingsInputError::InvalidAmount,
+        ));
+    }
     SavingsRecommendationInput::new(finding, amount, currency, period)
         .map_err(SavingsProjectionError::InvalidInput)
 }
@@ -240,8 +254,6 @@ fn validate_recommendation(
     finding: FindingView<'_>,
     classification: Classification,
     amount: Option<&str>,
-    currency: &str,
-    period: BillingPeriod,
 ) -> Result<(), SavingsProjectionError> {
     if finding.finding().rule_id() != check.as_str().as_bytes() {
         return Err(SavingsProjectionError::WrongCheckFinding);
@@ -252,9 +264,6 @@ fn validate_recommendation(
         || !scope_matches_classification(finding, classification)
     {
         return Err(SavingsProjectionError::EvidenceMismatch);
-    }
-    if currency != "USD" || period != BillingPeriod::Monthly {
-        return Err(SavingsProjectionError::CurrencyMismatch);
     }
     if matches!(classification, Classification::NotEligible) {
         return Err(SavingsProjectionError::IneligibleFinding);
@@ -272,13 +281,7 @@ fn validate_recommendation(
     {
         return Err(SavingsProjectionError::EvidenceMismatch);
     }
-    validate_savings_amount(
-        check,
-        classification,
-        finding.amount_basis(),
-        amount,
-        currency,
-    )
+    validate_savings_amount(check, classification, finding.amount_basis(), amount)
 }
 
 #[cfg(not(inventory_verus))]
@@ -343,13 +346,9 @@ fn validate_savings_amount(
     classification: Classification,
     basis: AmountBasis,
     amount: Option<&str>,
-    currency: &str,
 ) -> Result<(), SavingsProjectionError> {
     match (check, classification, amount) {
         (CheckId::UnusedMetricStream, Classification::Priced { monthly_savings }, Some(text)) => {
-            if currency != "USD" {
-                return Err(SavingsProjectionError::CurrencyMismatch);
-            }
             if monthly_savings <= 0 {
                 return Err(SavingsProjectionError::AmountMismatch);
             }
@@ -863,8 +862,6 @@ pub enum SavingsProjectionError {
     AmountMismatch,
     #[error("classified savings amount does not match the finding's USD evidence")]
     EvidenceMismatch,
-    #[error("priced CloudWatch savings require USD evidence and currency")]
-    CurrencyMismatch,
     #[error("finding is not bound to the requested CloudWatch check")]
     WrongCheckFinding,
     #[error("duplicate CloudWatch subject has conflicting recommendation evidence")]

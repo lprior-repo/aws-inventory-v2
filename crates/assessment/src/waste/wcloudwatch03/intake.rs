@@ -447,12 +447,6 @@ pub fn current_savings_recommendation<'view, 'a>(
 where
     'a: 'view,
 {
-    if currency != "USD" {
-        return Err(CloudWatchProjectionError::UnsupportedCurrency);
-    }
-    if billing_period != BillingPeriod::Monthly {
-        return Err(CloudWatchProjectionError::UnsupportedBillingPeriod);
-    }
     let expected = classified_amount_basis(observation)?;
     let section = builder
         .section(section_id)
@@ -468,6 +462,12 @@ where
     }
     let amount =
         priced_amount_micros(finding.finding()).ok_or(CloudWatchProjectionError::NoPricedAmount)?;
+    if currency != "USD" {
+        return Err(CloudWatchProjectionError::UnsupportedCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(CloudWatchProjectionError::UnsupportedBillingPeriod);
+    }
     write_amount(amount_buffer, amount)?;
     SavingsRecommendationInput::new(finding, Some(amount_buffer), currency, billing_period)
         .map_err(CloudWatchProjectionError::Input)
@@ -489,12 +489,6 @@ pub fn current_savings_recommendations<'view, 'a>(
 where
     'a: 'view,
 {
-    if currency != "USD" {
-        return Err(CloudWatchProjectionError::UnsupportedCurrency);
-    }
-    if billing_period != BillingPeriod::Monthly {
-        return Err(CloudWatchProjectionError::UnsupportedBillingPeriod);
-    }
     let [metric, alarm] = observations;
     if metric.check != CheckId::UnusedCustomMetrics
         || alarm.check != CheckId::OrphanedPaidAlarms

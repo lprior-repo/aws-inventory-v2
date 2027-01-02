@@ -2319,7 +2319,10 @@ fn priced_recommendation_requires_usd_and_monthly() -> Result<(), Box<dyn Error>
         BillingPeriod::Annual,
         &mut amount_out,
     );
-    assert!(matches!(result, Err(RecommendationError::SavingsInput(_))));
+    assert!(matches!(
+        result,
+        Err(RecommendationError::UnsupportedBillingPeriod)
+    ));
     assert!(amount_out.is_empty());
     Ok(())
 }

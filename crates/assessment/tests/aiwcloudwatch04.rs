@@ -25,13 +25,14 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::prices::p02::ingest_offer_file;
 use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::report::csv::savings::{
-    SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
+    SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wcloudwatch04::{
     CLOUDWATCH_RULES, CheckId, Classification, CloudWatchAssessment, CloudWatchAssessmentInput,
-    CloudWatchPolicy, CloudWatchResourceEvidence, NotAssessedReason, ResourceKind, StreamRates,
-    assess_cloudwatch_resource, savings_recommendation, savings_recommendations,
+    CloudWatchPolicy, CloudWatchResourceEvidence, NotAssessedReason, ResourceKind,
+    SavingsProjectionError, StreamRates, assess_cloudwatch_resource, savings_recommendation,
+    savings_recommendations,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -1033,14 +1034,28 @@ fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn
 
     let view = view_for(&[&assessment])?;
     let candidate = assessment.candidate(&view)?;
-    for (amount, currency, period) in [
-        (Some("3001"), "USD", BillingPeriod::Monthly),
-        (Some("-3000"), "USD", BillingPeriod::Monthly),
-        (Some("3000"), "EUR", BillingPeriod::Monthly),
-        (Some("3000"), "USD", BillingPeriod::Annual),
-        (None, "USD", BillingPeriod::Monthly),
+    let invalid = SavingsProjectionError::InvalidInput;
+    for (amount, currency, period, expected) in [
+        (
+            Some("3001"),
+            "EUR",
+            BillingPeriod::Annual,
+            SavingsProjectionError::AmountMismatch,
+        ),
+        (
+            Some("3000"),
+            "EUR",
+            BillingPeriod::Annual,
+            invalid(SavingsInputError::InvalidCurrency),
+        ),
+        (
+            Some("3000"),
+            "USD",
+            BillingPeriod::Annual,
+            invalid(SavingsInputError::InvalidAmount),
+        ),
     ] {
-        ensure!(
+        ensure_eq!(
             savings_recommendation(
                 CheckId::UnusedMetricStream,
                 candidate.finding,
@@ -1048,6 +1063,20 @@ fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn
                 amount,
                 currency,
                 period,
+            )
+            .err(),
+            Some(expected)
+        );
+    }
+    for amount in [Some("-3000"), None] {
+        ensure!(
+            savings_recommendation(
+                CheckId::UnusedMetricStream,
+                candidate.finding,
+                candidate.classification,
+                amount,
+                "USD",
+                BillingPeriod::Monthly,
             )
             .is_err()
         );

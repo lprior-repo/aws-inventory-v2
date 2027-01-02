@@ -1852,6 +1852,184 @@ mod consumer {
             ))
         ));
     }
+
+    #[test]
+    fn priced_savings_require_usd_monthly_metadata() {
+        use super::super::{SavingsInputOptions, priced_amount_text, savings_input};
+        use crate::report::csv::savings::SavingsInputError;
+        let subject = "lambda-usd-monthly";
+        let resource_key = resource(subject);
+        let item_finding = finding(CheckId::OverallocatedEphemeralStorage, subject, 42);
+        let findings = [&item_finding];
+        let coverage = [ResourceCoverageEvidence::new(
+            &resource_key,
+            Eligibility::Eligible,
+            true,
+            b"cur://lambda",
+        )];
+        let source_links = [(&resource_key, b"cur://lambda".as_slice())];
+        let finding_resources = [FindingResourceBinding::new(&item_finding, &resource_key)];
+        let mut builder = ViewBuilder::new();
+        builder
+            .add_section_with_finding_resources(
+                SectionInput {
+                    id: "lambda-usd-monthly",
+                    status: SectionStatus::Complete,
+                    findings: &findings,
+                    eligible_resources: ResourceDenominator::Known {
+                        eligible: 1,
+                        observed: 1,
+                    },
+                    default_resources: ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0,
+                    },
+                    resource_coverage: &coverage,
+                    expected_scopes: ScopeDenominator::Known { expected: 0 },
+                    scope_outcomes: &[],
+                    source_links: &source_links,
+                    scope_explanations: &[],
+                    observed_at_ms: 1_735_689_600_000,
+                },
+                &finding_resources,
+            )
+            .fixture("assessment section");
+        let view = builder.finish();
+        let mut input = deployed_input(subject, CheckId::OverallocatedEphemeralStorage);
+        input.binding = Some(LambdaBinding {
+            resource: resource_key.clone(),
+            source: "cur://lambda".to_owned(),
+            stable_id: item_finding.stable_id(),
+            evidence_reference: EvidenceReference::from_bytes([42; 32]),
+            period: 17,
+        });
+        let assessment = assess_lambda([input]);
+        let projected = recommendations(&view, &assessment);
+        assert_eq!(projected.len(), 1);
+        let recommendation = projected.first().fixture("priced recommendation");
+        let amount = priced_amount_text(recommendation).fixture("priced amount");
+        assert_eq!(amount, "0.000150");
+        assert!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                &SavingsInputOptions {
+                    amount: Some(&amount),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Monthly
+                }
+            )
+            .fixture("USD/Monthly accepted")
+            .is_some()
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                &SavingsInputOptions {
+                    amount: Some(&amount),
+                    currency: "EUR",
+                    billing_period: BillingPeriod::Annual
+                }
+            ),
+            Err(SavingsInputError::InvalidCurrency)
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                &SavingsInputOptions {
+                    amount: Some(&amount),
+                    currency: "USD",
+                    billing_period: BillingPeriod::Annual
+                }
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
+        assert_eq!(
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                &SavingsInputOptions {
+                    amount: Some("999.00"),
+                    currency: "EUR",
+                    billing_period: BillingPeriod::Annual
+                }
+            ),
+            Err(SavingsInputError::InvalidAmount)
+        );
+        let unpriced_finding = finding(CheckId::LowMeasuredMemory, subject, 41);
+        let unpriced_findings = [&unpriced_finding];
+        let unpriced_coverage = [ResourceCoverageEvidence::new(
+            &resource_key,
+            Eligibility::Eligible,
+            true,
+            b"cur://lambda",
+        )];
+        let unpriced_links = [(&resource_key, b"cur://lambda".as_slice())];
+        let unpriced_resources = [FindingResourceBinding::new(
+            &unpriced_finding,
+            &resource_key,
+        )];
+        let mut unpriced_builder = ViewBuilder::new();
+        unpriced_builder
+            .add_section_with_finding_resources(
+                SectionInput {
+                    id: "lambda-usd-monthly-unpriced",
+                    status: SectionStatus::Complete,
+                    findings: &unpriced_findings,
+                    eligible_resources: ResourceDenominator::Known {
+                        eligible: 1,
+                        observed: 1,
+                    },
+                    default_resources: ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0,
+                    },
+                    resource_coverage: &unpriced_coverage,
+                    expected_scopes: ScopeDenominator::Known { expected: 0 },
+                    scope_outcomes: &[],
+                    source_links: &unpriced_links,
+                    scope_explanations: &[],
+                    observed_at_ms: 1_735_689_600_000,
+                },
+                &unpriced_resources,
+            )
+            .fixture("unpriced assessment section");
+        let unpriced_view = unpriced_builder.finish();
+        let mut unpriced_input = deployed_input(subject, CheckId::LowMeasuredMemory);
+        unpriced_input.binding = Some(LambdaBinding {
+            resource: resource_key.clone(),
+            source: "cur://lambda".to_owned(),
+            stable_id: unpriced_finding.stable_id(),
+            evidence_reference: EvidenceReference::from_bytes([41; 32]),
+            period: 17,
+        });
+        let unpriced_assessment = assess_lambda([unpriced_input]);
+        let unpriced_projected = recommendations(&unpriced_view, &unpriced_assessment);
+        assert_eq!(unpriced_projected.len(), 1);
+        let unpriced_recommendation = unpriced_projected
+            .first()
+            .fixture("unpriced recommendation");
+        assert!(
+            savings_input(
+                &unpriced_view,
+                &unpriced_assessment,
+                unpriced_recommendation,
+                &SavingsInputOptions {
+                    amount: None,
+                    currency: "EUR",
+                    billing_period: BillingPeriod::Annual
+                }
+            )
+            .fixture("unpriced is not an error")
+            .is_none()
+        );
+    }
 }
 
 #[test]
