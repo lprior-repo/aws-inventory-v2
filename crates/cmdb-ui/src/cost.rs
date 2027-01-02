@@ -9,7 +9,7 @@ use makepad_widgets::{
     WidgetRegister, WidgetUid, id, ids, live_id, register_widget, script_proto_build_c,
     script_proto_inner, script_type_check_c,
 };
-use model::{CostReport, State, dollars, matching};
+use model::{CostReport, Counts, State, matching};
 
 pub(crate) mod model;
 mod ui;
@@ -57,14 +57,7 @@ impl CostPanel {
         };
         let ran = counts.map(|counts| counts.checks.saturating_sub(counts.not_assessed));
         let figures = [
-            (
-                ids!(cost_savings),
-                counts
-                    .filter(|counts| {
-                        counts.usd_micros > 0 || (counts.not_assessed == 0 && counts.unpriced == 0)
-                    })
-                    .map(|counts| dollars(counts.usd_micros)),
-            ),
+            (ids!(cost_savings), counts.and_then(Counts::savings)),
             (
                 ids!(cost_finding_count),
                 counts

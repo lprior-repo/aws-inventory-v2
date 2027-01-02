@@ -42,6 +42,13 @@ pub(crate) struct Counts {
     pub unpriced: usize,
 }
 
+impl Counts {
+    pub(crate) fn savings(&self) -> Option<String> {
+        let known = self.usd_micros > 0 || (self.not_assessed == 0 && self.unpriced == 0);
+        known.then(|| dollars(self.usd_micros))
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CostReport {
     pub entries: Vec<Entry>,
@@ -282,6 +289,23 @@ mod tests {
                 .entries
                 .iter()
                 .all(|entry| entry.state == State::NotAssessed)
+        );
+    }
+
+    #[test]
+    fn savings_stay_unknown_until_money_is_found_or_every_check_ran() {
+        let counts = |usd_micros, not_assessed, unpriced| Counts {
+            usd_micros,
+            not_assessed,
+            unpriced,
+            ..Counts::default()
+        };
+        assert_eq!(counts(0, 159, 0).savings(), None);
+        assert_eq!(counts(0, 0, 1).savings(), None);
+        assert_eq!(counts(0, 0, 0).savings(), Some(dollars(0)));
+        assert_eq!(
+            counts(5_000_000, 159, 1).savings(),
+            Some(dollars(5_000_000))
         );
     }
 

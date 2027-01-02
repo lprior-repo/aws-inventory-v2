@@ -450,7 +450,7 @@ makepad_widgets::script_mod! {
                 }
                 OverviewList{
                     View{
-                        width: Fill height: 19 margin: Inset{bottom: 6} flow: Right align: Align{y: 0.5}
+                        width: Fill height: 19 margin: Inset{bottom: 6} flow: Right align: Align{y: 0.0}
                         mod.widgets.FieldKey{width: Fill text: "TAGS"}
                         overview_browse_tags := mod.widgets.DetailLink{width: Fit height: 19 label_walk: Walk{width: Fit height: Fit} text: "See all"}
                     }

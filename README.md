@@ -463,7 +463,7 @@ A direct desktop launch opens **Overview**. **Resources** counts everything depl
 
 Set `CMDB_UI_START_VIEW=inventory` for **Inventory** or `CMDB_UI_START_VIEW=estate` for the unsampled **Resource map**. The default `CMDB_UI_RECORDS=deployed-only` keeps raw record controls hidden. Double-click a row to explore relationships. Right-click a resource on the table or a graph to open a menu, then choose **Open in Inventory** to inspect it there. In the default deployed-only Inventory, **Refresh all** clears filters and reloads the data. Other record modes and views keep their filters when they refresh. Use **Shared tags** in **Resource map** and **Resource types** to see exact key/value memberships. Click a tag hub on the map to open its members. **Dependencies** returns to resource links.
 
-**Collection status** explains which checks succeeded, which did not apply and which need attention. Checks are not resources. **Reload results** rereads saved data without contacting AWS. Use **Technical details** for individual operations, errors, sweep IDs and diagnostic counts.
+**Collection status** explains which checks succeeded, which did not apply and which need attention. Checks are not resources. **Reload** rereads saved data without contacting AWS. Use **Technical details** for individual operations, errors, sweep IDs and diagnostic counts.
 
 For PostgreSQL snapshots, optional local evidence files use JSON arrays. `CMDB_UI_TAG_FILE` takes objects with account, region, kind, id and tags (Key and Value pairs). `CMDB_UI_EDGE_FILE` takes from and to arrays in account, region, kind, id order plus label and provenance. Confirmed IAM ListEntitiesForPolicy attachments from a customer managed policy include its Identity Center role in the deployed view. `CMDB_UI_CUSTOMER_KEYS` takes private records with account, region, kind, id and key_manager set to CUSTOMER for KMS keys verified with DescribeKey. Use trusted files from the same snapshot. Replace them when rescanning and reopen the viewer. These files are read locally and do not modify the database.
 
@@ -473,11 +473,11 @@ The resource map draws up to 20,000 nodes. In **All**, choose **12k view** for a
 
 Open **Tags** to see exact tag names, values and resource counts. Search either column or both, choose **No value** for empty values, or select a column heading to sort. **View resources** opens the matching Inventory rows and keeps the current resource filters. Press **Enter** in either tag search field to open the first match. **Esc** clears the tag search. **Show all resources** clears the inventory filters but stays in Tags. Select a resource row before choosing **Configuration** in the inspector. Saved views are available from the Inventory filter sidebar.
 
-Keys: Ctrl+K (or the logo key with K) opens Inventory and focuses its database-backed name or ID search. Ctrl+P (or the logo key with P) opens the command palette. Palette resource results cover loaded rows only. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row. Click **NAME**, **ID**, **KIND**, **REGION** or **ACCOUNT** to cycle that column through ascending, descending and unsorted. **Export CSV** copies up to 5,000 loaded rows or 2 MiB to the clipboard. Its toolbar button is hidden in the compact layout, but the command palette offers it from any view. The **CHANGED** chips filter by last-change time: **Any**, **24h**, **7d** or **30d**. The command palette also provides **Toggle reduce motion**, **Clear filters** and **Fit map**.
+Keys: Ctrl+K (or the logo key with K) opens Inventory and focuses its database-backed name or ID search. Ctrl+P (or the logo key with P) opens the command palette. Palette resource results cover loaded rows only. In Inventory, the arrow keys, PageUp, PageDown, Home and End move the selection, and Alt+Up and Alt+Down also move it. Enter opens Relationships for the selected row. Click **NAME**, **ID**, **TYPE**, **REGION** or **ACCOUNT** to cycle that column through ascending, descending and unsorted. **Export CSV** copies up to 5,000 loaded rows or 2 MiB to the clipboard. Its toolbar button is hidden in the compact layout, but the command palette offers it from any view. The **CHANGED** chips filter by last-change time: **Any**, **24h**, **7d** or **30d**. The command palette also provides **Toggle reduce motion**, **Clear filters** and **Fit map**.
 
 ### Cost
 
-Open **Cost** to see all 160 checks for resources you may be paying for without using. The checks read the saved inventory and never contact AWS. Each check is **Finding**, **No finding** or **Not checked**. **Not checked** means the data it needs is missing, and the row says what that data is. It does not mean the resource is fine. Search by check, service or resource, or tick a result to narrow the list.
+Open **Cost** to see all 160 checks for resources you may be paying for without using. The checks read the saved inventory and never contact AWS. Choose **Findings**, **Passed** or **Not checked** to switch lists. **Not checked** means the data it needs is missing, and the row says what that data is. It does not mean the resource is fine. **Possible savings** shows a dash until a priced finding exists or every check has run. Search by check, service or resource.
 
 ### Resource types
 
@@ -485,7 +485,7 @@ The deployed map opens around IAM roles when they have recorded links. The accou
 
 Choose a connection label to see the actual pairs. Search by name, ID, account or region, then click either endpoint to explore it. Right-click a resource for **Open in Inventory**, **Show relationships** or **View configuration**. On macOS, Control-click also opens this menu. **Back** restores your previous list, search and page. Use **Resources** to browse instances of the selected kind.
 
-Double-click a kind to focus its neighborhood. **All kinds** opens the full schema and **IAM roles** returns to role-centered navigation. **Find kind** cycles through matches with Enter. Its counter reads **1 of N** and then the current position, or **No kind matches** when there are none. **Shared tags** shows exact tag memberships separately. Use a tag hub to inspect its members. A shared tag alone carries no evidence of direct access.
+Double-click a type to focus its neighborhood. **All types** opens the full schema and **IAM roles** returns to role-centered navigation. **Find a type** cycles through matches with Enter. Its counter reads **1 of N** and then the current position, or **No kind matches** when there are none. **Shared tags** shows exact tag memberships separately. Use a tag hub to inspect its members. A shared tag alone carries no evidence of direct access.
 
 The viewer reports when the graph is incomplete. The diagnostic relationship scan has a limit of 200,000 edges. **Find path** searches at most 6 hops, 256 resources and 96 branches. **Trace incoming** searches at most 3 hops, 120 dependents and 64 edges per resource. See [domain boundaries](docs/DOMAIN_BOUNDARIES.md) for the rules behind these views.
 
@@ -507,13 +507,15 @@ The explorer shows at most 600 nodes, including stacks, and holds at most 10,000
 
 ### Resource map services and panes
 
-The Resource map tab shows up to 12 service chips at a time, ordered by resource count. Clicking a chip scopes the map to that service, and the scope line reads "All services › EC2". Clicking the chip again returns to "All services". When there are more than 12 services, the chip row pages with ‹ / › and a page label such as "1–12 of 37". **Relationships** opens the Relationships explorer on the selected resource.
+The Resource map tab shows up to 8 service chips at a time, ordered by resource count. Click a chip to show only that service, and click it again to show every service. When there are more than 8 services, page through them with ‹ and ›. The label reads, for example, "1–8 of 37".
+
+Click the map, then use the arrow keys to move, **+** and **-** to zoom, and **0** or **Home** to fit everything. Choosing a resource in the command palette while the map is open centers it there. **Relationships** opens the Relationships explorer on the selected resource.
 
 Outside Resource map, the facet rail on the left and the inspector on the right can be resized by dragging their splitters. The rail keeps at least 200 points and the inspector at least 220, and neither takes more than 40 per cent of the window. In a narrow window, the minimum wins. Resource map hides the left rail and its splitter; the inspector remains available.
 
 When a label, chip or table value is cut short, hovering over it shows the full text in a small tip. The tip hides when the view scrolls, or when you click or drag. Dots on the resource map show their own tip when hovered.
 
-The **Reduce motion** switch in the left rail turns off the viewer's animations. Counts and rings then show their final values at once. Resource map does not show this rail or switch. There, use **Toggle reduce motion** in the command palette.
+Use **Toggle reduce motion** in the command palette to turn off the viewer's animations. Counts and rings then show their final values at once.
 
 ## License
 
