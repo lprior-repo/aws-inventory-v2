@@ -3,6 +3,8 @@ mod input;
 pub mod layout;
 mod layout_worker;
 pub mod model;
+pub mod views;
+mod view_worker;
 mod paint;
 pub mod scope;
 mod tip;
@@ -137,6 +139,8 @@ pub struct EstateMap {
     #[rust]
     layout_worker: layout_worker::LayoutWorker,
     #[rust]
+    view_worker: view_worker::ViewWorker,
+    #[rust]
     layout_waiting: bool,
     #[rust]
     message: String,
@@ -198,6 +202,14 @@ pub struct EstateMap {
     chip_page: usize,
     #[rust]
     home_scope_seeded: bool,
+}
+
+fn build_view_model(estate: &Estate, view: views::EstateView, fingerprint: u64) -> EstateModel {
+    match view {
+        views::EstateView::Estate => EstateModel::build_with_fingerprint(estate, fingerprint),
+        views::EstateView::Containment => EstateModel::build_with_fingerprint(&views::containment_estate(estate), fingerprint),
+        views::EstateView::EventFlow => EstateModel::build_with_fingerprint(&views::event_flow_estate(estate), fingerprint),
+    }
 }
 
 fn build_display_model(
@@ -283,6 +295,23 @@ fn estate_message(state: &EstateState<'_>, estate: &Estate) -> String {
 }
 
 impl EstateMap {
+    pub fn set_view(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>, view: views::EstateView) -> bool {
+        let fingerprint = model::fingerprint(estate) ^ (u64::from(view as u8) << 60);
+        self.message = estate_message(&state, estate);
+        if let Some(mut built) = self.view_worker.take(fingerprint) {
+            built.refresh_recent(crate::age::now_ms());
+            self.model = built;
+            self.labels.clear();
+            self.label_hits.clear();
+            self.lit = vec![false; self.model.layout().node_count()];
+            self.redraw(cx);
+            return true;
+        }
+        self.view_worker.submit(estate, view, fingerprint);
+        self.redraw(cx);
+        true
+    }
+
     pub fn set_estate(&mut self, cx: &mut Cx, estate: &Estate, state: EstateState<'_>) -> bool {
         let options = EstateDisplayOptions::new(false, false, model::fingerprint(estate));
         self.set_display(cx, estate, state, options)
