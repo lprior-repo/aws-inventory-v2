@@ -178,7 +178,7 @@ async fn postgres_unrelated_databases_survive_prune() -> Result<(), HarnessError
 
 #[cfg(unix)]
 mod admin_url_file {
-    use super::super::{ADMIN_URL_FILE, admin_url_from_sources, admin_url_from_tmpdir};
+    use super::super::{ADMIN_URL_FILE, admin_url_from_tmpdir};
     use crate::postgres::fixture::write_admin_url_file;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -197,16 +197,15 @@ mod admin_url_file {
     }
 
     #[test]
-    fn admin_url_from_sources_variable_wins_over_file() {
-        let got = admin_url_from_sources(Some(URL.to_owned()), Some("postgres://inventory:file@127.0.0.1:5432/postgres".to_owned()));
-        assert_eq!(got, Some(URL.to_owned()));
+    fn admin_url_from_tmpdir_variable_wins_over_file() -> Result<(), std::io::Error> {
+        let dir = tempfile::Builder::new().prefix("inventory-pg-admin.").permissions(fs::Permissions::from_mode(0o700)).tempdir()?;
+        let path = dir.path().join(ADMIN_URL_FILE);
+        fs::write(&path, "postgres://inventory:file@127.0.0.1:5432/postgres")?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        let got = admin_url_from_tmpdir(dir.path().to_str().expect("tempdir path is UTF-8"))?;
+        assert_eq!(got, "postgres://inventory:file@127.0.0.1:5432/postgres");
+        Ok(())
     }
-
-    #[test]
-    fn admin_url_from_sources_both_absent_is_none() {
-        assert_eq!(admin_url_from_sources(None, None), None);
-    }
-
     #[test]
     fn fixture_admin_url_file_is_0600_and_removed_on_drop() -> Result<(), std::io::Error> {
         let dir = tempfile::Builder::new().prefix("inventory-pg-admin.").permissions(fs::Permissions::from_mode(0o700)).tempdir()?;

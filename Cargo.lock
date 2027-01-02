@@ -2447,6 +2447,7 @@ name = "inventory-control"
 version = "0.6.0"
 dependencies = [
  "ciborium",
+ "inventory-harness",
  "inventory-windows",
  "proptest",
  "rustix",

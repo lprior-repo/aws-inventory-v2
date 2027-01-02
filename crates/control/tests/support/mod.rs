@@ -12,7 +12,7 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn new(spec: OptionsSpec) -> TestResult<Self> {
-        let url = std::env::var("INVENTORY_POSTGRES_URL")?;
+        let url = inventory_harness::postgres::admin_url().map_err(|e| e.to_string())?;
         let name = ServiceName::parse(&format!("test-{}", Id::new()))?;
         let store = ControlStore::open(
             &url,
@@ -61,7 +61,7 @@ pub struct IsolatedDatabase {
 
 impl IsolatedDatabase {
     pub async fn new() -> TestResult<Self> {
-        let base_url = std::env::var("INVENTORY_POSTGRES_URL")?;
+        let base_url = inventory_harness::postgres::admin_url().map_err(|e| e.to_string())?;
         let base = base_url.parse::<PgConnectOptions>()?;
         let name = format!("control_{}", Id::new().as_str().replace('-', ""));
         let admin = PgPoolOptions::new()

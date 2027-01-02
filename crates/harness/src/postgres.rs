@@ -28,19 +28,13 @@ pub const NATIVE_INSTRUCTIONS: &str = "No working Podman or Docker runtime. Use 
 pub const ADMIN_URL_FILE: &str = "inventory-pg-admin-url";
 
 pub fn admin_url() -> Result<String, HarnessError> {
-    let url = admin_url_from_sources(
-        std::env::var("INVENTORY_POSTGRES_URL").ok(),
-        admin_url_from_file().ok(),
-    )
-    .ok_or_else(|| {
-        HarnessError::invalid("Set INVENTORY_POSTGRES_URL to an existing PostgreSQL 18+ server's administrative URL, or run inventory-harness postgres up and inventory-harness postgres url.")
-    })?;
+    let url = std::env::var("INVENTORY_POSTGRES_URL")
+        .or_else(|_| admin_url_from_file().map_err(|_| std::env::VarError::NotPresent))
+        .map_err(|_| {
+            HarnessError::invalid("Set INVENTORY_POSTGRES_URL to an existing PostgreSQL 18+ server's administrative URL, or run inventory-harness postgres up and inventory-harness postgres url.")
+        })?;
     database::options(&url)?;
     Ok(url)
-}
-
-fn admin_url_from_sources(env_url: Option<String>, file_url: Option<String>) -> Option<String> {
-    env_url.or(file_url)
 }
 
 fn admin_url_from_file() -> Result<String, std::io::Error> {
