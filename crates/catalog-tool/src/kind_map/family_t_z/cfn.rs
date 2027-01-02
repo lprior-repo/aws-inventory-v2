@@ -5,7 +5,7 @@ pub(super) const SOURCE: MappingSource<'static> = crate::kind_map::source::canon
     "textract" Textract => [Adapter(ListAdapters, GetAdapter)],
     "timestream-influxdb" Timestream => [
         InfluxDBBackup(ListDbBackups, GetDbBackup), InfluxDBCluster(ListDbClusters, GetDbCluster),
-        InfluxDBInstance(ListDbInstances, GetDbInstance, ListDbInstancesForCluster)
+        InfluxDBInstance(ListDbInstances, GetDbInstance)
     ],
     "transcribe" Transcribe => [
         Vocabulary(ListVocabularies), MedicalVocabulary(ListMedicalVocabularies),
@@ -86,7 +86,7 @@ pub(super) const SOURCE: MappingSource<'static> = crate::kind_map::source::canon
     "timestream-query" Timestream => [ScheduledQuery(ListScheduledQueries, DescribeScheduledQuery)],
     "wafv2" WAFv2 => [
         IPSet(ListIPSets, GetIPSet),
-        LoggingConfiguration(ListLoggingConfigurations, GetLoggingConfiguration),
+        LoggingConfiguration(ListLoggingConfigurations),
         RegexPatternSet(ListRegexPatternSets, GetRegexPatternSet),
         RuleGroup(ListRuleGroups, GetRuleGroup), WebACL(ListWebACLs, GetWebACL)
     ],

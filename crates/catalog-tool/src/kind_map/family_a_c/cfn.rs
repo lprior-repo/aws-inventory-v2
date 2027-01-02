@@ -153,7 +153,7 @@ pub(super) const SOURCE: MappingSource<'static> = crate::kind_map::source::canon
     "cloudwatch-logs" Logs => [
         Delivery(DescribeDeliveries), DeliveryDestination(DescribeDeliveryDestinations),
         DeliverySource(DescribeDeliverySources), Destination(DescribeDestinations),
-        LogGroup(DescribeLogGroups, ListLogGroups), LogStream(DescribeLogStreams),
+        LogGroup(DescribeLogGroups), LogStream(DescribeLogStreams),
         MetricFilter(DescribeMetricFilters), ResourcePolicy(DescribeResourcePolicies),
         SubscriptionFilter(DescribeSubscriptionFilters), Integration(ListIntegrations),
         LogAnomalyDetector(ListLogAnomalyDetectors), ScheduledQuery(ListScheduledQueries)
