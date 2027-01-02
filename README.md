@@ -181,7 +181,10 @@ moon run aws-inventory:check
 moon run aws-inventory:clippy               # Source safety rules and warnings
 moon run aws-inventory:test                # Workspace tests with disposable PostgreSQL
 moon run aws-inventory:test-fleet-e2e      # Ignored fleet integration cases with disposable PostgreSQL
+moon run aws-inventory:test-graph-artifacts # install::graph library tests; downloads the pinned redis/falkordb artifacts via graph-artifacts first
 ```
+
+The `test-graph-artifacts` task is the one command for the `install::graph` library tests: `moon run aws-inventory:test-graph-artifacts`. Its `graph-artifacts` dependency downloads the pinned `redis-8.10.3.tar.gz` and `falkordb.so` into `.local/graph-artifacts` and sets `AWS_INVENTORY_GRAPH_ARTIFACTS` to that absolute path. It is not part of `moon run aws-inventory:test` because the download makes the default test path network-dependent.
 
 Both test tasks require PostgreSQL 18+ binaries on `PATH` and a non-root
 user. They use the loopback fixture rather than a live database or AWS

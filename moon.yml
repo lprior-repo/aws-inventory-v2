@@ -135,6 +135,13 @@ tasks:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, fleet, --test, integration, 'fleet_e2e::', --, --ignored, --test-threads=1]
   graph-artifacts:
     command: [bash, scripts/provision-graph-artifacts.sh]
+  test-graph-artifacts:
+    deps: [graph-artifacts]
+    env:
+      AWS_INVENTORY_GRAPH_ARTIFACTS: ${PWD}/.local/graph-artifacts
+    command: [cargo, test, --locked, -p, inventory-harness, --lib, --all-features, install::graph]
+    options:
+      runInCI: false
   test-native-graph-inventory:
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --features, 'native-emulator-tests,native-graph-integration', --test, integration, 'native_graph_inventory::given_shared17_and_tags_when_native_pipeline_runs_then_exact_sql_graph_and_view_sets_survive_removal_and_replay', --, --ignored, --test-threads=1]
   formal-harness-keep-receipts:
