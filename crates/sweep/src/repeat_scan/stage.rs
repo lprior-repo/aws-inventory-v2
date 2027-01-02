@@ -20,7 +20,7 @@ pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
 #[derive(Default)]
 pub struct State {
     previous: AsyncMutex<Option<Option<PreviousComplete>>>,
-    history: AsyncMutex<BTreeMap<(ChildFamily, String), HistoryOutcome>>,
+    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), HistoryOutcome>>,
     plan_fingerprint: Mutex<Option<[u8; 32]>>,
     bypass: Mutex<BTreeSet<ScopeKey>>,
 }
@@ -84,7 +84,7 @@ async fn ensure_history<S: InventoryStore>(
     family: ChildFamily,
     region: &str,
 ) -> HistoryOutcome {
-    let key = (family, region.to_owned());
+    let key = history_key(family, region, context.account.as_str());
     let mut guard = context.repeat_scan.history.lock().await;
     if let Some(history) = guard.get(&key) {
         return history.clone();
@@ -115,6 +115,10 @@ async fn ensure_history<S: InventoryStore>(
     };
     guard.insert(key, history.clone());
     history
+}
+
+fn history_key(family: ChildFamily, region: &str, account: &str) -> (ChildFamily, String, String) {
+    (family, region.to_owned(), account.to_owned())
 }
 
 fn needs_full_read(previous: &PreviousComplete, history: &HistoryOutcome, scope: &ScopeKey, family: ChildFamily) -> bool {
@@ -199,6 +203,11 @@ mod tests {
         let prev = previous();
         let outcome = HistoryOutcome::ForceFullRead(HistoryError::Gap);
         assert!(needs_full_read(&prev, &outcome, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
+    }
+    #[test]
+    fn history_key_differs_by_account() {
+        assert_ne!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012"), history_key(ChildFamily::Lambda, "us-east-1", "210987654321"));
+        assert_eq!(history_key(ChildFamily::Lambda, "us-east-1", "123456789012"), history_key(ChildFamily::Lambda, "us-east-1", "123456789012"));
     }
     #[test]
     fn scope_unknown_to_previous_needs_full_read() {
