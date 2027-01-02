@@ -36,6 +36,7 @@ mod handtest;
 mod map_filter;
 mod ontology;
 mod overview;
+mod question_library;
 mod palette;
 mod symmetry;
 mod table;

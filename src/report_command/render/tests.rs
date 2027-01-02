@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use crate::query_command::library_run::LibraryAnswer;
+use inventory_assessment::query::library::run::LibraryAnswer;
 use crate::report_command::{
     args::QueryTarget,
     decision::{Disposition, Withheld},
@@ -136,6 +136,7 @@ fn answer(rows: Vec<Vec<Scalar>>) -> Boxed<LibraryAnswer> {
             catalog_digest: DIGEST,
         },
         scopes: vec![(AccountId::parse(A)?, Region::parse("us-east-1")?)],
+        truncated: false,
     })
 }
 

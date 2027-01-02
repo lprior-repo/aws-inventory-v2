@@ -598,6 +598,7 @@ impl AppMain for App {
         crate::tags::script_mod(vm);
         crate::cost::script_mod(vm);
         crate::cost_runners::script_mod(vm);
+        crate::question_library::script_mod(vm);
         crate::palette::script_mod(vm);
         crate::investigate::script_mod(vm);
         crate::workflows::script_mod(vm);
@@ -697,6 +698,14 @@ impl App {
         }
         if self.view_mode == ViewMode::Cost {
             self.handle_cost_key(
+                cx,
+                key.key_code,
+                key.modifiers.control || key.modifiers.logo,
+            );
+            return;
+        }
+        if self.view_mode == ViewMode::Questions {
+            self.handle_question_key(
                 cx,
                 key.key_code,
                 key.modifiers.control || key.modifiers.logo,

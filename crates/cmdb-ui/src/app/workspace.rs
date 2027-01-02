@@ -33,13 +33,14 @@ pub(super) fn clamp_pane_width(width: f64, window: f64, minimum: f64) -> f64 {
     width.max(minimum).min(ceiling)
 }
 
-const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 7] = [
+const TOP_CONTROLS: [(TopControl, ViewMode, &[LiveId]); 8] = [
     (TopControl::Inventory, ViewMode::Table, ids!(table_tab)),
     (TopControl::Estate, ViewMode::Estate, ids!(estate_tab)),
     (TopControl::Overview, ViewMode::Overview, ids!(overview_tab)),
     (TopControl::Tags, ViewMode::Tags, ids!(tags_tab)),
     (TopControl::Cost, ViewMode::Cost, ids!(cost_tab)),
     (TopControl::Ontology, ViewMode::Ontology, ids!(ontology_tab)),
+    (TopControl::Questions, ViewMode::Questions, ids!(questions_tab)),
     (
         TopControl::CollectionStatus,
         ViewMode::Fleet,
@@ -163,6 +164,7 @@ pub(super) enum TopControl {
     Tags,
     Cost,
     Ontology,
+    Questions,
     CollectionStatus,
 }
 
@@ -176,6 +178,7 @@ pub(super) fn active_top_control(mode: ViewMode) -> TopControl {
         ViewMode::Tags => TopControl::Tags,
         ViewMode::Cost => TopControl::Cost,
         ViewMode::Ontology => TopControl::Ontology,
+        ViewMode::Questions => TopControl::Questions,
         ViewMode::Fleet => TopControl::CollectionStatus,
     }
 }
@@ -266,6 +269,10 @@ impl App {
             (ids!(ops_workspace), self.view_mode == ViewMode::Fleet),
             (ids!(tags_workspace), self.view_mode == ViewMode::Tags),
             (ids!(cost_workspace), self.view_mode == ViewMode::Cost),
+            (
+                ids!(questions_workspace),
+                self.view_mode == ViewMode::Questions,
+            ),
             (
                 ids!(overview_workspace),
                 self.view_mode == ViewMode::Overview,
@@ -566,6 +573,7 @@ impl App {
             ViewMode::Tags => self.sync_inventory_panels(cx),
             ViewMode::Cost => self.activate_cost(cx),
             ViewMode::Ontology => self.activate_ontology(cx),
+            ViewMode::Questions => self.activate_questions(cx),
             ViewMode::Graph | ViewMode::Table => {}
         }
     }
@@ -617,6 +625,7 @@ impl App {
             ViewMode::Cost => self.handle_cost_actions(cx, actions),
             ViewMode::Table => self.handle_table_export(cx, actions),
             ViewMode::Ontology => self.handle_ontology_actions(cx, actions),
+            ViewMode::Questions => self.handle_question_actions(cx, actions),
         }
     }
 
@@ -667,6 +676,7 @@ impl App {
                 | ViewMode::Overview
                 | ViewMode::Tags
                 | ViewMode::Cost
+                | ViewMode::Questions
                 | ViewMode::Ontology => "Inventory",
             },
         );

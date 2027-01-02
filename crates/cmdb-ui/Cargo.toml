@@ -21,6 +21,7 @@ inventory-deployment.workspace = true
 inventory-relationships.workspace = true
 inventory-core = { workspace = true, default-features = false }
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 inventory-engine = { workspace = true, default-features = false }
 time = { version = "=0.3.55", features = ["formatting"] }

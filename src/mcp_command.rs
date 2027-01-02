@@ -4,7 +4,8 @@ mod path;
 mod render;
 
 use crate::cli::{McpArgs, ReadConnectionArgs};
-use crate::query_command::{LibraryExecutionOptions, execute_library, library_run::answer_json};
+use crate::query_command::{LibraryExecutionOptions, execute_library};
+use inventory_assessment::query::library::run::answer_json;
 use inventory_assessment::query::{
     library::{InventoryLibrary, Question, inventory_snapshot_schema, projection::Subject},
     q03, q07, q08, q09,
@@ -34,7 +35,7 @@ pub(super) enum McpError {
     #[error("set {env_name} to a local PostgreSQL reader URL")]
     MissingDatabaseEnv { env_name: String },
     #[error("query refused: {0}")]
-    Refused(crate::query_command::decision::Reason),
+    Refused(inventory_assessment::query::library::capture_decision::Reason),
     #[error("invalid search cursor")]
     InvalidCursor,
     #[error("PostgreSQL read failed")]

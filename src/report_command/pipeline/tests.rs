@@ -1,5 +1,5 @@
 use super::*;
-use crate::query_command::library_run::LibraryAnswer;
+use inventory_assessment::query::library::run::LibraryAnswer;
 use crate::report_command::{
     decision::Withheld,
     render::{Identity, Outcome},
@@ -175,6 +175,7 @@ fn sample_queries() -> TestResult<Vec<QueryEntry>> {
                     catalog_digest: CATALOG_DIGEST,
                 },
                 scopes: vec![(AccountId::parse(ACCOUNT_A)?, Region::parse("us-east-1")?)],
+                truncated: false,
             }),
         },
         QueryEntry {

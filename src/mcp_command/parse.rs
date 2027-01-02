@@ -1,8 +1,6 @@
 use super::McpError;
-use crate::query_command::{
-    decision::Reason,
-    select::{self, LibraryRequest, Surface, Target},
-};
+use crate::query_command::select::{self, LibraryRequest, Surface, Target};
+use inventory_assessment::query::library::capture_decision::Reason;
 use inventory_assessment::query::{
     library::{InventoryLibrary, Question, projection::Subject},
     q08,

@@ -169,6 +169,11 @@ impl WorkerContext {
                 kind_counts,
             } => self.ontology(&mut run, revision, &kind_counts),
             Command::Waste { revision } => self.waste(&run, revision),
+            Command::LibraryQuestion {
+                revision,
+                subject,
+                question,
+            } => self.library_question(&run, revision, subject, question),
         }
     }
 
@@ -254,6 +259,24 @@ impl WorkerContext {
         let event = run
             .runtime
             .block_on(self.cancellation.run(super::waste::waste_pass(run.state)));
+        event.is_some_and(|item_event| self.emit(revision, item_event))
+    }
+
+    fn library_question(
+        &mut self,
+        run: &WorkerRun<'_>,
+        revision: u64,
+        subject: inventory_assessment::query::library::Subject,
+        question: inventory_assessment::query::library::Question,
+    ) -> bool {
+        let event = run
+            .runtime
+            .block_on(self.cancellation.run(super::library::library_pass(
+                run.state,
+                subject,
+                question,
+                revision,
+            )));
         event.is_some_and(|item_event| self.emit(revision, item_event))
     }
 
@@ -388,6 +411,7 @@ fn explore_ticket(command: &Command) -> Option<u64> {
         | Command::PageMore { .. }
         | Command::Stop
         | Command::Ontology { .. }
-        | Command::Waste { .. } => None,
+        | Command::Waste { .. }
+        | Command::LibraryQuestion { .. } => None,
     }
 }

@@ -118,6 +118,7 @@ fn revision(command: Command) -> Result<u64, String> {
         Command::Stop => Err("unexpected stop command".to_owned()),
         Command::Ontology { .. } => Err("unexpected ontology command".to_owned()),
         Command::Waste { .. } => Err("unexpected waste command".to_owned()),
+        Command::LibraryQuestion { .. } => Err("unexpected library question command".to_owned()),
     }
 }
 
@@ -432,7 +433,7 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
         WorkerEvent::GraphStatus { error } => pending_graph = Some((Graph::default(), error)),
         WorkerEvent::HarnessGraph { .. } => harness_graphs = harness_graphs.saturating_add(1),
         WorkerEvent::Estate { .. } => {}
-        WorkerEvent::Ontology { .. } | WorkerEvent::Waste { .. } => {}
+        WorkerEvent::Ontology { .. } | WorkerEvent::Waste { .. } | WorkerEvent::LibraryQuestion { .. } => {}
         WorkerEvent::ExploreAnswer { .. } => {}
         WorkerEvent::PageMore { .. } => {
             unreachable!("page-more is not part of the initial snapshot")

@@ -1,7 +1,8 @@
 use super::decision::{self, MAX_SCOPES, Reason, Refusal, refuse};
 use super::render::Identity;
 use super::scopes::{Plans, ScopeRow, snapshot_rows};
-use crate::{asof_sql_command, query_command::capture};
+use crate::asof_sql_command;
+use inventory_assessment::query::library::capture;
 use inventory_assessment::{
     query::q01,
     snapshot::{SnapshotIdentity, s01::SectionKind, s02::SweepSnapshot, snap},

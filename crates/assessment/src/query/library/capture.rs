@@ -1,12 +1,10 @@
-use super::decision::{self, Fold, KeyOutcome, Reason, ScopeFold};
-use inventory_assessment::query::library::{
-    projection::{
-        CapturedCoverage, CapturedDetail, CapturedInventory, CapturedResource, CapturedScope,
-        CoverageFailure, DetailMissingReason, MAX_CAPTURED_BYTES, MAX_CAPTURED_RESOURCES,
-        MAX_CAPTURED_SCOPES, ProjectionError, Subject,
-    },
-    subject_fields::SubjectRegistration,
+use super::capture_decision::{self, Fold, KeyOutcome, Reason, ScopeFold};
+use super::projection::{
+    CapturedCoverage, CapturedDetail, CapturedInventory, CapturedResource, CapturedScope,
+    CoverageFailure, DetailMissingReason, MAX_CAPTURED_BYTES, MAX_CAPTURED_RESOURCES,
+    MAX_CAPTURED_SCOPES, ProjectionError, Subject,
 };
+use super::subject_fields::SubjectRegistration;
 use inventory_core::{
     catalog::runtime::{ExecutionIndex, PlanPurpose, RuntimeCatalog},
     inventory::{
@@ -23,17 +21,17 @@ use inventory_read::{
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct PlannedRoot {
+pub struct PlannedRoot {
     pub service: ServiceId,
     pub operation: OperationId,
     pub branch: Option<String>,
 }
 
-pub(crate) fn catalog_matches(contract: &NativeReadContract, catalog: &RuntimeCatalog<'_>) -> bool {
+pub fn catalog_matches(contract: &NativeReadContract, catalog: &RuntimeCatalog<'_>) -> bool {
     contract.catalog_digest == *catalog.source_digest()
 }
 
-pub(crate) fn planned_roots(
+pub fn planned_roots(
     catalog: &RuntimeCatalog<'_>,
     subject: Subject,
 ) -> Result<Vec<PlannedRoot>, Reason> {
@@ -62,7 +60,7 @@ pub(crate) fn planned_roots(
     Ok(roots.into_iter().collect())
 }
 
-pub(crate) fn root_operations(
+pub fn root_operations(
     planned: &[PlannedRoot],
 ) -> Result<Option<Vec<(ServiceId, OperationId)>>, Reason> {
     let operations = planned
@@ -72,13 +70,13 @@ pub(crate) fn root_operations(
     if operations.is_empty() {
         return Ok(None);
     }
-    if decision::over(operations.len(), MAX_SCOPE_OPERATIONS) {
+    if capture_decision::over(operations.len(), MAX_SCOPE_OPERATIONS) {
         return Err(Reason::UnsupportedSchema);
     }
     Ok(Some(operations.into_iter().collect()))
 }
 
-pub(crate) const fn key_outcome(outcome: ScopeOutcome) -> KeyOutcome {
+pub const fn key_outcome(outcome: ScopeOutcome) -> KeyOutcome {
     match outcome {
         ScopeOutcome::Complete => KeyOutcome::Complete,
         ScopeOutcome::Partial => KeyOutcome::Partial,
@@ -98,7 +96,7 @@ const fn coverage(fold: Fold) -> CapturedCoverage {
     }
 }
 
-fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Option<Vec<u8>> {
+pub fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Option<Vec<u8>> {
     let key = ScopeKey::new(
         account.clone(),
         region.clone(),
@@ -116,7 +114,7 @@ fn planned_key(account: &AccountId, region: &Region, root: &PlannedRoot) -> Opti
 
 type Pair<'a> = (&'a AccountId, &'a Region);
 
-pub(crate) fn captured_coverage(
+pub fn captured_coverage(
     rows: &[StoredScopeOutcome],
     planned: &[PlannedRoot],
     kind: &Kind,
@@ -143,8 +141,8 @@ pub(crate) fn captured_coverage(
         .collect()
 }
 
-pub(crate) fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
-    decision::early_gate(
+pub fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
+    capture_decision::early_gate(
         observed.len(),
         observed
             .iter()
@@ -152,7 +150,7 @@ pub(crate) fn early_gate(observed: &[CapturedScope]) -> Option<Reason> {
     )
 }
 
-pub(crate) fn captured_scopes(
+pub fn captured_scopes(
     mut observed: Vec<CapturedScope>,
     resources: &[ResourceKey],
     kind: &Kind,
@@ -177,11 +175,11 @@ pub(crate) fn captured_scopes(
     observed
 }
 
-pub(crate) const fn captured_detail() -> CapturedDetail {
+pub const fn captured_detail() -> CapturedDetail {
     CapturedDetail::Missing(DetailMissingReason::NotCaptured)
 }
 
-pub(crate) fn resource_charge(key: &ResourceKey, record: &Record) -> usize {
+pub fn resource_charge(key: &ResourceKey, record: &Record) -> usize {
     [
         key.account.as_str().len(),
         key.region.as_str().len(),
@@ -193,7 +191,26 @@ pub(crate) fn resource_charge(key: &ResourceKey, record: &Record) -> usize {
     .fold(0, usize::saturating_add)
 }
 
-pub(crate) fn build_capture(
+pub fn complete_capture(
+    contract: NativeReadContract,
+    registration: &SubjectRegistration,
+    kind: &Kind,
+    observed: Vec<CapturedScope>,
+    resources: Vec<(ResourceKey, Record)>,
+) -> Result<CapturedInventory, Reason> {
+    let capture = build_capture(contract, registration, kind, observed, resources)?;
+    if capture.scopes().is_empty()
+        || !capture
+            .scopes()
+            .iter()
+            .all(|scope| scope.coverage() == CapturedCoverage::Complete)
+    {
+        return Err(Reason::CoverageIncomplete);
+    }
+    Ok(capture)
+}
+
+pub fn build_capture(
     contract: NativeReadContract,
     registration: &SubjectRegistration,
     kind: &Kind,
@@ -219,7 +236,7 @@ pub(crate) fn build_capture(
     )
     .map_err(|error| match error {
         ProjectionError::Limit | ProjectionError::Allocation => {
-            decision::capture_limit(scope_count, MAX_CAPTURED_SCOPES)
+            capture_decision::capture_limit(scope_count, MAX_CAPTURED_SCOPES)
         }
         ProjectionError::InvalidContract => Reason::DbUnavailable,
         ProjectionError::DuplicateSchema
@@ -237,7 +254,7 @@ pub(crate) fn build_capture(
     })
 }
 
-pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
+pub fn read_refusal(error: &NativeReadError) -> Option<Reason> {
     match error {
         NativeReadError::SnapshotExpired => Some(Reason::SnapshotExpired),
         NativeReadError::Sql(_) | NativeReadError::View(inventory_read::StoreError::Sql(_)) => {
@@ -253,7 +270,7 @@ pub(crate) fn read_refusal(error: &NativeReadError) -> Option<Reason> {
     }
 }
 
-pub(crate) type Outcome<T> = Result<Result<T, Reason>, NativeReadError>;
+pub type Outcome<T> = Result<Result<T, Reason>, NativeReadError>;
 
 const fn max_pages(max_rows: usize, page_rows: usize) -> usize {
     match max_rows.checked_div(page_rows) {
@@ -265,7 +282,7 @@ const fn max_pages(max_rows: usize, page_rows: usize) -> usize {
 const MAX_SCOPE_PAGES: usize = max_pages(MAX_CAPTURED_SCOPES, MAX_PAGE_LIMIT);
 const MAX_RESOURCE_PAGES: usize = MAX_CAPTURED_RESOURCES.saturating_add(1);
 
-pub(crate) async fn read_scopes(
+pub async fn read_scopes(
     snapshot: &mut NativeSnapshot,
     operations: &[(ServiceId, OperationId)],
     account: Option<&AccountId>,
@@ -283,7 +300,7 @@ pub(crate) async fn read_scopes(
         let page = snapshot
             .latest_scope_outcomes(&filter, after.as_deref(), MAX_PAGE_LIMIT)
             .await?;
-        if decision::over(
+        if capture_decision::over(
             rows.len().saturating_add(page.rows.len()),
             MAX_CAPTURED_SCOPES,
         ) {
@@ -305,7 +322,7 @@ const RESOURCE_PAGE: NativePageBudget = NativePageBudget {
 const MAX_RESOURCE_BYTES: usize = 33_554_432;
 const MAX_DETAIL_PAGE_BYTES: usize = 67_108_864;
 
-pub(crate) async fn read_resources(
+pub async fn read_resources(
     snapshot: &mut NativeSnapshot,
     kind: &Kind,
     account: Option<&AccountId>,
@@ -345,7 +362,7 @@ fn append_details(
 ) -> Option<Reason> {
     for resource in details {
         let charge = resource_charge(&resource.key, &resource.record);
-        match decision::scan_step(
+        match capture_decision::scan_step(
             *count,
             *bytes,
             charge,

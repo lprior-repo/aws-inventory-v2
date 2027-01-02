@@ -1,5 +1,5 @@
 use super::{McpError, PathError, path::PathStep};
-use crate::query_command::decision::Reason;
+use inventory_assessment::query::library::capture_decision::Reason;
 use inventory_assessment::query::{q03, q07};
 use inventory_core::inventory::ResourceKey;
 use inventory_read::{

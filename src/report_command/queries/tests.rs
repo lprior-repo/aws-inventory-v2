@@ -214,7 +214,7 @@ mod answers {
             .map(|row| {
                 row.0
                     .iter()
-                    .map(crate::query_command::library_run::scalar_json)
+                    .map(inventory_assessment::query::library::run::scalar_json)
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();

@@ -173,6 +173,7 @@ fn render_library_answer_formats_answer_json_with_filters_and_scopes() -> TestRe
         ])],
         provenance: QueryProvenance::new("rev-9", 42, [0xab; 32]),
         scopes: vec![(account, region)],
+        truncated: false,
     };
     let (output, code) = render_library_answer(&query, &answer, &request)?;
     check_eq(code, ExitCode::SUCCESS)?;

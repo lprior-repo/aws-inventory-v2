@@ -232,7 +232,8 @@ impl GraphAccess {
             | WorkerEvent::HarnessGraph { .. }
             | WorkerEvent::Estate { .. }
             | WorkerEvent::Ontology { .. }
-            | WorkerEvent::Waste { .. } => {}
+            | WorkerEvent::Waste { .. }
+            | WorkerEvent::LibraryQuestion { .. } => {}
         }
     }
 }

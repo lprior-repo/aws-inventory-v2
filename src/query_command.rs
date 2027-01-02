@@ -9,16 +9,15 @@ use inventory_read::native::{NativeReadOptions, NativeReader, NativeSnapshot};
 use std::{io::Write, process::ExitCode, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) mod capture;
-pub(crate) mod decision;
 mod dispatch;
-pub(crate) mod library_run;
+use inventory_assessment::query::library::capture;
+use inventory_assessment::query::library::run as library_run;
 mod render;
 pub(crate) mod select;
 
-use decision::Reason;
+use inventory_assessment::query::library::capture_decision::Reason;
 pub(crate) use dispatch::library_query;
-use library_run::LibraryAnswer;
+use inventory_assessment::query::library::run::LibraryAnswer;
 use select::{LibraryRequest, Target};
 
 pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, ExitCode)> {
@@ -166,7 +165,7 @@ pub(crate) async fn execute_library(
         Ok(resolved_read) => resolved_read,
         Err(reason) => return Ok(Err(reason)),
     };
-    let capture = match capture::build_capture(
+    let capture = match capture::complete_capture(
         contract,
         &plan.registration,
         &plan.kind,

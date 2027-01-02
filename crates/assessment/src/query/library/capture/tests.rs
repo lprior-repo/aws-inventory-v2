@@ -18,7 +18,7 @@ const B: &str = "222222222222";
 
 fn catalog() -> TestResult<RuntimeCatalog<'static>> {
     Ok(RuntimeCatalog::from_bytes(
-        aws_inventory::catalog::embedded(),
+        include_bytes!("../../../../../../catalog/aws-api.catalog"),
     )?)
 }
 
@@ -299,6 +299,39 @@ fn record(text: &str) -> TestResult<Record> {
 }
 
 #[test]
+fn complete_capture_empty_is_coverage_incomplete() -> TestResult {
+    let catalog = catalog()?;
+    let registration =
+        subject_registration(&catalog, Subject::Instances).map_err(|error| error.to_string())?;
+    let kind = kind()?;
+    assert_eq!(
+        complete_capture(contract(&catalog), &registration, &kind, Vec::new(), Vec::new())
+            .err(),
+        Some(Reason::CoverageIncomplete)
+    );
+    Ok(())
+}
+
+#[test]
+fn complete_capture_incomplete_scope_is_coverage_incomplete() -> TestResult {
+    let catalog = catalog()?;
+    let registration =
+        subject_registration(&catalog, Subject::Instances).map_err(|error| error.to_string())?;
+    let kind = kind()?;
+    let observed = vec![CapturedScope::new(
+        AccountId::parse(A)?,
+        Region::parse("us-east-1")?,
+        kind.clone(),
+        CapturedCoverage::Unknown(CoverageFailure::Partial),
+    )];
+    assert_eq!(
+        complete_capture(contract(&catalog), &registration, &kind, observed, Vec::new()).err(),
+        Some(Reason::CoverageIncomplete)
+    );
+    Ok(())
+}
+
+#[test]
 fn catalog_digest_must_be_the_embedded_catalog_s() -> TestResult {
     let catalog = catalog()?;
     let mut stored = contract(&catalog);
@@ -346,7 +379,7 @@ fn capture_limits_name_scopes_first_then_bytes() -> TestResult {
     let scan = resources
         .iter()
         .try_fold((0, 0), |(rows, bytes), (key, record)| {
-            decision::scan_step(
+            capture_decision::scan_step(
                 rows,
                 bytes,
                 resource_charge(key, record),
