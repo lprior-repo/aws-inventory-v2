@@ -259,37 +259,42 @@ fn write_evidence_targets(
     writer: &mut BoundedHtmlWriter,
     presentation: &ReportPresentation,
 ) -> Result<(), StandaloneHtmlError> {
-    let mut emitted = Vec::<u32>::new();
     for section in presentation.sections() {
         for finding in section.findings() {
             let safe = section
                 .safe_finding(finding)
                 .ok_or(StandaloneHtmlError::MalformedField { field: "finding" })?;
+            // Composition assigns each finding a distinct presentation-local ID.
             let finding_id = finding.reference().local_id();
-            let mut provenance_index = 0usize;
-            for evidence in finding.evidence() {
-                if presentation.evidence_kind(evidence) != Some(EvidenceRefKind::Provenance) {
-                    continue;
-                }
-                let available =
-                    provenance_reference(presentation, evidence, safe, provenance_index)?;
-                provenance_index = provenance_index.saturating_add(1);
-                if available {
-                    let local_id = finding_id;
-                    if emitted.contains(&local_id) {
-                        continue;
-                    }
-                    emitted
-                        .try_reserve(1)
-                        .map_err(|_| StandaloneHtmlError::Allocation)?;
-                    emitted.push(local_id);
-                    append(writer, "<div id=\"evidence-local-")?;
-                    write_day(writer, u64::from(local_id))?;
-                    append(writer, "\" data-evidence-target=\"true\">")?;
-                    append(writer, "Evidence available")?;
-                    append(writer, "</div>\n")?;
-                }
-            }
+            let available = finding
+                .evidence()
+                .iter()
+                .filter(|evidence| {
+                    presentation.evidence_kind(evidence) == Some(EvidenceRefKind::Provenance)
+                })
+                .enumerate()
+                .map(|(index, evidence)| provenance_reference(presentation, evidence, safe, index));
+            write_finding_evidence_targets(writer, finding_id, available)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_finding_evidence_targets(
+    writer: &mut BoundedHtmlWriter,
+    finding_id: u32,
+    available: impl IntoIterator<Item = Result<bool, StandaloneHtmlError>>,
+) -> Result<(), StandaloneHtmlError> {
+    let mut emitted = false;
+    for result in available {
+        // Validate every provenance, even after this finding's target was emitted.
+        if result? && !emitted {
+            append(writer, "<div id=\"evidence-local-")?;
+            write_day(writer, u64::from(finding_id))?;
+            append(writer, "\" data-evidence-target=\"true\">")?;
+            append(writer, "Evidence available")?;
+            append(writer, "</div>\n")?;
+            emitted = true;
         }
     }
     Ok(())
@@ -1028,7 +1033,59 @@ fn write_day(writer: &mut BoundedHtmlWriter, day: u64) -> Result<(), StandaloneH
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_HTML_FIELD_BYTES, StandaloneHtmlError, safe_bytes_text};
+    use super::{
+        BoundedHtmlWriter, MAX_HTML_FIELD_BYTES, StandaloneHtmlError, safe_bytes_text,
+        write_finding_evidence_targets,
+    };
+
+    #[test]
+    fn evidence_targets_emit_once_and_preserve_order() -> Result<(), StandaloneHtmlError> {
+        let mut writer = BoundedHtmlWriter::new();
+        write_finding_evidence_targets(&mut writer, 0, [Ok(false)])?;
+        write_finding_evidence_targets(&mut writer, 1, [Ok(false), Ok(true), Ok(true)])?;
+        write_finding_evidence_targets(&mut writer, 2, [Ok(true), Ok(false)])?;
+        assert_eq!(
+            writer.output,
+            concat!(
+                "<div id=\"evidence-local-1\" data-evidence-target=\"true\">Evidence available</div>\n",
+                "<div id=\"evidence-local-2\" data-evidence-target=\"true\">Evidence available</div>\n",
+            )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn evidence_target_does_not_hide_later_provenance_errors() {
+        let mut writer = BoundedHtmlWriter::new();
+        let error = StandaloneHtmlError::MalformedField {
+            field: "resolved_finding.provenance",
+        };
+        let result = write_finding_evidence_targets(&mut writer, 3, [Ok(true), Err(error)]);
+        assert_eq!(result, Err(error));
+        assert_eq!(
+            writer.output,
+            "<div id=\"evidence-local-3\" data-evidence-target=\"true\">Evidence available</div>\n"
+        );
+    }
+
+    #[test]
+    fn evidence_targets_scale_across_distinct_findings() -> Result<(), StandaloneHtmlError> {
+        let mut writer = BoundedHtmlWriter::new();
+        for finding_id in 0..4096 {
+            write_finding_evidence_targets(&mut writer, finding_id, [Ok(true), Ok(true)])?;
+        }
+        let lines = writer.output.lines();
+        assert_eq!(lines.clone().count(), 4096);
+        for (index, line) in lines.enumerate() {
+            assert_eq!(
+                line,
+                format!(
+                    "<div id=\"evidence-local-{index}\" data-evidence-target=\"true\">Evidence available</div>"
+                )
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn binary_identifiers_do_not_alias_literal_escape_sequences() -> Result<(), StandaloneHtmlError>
