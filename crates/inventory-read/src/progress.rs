@@ -194,6 +194,7 @@ mod tests {
     #[test]
     fn finished_progress_freezes_elapsed_and_hides_waiters() {
         let mut progress = progress();
+        progress.finished = progress.total();
         progress.ready = 0;
         progress.leased = 0;
         progress.ended_at_ms = Some(1_000 + 90_000);

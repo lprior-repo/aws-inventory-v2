@@ -1229,7 +1229,7 @@ mod native_frame {
             counts,
             "2 of 4 checks done · 2 remaining (1 ready, 1 leased)"
         );
-        assert_eq!(waiting, "Waiting on lambda (1 ready, 1 leased)");
+        assert_eq!(waiting, "Waiting on lambda (2: 1 ready, 1 leased)");
         let timer = scene
             .root
             .borrow_mut::<OperationsPanel>()
