@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Provision pinned native-graph test artifacts (no test-time download).
-# Usage: AWS_INVENTORY_GRAPH_ARTIFACTS=<dir> scripts/provision-graph-artifacts.sh
-# Default dir: .local/graph-artifacts (gitignored, generated). Pins from
-# crates/harness/src/install/graph.rs: REDIS_URL/REDIS_SHA256 and
-# LINUX_X86_64_MODULE (falkordb-x64.so -> falkordb.so). Then:
-#   AWS_INVENTORY_GRAPH_ARTIFACTS=$PWD/.local/graph-artifacts cargo test -p inventory-harness --lib --all-features install::graph
 set -euo pipefail
 DIR="${AWS_INVENTORY_GRAPH_ARTIFACTS:-$PWD/.local/graph-artifacts}"
 mkdir -p "$DIR"
-fetch() { # url file sha256
+fetch() {
   [ -f "$DIR/$2" ] && sha256sum "$DIR/$2" | grep -q "^$3" && return 0
   curl -fsSL "$1" -o "$DIR/$2"
   echo "$3  $DIR/$2" | sha256sum -c -

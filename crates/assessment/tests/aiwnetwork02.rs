@@ -732,13 +732,37 @@ mod real_price_consumer {
         .expect("fixture offer indexes");
         let region = Region::parse(REGION).expect("fixture region");
         let nat_dims = [("regionCode", REGION), ("servicecode", "AmazonNAT")];
+        let eip_dims = [("regionCode", REGION), ("servicecode", "AmazonEC2")];
+        let ep_dims = [("regionCode", REGION), ("servicecode", "AmazonVPC")];
+        let lb_dims = [("regionCode", REGION), ("servicecode", "AWSAppELB")];
         let specs = [
+            spec(
+                NetworkingComponent::PublicIpv4,
+                "EIP-SKU",
+                "AmazonEC2",
+                &eip_dims,
+                "EIP-SKU.T1.SharedRate",
+            ),
             spec(
                 NetworkingComponent::NatGateway,
                 "NAT-SKU",
                 "AmazonNAT",
                 &nat_dims,
                 "NAT-SKU.T1.SharedRate",
+            ),
+            spec(
+                NetworkingComponent::VpcEndpoint,
+                "EP-SKU",
+                "AmazonVPC",
+                &ep_dims,
+                "EP-SKU.T1.SharedRate",
+            ),
+            spec(
+                NetworkingComponent::LoadBalancer,
+                "LB-SKU",
+                "AWSAppELB",
+                &lb_dims,
+                "LB-SKU.T1.SharedRate",
             ),
         ];
         let query = NetworkingFixedQuery {

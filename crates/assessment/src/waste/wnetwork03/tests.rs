@@ -780,29 +780,29 @@ fn savings_csv_priced_usd_row_is_monthly() -> Result<(), ReportError> {
 }
 
 #[test]
-fn savings_csv_eur_row_is_rejected() -> Result<(), ReportError> {
+fn savings_csv_eur_rate_keeps_the_finding_without_an_amount() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let mut consumer = ReportConsumer::new();
     apply_one(
         &mut consumer,
         report_request_with_currency(policy, resource_for(policy, "tgw-eur"), *b"EUR"),
     );
-    assert!(matches!(
-        consumer.savings_csv(&priced_policy()),
-        Err(ReportError::InvalidCurrency)
-    ));
+    let csv = consumer.savings_csv(&priced_policy())?;
+    assert_eq!(amounts(&csv), [""]);
     Ok(())
 }
 
 #[test]
-fn savings_csv_zero_priced_row_does_not_fail_batch() -> Result<(), ReportError> {
+fn savings_csv_zero_rate_keeps_both_findings() -> Result<(), ReportError> {
     let policy = PolicyId::EmptyTransitGateway;
     let mut consumer = ReportConsumer::new();
     let zero = report_request_with_rate(policy, resource_for(policy, "tgw-zero"), 0);
     let priced = report_request(policy, resource_for(policy, "tgw-priced"));
     consumer.apply(&[zero, priced])?;
     let csv = consumer.savings_csv(&priced_policy())?;
-    assert_eq!(amounts(&csv), ["50"]);
+    let mut actual = amounts(&csv);
+    actual.sort_unstable();
+    assert_eq!(actual, ["0", "50"]);
     Ok(())
 }
 

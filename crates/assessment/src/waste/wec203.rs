@@ -1098,16 +1098,6 @@ where
     .map_err(ProjectionError::from)
 }
 
-fn validate_priced_metadata(currency: Currency, period: BillingPeriod) -> Result<(), ProjectionError> {
-    if currency != Currency::USD {
-        return Err(ProjectionError::CurrencyMismatch);
-    }
-    if period != BillingPeriod::Monthly {
-        return Err(ProjectionError::BillingPeriodMismatch);
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

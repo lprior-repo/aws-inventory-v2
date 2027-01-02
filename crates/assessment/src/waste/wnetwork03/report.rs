@@ -171,7 +171,8 @@ impl ReportConsumer {
                 inner_source,
             ));
             source_links.push((resource, inner_source));
-            let price = priced_micros(publication)?;
+            let price =
+                priced_micros(publication)?.filter(|(_, currency)| currency == b"USD");
             all_priced &= price.is_some();
             amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
@@ -259,12 +260,6 @@ fn encode_savings_recommendations(
                 .ok_or(ReportError::MissingResource)?,
         )
         .map_err(|_| ReportError::InvalidCurrency)?;
-        if currency != "USD" {
-            return Err(ReportError::InvalidCurrency);
-        }
-        if amount.as_deref().is_some_and(|value| value.parse::<i128>().is_ok_and(|v| v == 0)) {
-            continue;
-        }
         recommendations.push(SavingsRecommendationInput::new(
             finding,
             amount.as_deref(),

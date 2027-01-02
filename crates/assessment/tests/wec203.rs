@@ -2075,16 +2075,12 @@ fn priced_usd_monthly_accepted_eur_and_annual_refused_unpriced_unchanged() -> Re
     ensure_eq!(accepted_projection.amount.as_deref(), Some("18.5000000000"));
     let accepted_csv = wec203::encode_savings_projection(&view, &safe, &accepted_projection)?;
     ensure!(accepted_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
-    let eur_projection =
-        wec203::recommendation_projection(&accepted, bound, "EUR", Wec203BillingPeriod::Monthly)?;
     ensure!(matches!(
-        wec203::encode_savings_projection(&view, &safe, &eur_projection),
+        wec203::recommendation_projection(&accepted, bound, "EUR", Wec203BillingPeriod::Monthly),
         Err(wec203::ProjectionError::CurrencyMismatch),
     ));
-    let annual_projection =
-        wec203::recommendation_projection(&accepted, bound, "USD", Wec203BillingPeriod::Annual)?;
     ensure!(matches!(
-        wec203::encode_savings_projection(&view, &safe, &annual_projection),
+        wec203::recommendation_projection(&accepted, bound, "USD", Wec203BillingPeriod::Annual),
         Err(wec203::ProjectionError::BillingPeriodMismatch),
     ));
     let rejected = case.evidence(
