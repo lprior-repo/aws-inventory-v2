@@ -472,6 +472,34 @@ impl EstateMap {
             };
             let start = self.view.to_screen(self.map_rect, a[0], a[1]);
             let end = self.view.to_screen(self.map_rect, b[0], b[1]);
+            if edge.from == edge.to {
+                let loop_end = dvec2(start.x + 16.0, start.y + 16.0);
+                self.draw_line.along = 0.0;
+                self.draw_line.span = 1.0;
+                self.draw_line.phase = self.flow_phase;
+                self.draw_line.flow = flow_strength(
+                    touches(self.hover),
+                    false,
+                    touches(self.selected),
+                    self.selection_age,
+                    self.reduced_motion,
+                );
+                segment::draw_segment(
+                    &mut self.draw_line,
+                    cx,
+                    self.rect,
+                    (start, loop_end),
+                    (line_width, color(hex, alpha)),
+                );
+                segment::draw_segment(
+                    &mut self.draw_line,
+                    cx,
+                    self.rect,
+                    (loop_end, start),
+                    (line_width, color(hex, alpha)),
+                );
+                continue;
+            }
             self.draw_line.along = 0.0;
             self.draw_line.span = 1.0;
             self.draw_line.phase = self.flow_phase;

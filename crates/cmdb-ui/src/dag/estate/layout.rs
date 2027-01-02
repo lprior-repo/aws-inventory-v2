@@ -600,11 +600,8 @@ fn first_key<'a>(item: &Item, keys: &[&'a str]) -> Option<&'a str> {
 fn visual_edges(edges: &[(usize, usize)], count: usize) -> Vec<EstateEdge> {
     let mut kept: Vec<EstateEdge> = edges
         .iter()
-        .filter(|(from, to)| from != to && *from < count && *to < count)
-        .map(|&(from, to)| EstateEdge {
-            from: from.min(to),
-            to: from.max(to),
-        })
+        .filter(|(from, to)| *from < count && *to < count)
+        .map(|&(from, to)| EstateEdge { from, to })
         .collect();
     kept.sort_unstable_by_key(|edge| (edge.from, edge.to));
     kept.dedup();

@@ -53,12 +53,16 @@ pub(crate) struct PathResult {
     evidence: String,
 }
 
+pub(crate) const PORTABLE_PATH_MESSAGE: &str =
+    "No database is configured, so the path was not searched.";
+
 #[derive(Default)]
 pub(crate) struct TopologyPath {
     pub start: Option<Endpoint>,
     pub target: Option<Endpoint>,
     pending: Option<PendingPath>,
     result: Option<Result<PathResult, String>>,
+    pub portable_note: Option<String>,
 }
 
 impl TopologyPath {
@@ -70,6 +74,7 @@ impl TopologyPath {
         };
         if slot.as_ref() != Some(&endpoint) {
             *slot = Some(endpoint);
+            self.portable_note = None;
             self.result = None;
             if let Some(pending) = &mut self.pending {
                 pending.response.invalidate();
@@ -87,10 +92,12 @@ impl TopologyPath {
     pub fn clear(&mut self) {
         self.start = None;
         self.target = None;
+        self.portable_note = None;
         self.invalidate_result();
     }
 
     pub fn invalidate_result(&mut self) {
+        self.portable_note = None;
         self.result = None;
         if let Some(pending) = &mut self.pending {
             pending.response.invalidate();
@@ -143,6 +150,9 @@ impl TopologyPath {
     }
 
     pub fn status(&self) -> &str {
+        if let Some(note) = &self.portable_note {
+            return note;
+        }
         match &self.result {
             Some(Ok(result)) => &result.message,
             Some(Err(error)) => error,

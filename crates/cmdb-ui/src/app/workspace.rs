@@ -782,12 +782,33 @@ impl App {
         toggle.set_visible(cx, can_sample && self.view_mode == ViewMode::Estate);
         toggle.set_text(cx, if sample { "Show all" } else { "12k view" });
         let no_bench = present_table.filter().class == crate::data::RecordClass::WithoutBenchmarks;
-        let (shown, fingerprint) = if self.tag_mode {
+        let grouping_key = self.tag_mode.then(|| self.tag_projection.counts_for(present_table.estate(), &self.tag_key).2).flatten();
+        let (shown, fingerprint) = if self.tag_mode && self.tag_key.contains('=') {
+            let (key, value) = self.tag_key.split_once('=').unwrap_or_default();
+            self.tag_projection.get_group(present_table.estate(), key, value)
+        } else if self.tag_mode && !self.tag_key.is_empty() {
+            self.tag_projection
+                .get_key_scoped(present_table.estate(), &self.tag_key)
+        } else if self.tag_mode && grouping_key.is_some() {
+            self.tag_projection.get_key_scoped(present_table.estate(), grouping_key.as_deref().unwrap_or_default())
+        } else if self.tag_mode {
             self.tag_projection
                 .get(present_table.estate(), &self.tag_query)
         } else {
             (present_table.estate(), present_table.estate_fingerprint())
         };
+        self.ui
+            .widget(cx, ids!(estate_tag_key))
+            .set_visible(cx, self.tag_mode && self.view_mode == ViewMode::Estate);
+        let (untagged, unknown) = if self.tag_mode && !self.tag_key.is_empty() {
+            let (untagged, unknown, _) = self.tag_projection.counts_for(present_table.estate(), &self.tag_key);
+            (untagged, unknown)
+        } else {
+            (0, 0)
+        };
+        let untagged_label = self.ui.label(cx, ids!(estate_tag_untagged));
+        untagged_label.set_visible(cx, self.tag_mode && !self.tag_key.is_empty() && self.view_mode == ViewMode::Estate);
+        untagged_label.set_text(cx, &crate::app::tag_map::tag_scope_label(&self.tag_key, crate::app::tag_map::resource_shown_count(&shown), untagged, unknown));
         self.ui.button(cx, ids!(estate_tags)).set_text(
             cx,
             if self.tag_mode {
@@ -1018,6 +1039,13 @@ impl App {
             }
             return;
         };
+        if self.tag_mode && let Some(group) = crate::app::tag_map::tag_group_from_hub(&present_key) {
+            self.remember_location(cx);
+            self.tag_key = group;
+            self.ui.text_input(cx, ids!(estate_tag_key)).set_text(cx, &self.tag_key);
+            self.sync_estate_map(cx);
+            return;
+        }
         if let Some(tag) = super::drill::hub_filter(&present_key) {
             self.open_tag(cx, tag);
             return;
@@ -1286,6 +1314,9 @@ fn estate_status(
     if layout.dropped_nodes() > 0 {
         parts.push(format!("{} not drawn", layout.dropped_nodes()));
     }
+    if model.duplicate_nodes() > 0 {
+        parts.push(format!("{} duplicate keys", model.duplicate_nodes()));
+    }
     parts.extend(missing_connections(model));
     parts.join(" · ")
 }
@@ -1334,7 +1365,7 @@ impl App {
         if !self.comparison_path_queued || !self.topology_path.can_search() {
             return;
         }
-        self.comparison_path_queued = false;
+        let queued = std::mem::replace(&mut self.comparison_path_queued, false);
         if let Some(database) = self
             .worker_config
             .as_ref()
@@ -1342,6 +1373,9 @@ impl App {
         {
             self.topology_path
                 .launch(&mut self.topology_worker, database, self.signal.clone());
+        } else if queued && self.topology_path.can_search() {
+            self.topology_path.portable_note =
+                Some(crate::topology_path::PORTABLE_PATH_MESSAGE.to_owned());
         }
     }
 
