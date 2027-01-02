@@ -9,11 +9,14 @@ const FUNCTION: &str = "arn:aws:lambda:us-east-1:123456789012:function:example";
 const QUEUE: &str = "arn:aws:sqs:us-east-1:123456789012:queue";
 
 fn compiled() -> Checked<Compiled> {
-    consumer_fixture::compile(
-        "lambda",
-        "2015-03-31",
-        &["ListEventSourceMappings", "GetEventSourceMapping"],
-    )
+    consumer_fixture::compile_many(&[
+        (
+            "lambda",
+            "2015-03-31",
+            &["ListFunctions", "ListEventSourceMappings"],
+        ),
+        ("sqs", "2012-11-05", &["ListQueues", "GetQueueAttributes"]),
+    ])
 }
 
 fn key(kind: &str, arn: &str) -> Checked<ResourceKey> {

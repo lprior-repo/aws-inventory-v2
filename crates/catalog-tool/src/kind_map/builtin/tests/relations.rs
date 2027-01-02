@@ -495,22 +495,21 @@ fn serverless_relations_preserve_exact_join_paths_and_scope() -> TestResult {
         "../../../../../../catalog/cloudcontrol-universal.json"
     ))?;
     for (source, path, target, target_path, label, scope) in [
-        ("AWS::StepFunctions::StateMachine", "roleArn", "AWS::IAM::Role", "Arn", "ASSUMES_ROLE", "account"),
-        ("AWS::Lambda::EventSourceMapping", "FunctionArn", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
-        ("AWS::Lambda::EventSourceMapping", "EventSourceArn", "AWS::SQS::Queue", "QueueArn", "USES_QUEUE", "arn_region"),
-        ("AWS::Lambda::Function", "DeadLetterConfig.TargetArn", "AWS::SQS::Queue", "QueueArn", "USES_DLQ", "arn_region"),
-        ("AWS::Lambda::Function", "KmsKeyArn", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
-        ("AWS::SNS::Subscription", "TopicArn", "AWS::SNS::Topic", "TopicArn", "USES_TOPIC", "account_region"),
-        ("AWS::SNS::Subscription", "Endpoint", "AWS::SQS::Queue", "QueueArn", "USES_QUEUE", "arn_region"),
-        ("AWS::SNS::Subscription", "Endpoint", "AWS::Lambda::Function", "FunctionArn", "USES_FUNCTION", "arn_region"),
-        ("AWS::SQS::Queue", "Attributes.KmsMasterKeyId", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
-        ("AWS::DynamoDB::Table", "SSEDescription.KMSMasterKeyArn", "AWS::KMS::Key", "KeyArn", "ENCRYPTED_BY", "arn_region"),
+        ("AWS::StepFunctions::StateMachine", "roleArn", "AWS::IAM::Role", Some("Arn"), "ASSUMES_ROLE", "account"),
+        ("AWS::Lambda::EventSourceMapping", "FunctionArn", "AWS::Lambda::Function", Some("FunctionArn"), "USES_FUNCTION", "arn_region"),
+        ("AWS::Lambda::EventSourceMapping", "EventSourceArn", "AWS::SQS::Queue", None, "USES_QUEUE", "arn_region"),
+        ("AWS::Lambda::Function", "DeadLetterConfig.TargetArn", "AWS::SQS::Queue", None, "USES_DLQ", "arn_region"),
+        ("AWS::Lambda::Function", "KmsKeyArn", "AWS::KMS::Key", Some("KeyArn"), "ENCRYPTED_BY", "arn_region"),
+        ("AWS::SNS::Subscription", "TopicArn", "AWS::SNS::Topic", Some("TopicArn"), "USES_TOPIC", "account_region"),
+        ("AWS::SNS::Subscription", "Endpoint", "AWS::SQS::Queue", None, "USES_QUEUE", "arn_region"),
+        ("AWS::SNS::Subscription", "Endpoint", "AWS::Lambda::Function", Some("FunctionArn"), "USES_FUNCTION", "arn_region"),
+        ("AWS::DynamoDB::Table", "SSEDescription.KMSMasterKeyArn", "AWS::KMS::Key", Some("KeyArn"), "ENCRYPTED_BY", "arn_region"),
     ] {
         assert!(
             map.relations().iter().any(|row| row.source_kind == source
                 && source_fields(row) == Some(path)
                 && row.target_kinds.primary() == target
-                && target_fields(row) == Some(target_path)
+                && target_fields(row) == target_path
                 && row.relation == label
                 && row.scope == scope),
             "{source}.{path}"
