@@ -14,7 +14,7 @@ makepad_widgets::script_mod! {
             color_down: mod.tokens.surface_selected
             border_color: mod.tokens.border_subtle
             border_color_hover: mod.tokens.selection
-            border_radius: theme.radius_s
+            border_radius: 6.0
         }
         draw_text +: {
             color: mod.tokens.text_secondary

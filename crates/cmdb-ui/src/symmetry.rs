@@ -196,6 +196,9 @@ makepad_widgets::script_mod! {
         text_faint: #78919a
         text_link: #67d7c9
         text_bright: #d8e3e8
+        radius_s: 6.0
+        radius_m: 10.0
+        radius_l: 12.0
         accent: #55d9cb
         accent_strong: #71dcdb
         selection: #42d6c4
@@ -256,7 +259,7 @@ makepad_widgets::script_mod! {
         flow: Down spacing: 16
         padding: Inset{left: 20 right: 20 top: 18 bottom: 18}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
+        draw_bg.border_radius: mod.tokens.radius_m
     }
 
     mod.widgets.SymRow = View{
@@ -276,7 +279,7 @@ makepad_widgets::script_mod! {
         align: Align{x: 0.0 y: 0.5}
         padding: Inset{left: 20 right: 20 top: 0 bottom: 0}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
+        draw_bg.border_radius: mod.tokens.radius_m
     }
 
     mod.widgets.SymFigureValue = Label{
@@ -314,13 +317,17 @@ makepad_widgets::script_mod! {
         width: Fill height: Fit padding: 0
         max_lines: 1
         text_overflow: Ellipsis
-        draw_text.color: theme.color_text
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_body_s
+    }
+
+    mod.widgets.SymFieldCode = mod.widgets.SymFieldValue{
         draw_text.text_style: theme.font_code
     }
 
     mod.widgets.SymFieldText = Label{
         width: Fill height: Fit padding: 0
-        max_lines: 2
+        max_lines: 1
         text_overflow: Ellipsis
         draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_body_s

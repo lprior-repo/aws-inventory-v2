@@ -20,7 +20,7 @@ makepad_widgets::script_mod! {
             border_color_hover: mod.tokens.border_strong
             border_color_down: mod.tokens.accent
             border_color_focus: mod.tokens.border
-            border_radius: theme.radius_s
+            border_radius: 6.0
         }
         draw_text +: {
             color: mod.tokens.text_secondary
@@ -68,7 +68,7 @@ makepad_widgets::script_mod! {
             padding: Inset{left: 13 right: 12 top: 7 bottom: 7}
             draw_bg.color: mod.tokens.surface
             draw_bg.border_color: mod.tokens.surface_hover
-            draw_bg.border_radius: theme.radius_s
+            draw_bg.border_radius: 6.0
             View{
                 width: Fill height: Fit
                 flow: Down spacing: 5
@@ -131,7 +131,7 @@ makepad_widgets::script_mod! {
                     border_color: mod.tokens.border
                     border_color_hover: mod.tokens.selection
                     border_color_down: mod.tokens.accent
-                    border_radius: theme.radius_s
+                    border_radius: 6.0
                 }
                 draw_text +: {
                     color: mod.tokens.text_secondary
@@ -250,7 +250,7 @@ makepad_widgets::script_mod! {
                 padding: Inset{left: 15 right: 15 top: 14 bottom: 12}
                 draw_bg.color: mod.tokens.border_subtle
                 draw_bg.border_color: mod.tokens.surface_raised
-                draw_bg.border_radius: theme.radius_s
+                draw_bg.border_radius: 6.0
                 View{
                     width: Fill height: Fit
                     flow: Down spacing: 3
@@ -270,7 +270,7 @@ makepad_widgets::script_mod! {
                             padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
                             draw_bg.color: mod.tokens.surface
                             draw_bg.border_color: mod.tokens.border
-                            draw_bg.border_radius: theme.radius_s
+                            draw_bg.border_radius: 6.0
                             ops_outcome_excluded := mod.widgets.OperationsToggle{text: "No endpoint"}
                             ops_outcome_dns := mod.widgets.OperationsToggle{text: "DNS failures"}
                         }
@@ -296,7 +296,7 @@ makepad_widgets::script_mod! {
                         padding: Inset{left: 3 right: 3 top: 3 bottom: 3}
                         draw_bg.color: mod.tokens.surface
                         draw_bg.border_color: mod.tokens.border
-                        draw_bg.border_radius: theme.radius_s
+                        draw_bg.border_radius: 6.0
                         ops_outcome_all := mod.widgets.OperationsToggle{text: "All checks"}
                         ops_outcome_failures := mod.widgets.OperationsToggle{text: "Failed or partial"}
                         ops_stale := mod.widgets.OperationsToggle{text: "Older than 7 days"}
@@ -324,7 +324,7 @@ makepad_widgets::script_mod! {
                 padding: Inset{left: 16 right: 16 top: 12 bottom: 8}
                 draw_bg.color: mod.tokens.surface
                 draw_bg.border_color: mod.tokens.surface_hover
-                draw_bg.border_radius: theme.radius_s
+                draw_bg.border_radius: 6.0
                 ops_footprint_title := Label{
                     width: Fill height: Fit text: "STORED RECORDS"
                     draw_text.color: mod.tokens.text_subtle
@@ -418,7 +418,7 @@ makepad_widgets::script_mod! {
                         border_color: mod.tokens.border_strong
                         border_color_hover: mod.tokens.accent
                         border_color_down: mod.tokens.accent_strong
-                        border_radius: theme.radius_s
+                        border_radius: 6.0
                     }
                     draw_text +: {
                         color: mod.tokens.text
@@ -443,7 +443,6 @@ makepad_widgets::script_mod! {
         }
         ops_summary := ScrollYView{
             width: Fill height: Fill flow: Down spacing: 16
-            padding: Inset{bottom: 24}
             ops_scan_card := mod.widgets.Card{
                 visible: false
                 flow: Down spacing: 4

@@ -40,10 +40,10 @@ makepad_widgets::script_mod! {
     }
 
     let RailHeading = SectionLabel{
-        width: Fill padding: Inset{left: 8 top: 12 bottom: 4 right: 0}
+        width: Fill padding: Inset{left: 8 top: 16 bottom: 8 right: 0}
     }
     let RailRow = View{
-        width: Fill height: 28 flow: Right spacing: 0 align: Align{y: 0.5}
+        width: Fill height: 32 flow: Right spacing: 0 align: Align{y: 0.5}
         cursor: MouseCursor.Hand
     }
     let RailCount = ButtonFlatter{
@@ -57,37 +57,27 @@ makepad_widgets::script_mod! {
     let RailBrowse = ViewTab{
         width: Fit height: 26 margin: Inset{left: 8}
         padding: Inset{left: 0 right: 4 top: 0 bottom: 0}
+        align: Align{x: 0.0 y: 0.5}
+        label_align: Align{x: 0.0 y: 0.5}
         text: "See all" visible: false draw_text.color: mod.tokens.text_link
     }
     let RailChip = FilterChip{
-        height: 28
+        height: 32
         padding: Inset{left: 0 right: 5 top: 0 bottom: 0}
     }
     let KindChip = RailChip{
-        height: 28 flow: Right
+        flow: Right
         padding: Inset{left: 0 right: 5 top: 0 bottom: 0}
         draw_text.max_lines: 1
         draw_text.text_overflow: Ellipsis
     }
     let TimeChip = FilterChip{
-        width: Fill height: 26
+        width: Fill height: 30
         padding: 0
-        label_align: Align{x: 0.5 y: 0.5}
+        label_align: Align{x: 0.0 y: 0.5}
     }
-    let TimeSlot = View{width: Fill height: 29 flow: Down spacing: 1}
-    let WorkspaceTab = ViewTab{
-        height: 30 margin: 0 spacing: 0
-        align: Align{x: 0.5 y: 0.5}
-        padding: Inset{left: 12 right: 12 top: 0 bottom: 0}
-        draw_bg +: {
-            color: mod.tokens.transparent
-            color_hover: mod.tokens.surface_hover
-            color_down: mod.tokens.surface_selected
-            border_color: mod.tokens.transparent
-            border_radius: 7
-        }
-        draw_text.color: mod.tokens.text_muted
-    }
+    let TimeSlot = View{width: Fill height: 32 flow: Down spacing: 0}
+    let WorkspaceTab = mod.widgets.WorkspaceTab{}
 
     startup() do #(App::script_component(vm)){
         ui: Root{
@@ -144,8 +134,8 @@ makepad_widgets::script_mod! {
                             trailing: View{
                                 width: Fit height: Fit flow: Right spacing: 4
                                 align: Align{y: 0.5}
-                                command_search := ViewTab{height: 30 margin: 0 text: "Commands"}
-                                collection_status := ViewTab{height: 30 margin: 0 text: "Collection status"}
+                                command_search := WorkspaceTab{text: "Commands"}
+                                collection_status := WorkspaceTab{text: "Collection status"}
                                 summary := Label{visible: false text: ""}
                             }
                         }
@@ -613,9 +603,9 @@ makepad_widgets::script_mod! {
                                 draw_bg.color: mod.tokens.surface
                                 ScrollYView{
                                 width: Fill height: Fill
-                                flow: Down spacing: 4
+                                flow: Down spacing: 0
                                 padding: Inset{right: 0}
-                                View{width: Fill height: 28 flow: Right align: Align{y: 0.5}
+                                View{width: Fill height: 32 flow: Right align: Align{y: 0.5}
                                     Label{
                                         width: Fill height: Fit padding: Inset{left: 8 right: 0 top: 0 bottom: 0}
                                     text: "Filters"
@@ -628,23 +618,23 @@ makepad_widgets::script_mod! {
                                 RailHeading{text: "SHOW"}
                             }
                             class_deployed_row := RailRow{
-                                View{width: 8 height: 18 class_deployed_mark := RailMark{}}
+                                View{width: 8 height: 20 class_deployed_mark := RailMark{}}
                                 class_deployed := RailChip{text: "Resources"}
                             }
                             class_excluded_row := RailRow{
-                                View{width: 8 height: 18 class_excluded_mark := RailMark{}}
+                                View{width: 8 height: 20 class_excluded_mark := RailMark{}}
                                 class_excluded := RailChip{text: "Metadata"}
                             }
                             class_unknown_row := RailRow{
-                                View{width: 8 height: 18 class_unknown_mark := RailMark{}}
+                                View{width: 8 height: 20 class_unknown_mark := RailMark{}}
                                 class_unknown := RailChip{text: "Unclassified"}
                             }
                             class_all_row := RailRow{
-                                View{width: 8 height: 18 class_all_mark := RailMark{}}
+                                View{width: 8 height: 20 class_all_mark := RailMark{}}
                                 class_all := RailChip{text: "All"}
                             }
                             class_normal_row := RailRow{
-                                View{width: 8 height: 18 class_normal_mark := RailMark{}}
+                                View{width: 8 height: 20 class_normal_mark := RailMark{}}
                                 class_normal := RailChip{text: "Hide awsi-bench-"}
                             }
                             View{width: Fill height: Fit flow: Right align: Align{y: 0.5}
@@ -652,17 +642,17 @@ makepad_widgets::script_mod! {
                                 account_browse := RailBrowse{}
                             }
                             account_option_0_row := RailRow{
-                                View{width: 8 height: 18 prod_mark := RailMark{}}
+                                View{width: 8 height: 20 prod_mark := RailMark{}}
                                 prod_button := RailChip{text: "prod"}
                                 facet_count := RailCount{}
                             }
                             account_option_1_row := RailRow{
-                                View{width: 8 height: 18 staging_mark := RailMark{}}
+                                View{width: 8 height: 20 staging_mark := RailMark{}}
                                 staging_button := RailChip{text: "staging"}
                                 facet_count := RailCount{}
                             }
                             account_option_2_row := RailRow{
-                                View{width: 8 height: 18 sandbox_mark := RailMark{}}
+                                View{width: 8 height: 20 sandbox_mark := RailMark{}}
                                 sandbox_button := RailChip{text: "sandbox"}
                                 facet_count := RailCount{}
                             }
@@ -671,12 +661,12 @@ makepad_widgets::script_mod! {
                                 region_browse := RailBrowse{}
                             }
                             region_option_0_row := RailRow{
-                                View{width: 8 height: 18 useast_mark := RailMark{}}
+                                View{width: 8 height: 20 useast_mark := RailMark{}}
                                 useast_button := RailChip{text: "us-east-1"}
                                 facet_count := RailCount{}
                             }
                             region_option_1_row := RailRow{
-                                View{width: 8 height: 18 euwest_mark := RailMark{}}
+                                View{width: 8 height: 20 euwest_mark := RailMark{}}
                                 euwest_button := RailChip{text: "eu-west-1"}
                                 facet_count := RailCount{}
                             }
@@ -685,22 +675,22 @@ makepad_widgets::script_mod! {
                                 kind_browse := RailBrowse{}
                             }
                             kind_option_0_row := RailRow{
-                                View{width: 8 height: 18 ec2_mark := RailMark{}}
+                                View{width: 8 height: 20 ec2_mark := RailMark{}}
                                 ec2_button := KindChip{text: "ec2"}
                                 facet_count := RailCount{}
                             }
                             kind_option_1_row := RailRow{
-                                View{width: 8 height: 18 s3_mark := RailMark{}}
+                                View{width: 8 height: 20 s3_mark := RailMark{}}
                                 s3_button := KindChip{text: "s3"}
                                 facet_count := RailCount{}
                             }
                             kind_option_2_row := RailRow{
-                                View{width: 8 height: 18 rds_mark := RailMark{}}
+                                View{width: 8 height: 20 rds_mark := RailMark{}}
                                 rds_button := KindChip{text: "rds"}
                                 facet_count := RailCount{}
                             }
                             kind_option_3_row := RailRow{
-                                View{width: 8 height: 18 lambda_mark := RailMark{}}
+                                View{width: 8 height: 20 lambda_mark := RailMark{}}
                                 lambda_button := KindChip{text: "lambda"}
                                 facet_count := RailCount{}
                             }
@@ -728,17 +718,17 @@ makepad_widgets::script_mod! {
                             more_filters := RailBrowse{visible: true text: "More filters"}
                             more_filters_panel := View{
                             width: Fill height: Fit visible: false
-                            flow: Down spacing: 4
+                            flow: Down spacing: 0
                             margin: Inset{left: 8}
-                            account_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Account ID"}
-                            region_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Region"}
-                            kind_filter_input := mod.widgets.FilterInput{height: 28 empty_text: "Resource type"}
-                            tag_key_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag key"}
-                            tag_value_input := mod.widgets.FilterInput{height: 28 empty_text: "Tag value"}
-                            tag_value_exact := mod.widgets.RailCheck{text: "Match value"}
+                            account_filter_input := mod.widgets.FilterInput{height: 32 empty_text: "Account ID"}
+                            region_filter_input := mod.widgets.FilterInput{height: 32 empty_text: "Region"}
+                            kind_filter_input := mod.widgets.FilterInput{height: 32 empty_text: "Resource type"}
+                            tag_key_input := mod.widgets.FilterInput{height: 32 empty_text: "Tag key"}
+                            tag_value_input := mod.widgets.FilterInput{height: 32 empty_text: "Tag value"}
+                            tag_value_exact := mod.widgets.RailCheck{height: 32 text: "Match value"}
                             }
                             }
-                            saved_views := mod.widgets.InspectorAction{text: "Saved views" margin: Inset{left: 8}}
+                            saved_views := mod.widgets.InspectorAction{text: "Saved views" margin: Inset{left: 8} padding: Inset{left: 0 right: 10 top: 0 bottom: 0} height: 32 align: Align{x: 0.0 y: 0.5}}
                         }
                         }
                         b: View{
@@ -765,11 +755,11 @@ makepad_widgets::script_mod! {
 
                             View{
                                 width: Fill height: Fit
-                                flow: Right spacing: theme.space_2
+                                flow: Right spacing: 16
                                 padding: Inset{left: 24, right: 24, top: 16, bottom: 12}
                                 align: Align{y: 0.5}
                                 View{
-                                    width: Fill height: 36 flow: Right spacing: 12 align: Align{y: 0.5}
+                                    width: Fill height: 40 flow: Right spacing: 16 align: Align{y: 0.5}
                                     inventory_workspace_title := mod.widgets.ScreenTitle{text: "Inventory"}
                                     table_status := Label{
                                         width: Fill height: Fit padding: 0
@@ -792,7 +782,7 @@ makepad_widgets::script_mod! {
                                 estate_limit := ViewTab{height: 32 visible: false text: "12k view"}
                                 estate_fit := ViewTab{height: 32 visible: false text: "Fit"}
                                 details_toggle := ViewTab{height: 32 visible: false text: "Details"}
-                                export_csv := ViewTab{height: 32 visible: false text: "Export CSV"}
+                                export_csv := mod.widgets.InspectorAction{height: 32 visible: false text: "Export CSV"}
                                 refresh_button := mod.widgets.RefreshTab{height: 32 text: "Refresh"}
                                 sql_toggle := ViewTab{height: 32 visible: false text: "SQL"}
                                 search_box := View{width: 220 height: 32 flow: Overlay align: Align{x: 0.0 y: 0.5}
@@ -880,8 +870,8 @@ makepad_widgets::script_mod! {
                             graph_pane := View{
                                 width: Fill height: Fill
                                 visible: false
-                                flow: Down spacing: theme.space_2
-                                padding: Inset{left: theme.space_6, right: theme.space_6, top: theme.space_6, bottom: theme.space_6}
+                                flow: Down spacing: 16
+                                padding: Inset{left: 24, right: 24, top: 24, bottom: 24}
                             graph_host := View{
                                     width: Fill height: Fill
                                     flow: Down spacing: theme.space_2
@@ -1422,51 +1412,56 @@ makepad_widgets::script_mod! {
                             estate_pane := View{
                                 width: Fill height: Fill
                                 visible: false
-                                flow: Down spacing: theme.space_1
-                                padding: Inset{left: 24, right: 24, top: 0, bottom: 24}
-                                estate_chips := View{
+                                flow: Down spacing: 8
+                                padding: Inset{left: 24, right: 24, top: 16, bottom: 24}
+                                View{
                                     width: Fill height: Fit
-                                    flow: Flow.Right{wrap: true} spacing: 12
+                                    flow: Right spacing: 12
                                     align: Align{y: 0.5}
-                                    estate_service_row_0 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_0 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_0 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_1 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_1 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_1 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_2 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_2 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_2 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_3 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_3 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_3 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_4 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_4 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_4 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_5 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_5 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_5 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_6 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_6 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_6 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
-                                    }
-                                    estate_service_row_7 := View{
-                                        width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
-                                        estate_swatch_7 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
-                                        estate_service_7 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                    estate_chips := View{
+                                        width: Fill height: Fit
+                                        flow: Flow.Right{wrap: true} spacing: 12
+                                        align: Align{y: 0.5}
+                                        estate_service_row_0 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_0 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_0 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_1 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_1 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_1 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_2 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_2 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_2 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_3 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_3 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_3 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_4 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_4 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_4 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_5 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_5 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_5 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_6 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_6 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_6 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
+                                        estate_service_row_7 := View{
+                                            width: Fit height: 26 visible: false flow: Right spacing: 5 align: Align{y: 0.5}
+                                            estate_swatch_7 := RoundedView{width: 8 height: 8 visible: false draw_bg.border_radius: 4}
+                                            estate_service_7 := mod.widgets.FilterChip{width: Fit visible: false text: ""}
+                                        }
                                     }
                                     View{
                                         width: Fit height: 26 flow: Right spacing: 4 align: Align{y: 0.5}
