@@ -1702,10 +1702,7 @@ fn report_amounts_blanks_zero_negative_and_missing_priced_amounts() {
         observation(),
     )
     .expect("priced base assessment");
-    assert!(matches!(
-        base.assessment.decision,
-        Decision::Priced { .. }
-    ));
+    assert!(matches!(base.assessment.decision, Decision::Priced { .. }));
     let mut zero = base.clone();
     zero.amount = Some(Money::new(0, Currency::USD));
     zero.assessment.decision = Decision::Priced { amount_minor: 0 };
