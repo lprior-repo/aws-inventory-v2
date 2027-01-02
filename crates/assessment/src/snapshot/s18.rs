@@ -604,6 +604,95 @@ impl<'a> CompleteInventory<'a> {
         }
     }
 
+    fn observe_completed_miss(
+        &self,
+        tracker: &mut super::s19::MissTracker,
+        identity: &super::s02::SweepIdentity,
+        sweep_id: &str,
+        sequence: u64,
+        coverage: &super::s02::ScopeCoverage,
+        scope: &super::s06::Scope,
+    ) -> Result<super::s19::MissTransition, super::s19::MissError> {
+        use super::s02::SweepCompletion;
+        use super::s06::RecordOutcome;
+        use super::s19::{CompletedSweepEvidence, MissError, MissTransition, ResourceObservation};
+
+        if !identity.accounts().contains(tracker.scope().account())
+            || !identity.regions().contains(tracker.scope().region())
+            || !identity.services().contains(tracker.scope().service())
+            || !identity.operations().contains(tracker.scope().operation())
+        {
+            return Ok(MissTransition::Ignored);
+        }
+        let Some(outcome) = scope.sweeps.iter().find(|sweep| sweep.sweep_id == sweep_id)
+        else {
+            return Ok(MissTransition::Ignored);
+        };
+        if outcome.sequence != sequence {
+            return Ok(MissTransition::Ignored);
+        }
+        if coverage.outcome() != super::s02::ScopeOutcome::Complete
+            || identity.completion() != SweepCompletion::Complete
+            || identity.mode() != super::s02::SweepMode::Full
+        {
+            return Ok(MissTransition::Ignored);
+        }
+        let resource = tracker.resource();
+        let scope_enumerates_resource = tracker.scope().parent().is_none()
+            && tracker.scope().branch().is_none()
+            && tracker.scope().context().is_none()
+            && self.enumerators.iter().any(|source| {
+                source.supported
+                    && source.kinds.iter().any(|kind| kind == &resource.kind)
+                    && source.service.as_ref() == Some(tracker.scope().service())
+                    && source.operation.as_ref() == Some(tracker.scope().operation())
+            });
+        if !scope_enumerates_resource
+            || !self.has_complete_enumeration(&resource.account, &resource.region, &resource.kind)
+        {
+            return Ok(MissTransition::Ignored);
+        }
+        if outcome.outcome != RecordOutcome::Complete
+            || !outcome.authority_complete
+            || outcome.selected_prefixes.is_empty()
+            || outcome.generation == 0
+            || outcome.generation != outcome.authority_generation
+        {
+            return Ok(MissTransition::Ignored);
+        }
+        let mut selected_prefixes =
+            crate::try_vec_exact(outcome.selected_prefixes.len(), MissError::Allocation)?;
+        for prefix in &outcome.selected_prefixes {
+            let mut owned_prefix = String::new();
+            owned_prefix
+                .try_reserve_exact(prefix.len())
+                .map_err(|_| MissError::Allocation)?;
+            owned_prefix.push_str(prefix);
+            selected_prefixes.push(owned_prefix);
+        }
+        let Ok(comparable_authority) = super::s19::ComparableAuthority::new(
+            tracker.scope().clone(),
+            selected_prefixes,
+            outcome.generation,
+            outcome.authority_generation,
+        ) else {
+            return Ok(MissTransition::Ignored);
+        };
+        let observation = match self.membership(tracker.resource()) {
+            InventoryMembership::Present => ResourceObservation::Present,
+            InventoryMembership::Retired | InventoryMembership::Absent => {
+                ResourceObservation::Missing
+            }
+            InventoryMembership::Unobserved => return Ok(MissTransition::Ignored),
+        };
+        tracker.observe(CompletedSweepEvidence::Authoritative {
+            sweep_id,
+            sequence,
+            authority: &comparable_authority,
+            observation,
+        })
+    }
+
     pub fn observe_miss_tracker(
         &self,
         tracker: &mut super::s19::MissTracker,
@@ -655,84 +744,14 @@ impl<'a> CompleteInventory<'a> {
                 Ok(MissTransition::Ignored)
             }
             MissScopeCompletion::Completed => {
-                if !identity.accounts().contains(tracker.scope().account())
-                    || !identity.regions().contains(tracker.scope().region())
-                    || !identity.services().contains(tracker.scope().service())
-                    || !identity.operations().contains(tracker.scope().operation())
-                {
-                    return Ok(MissTransition::Ignored);
-                }
-                let Some(outcome) = scope.sweeps.iter().find(|sweep| sweep.sweep_id == sweep_id)
-                else {
-                    return Ok(MissTransition::Ignored);
-                };
-                if outcome.sequence != sequence {
-                    return Ok(MissTransition::Ignored);
-                }
-                if coverage.outcome() != ScopeOutcome::Complete
-                    || identity.completion() != SweepCompletion::Complete
-                    || identity.mode() != SweepMode::Full
-                {
-                    return Ok(MissTransition::Ignored);
-                }
-                let resource = tracker.resource();
-                let scope_enumerates_resource = tracker.scope().parent().is_none()
-                    && tracker.scope().branch().is_none()
-                    && tracker.scope().context().is_none()
-                    && self.enumerators.iter().any(|source| {
-                        source.supported
-                            && source.kinds.iter().any(|kind| kind == &resource.kind)
-                            && source.service.as_ref() == Some(tracker.scope().service())
-                            && source.operation.as_ref() == Some(tracker.scope().operation())
-                    });
-                if !scope_enumerates_resource
-                    || !self.has_complete_enumeration(
-                        &resource.account,
-                        &resource.region,
-                        &resource.kind,
-                    )
-                {
-                    return Ok(MissTransition::Ignored);
-                }
-                if outcome.outcome != RecordOutcome::Complete
-                    || !outcome.authority_complete
-                    || outcome.selected_prefixes.is_empty()
-                    || outcome.generation == 0
-                    || outcome.generation != outcome.authority_generation
-                {
-                    return Ok(MissTransition::Ignored);
-                }
-                let mut selected_prefixes =
-                    crate::try_vec_exact(outcome.selected_prefixes.len(), MissError::Allocation)?;
-                for prefix in &outcome.selected_prefixes {
-                    let mut owned_prefix = String::new();
-                    owned_prefix
-                        .try_reserve_exact(prefix.len())
-                        .map_err(|_| MissError::Allocation)?;
-                    owned_prefix.push_str(prefix);
-                    selected_prefixes.push(owned_prefix);
-                }
-                let Ok(comparable_authority) = ComparableAuthority::new(
-                    tracker.scope().clone(),
-                    selected_prefixes,
-                    outcome.generation,
-                    outcome.authority_generation,
-                ) else {
-                    return Ok(MissTransition::Ignored);
-                };
-                let observation = match self.membership(tracker.resource()) {
-                    InventoryMembership::Present => ResourceObservation::Present,
-                    InventoryMembership::Retired | InventoryMembership::Absent => {
-                        ResourceObservation::Missing
-                    }
-                    InventoryMembership::Unobserved => return Ok(MissTransition::Ignored),
-                };
-                tracker.observe(CompletedSweepEvidence::Authoritative {
+                return self.observe_completed_miss(
+                    tracker,
+                    identity,
                     sweep_id,
                     sequence,
-                    authority: &comparable_authority,
-                    observation,
-                })
+                    coverage,
+                    scope,
+                );
             }
         }
     }
