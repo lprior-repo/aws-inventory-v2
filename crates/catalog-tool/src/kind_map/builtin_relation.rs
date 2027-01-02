@@ -25,7 +25,7 @@ pub(super) const ENTRIES: &[RelationMapping<'static>] = relation_rows![
     selected_account_region => "AWS::EC2::TrafficMirrorSession" => "NetworkInterfaceId" => "AWS::EC2::NetworkInterface" => "NetworkInterfaceId" => "USES_NETWORK_INTERFACE",
     selected_account_region => "AWS::EC2::TrafficMirrorTarget" => "NetworkInterfaceId" => "AWS::EC2::NetworkInterface" => "NetworkInterfaceId" => "USES_NETWORK_INTERFACE",
     selected_account_region => "AWS::EC2::TrafficMirrorTarget" => "NetworkLoadBalancerArn" => "AWS::ElasticLoadBalancingV2::LoadBalancer" => "LoadBalancerArn" => "USES_LOAD_BALANCER",
-    selected_account_region => "AWS::EKS::Cluster" => "roleArn" => "AWS::IAM::Role" => "Arn" => "ASSUMES_ROLE",
+    selected_account => "AWS::EKS::Cluster" => "roleArn" => "AWS::IAM::Role" => "Arn" => "ASSUMES_ROLE",
     selected_account_region => "AWS::EKS::Cluster" => "resourcesVpcConfig.subnetIds" => "AWS::EC2::Subnet" => "SubnetId" => "IN_SUBNET",
     selected_account_region => "AWS::EKS::Cluster" => "resourcesVpcConfig.securityGroupIds" => "AWS::EC2::SecurityGroup" => "GroupId" => "USES_SECURITY_GROUP",
     request_account_region => "AWS::ElasticLoadBalancingV2::ListenerCertificate" => "ListenerArn" => "AWS::ElasticLoadBalancingV2::Listener" => "ListenerArn" => "IN_LISTENER",
