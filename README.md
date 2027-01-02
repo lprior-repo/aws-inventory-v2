@@ -83,18 +83,19 @@ graph. The documented Linux release build uses `--features fleet`, so audit
 that exact feature selection rather than a stripped-down crate configuration:
 
 ```bash
-tree=$(cargo tree --locked --offline -p aws-inventory --features fleet \
-  --target x86_64-unknown-linux-gnu -e normal,build --prefix none --format '{p}') || exit 1
-printf '%s\n' "$tree" | awk '$1 ~ /^aws-sdk-/ {print $1}' | sort -u
+bash scripts/check-generated-sdk.sh x86_64-unknown-linux-gnu
+bash scripts/check-generated-sdk-test.sh
 ```
 
 At the January 1, 2027 baseline (commit `077c738e`), the pinned Cargo
 1.100.0 dependency graph still lists four generated service crates:
 `aws-sdk-signin`, `aws-sdk-sso`, `aws-sdk-ssooidc`, and `aws-sdk-sts`.
-The migration acceptance criterion is no output from the successful query,
-followed by a successful locked release build and the existing applicable
-regression tests. An unsuccessful graph query is not evidence of an empty
-graph.
+The opt-in gate returns 0 only for a successfully resolved graph without generated
+SDK crates, 1 when such crates remain, and 2 when the graph cannot be resolved or
+checked. It is expected to fail with exit 1 at the current baseline. The four
+fixture cases cover clean, generated, failed-query, and empty-query states.
+Migration acceptance also requires a successful locked release build and the
+existing applicable regression tests; the gate does not replace them.
 
 Repeat the graph check for each supported shipping target and separately
 inspect default, all-feature, and test dependency graphs; report any
