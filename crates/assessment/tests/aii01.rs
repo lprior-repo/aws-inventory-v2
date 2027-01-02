@@ -22,6 +22,8 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::fmt::Debug;
 
+#[path = "aii14.rs"]
+mod aii14;
 #[path = "aii01/regions.rs"]
 mod regions;
 

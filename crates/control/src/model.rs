@@ -231,10 +231,10 @@ impl<'de> serde::de::Visitor<'de> for NoFields {
         self,
         mut map: A,
     ) -> std::result::Result<(), A::Error> {
-        match map.next_key::<String>()? {
-            Some(key) => Err(serde::de::Error::unknown_field(&key, &[])),
-            None => Ok(()),
-        }
+        map.next_key::<String>()?.map_or_else(
+            || Ok(()),
+            |key| Err(serde::de::Error::unknown_field(&key, &[])),
+        )
     }
 }
 

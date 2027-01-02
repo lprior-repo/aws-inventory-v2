@@ -349,6 +349,18 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         ),
         Err(ProjectionError::UnsupportedBillingPeriod)
     );
+    ensure_eq!(
+        recommendation(
+            &view,
+            assessment,
+            Some("12.50"),
+            "EUR",
+            BillingPeriod::Monthly
+        ),
+        Err(ProjectionError::Input(
+            inventory_assessment::report::csv::savings::SavingsInputError::InvalidCurrency
+        ))
+    );
     let recovered = recommendation(
         &view,
         assessment,

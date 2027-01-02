@@ -11,7 +11,7 @@ makepad_widgets::script_mod! {
     let RowLayout = mod.widgets.SymRow{
         padding: Inset{left: 20 right: 20 top: 9 bottom: 9}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: theme.radius_s
+        draw_bg.border_radius: 6.0
     }
     let TagLine = RowLayout{
         tag_name := Cell{draw_text.text_style: theme.font_bold}
@@ -20,7 +20,7 @@ makepad_widgets::script_mod! {
             tag_blank := RoundedView{
                 width: Fit height: Fit padding: Inset{left: 8 right: 8 top: 4 bottom: 4}
                 draw_bg.color: mod.tokens.surface_raised
-                draw_bg.border_radius: theme.radius_s
+                draw_bg.border_radius: 6.0
                 Note{width: Fit text: "No value"}
             }
         }
@@ -36,6 +36,7 @@ makepad_widgets::script_mod! {
         mod.widgets.SymHeader{
             mod.widgets.SymTitle{text: "Tags"}
             tags_summary := Note{text: ""}
+            tags_unsourced := Note{visible: false text: "" draw_text.color: mod.tokens.warning}
             tags_show_all := mod.widgets.InspectorAction{visible: false height: 32 text: "Show all resources"}
         }
         mod.widgets.SymToolbar{

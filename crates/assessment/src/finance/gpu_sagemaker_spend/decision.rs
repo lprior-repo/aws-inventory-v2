@@ -85,6 +85,7 @@ fn is_ec2_gpu_usage(usage: &str, region: &str) -> bool {
         return false;
     };
     is_gpu_instance_type(instance_type)
+        || matches!(instance_type, "g4dn.metal" | "g5g.16xlarge" | "g5g.metal")
 }
 
 fn is_sagemaker_gpu_usage(usage: &str, region: &str) -> bool {
@@ -249,6 +250,30 @@ mod tests {
         );
         assert_eq!(gpu_usage_product_code(2, "ml.m7i.large", "us-east-1"), 0);
         assert_eq!(gpu_usage_product_code(3, "ml.p3.2xlarge", "us-east-1"), 0);
+    }
+
+    #[test]
+    fn ec2_documented_gpu_billing_types_are_classified_without_expanding_sagemaker() {
+        for usage in [
+            "USE1-BoxUsage:g4dn.metal",
+            "USE1-BoxUsage:g5g.16xlarge",
+            "USE1-BoxUsage:g5g.metal",
+        ] {
+            assert_eq!(gpu_usage_product_code(1, usage, "us-east-1"), 1);
+            assert_eq!(gpu_usage_product_code(1, usage, "us-west-2"), 0);
+            assert_eq!(gpu_usage_product_code(2, usage, "us-east-1"), 0);
+            assert_eq!(gpu_usage_product_code(3, usage, "us-east-1"), 0);
+        }
+        for usage in [
+            "USE1-BoxUsage:g4dn.metallic",
+            "USE1-BoxUsage:g5g.16xlarge.extra",
+            "USE1-BoxUsage:g5g.metal.extra",
+        ] {
+            assert_eq!(gpu_usage_product_code(1, usage, "us-east-1"), 0);
+        }
+        for usage in ["ml.g4dn.metal", "ml.g5g.16xlarge", "ml.g5g.metal"] {
+            assert_eq!(gpu_usage_product_code(2, usage, "us-east-1"), 0);
+        }
     }
 
     #[test]

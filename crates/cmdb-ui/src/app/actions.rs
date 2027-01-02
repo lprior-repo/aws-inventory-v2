@@ -114,7 +114,7 @@ impl App {
             return;
         }
         self.topology_path.invalidate_result();
-        self.topology_impact.invalidate_result();
+        self.topology_impact.clear();
         self.topology_overlay_hidden = true;
         self.comparison_path_queued = false;
         self.set_view_mode(cx, ViewMode::Graph);
@@ -729,7 +729,21 @@ impl App {
         if self.graph_enter_opens_selection(cx, key) {
             return;
         }
-        if self.view_mode != ViewMode::Table || key.modifiers.control || key.modifiers.logo {
+        if key.modifiers.control || key.modifiers.logo {
+            return;
+        }
+        if self.view_mode == ViewMode::Estate
+            && !key.modifiers.alt
+            && !cx.key_focus_takes_text()
+            && let Some(mut map) = self
+                .ui
+                .widget(cx, ids!(estate_canvas))
+                .borrow_mut::<crate::dag::estate::EstateMap>()
+        {
+            map.press_key(cx, key.key_code);
+            return;
+        }
+        if self.view_mode != ViewMode::Table {
             return;
         }
         self.handle_table_key(cx, key.key_code, key.modifiers.alt);
@@ -842,6 +856,7 @@ impl App {
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);
             self.poll_workspace(cx);
+            self.show_finished_map(cx);
         }
         if matches!(event, Event::Draw(_)) {
             self.record_frame(cx);
@@ -944,9 +959,13 @@ pub(super) fn highlight_tab(cx: &mut Cx, mut button: ButtonRef) {
             color: mod.tokens.surface_selected
             color_hover: mod.tokens.surface_selected
             color_focus: mod.tokens.surface_selected
+            color_down: mod.tokens.surface_selected
+            color_disabled: mod.tokens.surface_selected
             border_size: 0.0
             border_color: mod.tokens.transparent
             border_color_hover: mod.tokens.transparent
+            border_color_down: mod.tokens.transparent
+            border_color_disabled: mod.tokens.transparent
             border_color_focus: mod.tokens.selection
         }
     });
@@ -958,10 +977,14 @@ pub(super) fn dim_tab(cx: &mut Cx, mut button: ButtonRef) {
         draw_bg +: {
             color: mod.tokens.transparent
             color_hover: mod.tokens.surface_hover
-            color_focus: mod.tokens.transparent
+            color_focus: mod.tokens.surface_hover
+            color_down: mod.tokens.surface_hover
+            color_disabled: mod.tokens.transparent
             border_size: 0.0
             border_color: mod.tokens.transparent
             border_color_hover: mod.tokens.transparent
+            border_color_down: mod.tokens.transparent
+            border_color_disabled: mod.tokens.transparent
             border_color_focus: mod.tokens.selection
         }
     });

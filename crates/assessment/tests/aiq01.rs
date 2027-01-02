@@ -26,6 +26,8 @@ use inventory_fleet_core::Partition;
 use std::error::Error;
 use tokio_util::sync::CancellationToken;
 
+#[path = "aiq03_sql_defects.rs"]
+mod aiq03_sql_defects;
 #[path = "aiq01/fixture.rs"]
 mod fixture;
 #[path = "aiq01/page.rs"]

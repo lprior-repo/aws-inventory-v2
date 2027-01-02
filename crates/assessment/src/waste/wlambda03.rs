@@ -1412,7 +1412,6 @@ pub fn savings_input<'view, 'data>(
 where
     'data: 'view,
 {
-    require_usd_currency(options.currency)?;
     if matches!(
         recommendation.outcome,
         Classification::Priced { monthly_savings } if monthly_savings <= 0
@@ -1441,6 +1440,7 @@ where
     else {
         return Ok(None);
     };
+    live_consumer::validate_savings_metadata(options.currency, options.billing_period)?;
     live_consumer::build_savings_input(validated, options.currency, options.billing_period)
         .map(Some)
 }
@@ -1489,4 +1489,192 @@ pub fn savings_csv(
 #[cfg(test)]
 mod tests {
     include!("wlambda03/tests.rs");
+
+    #[test]
+    fn savings_input_validates_amount_before_currency_and_period() {
+        use super::{SavingsInputOptions, priced_amount_text, savings_input};
+        use crate::report::csv::savings::{BillingPeriod, SavingsInputError};
+
+        fn verify_case(
+            check: CheckId,
+            subject: &str,
+            evidence_byte: u8,
+            assertions: impl for<'view> FnOnce(
+                &crate::evidence::view::AssessmentView<'view>,
+                &LambdaAssessment,
+                &super::SavingsRecommendation<'view>,
+            ),
+        ) {
+            use crate::evidence::fact::{
+                AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext,
+                EvidenceReference, Finding, ReasonCode,
+            };
+            use crate::evidence::view::{
+                AssessmentView, FindingResourceBinding, ResourceCoverageEvidence,
+                ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+            };
+            use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+            let resource = ResourceKey {
+                account: AccountId::parse("123456789012").fixture("account"),
+                region: Region::parse(REGION).fixture("region"),
+                kind: Kind::parse("AWS::Lambda::Function").fixture("kind"),
+                id: ResourceId::parse(subject).fixture("resource ID"),
+            };
+            let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
+                context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+                    .fixture("evidence context"),
+                coverage_class: CoverageClass::Fresh,
+                reason_code: ReasonCode::None,
+                observed_at_ms: 1_735_689_600_000,
+                confidence_permille: 1000,
+                amount_basis: AmountBasis::Gross {
+                    usd_micros: 10_000_000,
+                },
+            })
+            .fixture("evidence envelope");
+            let finding = Finding::new(&crate::evidence::fact::FindingInput {
+                rule_id: check.as_str().as_bytes(),
+                rule_version: b"1",
+                subject_key: subject.as_bytes(),
+                evidence_source: b"cur://lambda",
+                evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+                period: 17,
+                envelope,
+            })
+            .fixture("finding");
+            let findings = [&finding];
+            let coverage = [ResourceCoverageEvidence::new(
+                &resource,
+                Eligibility::Eligible,
+                true,
+                b"cur://lambda",
+            )];
+            let finding_resources = [FindingResourceBinding::new(&finding, &resource)];
+            let source_links = [(&resource, b"cur://lambda".as_slice())];
+            let mut builder = ViewBuilder::new();
+            builder
+                .add_section_with_finding_resources(
+                    SectionInput {
+                        id: "lambda-savings-order",
+                        status: SectionStatus::Complete,
+                        findings: &findings,
+                        eligible_resources: ResourceDenominator::Known {
+                            eligible: 1,
+                            observed: 1,
+                        },
+                        default_resources: ResourceDenominator::Known {
+                            eligible: 0,
+                            observed: 0,
+                        },
+                        resource_coverage: &coverage,
+                        expected_scopes: ScopeDenominator::Known { expected: 0 },
+                        scope_outcomes: &[],
+                        source_links: &source_links,
+                        scope_explanations: &[],
+                        observed_at_ms: 1_735_689_600_000,
+                    },
+                    &finding_resources,
+                )
+                .fixture("assessment section");
+            let view: AssessmentView<'_> = builder.finish();
+            let mut input = deployed_input(subject, check);
+            input.binding = Some(LambdaBinding {
+                resource: resource.clone(),
+                source: "cur://lambda".to_owned(),
+                stable_id: finding.stable_id(),
+                evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+                period: 17,
+            });
+            let assessment = assess_lambda([input]);
+            let projected = recommendations(&view, &assessment);
+            let recommendation = projected.first().fixture("savings recommendation");
+            assertions(&view, &assessment, recommendation);
+        }
+
+        verify_case(
+            CheckId::OverallocatedEphemeralStorage,
+            "lambda-savings-order-priced",
+            51,
+            |view, assessment, recommendation| {
+                assert_eq!(
+                    priced_amount_text(recommendation).as_deref(),
+                    Some("0.000150")
+                );
+                assert!(matches!(
+                    savings_input(
+                        view,
+                        assessment,
+                        recommendation,
+                        &SavingsInputOptions {
+                            amount: Some("0.000150"),
+                            currency: "USD",
+                            billing_period: BillingPeriod::Monthly,
+                        },
+                    ),
+                    Ok(Some(_))
+                ));
+                assert!(matches!(
+                    savings_input(
+                        view,
+                        assessment,
+                        recommendation,
+                        &SavingsInputOptions {
+                            amount: Some("0.000150"),
+                            currency: "EUR",
+                            billing_period: BillingPeriod::Annual,
+                        },
+                    ),
+                    Err(SavingsInputError::InvalidCurrency)
+                ));
+                assert!(matches!(
+                    savings_input(
+                        view,
+                        assessment,
+                        recommendation,
+                        &SavingsInputOptions {
+                            amount: Some("0.000150"),
+                            currency: "USD",
+                            billing_period: BillingPeriod::Annual,
+                        },
+                    ),
+                    Err(SavingsInputError::InvalidAmount)
+                ));
+                assert!(matches!(
+                    savings_input(
+                        view,
+                        assessment,
+                        recommendation,
+                        &SavingsInputOptions {
+                            amount: Some("0.000151"),
+                            currency: "EUR",
+                            billing_period: BillingPeriod::Annual,
+                        },
+                    ),
+                    Err(SavingsInputError::InvalidAmount)
+                ));
+            },
+        );
+        verify_case(
+            CheckId::LowMeasuredMemory,
+            "lambda-savings-order-unpriced",
+            52,
+            |view, assessment, recommendation| {
+                assert_eq!(priced_amount_text(recommendation), None);
+                assert!(matches!(
+                    savings_input(
+                        view,
+                        assessment,
+                        recommendation,
+                        &SavingsInputOptions {
+                            amount: None,
+                            currency: "EUR",
+                            billing_period: BillingPeriod::Annual,
+                        },
+                    ),
+                    Ok(None)
+                ));
+            },
+        );
+    }
 }

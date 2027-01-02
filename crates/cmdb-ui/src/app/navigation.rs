@@ -5,6 +5,10 @@ use inventory_relationships::neighborhood::View;
 use makepad_widgets::{ButtonWidgetRefExt, Cx, LiveId, TextInputWidgetRefExt, ids};
 use std::collections::VecDeque;
 
+#[cfg(test)]
+#[path = "navigation_handtest.rs"]
+mod handtest;
+
 const LIMIT: usize = 64;
 
 #[derive(Default)]

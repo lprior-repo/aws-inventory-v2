@@ -1,5 +1,5 @@
 use super::{CheckId, Classification, ExclusionReason, NotAssessedReason};
-use crate::evidence::fact::{EvidenceReference, StableId};
+use crate::evidence::fact::{AmountBasis, EvidenceReference, StableId};
 use crate::evidence::view::FindingView;
 use crate::report::csv::savings::{
     BillingPeriod, MAX_SAVINGS_RECOMMENDATIONS, SavingsInputError, SavingsProjectionError,
@@ -138,8 +138,14 @@ pub fn project_recommendation<'a>(
         | Classification::NotAssessed(_)
         | Classification::NotEligible => return Ok(None),
     };
-    require_monthly_period(period)?;
+    if !matches!(
+        finding.amount_basis(),
+        AmountBasis::Gross { .. } | AmountBasis::Incremental { .. }
+    ) {
+        return Err(RecommendationError::PriceMismatch);
+    }
     price_identity(&finding, check, &evidence, &price, monthly_savings)?;
+    require_monthly_period(period)?;
     let original_len = amount_buffer.len();
     if let Err(error) = render_decimal(monthly_savings, amount_buffer) {
         amount_buffer.truncate(original_len);
@@ -608,7 +614,16 @@ impl<'a> BatchRecommendation<'a> {
             .as_str()
             .parse::<i128>()
             .map_err(|_| RecommendationError::PriceMismatch)?;
+        if recommendation.currency().as_str() != "USD" {
+            return Err(RecommendationError::PriceMismatch);
+        }
         require_monthly_period(recommendation.billing_period())?;
+        if !matches!(
+            finding.amount_basis(),
+            AmountBasis::Gross { .. } | AmountBasis::Incremental { .. }
+        ) {
+            return Err(RecommendationError::PriceMismatch);
+        }
         let expected_classification = super::classify(check, evidence);
         if expected_classification != classification {
             return Err(RecommendationError::CheckFindingMismatch);

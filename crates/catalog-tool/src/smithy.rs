@@ -7,6 +7,7 @@ mod stats;
 mod totals;
 
 pub(crate) use crate::report::write_stdout;
+pub(crate) use compile::paginator_value;
 pub use compile::{CompileError, build_catalog, compile};
 pub use fields::fields;
 pub use registry::{Error as RegistryError, Registry};

@@ -1,4 +1,4 @@
-use cmdb_ui::naming::{grouped, items};
+use cmdb_ui::naming::grouped;
 use inventory_core::inventory::ResourceKey;
 use makepad_widgets::{
     Actions, Apply, Area, ButtonAction, ButtonWidgetExt, Cx, Cx2d, DVec2, DrawStep, DrawStepApi,
@@ -55,7 +55,7 @@ impl CostPanel {
             Some(Ok(report)) => Some(&report.counts),
             Some(Err(_)) | None => None,
         };
-        let ran = counts.map(|counts| counts.checks.saturating_sub(counts.not_assessed));
+        let ran = counts.map(|counts| counts.ran);
         let figures = [
             (ids!(cost_savings), counts.and_then(Counts::savings)),
             (
@@ -87,20 +87,29 @@ impl CostPanel {
         if searching {
             return "No matches".to_owned();
         }
-        let ran = report
-            .counts
-            .checks
-            .saturating_sub(report.counts.not_assessed);
+        let missed = report.counts.not_assessed;
+        let ran = report.counts.checks.saturating_sub(missed);
+        let reason = report.not_assessed_reason();
         match self.state {
-            State::Finding if ran == 0 => {
-                "Nothing to report yet. The checks need more data about this account.".to_owned()
+            State::Finding if missed > 0 && ran == 0 => {
+                format!(
+                    "No findings yet. None of the {} checks could run. {reason}",
+                    number(missed)
+                )
             }
-            State::Finding => format!(
-                "No waste found by the {} that ran",
-                items(ran, "check", "checks")
+            State::Finding if missed > 0 => format!(
+                "No findings from the {} checks that ran. {reason}",
+                number(ran)
             ),
+            State::Finding if ran == 0 => "No checks ran.".to_owned(),
+            State::Finding => format!(
+                "No findings from any of the {} checks that ran.",
+                number(ran)
+            ),
+            State::NoFinding if missed > 0 => format!("No checks have passed yet. {reason}"),
             State::NoFinding => "No checks have passed".to_owned(),
-            State::NotAssessed => "Every check ran".to_owned(),
+            State::NotAssessed if missed == 0 => "Every check ran".to_owned(),
+            State::NotAssessed => format!("{} checks need more data. {reason}", number(missed)),
         }
     }
 
@@ -125,11 +134,26 @@ impl CostPanel {
         self.view
             .widget(cx, ids!(cost_table))
             .set_visible(cx, !empty);
-        let message = self.view.label(cx, ids!(cost_empty));
-        message.set_visible(cx, empty);
+        self.view
+            .widget(cx, ids!(cost_empty_box))
+            .set_visible(cx, empty);
+        let searching = !query.trim().is_empty();
         if empty {
-            message.set_text(cx, &self.empty_message(!query.trim().is_empty()));
+            self.view
+                .label(cx, ids!(cost_empty))
+                .set_text(cx, &self.empty_message(searching));
         }
+        let show_not_checked = empty
+            && !searching
+            && self.state != State::NotAssessed
+            && self.report.as_ref().is_some_and(|report| {
+                report
+                    .as_ref()
+                    .is_ok_and(|report| report.counts.not_assessed > 0)
+            });
+        self.view
+            .button(cx, ids!(cost_empty_action))
+            .set_visible(cx, show_not_checked);
         let list = self.view.portal_list(cx, ids!(cost_list));
         list.stop_scrolling();
         list.set_first_id_and_scroll(0, 0.0);
@@ -144,6 +168,15 @@ impl CostPanel {
     }
 
     pub(crate) fn handle_actions(&mut self, cx: &mut Cx, actions: &Actions) -> Option<ResourceKey> {
+        if self
+            .view
+            .button(cx, ids!(cost_empty_action))
+            .clicked(actions)
+        {
+            self.state = State::NotAssessed;
+            self.refresh(cx);
+            return None;
+        }
         for (state, id) in FILTERS {
             if self.view.button(cx, id).clicked(actions) {
                 self.state = state;

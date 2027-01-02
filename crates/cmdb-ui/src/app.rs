@@ -415,7 +415,7 @@ impl App {
             crate::data::deployed_only(),
             self.topology_impact.graph().is_some(),
         ) {
-            (true, true) => "Estate · incoming reachability evidence",
+            (true, true) => "Estate · everything connected in either direction",
             (true, false) => "Estate · directed path evidence",
             (false, true) => "PostgreSQL · incoming reachability evidence",
             (false, false) => "PostgreSQL · directed path evidence",

@@ -125,13 +125,15 @@ pub fn project_recommendation<'a>(
     currency: &'a str,
     billing_period: BillingPeriod,
 ) -> Result<SavingsRecommendationInput<'a>, ProjectionError> {
+    if currency != "USD" {
+        return Err(ProjectionError::Input(SavingsInputError::InvalidCurrency));
+    }
     if billing_period != BillingPeriod::Monthly {
         return Err(ProjectionError::UnsupportedBillingPeriod);
     }
     if finding.resource().kind.as_str() != "AWS::S3::Bucket" {
         return Err(ProjectionError::FindingMismatch);
     }
-    let input = SavingsRecommendationInput::new(finding, amount, currency, billing_period)?;
     let fact = finding.finding();
     if fact.rule_id() != assessment.check.as_str().as_bytes()
         || fact.subject_key() != assessment.subject_key()
@@ -161,7 +163,12 @@ pub fn project_recommendation<'a>(
         }
     };
     if projected == amount {
-        Ok(input)
+        Ok(SavingsRecommendationInput::new(
+            finding,
+            amount,
+            currency,
+            billing_period,
+        )?)
     } else {
         Ok(SavingsRecommendationInput::new(
             finding,

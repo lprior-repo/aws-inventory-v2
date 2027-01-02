@@ -151,3 +151,42 @@ fn standalone_page_limit_is_optional_and_nonzero() -> Result<(), Box<dyn std::er
     assert!(parse("65536").is_err());
     Ok(())
 }
+
+#[test]
+fn stored_tag_source_check_needs_the_catalog_and_a_reader() -> Result<(), Box<dyn std::error::Error>>
+{
+    let parsed = Cli::try_parse_from([
+        "inventory",
+        "catalog",
+        "--tag-sources",
+        "--stored",
+        "--database-env",
+        "READER_URL",
+    ])?;
+    let Command::Catalog {
+        tag_sources,
+        stored,
+        database_env,
+        ..
+    } = parsed.command
+    else {
+        return Err("expected catalog command".into());
+    };
+    assert!(tag_sources && stored);
+    assert_eq!(database_env.as_deref(), Some("READER_URL"));
+    assert!(Cli::try_parse_from(["inventory", "catalog", "--stored"]).is_err());
+    assert!(
+        Cli::try_parse_from([
+            "inventory",
+            "catalog",
+            "--tag-sources",
+            "--stored",
+            "--database-env",
+            "A",
+            "--database",
+            "postgres://u@localhost/db",
+        ])
+        .is_err()
+    );
+    Ok(())
+}

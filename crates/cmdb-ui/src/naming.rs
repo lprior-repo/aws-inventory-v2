@@ -184,6 +184,21 @@ fn humanise(camel: &str, out: &mut String) {
 }
 
 #[must_use]
+pub fn elide_middle(name: &str, longest: usize) -> Cow<'_, str> {
+    let length = name.chars().count();
+    if length <= longest {
+        return Cow::Borrowed(name);
+    }
+    let kept = longest.saturating_sub(1);
+    let head = kept / 2;
+    let tail = length.saturating_sub(kept.saturating_sub(head));
+    let mut short: String = name.chars().take(head).collect();
+    short.push('…');
+    short.extend(name.chars().skip(tail));
+    Cow::Owned(short)
+}
+
+#[must_use]
 pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len().saturating_add(digits.len() / 3));
@@ -212,6 +227,16 @@ pub fn counted(count: u64, one: &str, many: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_names_keep_the_start_and_the_end_that_tells_them_apart() {
+        let first = elide_middle("awsi-bench-996b4d3716-state-machine-001", 21);
+        let second = elide_middle("awsi-bench-996b4d3716-state-machine-002", 21);
+        assert_eq!(first, "awsi-bench…achine-001");
+        assert_ne!(first, second);
+        assert_eq!(elide_middle("unit-test-activity", 21), "unit-test-activity");
+        assert_eq!(elide_middle("ééééé", 3), "é…é");
+    }
 
     fn kind(value: &str) -> String {
         let mut out = String::new();

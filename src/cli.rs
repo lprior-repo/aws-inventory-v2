@@ -66,6 +66,27 @@ pub enum Command {
         models: bool,
         #[arg(long, help = "List resource kinds with no catalogued tag source")]
         tag_sources: bool,
+        #[arg(
+            long,
+            requires = "tag_sources",
+            conflicts_with = "models",
+            help = "Also check stored resource types against their tag sources; fails when any stored type has none"
+        )]
+        stored: bool,
+        #[arg(
+            long,
+            requires = "stored",
+            value_name = "NAME",
+            help = "Read the PostgreSQL reader URL from NAME (defaults to INVENTORY_READER_DATABASE_URL)"
+        )]
+        database_env: Option<String>,
+        #[arg(
+            long,
+            requires = "stored",
+            conflicts_with_all = ["database_env", "models"],
+            help = "PostgreSQL reader URL; prefer --database-env so the password stays out of the process list"
+        )]
+        database: Option<SecretUrl>,
         #[cfg(feature = "sweep")]
         #[arg(long, conflicts_with_all = ["models", "tag_sources"], help = "Audit cold request costs for every callable catalog plan")]
         cold_costs: bool,

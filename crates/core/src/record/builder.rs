@@ -71,12 +71,12 @@ impl RecordBuilder {
     }
 
     pub fn begin_map(&mut self, key: Option<KeyRef<'_>>) -> Result<(), BuildError> {
-        let result = self.begin_container(&key, true);
+        let result = self.begin_container(key.as_ref(), true);
         self.terminal(result)
     }
 
     pub fn begin_list(&mut self, key: Option<KeyRef<'_>>) -> Result<(), BuildError> {
-        let result = self.begin_container(&key, false);
+        let result = self.begin_container(key.as_ref(), false);
         self.terminal(result)
     }
 
@@ -85,7 +85,7 @@ impl RecordBuilder {
         key: Option<KeyRef<'_>>,
         value: ValueRef<'_>,
     ) -> Result<(), BuildError> {
-        let result = self.add_scalar(&key, &value);
+        let result = self.add_scalar(key.as_ref(), &value);
         self.terminal(result)
     }
 
@@ -112,13 +112,13 @@ impl RecordBuilder {
         result
     }
 
-    fn begin_container(&mut self, key: &Option<KeyRef<'_>>, map: bool) -> Result<(), BuildError> {
+    fn begin_container(&mut self, key: Option<&KeyRef<'_>>, map: bool) -> Result<(), BuildError> {
         self.ensure_active()?;
         self.validate_position(key, map)?;
         self.check_depth()?;
-        let key_bytes = key_size_ref(key.as_ref())?;
+        let key_bytes = key_size_ref(key)?;
         let next_buffered = self.check_buffer(key_bytes)?;
-        let parent_key = owned_key(key.as_ref())?;
+        let parent_key = owned_key(key)?;
         self.count_node()?;
         self.frames.try_reserve(1)?;
         self.buffered = next_buffered;
@@ -141,7 +141,7 @@ impl RecordBuilder {
 
     fn add_scalar(
         &mut self,
-        key: &Option<KeyRef<'_>>,
+        key: Option<&KeyRef<'_>>,
         value: &ValueRef<'_>,
     ) -> Result<(), BuildError> {
         self.ensure_active()?;
@@ -150,10 +150,10 @@ impl RecordBuilder {
         }
         self.validate_position(key, false)?;
         self.check_value_depth(value)?;
-        let key_bytes = key_size_ref(key.as_ref())?;
+        let key_bytes = key_size_ref(key)?;
         let existing = self.check_buffer(key_bytes)?;
         self.count_node()?;
-        let owned = owned_key(key.as_ref())?;
+        let owned = owned_key(key)?;
         let frame = self
             .frames
             .last_mut()
@@ -212,7 +212,7 @@ impl RecordBuilder {
 
     fn validate_position(
         &self,
-        key: &Option<KeyRef<'_>>,
+        key: Option<&KeyRef<'_>>,
         root_map: bool,
     ) -> Result<(), BuildError> {
         match self.frames.last() {

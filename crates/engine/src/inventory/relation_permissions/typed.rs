@@ -43,7 +43,15 @@ pub(super) fn source_value<'a>(
         Some(ValueRef::Int(value)) if source_mode == RelationSource::SelectedOutput => {
             Some(Cow::Owned(value.to_string()))
         }
-        _ => None,
+        Some(ValueRef::Int(_))
+        | Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::List(_))
+        | Some(ValueRef::Map(_))
+        | None => None,
     })
 }
 
@@ -364,7 +372,15 @@ fn target_value<'a>(
     };
     Ok(match scalar(root, path)? {
         Some(ValueRef::Text(value)) => Some(value),
-        _ => None,
+        Some(ValueRef::Null)
+        | Some(ValueRef::Bool(_))
+        | Some(ValueRef::Int(_))
+        | Some(ValueRef::Float(_))
+        | Some(ValueRef::Bytes(_))
+        | Some(ValueRef::Time(_))
+        | Some(ValueRef::List(_))
+        | Some(ValueRef::Map(_))
+        | None => None,
     })
 }
 

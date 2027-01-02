@@ -1230,10 +1230,11 @@ impl Widget for OperationsPanel {
         if let Some(frame) = self.next_frame.is_event(event) {
             self.tick(cx, frame.time);
         }
-        if !self.scan_timer.is_empty() && self.scan_timer.is_event(event).is_some() {
-            if self.scan_running() {
-                self.refresh(cx);
-            }
+        if !self.scan_timer.is_empty()
+            && self.scan_timer.is_event(event).is_some()
+            && self.scan_running()
+        {
+            self.refresh(cx);
         }
         if matches!(event, Event::Signal) {
             self.drain_worker(cx);

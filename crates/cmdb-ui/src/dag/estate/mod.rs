@@ -1,6 +1,7 @@
 pub mod chip_window;
 mod input;
 pub mod layout;
+mod layout_worker;
 pub mod model;
 mod paint;
 pub mod scope;
@@ -10,7 +11,7 @@ mod tip;
 mod tests;
 
 use makepad_widgets::{
-    Apply, Area, Cx, Cx2d, DVec2, DrawStep, DrawStepApi, DrawText, Event, Layout, LiveId,
+    Apply, Area, Cx, Cx2d, DVec2, DrawStep, DrawStepApi, DrawText, Event, KeyCode, Layout, LiveId,
     MouseCursor, NextFrame, Rect, Scope, Script, ScriptApply, ScriptDeriveMarker, ScriptHook,
     ScriptMod, ScriptNew, ScriptObject, ScriptObjectRef, ScriptTypeId, ScriptTypeProps,
     ScriptValue, ScriptVm, ScriptVmCx, Walk, Widget, WidgetActionCxExt, WidgetNode, WidgetRef,
@@ -134,6 +135,10 @@ pub struct EstateMap {
     #[rust]
     alternate_layout: Option<EstateModel>,
     #[rust]
+    layout_worker: layout_worker::LayoutWorker,
+    #[rust]
+    layout_waiting: bool,
+    #[rust]
     message: String,
     #[rust]
     rect: Rect,
@@ -191,6 +196,8 @@ pub struct EstateMap {
     tip_held: bool,
     #[rust]
     chip_page: usize,
+    #[rust]
+    home_scope_seeded: bool,
 }
 
 fn build_display_model(
@@ -292,24 +299,38 @@ impl EstateMap {
         let converted_fingerprint = options.fingerprint
             ^ (u64::from(options.sample) << 63)
             ^ (u64::from(options.all) << 62);
+        self.layout_waiting = false;
         if converted_fingerprint == self.model.fingerprint() {
             self.model.refresh_recent(crate::age::now_ms());
             self.redraw(cx);
             return false;
         }
+        let ready = self
+            .alternate_layout
+            .take_if(|cached| cached.fingerprint() == converted_fingerprint)
+            .or_else(|| self.layout_worker.take(converted_fingerprint));
+        let replacement = if let Some(mut built) = ready {
+            built.refresh_recent(crate::age::now_ms());
+            built
+        } else if estate.nodes.len() > layout_worker::INLINE_LAYOUT_NODES
+            && self
+                .layout_worker
+                .submit(estate, options, converted_fingerprint)
+        {
+            self.layout_waiting = true;
+            if self.message.is_empty() && self.model.layout().node_count() == 0 {
+                "Laying out the map…".clone_into(&mut self.message);
+            }
+            self.redraw(cx);
+            return false;
+        } else {
+            build_display_model(estate, options, converted_fingerprint)
+        };
+        self.alternate_layout = None;
         let selected = self
             .selected
             .and_then(|node| self.model.key(node))
             .map(str::to_owned);
-        let other = self.alternate_layout.take();
-        let replacement = if let Some(mut cached) =
-            other.filter(|cached| cached.fingerprint() == converted_fingerprint)
-        {
-            cached.refresh_recent(crate::age::now_ms());
-            cached
-        } else {
-            build_display_model(estate, options, converted_fingerprint)
-        };
         let old = std::mem::replace(&mut self.model, replacement);
         if (options.all && old.fingerprint() == (converted_fingerprint ^ (1_u64 << 63)))
             || (crate::data::deployed_only() && !old.layout().edges().is_empty())
@@ -327,11 +348,33 @@ impl EstateMap {
             .scope
             .take()
             .filter(|name| scope::is_service(self.model.services(), name));
+        if !self.home_scope_seeded {
+            let largest = self
+                .model
+                .largest_service_group()
+                .and_then(|group| group.service)
+                .and_then(|rank| self.model.services().get(rank));
+            if let Some(service) = largest {
+                self.home_scope_seeded = true;
+                if self.scope.is_none() {
+                    self.scope = Some(service.name.clone());
+                }
+            }
+        }
         self.camera.stop();
         self.needs_fit = true;
         self.tip_changed(cx);
         self.redraw(cx);
         true
+    }
+
+    pub fn layout_finished(&mut self) -> bool {
+        self.layout_worker.collect() && self.layout_waiting
+    }
+
+    #[must_use]
+    pub const fn layout_waiting(&self) -> bool {
+        self.layout_waiting
     }
 
     #[must_use]
@@ -377,11 +420,15 @@ impl EstateMap {
 
     pub fn set_scope(&mut self, cx: &mut Cx, name: Option<&str>) {
         let scope = name
-            .filter(|item_name| scope::is_service(self.model.services(), item_name))
+            .filter(|item_name| {
+                self.layout_waiting || scope::is_service(self.model.services(), item_name)
+            })
             .map(str::to_owned);
+        self.home_scope_seeded |= self.layout_waiting;
         if scope == self.scope {
             return;
         }
+        self.home_scope_seeded = true;
         self.scope = scope;
         self.tip_changed(cx);
         self.redraw(cx);
@@ -428,6 +475,12 @@ impl EstateMap {
         let home = self.home_view();
         self.at_home = true;
         self.move_camera(cx, home);
+    }
+
+    pub fn press_key(&mut self, cx: &mut Cx, key: KeyCode) {
+        if !cx.has_key_focus(self.draw_bg.area()) {
+            input::key_down(self, cx, key);
+        }
     }
 
     pub fn show_key(&mut self, cx: &mut Cx, key: &str) -> bool {
@@ -483,6 +536,23 @@ impl EstateMap {
 
     fn home_view(&self) -> ViewTransform {
         let layout = self.model.layout();
+        let scoped = self
+            .scope_rank()
+            .and_then(|rank| layout.service_group(rank));
+        if let Some(group) = scoped {
+            let radius = group.radius;
+            return ViewTransform::frame_floored(
+                self.map_rect,
+                [
+                    group.centre[0] - radius,
+                    group.centre[1] - radius,
+                    radius * 2.0,
+                    radius * 2.0,
+                ],
+                crate::dag::view::MAX_SCALE,
+                paint::LABEL_SCALE,
+            );
+        }
         ViewTransform::fit_within(
             self.map_rect,
             layout.width(),
@@ -567,8 +637,7 @@ impl EstateMap {
             return;
         };
         let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-        let radius =
-            (f64::from(self.model.layout().radius(node)) * f64::from(self.view.scale)).max(2.0);
+        let radius = input::dot_radius(self.model.layout(), node, self.view.scale).max(2.0);
         self.tip_shown = true;
         cx.widget_action(
             self.uid,

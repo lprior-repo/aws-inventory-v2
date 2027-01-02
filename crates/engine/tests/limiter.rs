@@ -206,7 +206,7 @@ async fn paced_waiters_are_bounded_and_released_with_their_turns() -> TestResult
         .ok_or("missing turn")?;
     let mut waiting = Vec::new();
     for _ in 1..MAX_PACED_WAITERS_PER_BUCKET {
-        let pending = Box::pin(executor.dispatch_turn("shared", policy));
+        let mut pending = Box::pin(executor.dispatch_turn("shared", policy));
         assert!(futures_util::poll!(pending.as_mut()).is_pending());
         waiting.push(pending);
     }

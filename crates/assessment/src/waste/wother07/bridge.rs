@@ -371,6 +371,9 @@ pub fn recommendation_input<'data>(
     if matching.next().is_some() {
         return Err(RecommendationError::FindingBindingMismatch);
     }
+    if currency != "USD" {
+        return Err(RecommendationError::CurrencyMismatch);
+    }
     SavingsRecommendationInput::new(finding, None, currency, BillingPeriod::Monthly)
         .map_err(RecommendationError::Amount)
 }

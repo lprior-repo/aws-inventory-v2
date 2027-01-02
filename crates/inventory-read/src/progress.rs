@@ -1,5 +1,3 @@
-use std::fmt::Write as _;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceWait {
     pub service: String,
@@ -9,6 +7,7 @@ pub struct ServiceWait {
 }
 
 impl ServiceWait {
+    #[must_use]
     pub fn pending(&self) -> u64 {
         self.ready.saturating_add(self.leased)
     }
@@ -30,16 +29,19 @@ pub struct ScanProgress {
 impl ScanProgress {
     pub const MAX_SERVICES: usize = 6;
 
+    #[must_use]
     pub fn total(&self) -> u64 {
         self.ready
             .saturating_add(self.leased)
             .saturating_add(self.finished)
     }
 
+    #[must_use]
     pub fn pending(&self) -> u64 {
         self.ready.saturating_add(self.leased)
     }
 
+    #[must_use]
     pub fn elapsed_ms(&self, now_ms: i64) -> i64 {
         self.ended_at_ms
             .unwrap_or(now_ms)
@@ -47,11 +49,15 @@ impl ScanProgress {
             .max(0)
     }
 
+    #[must_use]
     pub fn percent_done(&self) -> Option<u32> {
-        let total = self.total();
-        (total != 0).then(|| ((self.finished as u128 * 100) / total as u128) as u32)
+        let percent = u128::from(self.finished)
+            .checked_mul(100)?
+            .checked_div(u128::from(self.total()))?;
+        u32::try_from(percent).ok()
     }
 
+    #[must_use]
     pub fn headline(&self, now_ms: i64) -> String {
         let elapsed = duration(self.elapsed_ms(now_ms));
         if self.pending() == 0 {
@@ -67,6 +73,7 @@ impl ScanProgress {
         }
     }
 
+    #[must_use]
     pub fn counts_line(&self) -> String {
         if self.pending() == 0 {
             return format!("{} checks done", grouped(self.total()));
@@ -81,6 +88,7 @@ impl ScanProgress {
         )
     }
 
+    #[must_use]
     pub fn waiting_summary(&self) -> Option<String> {
         if self.pending() == 0 {
             return None;
@@ -89,11 +97,16 @@ impl ScanProgress {
         let mut remaining = self.waiting_services;
         for (index, wait) in self.services.iter().take(3).enumerate() {
             remaining = remaining.saturating_sub(1);
-            let separator = if index == 0 { " " } else { ", " };
-            let _ = write!(text, "{separator}{} ({})", wait.service, wait_detail(wait));
+            text.push_str(if index == 0 { " " } else { ", " });
+            text.push_str(&wait.service);
+            text.push_str(" (");
+            text.push_str(&wait_detail(wait));
+            text.push(')');
         }
         if remaining != 0 {
-            let _ = write!(text, " · +{} more service(s)", grouped(remaining));
+            text.push_str(" · +");
+            text.push_str(&grouped(remaining));
+            text.push_str(" more service(s)");
         }
         Some(text)
     }
@@ -112,8 +125,9 @@ fn wait_detail(wait: &ServiceWait) -> String {
     }
 }
 
+#[must_use]
 pub fn duration(ms: i64) -> String {
-    let seconds = (ms / 1_000).max(0) as u64;
+    let seconds = u64::try_from(ms / 1_000).unwrap_or(0);
     let hours = seconds / 3_600;
     let minutes = (seconds % 3_600) / 60;
     let seconds = seconds % 60;
@@ -126,11 +140,12 @@ pub fn duration(ms: i64) -> String {
     }
 }
 
+#[must_use]
 pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut out = String::with_capacity(digits.len().saturating_add(digits.len() / 3));
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && digits.len().saturating_sub(index) % 3 == 0 {
+        if index > 0 && digits.len().saturating_sub(index).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);
@@ -194,6 +209,7 @@ mod tests {
     #[test]
     fn finished_progress_freezes_elapsed_and_hides_waiters() {
         let mut progress = progress();
+        progress.finished = progress.total();
         progress.ready = 0;
         progress.leased = 0;
         progress.ended_at_ms = Some(1_000 + 90_000);

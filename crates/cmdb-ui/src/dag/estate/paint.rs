@@ -1,6 +1,5 @@
 use std::borrow::Borrow;
 use std::cmp::Ordering;
-use std::ops::Range;
 
 use makepad_widgets::{Cx2d, DVec2, Layout, Rect, Size, Vec4f, Walk, dvec2, vec2, vec4};
 
@@ -27,6 +26,7 @@ const BACKGROUND: u32 = 0x071522;
 pub(super) const LABEL_SCALE: f32 = 1.15;
 const HOME_LABELS: f64 = 10.0;
 const MAX_LABELS: usize = 260;
+const CROWD_LINKS: usize = 60;
 const HUB_LABEL_WIDTH: f64 = 320.0;
 const LABEL_WIDTH: f64 = 160.0;
 const LABEL_FONT: f32 = 9.5;
@@ -189,13 +189,11 @@ impl LabelBands {
     }
 }
 
-fn label_clear(placed: &[Rect], area: impl Borrow<Rect>, skip: &Range<usize>) -> bool {
-    let area = area.borrow();
-    placed
-        .iter()
-        .take(skip.start)
-        .chain(placed.get(skip.end..).unwrap_or_default())
-        .all(|seen| !overlaps(seen, area))
+fn crowd_emphasis(links: usize) -> f32 {
+    if links <= CROWD_LINKS {
+        return 1.0;
+    }
+    f32_of((count(CROWD_LINKS) / count(links)).sqrt().max(0.12))
 }
 
 fn finite_point(point: DVec2) -> bool {
@@ -319,19 +317,6 @@ struct Featured {
     kind: FittedText,
 }
 
-struct LabelPlacement<'a> {
-    skip: &'a Range<usize>,
-    lit: bool,
-}
-
-fn label_skip<'a>(
-    dots: &'a Range<usize>,
-    none: &'a Range<usize>,
-    include_dots: bool,
-) -> &'a Range<usize> {
-    if include_dots { dots } else { none }
-}
-
 impl EstateMap {
     pub(super) fn paint(&mut self, cx: &mut Cx2d) {
         self.label_hits.clear();
@@ -369,14 +354,14 @@ impl EstateMap {
             let featured = self.reserve_featured(cx, bounds);
             self.paint_lines(cx, bounds);
             self.paint_halos(cx);
-            let dots = self.paint_dots(cx, bounds, !moving);
+            self.paint_dots(cx, bounds);
             if !moving {
                 self.paint_captions(cx, bounds);
             }
             let dense_overview = self.model.layout().node_count() > 5_000
                 && self.view.scale < self.home_view().scale * 1.4;
             let hubs_only = moving || (dense_overview && !self.focus_active());
-            self.place_labels(cx, bounds, dots, hubs_only);
+            self.place_labels(cx, bounds, hubs_only);
             self.paint_labels(cx);
             self.paint_featured(cx, &featured);
         } else {
@@ -397,7 +382,6 @@ impl EstateMap {
     }
 
     fn paint_halos(&mut self, cx: &mut Cx2d) {
-        let scale = f64::from(self.view.scale);
         let selected = self.selected.map(|node| (node, HALO_SELECTED));
         let hover = self
             .hover
@@ -412,7 +396,8 @@ impl EstateMap {
                 continue;
             };
             let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-            let screen = (f64::from(self.model.layout().radius(node)) * scale).max(2.0);
+            let screen =
+                super::input::dot_radius(self.model.layout(), node, self.view.scale).max(2.0);
             let outer = if self.selected == Some(node) {
                 screen + 4.0
             } else {
@@ -460,6 +445,10 @@ impl EstateMap {
         let width = (1.1 * self.view.scale).clamp(1.0, 1.6);
         let hovering = self.focus_active();
         let scope = self.scope_rank();
+        let emphasis = |node: Option<usize>| {
+            node.map_or(1.0, |item| crowd_emphasis(self.model.layout().degree(item)))
+        };
+        let (selected_emphasis, hover_emphasis) = (emphasis(self.selected), emphasis(self.hover));
         self.draw_line.begin_many_instances(cx);
         for_each_visible_edge(self.model.layout(), bounds, |edge, a, b| {
             let touches = |node: Option<usize>| {
@@ -469,9 +458,13 @@ impl EstateMap {
                 self.model.rank(edge.from) != rank && self.model.rank(edge.to) != rank
             });
             let (hex, alpha, line_width) = if touches(self.selected) {
-                (ACCENT, 0.85, width + 0.6)
+                (
+                    ACCENT,
+                    0.85 * selected_emphasis,
+                    width + 0.6 * selected_emphasis,
+                )
             } else if touches(self.hover) {
-                (TEXT, 0.7, width + 0.4)
+                (TEXT, 0.7 * hover_emphasis, width + 0.4 * hover_emphasis)
             } else if hovering || out_of_scope {
                 (LINE, LINE_ALPHA * DIM, width)
             } else {
@@ -500,21 +493,20 @@ impl EstateMap {
         self.draw_line.end_many_instances(cx);
     }
 
-    fn paint_dots(&mut self, cx: &mut Cx2d, bounds: [f32; 4], reserve: bool) -> Range<usize> {
+    fn paint_dots(&mut self, cx: &mut Cx2d, bounds: [f32; 4]) {
         let scale = f64::from(self.view.scale);
         let (gap, ring) = recent_ring(scale);
         let dense = super::input::is_dense(self.model.layout(), self.view.scale);
         let minimum = super::input::minimum_dot(self.model.layout(), self.view.scale);
         let hovering = self.focus_active();
         let scope = self.scope_rank();
-        let first = self.placed.len();
         self.draw_dot.begin_many_instances(cx);
         for node in 0..self.model.layout().node_count() {
             let Some(point) = self.model.layout().point(node) else {
                 continue;
             };
-            let radius = self.model.layout().radius(node);
-            let screen = (f64::from(radius) * scale).max(minimum);
+            let screen =
+                super::input::dot_radius(self.model.layout(), node, self.view.scale).max(minimum);
             let selected = self.selected == Some(node);
             let recent = !dense && self.model.recently_changed(node);
             if !dot_visible(
@@ -546,15 +538,12 @@ impl EstateMap {
                 screen
             };
             self.circle(cx, centre, screen, color(self.model.color(node), alpha));
-            if reserve {
-                self.placed.push(Rect {
-                    pos: dvec2(centre.x - outer, centre.y - outer),
-                    size: dvec2(outer * 2.0, outer * 2.0),
-                });
-            }
+            self.placed.push(Rect {
+                pos: dvec2(centre.x - outer, centre.y - outer),
+                size: dvec2(outer * 2.0, outer * 2.0),
+            });
         }
         self.draw_dot.end_many_instances(cx);
-        first..self.placed.len()
     }
 
     fn circle(&mut self, cx: &mut Cx2d, centre: DVec2, radius: f64, fill: Vec4f) {
@@ -651,13 +640,7 @@ impl EstateMap {
         }
     }
 
-    fn place_labels(
-        &mut self,
-        cx: &mut Cx2d,
-        bounds: [f32; 4],
-        dots: Range<usize>,
-        hubs_only: bool,
-    ) {
+    fn place_labels(&mut self, cx: &mut Cx2d, bounds: [f32; 4], hubs_only: bool) {
         self.order_labels();
         self.label_bands.clear(self.rect);
         self.drawn_labels.clear();
@@ -672,7 +655,6 @@ impl EstateMap {
         let focus = self.focus_active();
         let featured = [self.selected, self.hover];
         let scope = self.scope_rank();
-        let none = 0..0;
 
         for slot in 0..self.labels.len() {
             let Some(node) = self.labels.get(slot).map(|present_slot| present_slot.node) else {
@@ -691,16 +673,7 @@ impl EstateMap {
             if !wanted || !(hub || lit || everyone) {
                 continue;
             }
-            let skip = label_skip(&dots, &none, hub || lit);
-            let fits = self.place_name(
-                cx,
-                slot,
-                bounds,
-                &LabelPlacement {
-                    skip,
-                    lit: lit || !focus,
-                },
-            );
+            let fits = self.place_name(cx, slot, bounds, lit || !focus);
             if let Some(placed) = fits {
                 self.label_bands.insert(placed.plate);
                 self.drawn_labels.push(placed);
@@ -713,7 +686,7 @@ impl EstateMap {
         cx: &mut Cx2d,
         slot: usize,
         bounds: [f32; 4],
-        placement: &LabelPlacement<'_>,
+        lit: bool,
     ) -> Option<Placed> {
         let node = self.labels.get(slot)?.node;
         let point = self.model.layout().point(node)?;
@@ -721,8 +694,7 @@ impl EstateMap {
             return None;
         }
         let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-        let radius =
-            (f64::from(self.model.layout().radius(node)) * f64::from(self.view.scale)).max(2.0);
+        let radius = super::input::dot_radius(self.model.layout(), node, self.view.scale).max(2.0);
         self.draw_text.text_style.font_size = LABEL_FONT;
         let width = self.label_width(node);
         let scale = self.draw_text.font_scale;
@@ -730,7 +702,8 @@ impl EstateMap {
         let fit = match *measured {
             Some((w, s, fit)) if w == width && s == scale => fit,
             _ => {
-                let fit = text_fit::measure(&self.draw_text, cx, self.model.map_label(node), width);
+                let fit =
+                    text_fit::measure(&self.draw_text, cx, &self.model.short_label(node), width);
                 *measured = Some((width, scale, fit));
                 fit
             }
@@ -742,15 +715,15 @@ impl EstateMap {
             fit.width + PLATE_PAD * 2.0,
             text_line(LABEL_FONT) + PLATE_PAD,
         );
-        let hub = self.model.layout().degree(node) >= HUB_DEGREE;
-        let plate = label_plate(self.rect, centre, radius, size, hub, |plate| {
-            self.label_bands.available(plate) && label_clear(&self.placed, plate, placement.skip)
+        let any_side = self.view.scale > 1.0 || self.model.layout().degree(node) >= HUB_DEGREE;
+        let plate = label_plate(self.rect, centre, radius, size, any_side, |plate| {
+            self.label_bands.available(plate) && clear_of(&self.placed, &plate)
         })?;
         Some(Placed {
             node,
             plate,
             fit,
-            lit: placement.lit,
+            lit,
         })
     }
 
@@ -780,7 +753,7 @@ impl EstateMap {
                     placed.plate.pos.x + PLATE_PAD,
                     placed.plate.pos.y + PLATE_PAD * 0.5,
                 ),
-                self.model.map_label(node),
+                &self.model.short_label(node),
                 placed.fit,
             );
         }
@@ -792,13 +765,12 @@ impl EstateMap {
             return None;
         }
         let centre = self.view.to_screen(self.map_rect, point[0], point[1]);
-        let radius =
-            (f64::from(self.model.layout().radius(node)) * f64::from(self.view.scale)).max(2.0);
+        let radius = super::input::dot_radius(self.model.layout(), node, self.view.scale).max(2.0);
         self.draw_text.text_style.font_size = LABEL_FONT;
         let name = text_fit::measure(
             &self.draw_text,
             cx,
-            self.model.map_label(node),
+            &self.model.short_label(node),
             self.label_width(node),
         );
         self.draw_text.text_style.font_size = META_FONT;
@@ -831,7 +803,7 @@ impl EstateMap {
                 &mut self.draw_text,
                 cx,
                 label.name_at,
-                self.model.map_label(node),
+                &self.model.short_label(node),
                 label.name,
             );
             self.draw_text.text_style.font_size = META_FONT;

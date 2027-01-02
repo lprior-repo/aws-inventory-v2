@@ -1003,3 +1003,39 @@ fn eligible_telemetry_keeps_its_v1_evidence_reference() -> Result<(), Box<dyn Er
     }
     Ok(())
 }
+
+#[test]
+fn lambda_savings_input_returns_early_for_no_amount() -> Result<(), Box<dyn Error>> {
+    let key = deployed_resource("lambda-1")?;
+    let finding = finding_for(
+        CheckId::HighRetrySpend,
+        &key,
+        inventory_assessment::evidence::fact::EvidenceReference::from_bytes([7; 32]),
+    )?;
+    let view = view_for(&finding, &key)?;
+    let input = input_for(
+        CheckId::HighRetrySpend,
+        &key,
+        view.findings().next().ok_or("missing finding")?,
+    )?;
+    let assessment = assess_lambda_bound(
+        &view,
+        &[input],
+        LambdaPolicy::default_policy(),
+        LambdaRates::unresolved(),
+    );
+    let rec = inventory_assessment::waste::wlambda04::lambda_recommendations(&view, &assessment)
+        .into_iter()
+        .next()
+        .ok_or("missing recommendation")?;
+    let unpriced = inventory_assessment::waste::wlambda04::lambda_savings_input(
+        &view,
+        &assessment,
+        &rec,
+        None,
+        "USD",
+        inventory_assessment::report::csv::savings::BillingPeriod::Monthly,
+    )?;
+    assert!(unpriced.is_none());
+    Ok(())
+}

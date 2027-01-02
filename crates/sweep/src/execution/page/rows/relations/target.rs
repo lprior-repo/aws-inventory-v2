@@ -52,6 +52,11 @@ impl<T: AsRef<ResourceKey>> Context<'_, T> {
         components: Vec<ReferenceComponent>,
     ) -> Result<ReferenceTarget, SweepError> {
         self.validate_request_arn(relation.source, relation, value)?;
+        let value = if relation.target_kind.as_str() == "AWS::Lambda::Function" {
+            crate::execution::lambda::latest_function_base(value).unwrap_or(value)
+        } else {
+            value
+        };
         let (account, region, kind) = self.target_owner(relation, value)?;
         ReferenceTarget::typed(ReferenceTargetInput {
             account,

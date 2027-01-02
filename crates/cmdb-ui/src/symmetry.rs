@@ -22,6 +22,7 @@ pub enum Space {
 }
 
 impl Space {
+    #[must_use]
     pub fn value(self) -> f64 {
         match self {
             Self::Xs => 4.0,
@@ -47,6 +48,7 @@ pub enum TypeScale {
 }
 
 impl TypeScale {
+    #[must_use]
     pub fn size(self) -> f64 {
         match self {
             Self::Display => 26.0,
@@ -63,50 +65,62 @@ impl TypeScale {
 pub struct SymLayout;
 
 impl SymLayout {
+    #[must_use]
     pub fn page_padding() -> f64 {
         PAGE_PADDING
     }
 
+    #[must_use]
     pub fn section_gap() -> f64 {
         SECTION_GAP
     }
 
+    #[must_use]
     pub fn header_height() -> f64 {
         HEADER_HEIGHT
     }
 
+    #[must_use]
     pub fn row_height() -> f64 {
         ROW_HEIGHT
     }
 
+    #[must_use]
     pub fn card_padding() -> f64 {
         CARD_PADDING
     }
 
+    #[must_use]
     pub fn card_gap() -> f64 {
         CARD_GAP
     }
 
+    #[must_use]
     pub fn figure_height() -> f64 {
         FIGURE_HEIGHT
     }
 
+    #[must_use]
     pub fn figure_value_size() -> f64 {
         FIGURE_VALUE_SIZE
     }
 
+    #[must_use]
     pub fn on_grid(value: f64) -> bool {
         (value / BASE).fract() == 0.0
     }
 
+    #[must_use]
     pub fn page_inset() -> (f64, f64) {
         (PAGE_PADDING, PAGE_PADDING)
     }
 
+    #[must_use]
     pub fn symmetric(left: f64, right: f64) -> bool {
         left == right
     }
 
+    #[must_use]
     pub fn stack_gap() -> f64 {
         SECTION_GAP
     }
@@ -196,6 +210,9 @@ makepad_widgets::script_mod! {
         text_faint: #78919a
         text_link: #67d7c9
         text_bright: #d8e3e8
+        radius_s: 6.0
+        radius_m: 10.0
+        radius_l: 12.0
         accent: #55d9cb
         accent_strong: #71dcdb
         selection: #42d6c4
@@ -256,7 +273,7 @@ makepad_widgets::script_mod! {
         flow: Down spacing: 16
         padding: Inset{left: 20 right: 20 top: 18 bottom: 18}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
+        draw_bg.border_radius: mod.tokens.radius_m
     }
 
     mod.widgets.SymRow = View{
@@ -276,7 +293,7 @@ makepad_widgets::script_mod! {
         align: Align{x: 0.0 y: 0.5}
         padding: Inset{left: 20 right: 20 top: 0 bottom: 0}
         draw_bg.color: mod.tokens.surface
-        draw_bg.border_radius: 10.0
+        draw_bg.border_radius: mod.tokens.radius_m
     }
 
     mod.widgets.SymFigureValue = Label{
@@ -314,13 +331,17 @@ makepad_widgets::script_mod! {
         width: Fill height: Fit padding: 0
         max_lines: 1
         text_overflow: Ellipsis
-        draw_text.color: theme.color_text
+        draw_text.color: mod.tokens.text
+        draw_text.text_style: theme.font_body_s
+    }
+
+    mod.widgets.SymFieldCode = mod.widgets.SymFieldValue{
         draw_text.text_style: theme.font_code
     }
 
     mod.widgets.SymFieldText = Label{
         width: Fill height: Fit padding: 0
-        max_lines: 2
+        max_lines: 1
         text_overflow: Ellipsis
         draw_text.color: mod.tokens.text
         draw_text.text_style: theme.font_body_s

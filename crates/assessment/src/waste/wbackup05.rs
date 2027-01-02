@@ -1381,6 +1381,8 @@ pub enum RecommendationError {
     PricingCurrencyMismatch,
     #[error("no price evidence was supplied for this Backup resource")]
     MissingPricingEvidence,
+    #[error("savings recommendation billing period is not Monthly")]
+    UnsupportedBillingPeriod,
     #[error(transparent)]
     SavingsInput(#[from] SavingsInputError),
 }
@@ -1501,6 +1503,14 @@ pub(super) fn priced_recommendation_for_amount<'a>(
     }
     if rate.currency != currency {
         return Err(RecommendationError::PricingCurrencyMismatch);
+    }
+    if currency != "USD" {
+        return Err(RecommendationError::SavingsInput(
+            SavingsInputError::InvalidCurrency,
+        ));
+    }
+    if period != BillingPeriod::Monthly {
+        return Err(RecommendationError::UnsupportedBillingPeriod);
     }
     let amount_text = minor_units_as_decimal(amount, rate.fractional_digits).ok_or(
         RecommendationError::SavingsInput(SavingsInputError::InvalidAmount),

@@ -197,7 +197,25 @@ fn groups_count_components_and_standalone_resources() {
         .iter()
         .map(|caption| caption.text.as_str())
         .collect();
-    assert_eq!(captions, ["S3 · 5", "SNS · 1"]);
+    assert_eq!(captions, ["S3 · 5 resources", "SNS · 1 resource"]);
+}
+
+#[test]
+fn largest_service_group_is_the_service_with_most_standalone_resources() {
+    let model = EstateModel::build(&estate());
+    let group = model.largest_service_group().expect("service groups exist");
+    assert_eq!(group.size, 5);
+    let name = group
+        .service
+        .and_then(|rank| model.services().get(rank))
+        .map(|service| service.name.as_str());
+    assert_eq!(name, Some("S3"));
+}
+
+#[test]
+fn missing_connections_counts_edges_whose_endpoint_is_not_drawn() {
+    let model = EstateModel::build(&estate());
+    assert_eq!(model.missing_connections(), 1);
 }
 
 #[test]
@@ -345,13 +363,13 @@ fn hover_slop_does_not_turn_blank_pixels_into_clicks() {
         size: dvec2(900.0, 700.0),
     };
     let [x, y] = layout.point(0).unwrap_or_default();
-    for scale in [0.1, 1.0, 2.0] {
+    for scale in [0.1, 1.0, 2.0, 4.0] {
         let view = ViewTransform {
             scale,
             ..Default::default()
         };
         let centre = view.to_screen(map, x, y);
-        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale.min(1.25_f32))).max(2.0);
         let inside = dvec2(centre.x + radius - 0.2, centre.y);
         let outside = dvec2(centre.x + radius + 0.5, centre.y);
         assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));
@@ -378,7 +396,7 @@ fn minimum_painted_dot_stays_hoverable_at_very_low_zoom() {
             ..Default::default()
         };
         let centre = view.to_screen(map, x, y);
-        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale.min(1.25_f32))).max(2.0);
         let inside = dvec2(centre.x + radius - 0.2, centre.y);
         let outside = dvec2(centre.x + radius + 0.5, centre.y);
         assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));

@@ -7,6 +7,7 @@ use super::{
 use crate::smithy::model::{ModelFile, Shape, ShapeKind, Target};
 use inventory_core::{catalog::CatalogKey, record::Value};
 use paginator::paginator;
+pub(crate) use paginator::paginator_value;
 use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 

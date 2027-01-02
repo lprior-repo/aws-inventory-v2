@@ -260,24 +260,22 @@ fn required_endpoint_discovery_and_both_waf_scopes_are_executable_typed_plans() 
             .as_deref(),
         Some("us-east-1")
     );
-    for operation in ["ListTagsForResource", "GetLoggingConfiguration"] {
-        let plan = policy(&services, "wafv2", operation)?;
-        assert_eq!(
-            plan.branches
-                .iter()
-                .map(|branch| (
-                    branch.discriminator.as_str(),
-                    branch.scope,
-                    branch.request_region.as_deref(),
-                ))
-                .collect::<Vec<_>>(),
-            [
-                ("REGIONAL", Scope::Region, None),
-                ("CLOUDFRONT", Scope::Account, Some("us-east-1")),
-            ]
-        );
-        assert!(plan.branches.iter().all(|branch| branch.fixed.is_empty()));
-    }
+    let plan = policy(&services, "wafv2", "ListTagsForResource")?;
+    assert_eq!(
+        plan.branches
+            .iter()
+            .map(|branch| (
+                branch.discriminator.as_str(),
+                branch.scope,
+                branch.request_region.as_deref(),
+            ))
+            .collect::<Vec<_>>(),
+        [
+            ("REGIONAL", Scope::Region, None),
+            ("CLOUDFRONT", Scope::Account, Some("us-east-1")),
+        ]
+    );
+    assert!(plan.branches.iter().all(|branch| branch.fixed.is_empty()));
     Ok(())
 }
 

@@ -1081,9 +1081,6 @@ impl<'view> ReportProjection<'view> {
     where
         'view: 'projection,
     {
-        if billing_period != BillingPeriod::Monthly {
-            return Err(ReportProjectionError::InvalidBillingPeriod);
-        }
         self.findings
             .iter()
             .map(|(finding, classification, amount)| {
@@ -1092,6 +1089,9 @@ impl<'view> ReportProjection<'view> {
                         let inner_amount = amount
                             .as_deref()
                             .ok_or(ReportProjectionError::AmountBasisMismatch)?;
+                        if billing_period != BillingPeriod::Monthly {
+                            return Err(ReportProjectionError::InvalidBillingPeriod);
+                        }
                         SavingsRecommendationInput::new(
                             *finding,
                             Some(inner_amount),
@@ -1622,7 +1622,7 @@ mod tests {
         ] {
             assert!(matches!(
                 projection.savings_inputs(period),
-                Err(ReportProjectionError::InvalidBillingPeriod)
+                Ok(inputs) if inputs.is_empty()
             ));
         }
     }

@@ -31,6 +31,8 @@ mod cost;
 mod cost_runners;
 mod frame_time;
 mod graph_view;
+#[cfg(test)]
+mod handtest;
 mod map_filter;
 mod ontology;
 mod overview;

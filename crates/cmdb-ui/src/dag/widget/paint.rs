@@ -830,14 +830,37 @@ impl DagView {
         if self.detailed_cards && limit == 1 {
             Self::fit_single_title(&mut self.draw_text, cx, inner_title, text_width);
         }
-        let lines = text_fit::title_lines(inner_title, limit, |text, reserve_ellipsis| {
+        let shortened = (limit == 1)
+            .then(|| text_fit::measure(&self.draw_text, cx, inner_title, text_width).fit)
+            .and_then(|fit| match fit {
+                text_fit::LabelFit::Truncated { end, .. } => inner_title.get(..end),
+                text_fit::LabelFit::Whole | text_fit::LabelFit::Hidden => None,
+            })
+            .and_then(|kept| {
+                (3..=kept.chars().count().saturating_add(1))
+                    .rev()
+                    .map(|longest| crate::naming::elide_middle(inner_title, longest))
+                    .find(|short| {
+                        text_fit::measure_with_ellipsis(
+                            &self.draw_text,
+                            cx,
+                            short,
+                            text_width,
+                            true,
+                        )
+                        .fit == text_fit::LabelFit::Whole
+                    })
+            });
+        let title = shortened.as_deref().unwrap_or(inner_title);
+        let lines = text_fit::title_lines(title, limit, |text, reserve_ellipsis| {
             text_fit::measure_with_ellipsis(&self.draw_text, cx, text, text_width, reserve_ellipsis)
         });
         #[cfg(test)]
-        if lines
-            .iter()
-            .flatten()
-            .any(|(_, fit)| fit.fit != text_fit::LabelFit::Whole)
+        if shortened.is_some()
+            || lines
+                .iter()
+                .flatten()
+                .any(|(_, fit)| fit.fit != text_fit::LabelFit::Whole)
             || lines
                 .iter()
                 .flatten()

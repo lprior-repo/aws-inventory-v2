@@ -54,7 +54,7 @@ const GROUP_ARN: &str =
 const LISTENER_ARN: &str =
     "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/active";
 const EXPECTED_CSV: &str =
-    "account,amount,currency,period,coverage\r\n123456789012,6,USD,hourly,known\r\n";
+    "account,amount,currency,period,coverage\r\n123456789012,1460,USD,monthly,known\r\n";
 const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"LB-SKU":{"sku":"LB-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AWSAppELB"}}},"terms":{"OnDemand":{"LB-SKU":{"LB-SKU.T1":{"sku":"LB-SKU","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LB-SKU.T1.SharedRate":{"rateCode":"LB-SKU.T1.SharedRate","description":"load balancer hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"2"}}}}}}}}"#;
 
 const EC2_DIMENSIONS: &[(&str, &str)] =
@@ -428,7 +428,7 @@ fn assert_valid<'data>(
         &fixture.index,
         fixture.evidence()?,
         safe,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?
     .ok_or_else(|| std::io::Error::other("valid deployed evidence produced no savings row"))?;
     assert_eq!(csv, EXPECTED_CSV);
@@ -439,11 +439,11 @@ fn assert_valid<'data>(
         &fixture.index,
         fixture.evidence()?,
         safe,
-        BillingPeriod::Hourly,
+        BillingPeriod::Monthly,
     )?;
     assert_eq!(repeated.as_deref(), Some(csv.as_str()));
     let batch_csv =
-        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Hourly)?
+        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Monthly)?
             .ok_or_else(|| std::io::Error::other("valid batch produced no savings row"))?;
     assert_eq!(batch_csv, csv);
 
@@ -456,7 +456,7 @@ fn assert_valid<'data>(
             view,
             log,
             safe,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         Some(csv.clone())
     );
@@ -545,12 +545,12 @@ fn assert_adverse<'data>(
             &fixture.index,
             fixture.evidence()?,
             safe,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
     assert_eq!(
-        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Hourly,)?,
+        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Monthly,)?,
         None
     );
     Ok(())
@@ -587,12 +587,12 @@ fn assert_no_match<'data>(
             &fixture.index,
             fixture.evidence()?,
             safe,
-            BillingPeriod::Hourly,
+            BillingPeriod::Monthly,
         )?,
         None
     );
     assert_eq!(
-        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Hourly,)?,
+        encode_batch_scoped_savings(&batch, &[*scoped], view, log, safe, BillingPeriod::Monthly,)?,
         None
     );
     Ok(())
@@ -755,7 +755,7 @@ fn deployed_public_consumers_publish_only_complete_empty_examples() -> Result<()
                     &fixture.index,
                     fixture.evidence()?,
                     &safe,
-                    BillingPeriod::Hourly,
+                    BillingPeriod::Monthly,
                 )?,
                 None
             );
@@ -766,7 +766,7 @@ fn deployed_public_consumers_publish_only_complete_empty_examples() -> Result<()
                     &view,
                     &log,
                     &safe,
-                    BillingPeriod::Hourly,
+                    BillingPeriod::Monthly,
                 )?,
                 None
             );

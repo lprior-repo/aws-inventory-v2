@@ -656,9 +656,9 @@ mod real_price_consumer {
             at: PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant"),
             components: specs,
         };
-        for (id, expected, daily) in [
-            (NAT, 151_200_000_000, "1.08"),
-            (ENDPOINT, 16_800_000_000, "0.24"),
+        for (id, expected, monthly) in [
+            (NAT, 151_200_000_000, "32.85"),
+            (ENDPOINT, 16_800_000_000, "7.3"),
         ] {
             let input = FixedAssessmentInput {
                 id,
@@ -688,7 +688,7 @@ mod real_price_consumer {
             .expect("idle resource matches");
             assert_eq!(
                 csv,
-                format!("{SAVINGS_CSV_HEADER}123456789012,{daily},USD,daily,known\r\n")
+                format!("{SAVINGS_CSV_HEADER}123456789012,{monthly},USD,monthly,known\r\n")
             );
 
             let mut missing = observation(id);
@@ -717,7 +717,7 @@ mod real_price_consumer {
             .expect("unknown evidence remains explicit");
             assert_eq!(
                 unknown_csv,
-                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,daily,unknown\r\n")
+                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
             );
         }
     }

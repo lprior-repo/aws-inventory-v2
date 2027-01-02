@@ -80,7 +80,7 @@ fn decode_scalar(code: u8) -> Result<ScalarType, StoreError> {
         3 => Ok(ScalarType::Text),
         4 => Ok(ScalarType::Blob),
         5 => Ok(ScalarType::Timestamp),
-        _ => Err(StoreError::Invalid("unknown schema scalar")),
+        6..=u8::MAX => Err(StoreError::Invalid("unknown schema scalar")),
     }
 }
 

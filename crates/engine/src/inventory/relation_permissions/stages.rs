@@ -75,7 +75,8 @@ impl Stages {
             (Selection::Branched(stages), Some(branch)) => {
                 stages.get(branch).ok_or_else(unreviewed)?
             }
-            _ => return Err(unreviewed()),
+            (Selection::Unbranched(_), Some(_)) => return Err(unreviewed()),
+            (Selection::Branched(_), None) => return Err(unreviewed()),
         };
         bindings::validate(&stage.bindings, request)?;
         Ok((&self.authority, stage.output))

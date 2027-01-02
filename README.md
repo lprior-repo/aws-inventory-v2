@@ -76,6 +76,37 @@ Both `fleet` and `sweep` use the catalog client. Regenerate the catalog after
 updating the models or operation inputs. No separate service-client generation
 step is needed.
 
+### Generated SDK dependency acceptance
+
+The catalog client does not by itself imply an SDK-free release dependency
+graph. The documented Linux release build uses `--features fleet`, so audit
+that exact feature selection rather than a stripped-down crate configuration:
+
+```bash
+bash scripts/check-generated-sdk.sh x86_64-unknown-linux-gnu
+bash scripts/check-generated-sdk-test.sh
+```
+
+At the January 1, 2027 baseline (commit `077c738e`), the pinned Cargo
+1.100.0 dependency graph still lists four generated service crates:
+`aws-sdk-signin`, `aws-sdk-sso`, `aws-sdk-ssooidc`, and `aws-sdk-sts`.
+The opt-in gate returns 0 only for a successfully resolved graph without generated
+SDK crates, 1 when such crates remain, and 2 when the graph cannot be resolved or
+checked. It is expected to fail with exit 1 at the current baseline. The eight
+fixture cases cover clean, generated, failed-query, empty or malformed output,
+target selection, and excess arguments.
+Migration acceptance also requires a successful locked release build and the
+existing applicable regression tests; the gate does not replace them.
+
+The check covers the root package's fleet normal and build dependency graph,
+including build dependencies but excluding dev dependencies. It is not a
+workspace-wide inventory or a list of linked binary dependencies. Repeat the
+graph check for each supported shipping target and separately inspect default,
+all-feature, and test dependency graphs; report any
+test-only generated SDK dependencies independently. Do not remove existing
+feature coverage simply to obtain an empty result. This metadata check is
+not a compilation, a test result, or proof of functional equivalence.
+
 The bootstrap command writes `catalog/aws-api.catalog`, the other ignored
 catalog outputs, and `MANIFEST.sha256`. The `aws-inventory` binary embeds that
 catalog, so it cannot compile before the bootstrap either. The bootstrap

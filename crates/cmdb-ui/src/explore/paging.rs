@@ -415,7 +415,7 @@ mod tests {
             .into_iter()
             .find(|node| node.id == stack_id())
             .map(|node| node.name);
-        assert_eq!(label.as_deref(), Some("+22+ · Svc"));
+        assert_eq!(label.as_deref(), Some("→ uses · 30+"));
     }
 
     #[test]

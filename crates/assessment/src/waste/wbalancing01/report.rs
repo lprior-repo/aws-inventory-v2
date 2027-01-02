@@ -13,6 +13,8 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 use crate::waste::decimal::{Style, scaled};
 
+const MONTH_HOURS: i128 = 730;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum SavingsReportError {
     #[error(transparent)]
@@ -44,7 +46,7 @@ pub fn encode_scoped_savings<'data>(
     };
     if assessment.decision != Decision::RemediationRecommended
         || assessment.pricing != Pricing::Priced(priced.price())
-        || billing_period != BillingPeriod::Hourly
+        || billing_period != BillingPeriod::Monthly
     {
         return Ok(None);
     }
@@ -127,8 +129,13 @@ pub(super) fn amount_and_currency(
     finding: &Finding,
     scoped: &ScopedPrice<'_, '_>,
 ) -> Result<(String, String), SavingsReportError> {
-    let amount_minor = validated_amount_minor(finding, &scoped.price())?;
-    let amount = scaled(amount_minor, Style::Compact);
+    let price = scoped.price();
+    validated_amount_minor(finding, &price)?;
+    let monthly_minor = price
+        .rate_minor_per_scaled_hour
+        .checked_mul(MONTH_HOURS)
+        .ok_or(SavingsReportError::AmountMismatch)?;
+    let amount = scaled(monthly_minor, Style::Compact);
     let currency_bytes = scoped.currency().code();
     let currency =
         std::str::from_utf8(&currency_bytes).map_err(|_| SavingsReportError::InvalidCurrency)?;

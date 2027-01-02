@@ -879,57 +879,6 @@ fn lambda_finding(
     })
 }
 
-#[allow(dead_code)]
-fn put_section<'a>(
-    builder: &mut ViewBuilder<'a>,
-    id: &'a str,
-    findings: &[&'a Finding],
-    keys: &'a [ResourceKey],
-) -> Result<(), Box<dyn std::error::Error>> {
-    let coverage: Vec<ResourceCoverageEvidence> = keys
-        .iter()
-        .map(|key| {
-            ResourceCoverageEvidence::new(
-                key,
-                Eligibility::Eligible,
-                true,
-                b"lambda://provisioned-concurrency",
-            )
-        })
-        .collect();
-    let source_links: Vec<_> = keys
-        .iter()
-        .map(|key| (key, b"lambda://provisioned-concurrency" as &[u8]))
-        .collect();
-    let finding_resources: Vec<_> = findings
-        .iter()
-        .copied()
-        .zip(keys.iter())
-        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
-        .collect();
-    let input = SectionInput {
-        id,
-        status: SectionStatus::Complete,
-        findings,
-        eligible_resources: ResourceDenominator::Known {
-            eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
-            observed: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
-        },
-        default_resources: ResourceDenominator::Known {
-            eligible: 0,
-            observed: 0,
-        },
-        resource_coverage: &coverage,
-        expected_scopes: ScopeDenominator::Known { expected: 0 },
-        scope_outcomes: &[],
-        source_links: &source_links,
-        scope_explanations: &[],
-        observed_at_ms: 1_735_689_600_000,
-    };
-    builder.add_section_with_finding_resources(input, &finding_resources)?;
-    Ok(())
-}
-
 fn view_for<'a>(
     findings: &'a [&'a Finding],
     keys: &'a [ResourceKey],
@@ -1854,6 +1803,44 @@ fn priced_lambda_consumer_rejects_currency_and_period_relabeling() {
             },
         ),
         Err(SavingsInputError::InvalidAmount)
+    );
+    assert_eq!(
+        savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            &SavingsInputOptions {
+                amount: Some("999.00"),
+                currency: "EUR",
+                billing_period: BillingPeriod::Annual,
+            },
+        ),
+        Err(SavingsInputError::InvalidAmount)
+    );
+    let unpriced_assessment = assess_lambda(
+        &view,
+        &request(
+            vec![idle_input("fn-currency-period", 10, 720, 0)],
+            unresolved(),
+        ),
+    );
+    let unpriced = current_recommendations(&view, &unpriced_assessment)
+        .into_iter()
+        .find(|item| item.check == CheckId::IdleProvisionedConcurrency)
+        .expect("unpriced idle recommendation");
+    assert!(
+        savings_input(
+            &view,
+            &unpriced_assessment,
+            &unpriced,
+            &SavingsInputOptions {
+                amount: None,
+                currency: "EUR",
+                billing_period: BillingPeriod::Annual,
+            },
+        )
+        .expect("unpriced is not an error")
+        .is_none()
     );
 }
 

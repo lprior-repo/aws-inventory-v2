@@ -40,7 +40,7 @@ makepad_widgets::script_mod! {
     let SavedInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
         row_head := RoundedView{width: Fill height: 63 new_batch: true flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
-            draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
+            draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: 6.0
             View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             mod.widgets.IconStack{}
             View{width: Fill height: Fit flow: Down spacing: 3
@@ -54,7 +54,7 @@ makepad_widgets::script_mod! {
     let BookmarkInvestigationRow = View{
         width: Fill height: 64 flow: Down spacing: 0
         row_head := RoundedView{width: Fill height: 63 new_batch: true flow: Right spacing: 9 padding: Inset{left: 9 right: 8 top: 8 bottom: 8} align: Align{y: 0.5} cursor: MouseCursor.Default
-            draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
+            draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: 6.0
             View{width: 3 height: 40 selected_mark := SolidView{width: 3 height: 40 draw_bg.color: mod.tokens.accent visible: false}}
             mod.widgets.IconPin{}
             View{width: Fill height: Fit flow: Down spacing: 3
@@ -79,10 +79,10 @@ makepad_widgets::script_mod! {
             Label{text: "Keep useful filters and compare bookmarked resource observations." draw_text.color: mod.tokens.text_muted draw_text.text_style: theme.font_body_m}
         }
         RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-            draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
+            draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: 6.0
             Label{text: "CURRENT INVENTORY" draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_body_s}
             View{width: Fill height: Fit flow: Right spacing: 10 align: Align{y: 0.5}
-                save_name := mod.widgets.FilterInput{width: Fill height: 38 empty_text: "Name this filter"}
+                save_name := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Name this filter"}
                 save_view := PanelPrimary{text: "Save current filter" enabled: false}
                 bookmark_current := PanelAction{text: "Bookmark selected resource" enabled: false}
                 export_loaded := PanelAction{text: "Copy loaded rows (TSV)"}
@@ -90,14 +90,14 @@ makepad_widgets::script_mod! {
         }
         View{width: Fill height: Fit flow: Right spacing: 16
             RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-                draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
+                draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: 6.0
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
                     Label{text: "SAVED FILTERS" draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_body_m}
-                    RoundedView{width: Fit height: Fit padding: Inset{left: 7 right: 7 top: 2 bottom: 2} draw_bg.color: mod.tokens.surface_raised draw_bg.border_color: mod.tokens.border draw_bg.border_radius: 9
+                    RoundedView{width: Fit height: Fit padding: Inset{left: 7 right: 7 top: 2 bottom: 2} draw_bg.color: mod.tokens.surface_raised draw_bg.border_color: mod.tokens.border draw_bg.border_radius: 10.0
                         view_count := Label{text: "0" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     }
                 }
-                saved_search := mod.widgets.FilterInput{width: Fill height: 38 empty_text: "Search saved filters"}
+                saved_search := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Search saved filters"}
                 saved_rows := PortalList{width: Fill height: 64 scroll_bar: ScrollBar{} Row := CachedView{SavedInvestigationRow{}} Empty := CachedView{InvestigationListEmpty{}}}
                 selected_view := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_m}
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
@@ -106,20 +106,20 @@ makepad_widgets::script_mod! {
                     apply_view := PanelPrimary{text: "Apply filter" enabled: false}
                 }
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
-                    rename_name := mod.widgets.FilterInput{width: Fill height: 38 empty_text: "Rename selected filter"}
+                    rename_name := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Rename selected filter"}
                     rename_view := PanelAction{text: "Rename" enabled: false}
                     delete_view := PanelAction{text: "Delete" enabled: false}
                 }
             }
             RoundedView{width: Fill height: Fit flow: Down spacing: 10 padding: Inset{left: 16 right: 16 top: 14 bottom: 14}
-                draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: theme.radius_s
+                draw_bg.color: mod.tokens.surface draw_bg.border_color: mod.tokens.surface_hover draw_bg.border_radius: 6.0
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}
                     Label{text: "BOOKMARKED RESOURCES" draw_text.color: mod.tokens.accent draw_text.text_style: theme.font_body_m}
-                    RoundedView{width: Fit height: Fit padding: Inset{left: 7 right: 7 top: 2 bottom: 2} draw_bg.color: mod.tokens.surface_raised draw_bg.border_color: mod.tokens.border draw_bg.border_radius: 9
+                    RoundedView{width: Fit height: Fit padding: Inset{left: 7 right: 7 top: 2 bottom: 2} draw_bg.color: mod.tokens.surface_raised draw_bg.border_color: mod.tokens.border draw_bg.border_radius: 10.0
                         bookmark_count := Label{text: "0" draw_text.color: mod.tokens.text_secondary draw_text.text_style: theme.font_bold{font_size: theme.type_label_s_size}}
                     }
                 }
-                bookmark_search := mod.widgets.FilterInput{width: Fill height: 38 empty_text: "Search by ID, name, account, region, or kind"}
+                bookmark_search := mod.widgets.FilterInput{width: Fill height: 32 empty_text: "Search by ID, name, account, region, or kind"}
                 bookmark_rows := PortalList{width: Fill height: 64 scroll_bar: ScrollBar{} Row := CachedView{BookmarkInvestigationRow{}} Empty := CachedView{InvestigationListEmpty{}}}
                 selected_bookmark := Label{width: Fill height: Fit visible: false text: "" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_body_m}
                 View{width: Fill height: Fit flow: Right spacing: 8 align: Align{y: 0.5}

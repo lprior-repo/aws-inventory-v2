@@ -920,3 +920,20 @@ fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Erro
     }
     Ok(())
 }
+
+#[test]
+fn valid_eur_unpriced_row_is_rejected() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let subject = batch_recommendation_inputs(
+            case.check,
+            &[(case.evidence.clone(), case.key.clone(), case.provenance)],
+        )?
+        .into_iter()
+        .next()
+        .ok_or("missing prepared subject")?;
+        let view = assessment_view(&subject)?;
+        check!(recommendation_input(&view, &subject, "EUR").is_err());
+        check!(recommendation_input(&view, &subject, "USD").is_ok());
+    }
+    Ok(())
+}

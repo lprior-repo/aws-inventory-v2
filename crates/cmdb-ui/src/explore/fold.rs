@@ -772,7 +772,7 @@ mod tests {
             .iter()
             .find(|node| node.id == HUB_STACK)
             .ok_or("stack not drawn")?;
-        assert_eq!(stack.name, "+5 · Node");
+        assert_eq!(stack.name, "→ uses · 13");
         assert_eq!(stack.stack, Some(5));
         Ok(())
     }

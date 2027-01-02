@@ -350,6 +350,18 @@ impl Snapshot {
         .fetch_one(&mut *self.tx)
         .await?)
     }
+
+    pub async fn unresolved_reference_count(&mut self) -> Result<u64, StoreError> {
+        #[cfg(test)]
+        probes::query();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM inventory.unresolved_refs WHERE resolution<>'resolved'",
+        )
+        .fetch_one(&mut *self.tx)
+        .await?;
+        Ok(count.unsigned_abs())
+    }
+
     async fn visit_edges_filtered(
         &mut self,
         batch: usize,

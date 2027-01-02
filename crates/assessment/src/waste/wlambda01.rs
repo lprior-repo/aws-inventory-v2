@@ -455,12 +455,7 @@ where
     else {
         return Ok(None);
     };
-    if options.currency != "USD" {
-        return Err(SavingsInputError::InvalidCurrency);
-    }
-    if options.billing_period != BillingPeriod::Monthly {
-        return Err(SavingsInputError::InvalidAmount);
-    }
+    live_consumer::validate_savings_metadata(options.currency, options.billing_period)?;
     live_consumer::build_savings_input(validated, options.currency, options.billing_period)
         .map(Some)
 }

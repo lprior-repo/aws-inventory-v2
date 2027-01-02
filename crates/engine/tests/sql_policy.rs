@@ -201,7 +201,7 @@ fn given_invalid_bounds_when_constructing_budget_then_limits_fail_closed() -> Te
             millis: 5_000
         }
     );
-    for bounds in invalid_bounds(defaults) {
+    for bounds in invalid_bounds(&defaults) {
         assert_eq!(
             Budget::new(bounds)
                 .err()
@@ -223,37 +223,37 @@ fn given_invalid_bounds_when_constructing_budget_then_limits_fail_closed() -> Te
     Ok(())
 }
 
-fn invalid_bounds(defaults: Bounds) -> impl Iterator<Item = Bounds> {
+fn invalid_bounds(defaults: &Bounds) -> impl Iterator<Item = Bounds> {
     [0, usize::MAX]
         .into_iter()
         .flat_map(move |limit| {
             [
                 Bounds {
                     rows: limit,
-                    ..defaults
+                    ..*defaults
                 },
                 Bounds {
                     bytes: limit,
-                    ..defaults
+                    ..*defaults
                 },
                 Bounds {
                     cells: limit,
-                    ..defaults
+                    ..*defaults
                 },
                 Bounds {
                     columns: limit,
-                    ..defaults
+                    ..*defaults
                 },
             ]
         })
         .chain([
             Bounds {
                 millis: 0,
-                ..defaults
+                ..*defaults
             },
             Bounds {
                 millis: u64::MAX,
-                ..defaults
+                ..*defaults
             },
         ])
 }

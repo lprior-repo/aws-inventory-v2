@@ -245,13 +245,6 @@ pub fn current_savings_recommendation<'view, 'identity>(
 ) -> Result<SavingsRecommendationInput<'view>, IntakeError> {
     amount_buffer.clear();
     let finding = bound_finding(view, identity, section_id)?;
-    let expected_period = BillingPeriod::Monthly;
-    if currency != "USD" {
-        return Err(IntakeError::InvalidCurrency);
-    }
-    if period != expected_period {
-        return Err(IntakeError::UnbackedSavings);
-    }
     let finding_check =
         CheckId::from_rule_id(finding.finding().rule_id()).ok_or(IntakeError::UnbackedSavings)?;
     let resource = finding.resource();
@@ -288,6 +281,12 @@ pub fn current_savings_recommendation<'view, 'identity>(
             let expected =
                 expected_monthly_savings(&authority, &rates).ok_or(IntakeError::UnbackedSavings)?;
             if expected != usd_micros {
+                return Err(IntakeError::UnbackedSavings);
+            }
+            if currency != "USD" {
+                return Err(IntakeError::InvalidCurrency);
+            }
+            if period != BillingPeriod::Monthly {
                 return Err(IntakeError::UnbackedSavings);
             }
             write_amount_text(usd_micros, amount_buffer).ok_or(IntakeError::AmountNotRenderable)?;

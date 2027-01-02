@@ -1532,6 +1532,37 @@ fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+fn usd_monthly_terms_require_usd_and_monthly() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    fallible_assert_eq!(
+        savings_recommendation_current_only(&view, &result, None, "EUR", BillingPeriod::Monthly),
+        Err(ProjectionRejection::InvalidTerms),
+    );
+    fallible_assert_eq!(
+        savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Annual),
+        Err(ProjectionRejection::InvalidTerms),
+    );
+    fallible_assert_eq!(
+        savings_recommendation_current_only(&view, &result, None, "EUR", BillingPeriod::Annual),
+        Err(ProjectionRejection::InvalidTerms),
+    );
+    fallible_assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &result,
+            Some("12.50"),
+            "EUR",
+            BillingPeriod::Annual
+        ),
+        Err(ProjectionRejection::InvalidTerms),
+    );
+    Ok(())
+}
+
+#[test]
 fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
 -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;

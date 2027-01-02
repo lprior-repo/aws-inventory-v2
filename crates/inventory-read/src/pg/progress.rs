@@ -182,14 +182,15 @@ fn unsigned(row: &sqlx::postgres::PgRow, column: &str) -> Result<u64, StoreError
 }
 
 fn decode_service(hex: &str) -> Result<String, StoreError> {
-    if hex.len() % 2 != 0 || hex.len() > 256 {
+    let (pairs, rest) = hex.as_bytes().as_chunks::<2>();
+    if !rest.is_empty() || hex.len() > 256 {
         return Err(StoreError::StoredRow);
     }
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    for pair in hex.as_bytes().chunks_exact(2) {
-        let high = hex_digit(pair[0]).ok_or(StoreError::StoredRow)?;
-        let low = hex_digit(pair[1]).ok_or(StoreError::StoredRow)?;
-        bytes.push(high * 16 + low);
+    let mut bytes = Vec::with_capacity(pairs.len());
+    for &[first, second] in pairs {
+        let high = hex_digit(first).ok_or(StoreError::StoredRow)?;
+        let low = hex_digit(second).ok_or(StoreError::StoredRow)?;
+        bytes.push(high.wrapping_shl(4) | low);
     }
     let text = std::str::from_utf8(&bytes).map_err(|_| StoreError::StoredRow)?;
     let service = ServiceId::parse(text).map_err(|_| StoreError::StoredRow)?;
@@ -198,8 +199,8 @@ fn decode_service(hex: &str) -> Result<String, StoreError> {
 
 fn hex_digit(byte: u8) -> Option<u8> {
     match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'0'..=b'9' => byte.checked_sub(b'0'),
+        b'a'..=b'f' => byte.checked_sub(b'a')?.checked_add(10),
         _ => None,
     }
 }

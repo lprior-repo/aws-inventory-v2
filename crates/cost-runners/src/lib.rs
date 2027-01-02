@@ -6,4 +6,4 @@ pub mod model;
 pub mod report;
 
 pub use engine::{CostRunner, RunOptions};
-pub use model::{RunReport, RunStatus, QuestionResult};
+pub use model::{QuestionResult, RunReport, RunStatus};

@@ -458,8 +458,8 @@ fn verify_native_scheduler(repo: &Path, work: &Path, native: &Path) -> Check {
         (
             scheduler.join("claim_capacity.rs"),
             "exact_requested_claim_caps_through_scheduler",
-            "        MAX_CLAIM as u16\n",
-            "        255\n",
+            "    } else {\n        256\n",
+            "    } else {\n        255\n",
             "wrong native cap at concurrency=257",
         ),
         (

@@ -43,22 +43,17 @@ impl Listing {
         {
             return None;
         }
-        let mut functions = 0_usize;
-        let mut latest = 0_usize;
         for key in observations {
             match key.kind.as_str() {
-                "AWS::Lambda::Function" => {
-                    functions = functions.checked_add(1)?;
-                    continue;
+                "AWS::Lambda::Function" => continue,
+                "AWS::Lambda::Version" => {
+                    if super::latest_function_base(key.id.as_str()).is_some() {
+                        return None;
+                    }
                 }
-                "AWS::Lambda::Version" => {}
                 _ => return None,
             }
-            let (function, qualifier) = key.id.as_str().rsplit_once(':')?;
-            if qualifier == "$LATEST" {
-                latest = latest.checked_add(1)?;
-                continue;
-            }
+            let function = super::published_function(key.id.as_str())?;
             if self.published.contains(function) {
                 continue;
             }
@@ -67,9 +62,6 @@ impl Listing {
             }
             self.published.try_reserve(1).ok()?;
             self.published.insert(function.into());
-        }
-        if latest != functions {
-            return None;
         }
         self.pages = self.pages.checked_add(1)?;
         Some(())
@@ -233,7 +225,6 @@ mod tests {
         )?;
         let keys = [
             key("AWS::Lambda::Function", function)?,
-            key("AWS::Lambda::Version", &format!("{function}:$LATEST"))?,
             key("AWS::Lambda::Version", &format!("{function}:7"))?,
         ];
         let mut listing = Listing::default();
@@ -298,12 +289,20 @@ mod tests {
             .ok_or("ListFunctions plan absent")?;
         let field = crate::execution::lambda::version_field(parent)?;
         let function = key("AWS::Lambda::Function", FUNCTION)?;
-        let listed = [function];
+        let latest = key("AWS::Lambda::Version", &format!("{FUNCTION}:$LATEST"))?;
+        let malformed = key("AWS::Lambda::Version", &format!("{FUNCTION}:alias"))?;
+        let listed = [function, latest];
         let bindings = selector(field, "ALL")?;
         let mut listing = Listing::default();
         assert!(
             listing
                 .include(&bindings, None, listed.iter(), field)
+                .is_none()
+        );
+        let mut listing = Listing::default();
+        assert!(
+            listing
+                .include(&bindings, None, std::iter::once(&malformed), field)
                 .is_none()
         );
         listing.ready.cancel();

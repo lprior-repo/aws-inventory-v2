@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::layout::{EstateLayout, MAX_ESTATE_NODES, fnv};
@@ -8,6 +9,8 @@ use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason};
 use inventory_deployment::EvidenceSource;
 
 pub(super) const HUB_DEGREE: usize = 10;
+const LABEL_CHARS: usize = 21;
+const HUB_LABEL_CHARS: usize = 44;
 const PALETTE: [u32; 11] = [
     0x6f9fd8, 0xd2b06e, 0x6fbf9a, 0xd48c8c, 0xa696d4, 0x6fb5c2, 0xd4a072, 0x9ebd7d, 0xc69ab8,
     0x8e9ed6, 0xbcb27e,
@@ -48,6 +51,7 @@ pub struct EstateModel {
     index: HashMap<String, usize>,
     services: Vec<ServiceEntry>,
     captions: Vec<Caption>,
+    missing_connections: usize,
     fingerprint: u64,
 }
 
@@ -120,6 +124,7 @@ impl EstateModel {
             .iter()
             .filter_map(|edge| Some((*index.get(&edge.from)?, *index.get(&edge.to)?)))
             .collect();
+        let missing_connections = estate.edges.len().saturating_sub(edges.len());
         let layout =
             EstateLayout::compute_bounded(&keys, estate.nodes.len(), &service_rank, &edges);
         let captions = captions(&layout, &ranked);
@@ -138,6 +143,7 @@ impl EstateModel {
                 .collect(),
             services,
             captions,
+            missing_connections,
             keys: rows.iter().map(|row| row.key.clone()).collect(),
             labels,
             hub_labels,
@@ -158,7 +164,7 @@ fn captions(layout: &EstateLayout, ranked: &[(String, ServiceTotals)]) -> Vec<Ca
             let rank = group.service?;
             let (name, _) = ranked.get(rank)?;
             Some(Caption {
-                text: format!("{name} · {}", group.size),
+                text: caption_text(name, group.size),
                 x: group.centre[0],
                 y: group.centre[1] + group.radius + 6.0,
                 rank,
@@ -245,6 +251,15 @@ impl EstateModel {
         self.labels.get(node).map_or("", String::as_str)
     }
 
+    pub(super) fn short_label(&self, node: usize) -> Cow<'_, str> {
+        let longest = if self.layout.degree(node) >= HUB_DEGREE {
+            HUB_LABEL_CHARS
+        } else {
+            LABEL_CHARS
+        };
+        crate::naming::elide_middle(self.map_label(node), longest)
+    }
+
     pub(super) fn map_label(&self, node: usize) -> &str {
         self.hub_labels
             .get(&node)
@@ -295,6 +310,24 @@ impl EstateModel {
     pub fn captions(&self) -> &[Caption] {
         &self.captions
     }
+
+    #[must_use]
+    pub const fn missing_connections(&self) -> usize {
+        self.missing_connections
+    }
+
+    #[must_use]
+    pub fn largest_service_group(&self) -> Option<&super::layout::Group> {
+        self.layout.largest_service_group()
+    }
+}
+
+#[must_use]
+pub fn caption_text(name: &str, size: usize) -> String {
+    format!(
+        "{name} · {}",
+        crate::naming::items(size, "resource", "resources")
+    )
 }
 
 fn label_of(row: &crate::data::Row) -> String {
@@ -343,6 +376,7 @@ fn reason_code(reason: EstateReason) -> u64 {
         EstateReason::IncompleteEvidence => 14,
         EstateReason::IdentityMismatch => 16,
         EstateReason::RuleExcluded => 15,
+        EstateReason::MissingParentEvidence => 17,
     }
 }
 
@@ -510,6 +544,9 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
         }
         inventory_assessment::evidence::estate::EstateReason::RuleExcluded => {
             "not a separate deployment"
+        }
+        inventory_assessment::evidence::estate::EstateReason::MissingParentEvidence => {
+            "parent resource not found"
         }
     };
     let sources = record

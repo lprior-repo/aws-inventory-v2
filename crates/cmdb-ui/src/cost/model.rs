@@ -40,11 +40,13 @@ pub(crate) struct Counts {
     pub findings: usize,
     pub usd_micros: u64,
     pub unpriced: usize,
+    pub ran: usize,
 }
 
 impl Counts {
     pub(crate) fn savings(&self) -> Option<String> {
-        let known = self.usd_micros > 0 || (self.not_assessed == 0 && self.unpriced == 0);
+        let known = self.usd_micros > 0
+            || (self.checks > 0 && self.not_assessed == 0 && self.unpriced == 0);
         known.then(|| dollars(self.usd_micros))
     }
 }
@@ -53,6 +55,22 @@ impl Counts {
 pub(crate) struct CostReport {
     pub entries: Vec<Entry>,
     pub counts: Counts,
+    pub missing: BTreeMap<&'static str, usize>,
+}
+
+impl CostReport {
+    pub(crate) fn not_assessed_reason(&self) -> String {
+        if self.missing.is_empty() {
+            return String::new();
+        }
+        let reasons = self
+            .missing
+            .iter()
+            .map(|(reason, count)| format!("{reason} ({})", super::number(*count)))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("Not checked: {reasons}.")
+    }
 }
 
 #[derive(Default)]
@@ -104,6 +122,10 @@ pub(crate) fn build_report(rows: &[Assessment<'_>]) -> CostReport {
     }
     for group in groups.values() {
         add_group(&mut report, group);
+        for &reason in group.missing.keys() {
+            let total = report.missing.entry(reason).or_default();
+            *total = total.saturating_add(1);
+        }
     }
     report.entries.sort_by(|a, b| {
         a.state
@@ -122,6 +144,9 @@ fn add_group(report: &mut CostReport, group: &Group<'_>) {
     };
     let counts = &mut report.counts;
     counts.checks = counts.checks.saturating_add(1);
+    if group.findings > 0 || group.clear > 0 {
+        counts.ran = counts.ran.saturating_add(1);
+    }
     counts.findings = counts.findings.saturating_add(group.findings);
     let bucket = if group.findings > 0 {
         &mut counts.with_findings
@@ -253,10 +278,11 @@ pub(crate) fn matching(entries: &[Entry], query: &str, state: Option<State>) -> 
                     || contains_search(&entry.area, &needle)
                     || contains_search(entry.check_id, &needle)
                     || contains_search(&entry.detail, &needle)
-                    || entry
-                        .resource
-                        .as_ref()
-                        .is_some_and(|key| contains_search(key.id.as_str(), &needle)))
+                    || entry.resource.as_ref().is_some_and(|key| {
+                        contains_search(key.id.as_str(), &needle)
+                            || contains_search(key.account.as_str(), &needle)
+                            || contains_search(key.region.as_str(), &needle)
+                    }))
         })
         .map(|(index, _)| index)
         .collect()
@@ -284,6 +310,7 @@ mod tests {
         assert_eq!(report.entries.len(), CHECKS.len());
         assert_eq!(report.counts.not_assessed, CHECKS.len());
         assert_eq!(report.counts.clear, 0);
+        assert_eq!(report.counts.ran, 0);
         assert!(
             report
                 .entries
@@ -294,17 +321,19 @@ mod tests {
 
     #[test]
     fn savings_stay_unknown_until_money_is_found_or_every_check_ran() {
-        let counts = |usd_micros, not_assessed, unpriced| Counts {
+        let counts = |checks, usd_micros, not_assessed, unpriced| Counts {
+            checks,
             usd_micros,
             not_assessed,
             unpriced,
             ..Counts::default()
         };
-        assert_eq!(counts(0, 159, 0).savings(), None);
-        assert_eq!(counts(0, 0, 1).savings(), None);
-        assert_eq!(counts(0, 0, 0).savings(), Some(dollars(0)));
+        assert_eq!(counts(0, 0, 0, 0).savings(), None);
+        assert_eq!(counts(160, 0, 159, 0).savings(), None);
+        assert_eq!(counts(160, 0, 0, 1).savings(), None);
+        assert_eq!(counts(160, 0, 0, 0).savings(), Some(dollars(0)));
         assert_eq!(
-            counts(5_000_000, 159, 1).savings(),
+            counts(160, 5_000_000, 159, 1).savings(),
             Some(dollars(5_000_000))
         );
     }
@@ -323,6 +352,7 @@ mod tests {
         ]);
         assert_eq!(report.counts.clear, 0);
         assert_eq!(report.counts.not_assessed, 1);
+        assert_eq!(report.counts.ran, 1);
         assert_eq!(report.entries.len(), 2);
     }
 
@@ -341,6 +371,22 @@ mod tests {
         assert_eq!(first.amount, "No price");
         assert_eq!(report.counts.usd_micros, 0);
         assert_eq!(report.counts.unpriced, 1);
+    }
+
+    #[test]
+    fn not_assessed_reasons_name_the_missing_data() {
+        let report = build_report(&missing());
+        assert_eq!(
+            report.not_assessed_reason(),
+            format!("Not checked: billing data ({}).", CHECKS.len())
+        );
+        let check = CHECKS.first().expect("registered check");
+        let report = build_report(&[Assessment {
+            check,
+            item: None,
+            disposition: Disposition::NoFinding,
+        }]);
+        assert_eq!(report.not_assessed_reason(), "");
     }
 
     #[test]
@@ -364,5 +410,38 @@ mod tests {
         );
         assert_eq!(dollars(1_234_560_000), "$1,234.56");
         assert_eq!(dollars(9_999), "under $0.01");
+    }
+
+    #[test]
+    fn search_matches_displayed_account_and_region() -> Result<(), Box<dyn std::error::Error>> {
+        use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
+
+        let row = Entry {
+            state: State::Finding,
+            check_id: "example.check",
+            title: "Example check".to_owned(),
+            area: "Example".to_owned(),
+            detail: "Synthetic finding".to_owned(),
+            amount: String::new(),
+            resource: Some(ResourceKey {
+                account: AccountId::parse("111111111111")?,
+                region: Region::parse("us-east-1")?,
+                kind: Kind::parse("AWS::Example::Thing")?,
+                id: ResourceId::parse("example-resource")?,
+            }),
+        };
+        let mut without_resource = row.clone();
+        without_resource.state = State::NotAssessed;
+        without_resource.resource = None;
+        let rows = [row, without_resource];
+
+        assert_eq!(matching(&rows, "111111111111", None), vec![0]);
+        assert_eq!(matching(&rows, " US-EAST-1 ", None), vec![0]);
+        assert_eq!(matching(&rows, "example-resource", None), vec![0]);
+        assert_eq!(matching(&rows, "us-east-1", Some(State::Finding)), vec![0]);
+        assert!(matching(&rows, "us-east-1", Some(State::NotAssessed)).is_empty());
+        assert!(matching(&rows, "us-west-2", None).is_empty());
+        assert_eq!(matching(&rows, "", None), vec![0, 1]);
+        Ok(())
     }
 }

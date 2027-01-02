@@ -211,6 +211,31 @@ fn given_an_estate_when_it_loads_then_the_status_counts_it() -> TestResult {
 }
 
 #[test]
+fn given_unresolved_references_when_the_map_loads_then_the_status_counts_them() -> TestResult {
+    for (unresolved, expected) in [
+        (
+            1,
+            "1 resource · 0 connections · 0 groups · 1 reference to a resource not in the inventory",
+        ),
+        (
+            1_200,
+            "1 resource · 0 connections · 0 groups · 1,200 references to resources not in the inventory",
+        ),
+    ] {
+        let (mut cx, mut app) = app()?;
+        let estate = Estate {
+            nodes: vec![row("a")].into(),
+            unresolved_references: unresolved,
+            ..Estate::default()
+        };
+        load_estate(&mut app, &mut cx, estate, None);
+        click(&mut app, &mut cx, ids!(estate_tab));
+        assert_eq!(label(&app, &mut cx, ids!(estate_status)), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestResult {
     let (mut cx, mut app) = app()?;
     let a = row("a");
@@ -241,6 +266,42 @@ fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestR
         .borrow::<crate::dag::estate::EstateMap>()
         .ok_or("missing estate map")?;
     assert_eq!(map.model().layout().edges().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn given_a_large_estate_when_the_map_opens_then_it_appears_once_its_layout_is_ready() -> TestResult
+{
+    let (mut cx, mut app) = app()?;
+    let nodes = (0..2_001)
+        .map(|index| row(&format!("node-{index}")))
+        .collect::<Vec<_>>();
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            nodes: nodes.into(),
+            ..Estate::default()
+        },
+        None,
+    );
+    click(&mut app, &mut cx, ids!(estate_tab));
+    let deadline = std::time::Instant::now()
+        .checked_add(std::time::Duration::from_secs(30))
+        .ok_or("deadline overflow")?;
+    while label(&app, &mut cx, ids!(estate_status)) == "Laying out the map…"
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app.handle_event(&mut cx, &Event::Signal);
+    }
+    assert!(label(&app, &mut cx, ids!(estate_status)).starts_with("2,001 resources"));
+    let canvas = app.ui.widget(&mut cx, ids!(estate_canvas));
+    let map = canvas
+        .borrow::<crate::dag::estate::EstateMap>()
+        .ok_or("missing estate map")?;
+    assert_eq!(map.model().layout().node_count(), 2_001);
+    assert!(map.message().is_empty());
     Ok(())
 }
 
@@ -318,6 +379,26 @@ fn given_a_rejected_path_result_then_the_status_shows_the_error() -> TestResult 
     app.sync_view(&mut cx);
     assert_eq!(label(&app, &mut cx, ids!(path_status)), status);
     assert!(app.topology_path.can_search());
+    Ok(())
+}
+
+#[test]
+fn opening_relationships_for_another_resource_forgets_the_previous_trace() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    with_database(&mut app, &mut cx);
+    load(&mut app, &mut cx, vec![row("a"), row("b")]);
+    select(&mut app, &mut cx, "a");
+    app.topology_impact.launch(
+        &mut app.topology_worker,
+        ABSENT_DB,
+        endpoint("a"),
+        app.signal.clone(),
+    );
+    assert!(app.topology_impact.status().starts_with("a · "));
+    select(&mut app, &mut cx, "b");
+    click(&mut app, &mut cx, ids!(open_resource_graph));
+    assert!(!app.topology_impact.active());
+    assert!(!label(&app, &mut cx, ids!(impact_status)).starts_with("a · "));
     Ok(())
 }
 
@@ -667,7 +748,7 @@ fn estate_chip_wrappers_follow_visible_services_on_every_page() -> TestResult {
 }
 
 #[test]
-fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_again_clears_it()
+fn given_the_map_opens_on_the_largest_service_when_its_chip_is_clicked_then_the_scope_clears_and_stays_cleared()
 -> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
@@ -682,11 +763,17 @@ fn given_a_service_chip_when_clicked_then_the_map_scopes_to_it_and_clicking_it_a
             .borrow::<crate::dag::estate::EstateMap>()
             .and_then(|map| map.scope().map(str::to_owned))
     };
-    assert_eq!(scope(&app, &mut cx), None);
-    click(&mut app, &mut cx, ids!(estate_service_0));
     assert_eq!(scope(&app, &mut cx).as_deref(), Some("Example"));
     click(&mut app, &mut cx, ids!(estate_service_0));
     assert_eq!(scope(&app, &mut cx), None);
+    let refreshed = Estate {
+        nodes: vec![row("a"), row("b"), row("c")].into(),
+        ..Estate::default()
+    };
+    load_estate(&mut app, &mut cx, refreshed, None);
+    assert_eq!(scope(&app, &mut cx), None);
+    click(&mut app, &mut cx, ids!(estate_service_0));
+    assert_eq!(scope(&app, &mut cx).as_deref(), Some("Example"));
     Ok(())
 }
 
@@ -1758,6 +1845,109 @@ fn tags_distinguish_partial_pages_failed_loads_and_a_complete_empty_result() -> 
     app.sync_inventory_panels(&mut cx);
     assert!(label(&app, &mut cx, ids!(tags_empty)).contains("No tags were recorded"));
     assert!(label(&app, &mut cx, ids!(tags_summary)).contains("0 of 1 resource"));
+    Ok(())
+}
+
+fn filter_region(app: &mut App, cx: &mut Cx) -> Filter {
+    let unfiltered = app.filter(cx);
+    let filtered = Filter {
+        region: Some("us-east-1".to_owned()),
+        ..unfiltered.clone()
+    };
+    gated(app, |item_app| {
+        item_app.request_filter(cx, filtered.clone());
+    });
+    assert_eq!(app.filter(cx), filtered);
+    unfiltered
+}
+
+#[test]
+fn showing_all_resources_from_tags_clears_filters_and_stays_on_tags() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("a")]);
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let unfiltered = filter_region(&mut app, &mut cx);
+    click(&mut app, &mut cx, ids!(tags_show_all));
+    assert_eq!(app.filter(&mut cx), unfiltered);
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    Ok(())
+}
+
+#[test]
+fn refresh_clears_filters_only_for_the_deployed_inventory_table() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    load(&mut app, &mut cx, vec![row("a")]);
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let unfiltered = filter_region(&mut app, &mut cx);
+    let filtered = app.filter(&mut cx);
+    click(&mut app, &mut cx, ids!(refresh_button));
+    assert_eq!(app.filter(&mut cx), filtered);
+    click(&mut app, &mut cx, ids!(table_tab));
+    assert_eq!(app.view_mode, ViewMode::Table);
+    click(&mut app, &mut cx, ids!(refresh_button));
+    let expected = if crate::data::deployed_only() {
+        unfiltered
+    } else {
+        filtered
+    };
+    assert_eq!(app.filter(&mut cx), expected);
+    Ok(())
+}
+
+#[test]
+fn tags_screen_reports_stored_types_with_no_tag_source_as_not_collected() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let mut lambda = row("function");
+    lambda.kind = "AWS::Lambda::Function".into();
+    let mut ec2 = row("instance");
+    ec2.kind = "AWS::EC2::Instance".into();
+    load(&mut app, &mut cx, vec![lambda, ec2]);
+    if let Some(mut table) = app.table(&mut cx).borrow_mut::<ResourceTable>() {
+        table.apply_estate(
+            &mut cx,
+            Estate {
+                unsourced_tag_kinds: Some(vec!["AWS::Lambda::Function".into()]),
+                ..Estate::default()
+            },
+            None,
+        );
+    }
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_browse_tags));
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    let note = label(&app, &mut cx, ids!(tags_unsourced));
+    assert!(
+        note.contains("AWS::Lambda::Function"),
+        "the unsourced kind must be named: {note}"
+    );
+    assert!(
+        !note.contains("AWS::EC2::Instance"),
+        "sourced kinds must not be reported: {note}"
+    );
+    assert!(label(&app, &mut cx, ids!(tags_summary)).contains("No tag source for 1 resource type"));
+    Ok(())
+}
+
+#[test]
+fn tags_screen_hides_the_unsourced_note_when_every_stored_type_has_a_source() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let mut ec2 = row("instance");
+    ec2.kind = "AWS::EC2::Instance".into();
+    load(&mut app, &mut cx, vec![ec2]);
+    if let Some(mut table) = app.table(&mut cx).borrow_mut::<ResourceTable>() {
+        table.apply_estate(
+            &mut cx,
+            Estate {
+                unsourced_tag_kinds: Some(Vec::new()),
+                ..Estate::default()
+            },
+            None,
+        );
+    }
+    click(&mut app, &mut cx, ids!(overview_tab));
+    click(&mut app, &mut cx, ids!(overview_browse_tags));
+    assert_eq!(app.view_mode, ViewMode::Tags);
+    assert!(!app.ui.widget(&mut cx, ids!(tags_unsourced)).visible());
     Ok(())
 }
 

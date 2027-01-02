@@ -32,6 +32,8 @@ use sha2::Digest;
 
 #[path = "aiv01/acceptance.rs"]
 mod acceptance;
+#[path = "aiv10.rs"]
+mod aiv10;
 #[allow(dead_code, unused_imports)]
 #[path = "../test_support/aiv_common.rs"]
 mod aiv_common;

@@ -764,7 +764,6 @@ pub(crate) mod consumer_tests {
     struct Case {
         check: CheckId,
         evidence: DbEvidence,
-        monthly_micros: i128,
         unit_rate_micros: i128,
         amount: &'static str,
     }
@@ -781,7 +780,6 @@ pub(crate) mod consumer_tests {
                 dependency_scope_proven: true,
                 lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
             },
-            monthly_micros: 984_000_000,
             unit_rate_micros: 2_000_000,
             amount: "984.000000,USD,monthly,",
         },
@@ -796,7 +794,6 @@ pub(crate) mod consumer_tests {
                 dependency_scope_proven: true,
                 lookback_hours: Some(REQUIRED_LOOKBACK_HOURS),
             },
-            monthly_micros: 300_000_000,
             unit_rate_micros: 1_000_000,
             amount: "300.000000,USD,monthly,",
         },

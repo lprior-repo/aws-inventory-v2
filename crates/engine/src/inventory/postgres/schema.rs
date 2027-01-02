@@ -179,7 +179,15 @@ async fn initialize_shared(
             (SchemaState::Incomplete, Some(digest)) if digest != registry.digest() => {
                 StoreError::CatalogMismatch
             }
-            _ => StoreError::Invalid("inventory schema already exists"),
+            (SchemaState::Incomplete, Some(_)) => {
+                StoreError::Invalid("inventory schema already exists")
+            }
+            (SchemaState::Ready, None) => StoreError::Invalid("inventory schema already exists"),
+            (SchemaState::Ready, Some(_)) => StoreError::Invalid("inventory schema already exists"),
+            (SchemaState::Absent, None) => StoreError::Invalid("inventory schema already exists"),
+            (SchemaState::Absent, Some(_)) => {
+                StoreError::Invalid("inventory schema already exists")
+            }
         });
     }
     sqlx::query("CREATE SCHEMA inventory")

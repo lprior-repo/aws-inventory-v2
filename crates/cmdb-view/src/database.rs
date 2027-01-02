@@ -107,6 +107,7 @@ shared_queries! {
     edges_page(node: &GraphNode, request: EdgePageRequest) -> EdgePage;
     lod_summary() -> LodSummary;
     reviewed_catalog() -> Option<Vec<u8>>;
+    stored_kinds() -> Vec<String>;
 }
 
 snapshot_queries! {
@@ -121,6 +122,7 @@ snapshot_queries! {
     visit_records_where(batch: usize, include: impl Fn(&str) -> bool, visit: impl FnMut(pg::RecordRef<'_>)) -> u64;
     visit_parent_links(batch: usize, visit: impl FnMut(&pg::ParentLink) -> bool) -> ();
     visit_edges(batch: usize, visit: impl FnMut(&GraphEdge) -> bool) -> ();
+    unresolved_reference_count() -> u64;
     outgoing_edges(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);
     outgoing_edges_bounded(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);
     incoming_edges(node: &GraphNode, limit: usize) -> (Vec<GraphEdge>, bool);

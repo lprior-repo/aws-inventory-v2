@@ -8,6 +8,7 @@ use alloc::{
 pub enum Goal {
     Directed(usize),
     Incoming,
+    Both,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -44,7 +45,7 @@ impl Trace {
                 true
             }
             Goal::Directed(_) => false,
-            Goal::Incoming => {
+            Goal::Incoming | Goal::Both => {
                 self.steps.push(*step);
                 false
             }
@@ -98,25 +99,43 @@ impl<'a> Search<'a> {
         if from == to {
             return;
         }
-        let origin = match self.goal {
-            Goal::Directed(_) => from,
-            Goal::Incoming => to,
+        let step = Step {
+            from,
+            to,
+            edge,
+            depth: 0,
         };
-        self.adjacency.entry(origin).or_default().push((
-            relation,
-            Step {
-                from,
-                to,
-                edge,
-                depth: 0,
-            },
-        ));
+        match self.goal {
+            Goal::Directed(_) => {
+                self.adjacency
+                    .entry(from)
+                    .or_default()
+                    .push((relation, step));
+            }
+            Goal::Incoming => {
+                self.adjacency.entry(to).or_default().push((relation, step));
+            }
+            Goal::Both => {
+                self.adjacency
+                    .entry(from)
+                    .or_default()
+                    .push((relation, step));
+                self.adjacency.entry(to).or_default().push((relation, step));
+            }
+        }
     }
 
-    const fn neighbor(&self, step: &Step) -> usize {
+    const fn neighbor(&self, node: usize, step: &Step) -> usize {
         match self.goal {
             Goal::Directed(_) => step.to,
             Goal::Incoming => step.from,
+            Goal::Both => {
+                if step.from == node {
+                    step.to
+                } else {
+                    step.from
+                }
+            }
         }
     }
 
@@ -129,7 +148,7 @@ impl<'a> Search<'a> {
         let mut first = Vec::new();
         let mut rest = Vec::new();
         for &(relation, step) in links {
-            let next = self.neighbor(&step);
+            let next = self.neighbor(node, &step);
             if !neighbors.insert(next) {
                 continue;
             }
@@ -182,7 +201,7 @@ impl<'a> Search<'a> {
             walk.trace.limited |= limited;
             for mut step in candidates {
                 step.depth = depth;
-                walk.visit(self.goal, self.neighbor(&step), &step, &mut next)?;
+                walk.visit(self.goal, self.neighbor(node, &step), &step, &mut next)?;
             }
         }
         Some(next)

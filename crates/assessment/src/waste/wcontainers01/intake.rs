@@ -654,6 +654,10 @@ pub enum ContainersProjectionError {
     IdentityNotBound,
     #[error("currency must be a three-letter uppercase code")]
     InvalidCurrency,
+    #[error("savings recommendation currency is not USD")]
+    UnsupportedCurrency,
+    #[error("savings recommendation billing period is not Monthly")]
+    UnsupportedBillingPeriod,
 }
 
 pub fn current_savings_recommendation<'a>(
@@ -679,8 +683,33 @@ pub fn current_savings_recommendation<'a>(
         .find(|view| view.resource() == identity.resource && identity.matches(view.finding()))
         .ok_or(ContainersProjectionError::IdentityNotBound)?;
     amount_buffer.clear();
+    if matches!(
+        finding.amount_basis(),
+        AmountBasis::Gross { .. } | AmountBasis::Incremental { .. }
+    ) {
+        if currency != "USD" {
+            return Err(ContainersProjectionError::UnsupportedCurrency);
+        }
+        if billing_period != BillingPeriod::Monthly {
+            return Err(ContainersProjectionError::UnsupportedBillingPeriod);
+        }
+    }
     SavingsRecommendationInput::new(finding, None, currency, billing_period)
         .map_err(|_| ContainersProjectionError::InvalidCurrency)
+}
+
+pub fn resource_key(
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+) -> Result<ResourceKey, InventoryError> {
+    Ok(ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
+    })
 }
 
 #[cfg(test)]
@@ -699,18 +728,4 @@ pub(crate) mod tests_plain {
     pub(crate) use crate::report::csv::savings::encode_savings_csv;
     pub(crate) use crate::report::redaction::{RedactionPolicy, share_view};
     pub(crate) use inventory_core::inventory::ResourceKey;
-}
-
-pub fn resource_key(
-    account: &str,
-    region: &str,
-    kind: &str,
-    id: &str,
-) -> Result<ResourceKey, InventoryError> {
-    Ok(ResourceKey {
-        account: AccountId::parse(account)?,
-        region: Region::parse(region)?,
-        kind: Kind::parse(kind)?,
-        id: ResourceId::parse(id)?,
-    })
 }

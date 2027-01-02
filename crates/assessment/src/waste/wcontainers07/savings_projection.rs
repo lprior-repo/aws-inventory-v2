@@ -222,6 +222,16 @@ pub enum SavingsProjectionError {
     ClassificationDoesNotMatchCheck,
     #[cfg_attr(not(inventory_verus), error("savings input is invalid: {0:?}"))]
     InvalidInput(SavingsInputError),
+    #[cfg_attr(
+        not(inventory_verus),
+        error("savings recommendation currency is not USD")
+    )]
+    UnsupportedCurrency,
+    #[cfg_attr(
+        not(inventory_verus),
+        error("savings recommendation billing period is not Monthly")
+    )]
+    UnsupportedBillingPeriod,
 }
 
 fn project_savings_recommendation_validated<'a>(
@@ -236,6 +246,18 @@ fn project_savings_recommendation_validated<'a>(
     }
     if !classification_matches_check(check, classification) {
         return Err(SavingsProjectionError::ClassificationDoesNotMatchCheck);
+    }
+    if matches!(
+        finding.amount_basis(),
+        crate::evidence::fact::AmountBasis::Gross { .. }
+            | crate::evidence::fact::AmountBasis::Incremental { .. }
+    ) {
+        if currency != "USD" {
+            return Err(SavingsProjectionError::UnsupportedCurrency);
+        }
+        if billing_period != BillingPeriod::Monthly {
+            return Err(SavingsProjectionError::UnsupportedBillingPeriod);
+        }
     }
     SavingsRecommendationInput::new(*finding, None, currency, billing_period)
         .map_err(SavingsProjectionError::InvalidInput)

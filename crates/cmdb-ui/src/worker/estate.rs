@@ -134,6 +134,7 @@ pub(super) struct Deployed {
     unavailable: Option<&'static str>,
     observed_links: Vec<GraphEdge>,
     rows: std::sync::Arc<Vec<Row>>,
+    tag_kinds: Option<Vec<String>>,
 }
 
 impl Deployed {
@@ -209,6 +210,12 @@ impl Deployed {
         let Ok(catalog) = Catalog::borrow(&bytes) else {
             return Ok(unavailable(UNREADABLE_CATALOG));
         };
+        let stored_kinds = snapshot
+            .stored_kinds()
+            .await
+            .map_err(|error| error.to_string())?;
+        let tag_kinds =
+            super::tag_sources::unsourced_kinds(&bytes, stored_kinds.iter().map(String::as_str));
         let confirmed = super::customer::confirmed()?;
         let mut policies = HashSet::new();
         let mut classifier = EstateClassifier::with_rule(rule);
@@ -243,6 +250,7 @@ impl Deployed {
         let assigned = supplemental.attached_sso_roles(&policies);
         let mut pass = Self {
             generation,
+            tag_kinds,
             ..Self::default()
         };
         pass.classify_observed(classifier, catalog, inputs, &confirmed, &assigned)
@@ -380,6 +388,10 @@ impl Deployed {
         std::sync::Arc::clone(&self.rows)
     }
 
+    pub(super) fn set_tag_kinds(&mut self, kinds: Option<Vec<String>>) {
+        self.tag_kinds = kinds;
+    }
+
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
         self.replace_shared_rows(std::sync::Arc::new(rows));
     }
@@ -405,6 +417,8 @@ impl Deployed {
             unreadable: self.unreadable,
             records: std::sync::Arc::clone(&self.records),
             edges_truncated: false,
+            unresolved_references: 0,
+            unsourced_tag_kinds: self.tag_kinds.clone(),
         };
         let error = self
             .collect_edges(snapshot, &mut estate)
@@ -449,8 +463,14 @@ impl Deployed {
                 .await
                 .map_err(connection_read_error)?;
         }
-        estate.edges_truncated = connections.truncated;
-        connections.error.map_or(Ok(()), Err)
+        let truncated = connections.truncated;
+        connections.error.map_or(Ok(()), Err)?;
+        estate.edges_truncated = truncated;
+        estate.unresolved_references = snapshot
+            .unresolved_reference_count()
+            .await
+            .map_err(connection_read_error)?;
+        Ok(())
     }
 
     #[cfg(test)]

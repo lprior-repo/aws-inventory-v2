@@ -76,7 +76,7 @@ async fn compare(
         let state = match kind {
             0 => 0_i64,
             1 | 2 => 1,
-            _ => 2,
+            3..=u8::MAX => 2,
         };
         let expired = kind == 2 && !no_expiry;
         let age = if cold { -1 } else { rank };

@@ -18,7 +18,7 @@ async fn concurrent(store: &PgStore, pool: &PgPool, url: &str) -> TestResult {
         crate::postgres_page::catalog_store::open_store(url, PgWriteConfig::default()).await?;
     let (inner_left, inner_right) = tokio::join!(store.commit_page(left), other.commit_page(right));
     other.close().await;
-    check_stats(inner_left?.stats, inner_right?.stats)?;
+    check_stats(&inner_left?.stats, &inner_right?.stats)?;
     check(pool).await
 }
 
@@ -38,7 +38,7 @@ async fn work_pages(store: &PgStore) -> TestResult<(PageCommit, PageCommit)> {
     ))
 }
 
-fn check_stats(left: ChangeStats, right: ChangeStats) -> TestResult {
+fn check_stats(left: &ChangeStats, right: &ChangeStats) -> TestResult {
     let inserted = left
         .resources_inserted
         .checked_add(right.resources_inserted)

@@ -226,9 +226,15 @@ fn object_string(value: &Value, key: &str) -> bool {
 }
 fn paginated_payload(value: &Value) -> bool {
     value.as_object().is_some_and(|fields| {
-        ["inputToken", "outputToken", "items", "pageSize"]
-            .iter()
-            .all(|key| fields.get(*key).is_none_or(Value::is_string))
+        [
+            "inputToken",
+            "outputToken",
+            "items",
+            "pageSize",
+            "maxResults",
+        ]
+        .iter()
+        .all(|key| fields.get(*key).is_none_or(Value::is_string))
             && fields.get("additionalInputTokens").is_none_or(|tokens| {
                 tokens
                     .as_array()

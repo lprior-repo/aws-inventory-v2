@@ -719,6 +719,17 @@ impl App {
         }
     }
 
+    pub(super) fn show_finished_map(&mut self, cx: &mut Cx) {
+        let finished = self
+            .ui
+            .widget(cx, ids!(estate_canvas))
+            .borrow_mut::<EstateMap>()
+            .is_some_and(|mut map| map.layout_finished());
+        if finished {
+            self.sync_estate_map(cx);
+        }
+    }
+
     pub(super) fn sync_estate_map(&mut self, cx: &mut Cx) {
         let canvas = self.ui.widget(cx, ids!(estate_canvas));
         let table = self.table(cx);
@@ -827,6 +838,19 @@ impl App {
                 if present_table.estate().edges_truncated || connections_error.is_some() {
                     status.push_str(" · connections incomplete");
                 }
+                if let Some(missing) = missing_connections(map.model()) {
+                    status.push_str(" · ");
+                    status.push_str(&missing);
+                }
+            }
+            let unresolved = present_table.estate().unresolved_references;
+            if unresolved > 0 {
+                status.push_str(" · ");
+                status.push_str(&cmdb_ui::naming::counted(
+                    unresolved,
+                    "reference to a resource not in the inventory",
+                    "references to resources not in the inventory",
+                ));
             }
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
@@ -860,6 +884,9 @@ impl App {
                 status.push_str(" · incomplete");
             }
             append_unverified_records(&mut status, present_table.estate());
+        }
+        if map.layout_waiting() {
+            "Laying out the map…".clone_into(&mut status);
         }
         if ready && inventory_error.is_some() {
             status.push_str(" · refresh failed; showing last loaded map");
@@ -1259,7 +1286,18 @@ fn estate_status(
     if layout.dropped_nodes() > 0 {
         parts.push(format!("{} not drawn", layout.dropped_nodes()));
     }
+    parts.extend(missing_connections(model));
     parts.join(" · ")
+}
+
+fn missing_connections(model: &crate::dag::estate::model::EstateModel) -> Option<String> {
+    let missing = model.missing_connections();
+    (missing > 0).then(|| {
+        format!(
+            "{} to resources not on this map",
+            cmdb_ui::naming::items(missing, "connection", "connections")
+        )
+    })
 }
 
 impl App {
