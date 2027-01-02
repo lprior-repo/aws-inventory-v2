@@ -7,13 +7,9 @@ const ROWS: &[Row] = plans! {
         bindings: &[BindingSpec::From("dbClusterId", "ListDbClusters", "id")];
     GetDbInstance => "$", Arn("arn"), INSTANCE_GET_FIELDS,
         bindings: &[BindingSpec::From("identifier", "ListDbInstances", "id")];
-    GetDbParameterGroup => "$", Key(&["id"]), PARAMETER_GROUP_FIELDS,
-        bindings: &[BindingSpec::From("identifier", "ListDbParameterGroups", "id")];
     ListDbBackups => "items", Arn("arn"), BACKUPS_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
     ListDbClusters => "items", Arn("arn"), CLUSTERS_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
     ListDbInstances => "items", Arn("arn"), INSTANCES_FIELDS, tokens: NEXT_LOWER, page_size: Some(100);
-    ListDbInstancesForCluster => "items", Arn("arn"), CLUSTER_INSTANCES_FIELDS, tokens: NEXT_LOWER,
-        page_size: Some(100), bindings: &[BindingSpec::From("dbClusterId", "ListDbClusters", "id")];
     ListDbParameterGroups => "items", Key(&["id"]), PARAMETER_GROUP_FIELDS, tokens: NEXT_LOWER,
         page_size: Some(100);
 };
@@ -22,6 +18,7 @@ reviewed_service! {
     "timestream-influxdb", ROWS;
     Mutating => "CreateDbBackup CreateDbCluster CreateDbInstance CreateDbParameterGroup DeleteDbBackup DeleteDbCluster DeleteDbInstance RebootDbCluster RebootDbInstance RestoreFromDbBackup TagResource UntagResource UpdateDbCluster UpdateDbInstance";
     TagOnly => "ListTagsForResource";
+    Custom("List response already carries every stored field of the resource.") => "GetDbParameterGroup ListDbInstancesForCluster";
 }
 
 const PARAMETER_GROUP_FIELDS: &[&str] = &["id", "name", "arn", "description"];
@@ -133,19 +130,4 @@ const INSTANCES_FIELDS: &[&str] = &[
     "dbStorageType",
     "allocatedStorage",
     "deploymentType",
-];
-
-const CLUSTER_INSTANCES_FIELDS: &[&str] = &[
-    "id",
-    "name",
-    "arn",
-    "status",
-    "endpoint",
-    "port",
-    "networkType",
-    "dbInstanceType",
-    "dbStorageType",
-    "allocatedStorage",
-    "deploymentType",
-    "instanceMode",
 ];

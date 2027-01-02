@@ -29,19 +29,19 @@ const GROUPS: &[Group] = decision_groups! {
 
 const RESOURCES: &[Resource] = &[
     inventory!(Region "ListCollections", "collectionSummaries", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name", "status", "kmsKeyArn", "collectionGroupName"]),
+        &["arn", "id", "name", "status", "kmsKeyArn", "collectionGroupName"], page: 100),
     inventory!(Region "ListCollectionGroups", "collectionGroupSummaries", Id::Arn("arn"), LowerNext,
-        &["arn", "id", "name"]),
+        &["arn", "id", "name"], page: 100),
     inventory!(Region "ListVpcEndpoints", "vpcEndpointSummaries", Id::Key(&["id"]), LowerNext,
-        &["id", "name", "status"]),
+        &["id", "name", "status"], page: 100),
     inventory!(Region "ListAccessPolicies", "accessPolicySummaries", Id::Correlated(&["type"], &["name"]), LowerNext,
-        &["type", "name", "policyVersion"]),
+        &["type", "name", "policyVersion"], page: 100),
     inventory!(Region "ListLifecyclePolicies", "lifecyclePolicySummaries", Id::Correlated(&["type"], &["name"]), LowerNext,
-        &["type", "name", "policyVersion"]),
+        &["type", "name", "policyVersion"], page: 100),
     inventory!(Region "ListSecurityPolicies", "securityPolicySummaries", Id::Correlated(&["type"], &["name"]), LowerNext,
-        &["type", "name", "policyVersion"]),
+        &["type", "name", "policyVersion"], page: 100),
     inventory!(Region "ListSecurityConfigs", "securityConfigSummaries", Id::Key(&["id"]), LowerNext,
-        &["id", "type", "configVersion"]),
+        &["id", "type", "configVersion"], page: 100),
 ];
 
 pub(super) fn overlay() -> Result<ServiceOverlay, NameError> {

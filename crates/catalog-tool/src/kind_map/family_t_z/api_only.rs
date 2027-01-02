@@ -4,7 +4,7 @@ pub(super) const SOURCE: MappingSource<'static> = api_only_rows![
     ..super::super::EMPTY;
     TextractAdapterVersion "textract" [ListAdapterVersions, GetAdapterVersion] => "Immutable adapter model version is a child resource distinct from AWS::Textract::Adapter.",
     TextractProject "textract" [ListProjects] => "Textract project is an account-owned grouping of adapters and blueprints identified by ProjectArn; it has no pinned CFN equivalent.",
-    TimestreamInfluxDBParameterGroup "timestream-influxdb" [ListDbParameterGroups, GetDbParameterGroup] => "InfluxDB engine parameter group has no pinned CFN equivalent; it is not an RDS DBParameterGroup.",
+    TimestreamInfluxDBParameterGroup "timestream-influxdb" [ListDbParameterGroups] => "InfluxDB engine parameter group has no pinned CFN equivalent; it is not an RDS DBParameterGroup.",
     TranscribeCallAnalyticsJob "transcribe" [ListCallAnalyticsJobs] => "Metadata-only asynchronous Transcribe call analytics job has no pinned CFN job type.",
     TranscribeLanguageModel "transcribe" [ListLanguageModels, DescribeLanguageModel] => "Custom Transcribe acoustic or language model has no pinned CFN resource type.",
     TranscribeMedicalScribeJob "transcribe" [ListMedicalScribeJobs] => "Metadata-only asynchronous Transcribe medical scribe job has no pinned CFN job type.",

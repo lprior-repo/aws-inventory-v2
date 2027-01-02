@@ -45,7 +45,7 @@ service_policy! { "cloudwatch-logs";
                 class: Some(OverlayClass::Expand),
                 scope: Some(Scope::Region),
                 items: Some(ItemSelector::parse("subscriptionFilters")?),
-                bind: from_binding("logGroupName", "ListLogGroups", "logGroupName")?,
+                bind: from_binding("logGroupName", "DescribeLogGroups", "logGroupName")?,
                 identity: Some(correlated(&["logGroupName"], &["filterName"])?),
                 paginator: Some(same_token("nextToken")?),
                 ..empty()
@@ -54,7 +54,6 @@ service_policy! { "cloudwatch-logs";
         ("ListAnomalies", denied(DenyReason::Content)),
         ("ListIntegrations", key_query_cursor("integrationSummaries", &["integrationName"], Paginator::None, &["integrationName"], &key_query_options(None, &None))?),
         arn_listing("ListLogAnomalyDetectors", "anomalyDetectors", "anomalyDetectorArn", "nextToken")?,
-        arn_listing("ListLogGroups", "logGroups", "logGroupArn", "nextToken")?,
         arn_listing("ListScheduledQueries", "scheduledQueries", "scheduledQueryArn", "nextToken")?,
         ("ListSyslogConfigurations", deferred("Selected syslog configuration records have logGroupArn, sourceType, and optional vpcEndpointId but no configuration ARN. Without an optional-key identity encoding, omitting VPC endpoint context can collapse distinct configurations and requiring it can reject valid records.")),
     ]
@@ -85,6 +84,7 @@ service_policy! { "cloudwatch-logs";
         "PutQueryDefinition" => Requires(&["name", "queryString"], "Creates or updates a query definition for CloudWatch Logs Insights. For more information, see Analyzing Log Data with CloudWatch Logs Insights . To update a query definition, specify its queryDefinitionId in your request. The…"),
         "PutResourcePolicy" => Output("resourcePolicy, revisionId", "Creates or updates a resource policy allowing other Amazon Web Services services to put log events to this account, such as Amazon Route 53. This API has the following restrictions: Supported actions - Policy only supports…"),
         "PutStorageTierPolicy" => Requires(&["storageTier"], "Sets the storage tier policy for the account. When you set the storage tier to INTELLIGENT_TIERING , the service automatically moves log data to the most cost-effective storage tier based on access frequency."),
+        "ListLogGroups" => Output("logGroups", "Returns a list of your log groups. The group information includes the point in time when the log group was created and the age of the log group. Also, the group information includes details of stored log data."),
         "TagLogGroup" => Requires(&["logGroupName", "tags"], "The TagLogGroup operation is on the path to deprecation. We recommend that you use TagResource instead. Adds or updates the specified tags for the specified log group. To list the tags for a log group, use ListTagsForResource .…"),
         "UntagLogGroup" => Requires(&["logGroupName", "tags"], "The UntagLogGroup operation is on the path to deprecation. We recommend that you use UntagResource instead. Removes the specified tags from the specified log group. To list the tags for a log group, use ListTagsForResource . To…"),
     }

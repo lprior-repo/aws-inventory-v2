@@ -168,20 +168,20 @@ fn waf(service: &mut ServiceOverlay) -> Result<(), NameError> {
                 detail: (get, selected),
                 arn: "ARN",
                 fields: &[("Name", "Name"), ("Id", "Id")],
-                bind_detail_scope: true,
             },
         )?;
     }
-    waf_operation_pair(
-        service,
-        WafOperationPair {
-            list: ("ListLoggingConfigurations", "LoggingConfigurations"),
-            detail: ("GetLoggingConfiguration", "LoggingConfiguration"),
-            arn: "ResourceArn",
-            fields: &[("ResourceArn", "ResourceArn")],
-            bind_detail_scope: false,
-        },
-    )
+    let mut logging = inventory(
+        "LoggingConfigurations",
+        Identity::Arn(path("ResourceArn")?),
+        token("NextMarker", "NextMarker")?,
+        Scope::Region,
+    )?;
+    logging.branches = branches(true)?;
+    service
+        .operations
+        .insert(name("ListLoggingConfigurations")?, logging);
+    Ok(())
 }
 
 struct WafOperationPair<'a> {
@@ -189,7 +189,6 @@ struct WafOperationPair<'a> {
     detail: (&'a str, &'a str),
     arn: &'a str,
     fields: &'a [(&'a str, &'a str)],
-    bind_detail_scope: bool,
 }
 
 fn waf_operation_pair(
@@ -214,7 +213,7 @@ fn waf_operation_pair(
         Scope::Region,
     )?;
     detail.class = Some(OverlayClass::Expand);
-    detail.branches = detail_branches(list, pair.fields, pair.bind_detail_scope)?;
+    detail.branches = detail_branches(list, pair.fields)?;
     service.operations.insert(name(get)?, detail);
     Ok(())
 }
@@ -222,9 +221,8 @@ fn waf_operation_pair(
 fn detail_branches(
     parent: &str,
     fields: &[(&str, &str)],
-    bind_scope: bool,
 ) -> Result<Vec<ExecutionBranch>, NameError> {
-    let mut variants = branches(bind_scope)?;
+    let mut variants = branches(true)?;
     for branch in &mut variants {
         for (input, selected) in fields {
             branch.bind.insert(

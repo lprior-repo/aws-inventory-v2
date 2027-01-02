@@ -67,7 +67,7 @@ services! {
                 "EventSubscriptionArn", "CustomerAwsId", "CustSubscriptionId", "SnsTopicArn",
                 "Status", "SourceType",
             ]),
-            Region DescribeGlobalClusters("GlobalClusters", Marker, Arn[
+            Account DescribeGlobalClusters("GlobalClusters", Marker, Arn[
                 "GlobalClusterArn", "GlobalClusterResourceId", "Status", "DatabaseName",
             ], tags: "TagList"),
         ]
