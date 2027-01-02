@@ -1002,8 +1002,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 11);
-        assert_eq!(unavailable_count, 149);
+        assert_eq!(snapshot_count, 13);
+        assert_eq!(unavailable_count, 147);
         assert_eq!(
             CHECKS
                 .iter()

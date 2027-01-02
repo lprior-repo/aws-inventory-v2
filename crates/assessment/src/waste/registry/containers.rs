@@ -99,6 +99,7 @@ pub fn log_group_infinite_retention(context: &Context<'_>, resource: &ResourceKe
             savings: None,
         },
         (None, Some(0)) => Disposition::NoFinding,
+        (None, Some(_)) => Disposition::NotAssessed("readable retentionInDays and storedBytes in DescribeLogGroups scope"),
         (None, None) => Disposition::NotAssessed("readable retentionInDays and storedBytes in DescribeLogGroups scope"),
     }
 }
