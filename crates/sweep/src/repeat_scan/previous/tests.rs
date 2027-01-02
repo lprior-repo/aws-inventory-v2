@@ -139,6 +139,12 @@ fn child_family_known_event_names_include_configuration_changes() {
 }
 
 #[test]
+fn history_does_not_cover_child_changes_for_lambda_or_sfn() {
+    assert!(!ChildFamily::Lambda.history_covers_child_changes());
+    assert!(!ChildFamily::Sfn.history_covers_child_changes());
+}
+
+#[test]
 fn canonical_parent_normalises_bare_and_arn_forms() {
     let bare = super::canonical_parent("AWS::Lambda::Function", "fn-1", Some("123456789012"), Some("us-east-1"));
     let arn = super::canonical_parent("AWS::Lambda::Function", "arn:aws:lambda:us-east-1:123456789012:function:fn-1", None, None);

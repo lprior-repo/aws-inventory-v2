@@ -78,6 +78,11 @@ impl ChildFamily {
     }
 
     #[must_use]
+    pub fn history_covers_child_changes(self) -> bool {
+        false
+    }
+
+    #[must_use]
     pub fn event_source(self) -> &'static str {
         match self {
             Self::Lambda => "lambda.amazonaws.com",
