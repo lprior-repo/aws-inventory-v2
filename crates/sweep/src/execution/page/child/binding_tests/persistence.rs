@@ -311,7 +311,7 @@ pub(super) async fn apply(
             context: &context,
             lease: &lease,
             plan,
-            request: &request,
+            request,
             ancestry: &ancestry,
         },
         cursor,

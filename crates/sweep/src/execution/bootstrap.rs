@@ -98,8 +98,7 @@ async fn regions_for_plan(
     let (regions_path, region_name_path) = region_paths(plan)?;
     let response = execute(context, plan, account).await?;
     let rows = record::item_records(&response.record, &ItemPlan::Path(regions_path.into()))?;
-    let regions = parse_regions(&rows, region_name_path)?;
-    narrow_regions(regions, requested)
+    narrow_regions(parse_regions(&rows, region_name_path)?, requested)
 }
 
 fn region_paths<'a>(
