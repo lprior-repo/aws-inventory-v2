@@ -26,13 +26,8 @@ use thiserror::Error;
 use catalog_tool as fixture_catalog;
 mod attempts;
 mod bucket;
-mod change_history;
 pub use attempts::AttemptedOperations;
 pub use bucket::{cold_quota_group, throttle_spacing};
-pub use change_history::{
-    ChangeEvent, ChangeWindow, EventName, HistoryError, HistoryOutcome, HistoryReader,
-    LookupEventsReader, ParentRef, ReadDecision, SkipReason,
-};
 mod call;
 mod cold_start;
 #[cfg(test)]
