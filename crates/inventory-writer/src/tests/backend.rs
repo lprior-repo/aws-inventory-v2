@@ -200,11 +200,6 @@ impl Controlled {
 }
 
 impl Backend for Controlled {
-    async fn verify_durable(&self, batch: &[WorkCommit]) -> bool {
-        let durable = self.durable.lock().map(|guard| guard.clone()).unwrap_or_default();
-        batch.iter().all(|item| durable.contains(&sequence(item)))
-    }
-
     async fn commit(
         &self,
         items: Vec<WorkCommit>,

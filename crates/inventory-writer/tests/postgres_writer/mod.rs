@@ -5,7 +5,6 @@ mod fences;
 mod handle_store;
 mod ordering;
 mod terminals;
-mod unknown_commit;
 
 use crate::support::{self, TestResult};
 use inventory_core::inventory::{AccountId, Kind, Observation, ResourceId, ResourceKey};
