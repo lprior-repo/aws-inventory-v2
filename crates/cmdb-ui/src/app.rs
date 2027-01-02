@@ -75,6 +75,8 @@ pub struct App {
     #[rust]
     tag_query: String,
     #[rust]
+    tag_key: String,
+    #[rust]
     tag_projection: tag_map::Cache,
     #[rust]
     drill_gesture: drill::Gesture,
