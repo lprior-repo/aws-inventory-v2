@@ -206,7 +206,7 @@ fn decode_plan<'a>(
         capabilities::read_indexed(fields, service, operation, &items)?;
     let resources = super::super::types::ResourceEmissions::new(
         super::super::types::ResourceEmissionPlan::primary(
-            super::super::types::PrimaryEmissionInput {
+            &super::super::types::PrimaryEmissionInput {
                 kind: &kind,
                 items: &items,
                 identity: &identity,
