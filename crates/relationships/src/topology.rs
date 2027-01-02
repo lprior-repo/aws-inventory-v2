@@ -271,7 +271,7 @@ enum Direction {
     Destinations,
 }
 
-fn peer_index(direction: Direction, from: &Endpoint, to: &Endpoint) -> Option<usize> {
+const fn peer_index(direction: Direction, from: &Endpoint, to: &Endpoint) -> Option<usize> {
     let endpoint = match direction {
         Direction::Sources => from,
         Direction::Destinations => to,

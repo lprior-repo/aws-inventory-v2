@@ -22,10 +22,9 @@ impl<'a> TagPair<'a> {
 
     #[must_use]
     pub fn from_hub_id(id: &'a str) -> Option<Self> {
-        let (size, pair) = id.strip_prefix(HUB_PREFIX)?.split_once(':')?;
-        let size = match size.parse() {
-            Ok(size) => size,
-            Err(_) => return None,
+        let (size_text, pair) = id.strip_prefix(HUB_PREFIX)?.split_once(':')?;
+        let Ok(size) = size_text.parse() else {
+            return None;
         };
         let (key, value) = pair.split_at_checked(size)?;
         Some(Self { key, value })
