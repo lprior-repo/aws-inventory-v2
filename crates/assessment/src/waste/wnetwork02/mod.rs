@@ -1054,8 +1054,12 @@ pub fn assess_fixed<'a>(
         return Err(FixedAssessmentError::ServiceMismatch);
     }
     #[allow(clippy::arithmetic_side_effects)]
+    let zones = match input.id {
+        CheckId::EndpointSustainedZeroTraffic => input.observation.endpoint_zones.map_or(1, |zones| zones.distinct_azs as i128),
+        CheckId::NatSustainedZeroTraffic => 1,
+    };
     let hours =
-        DecimalScaled::from_scaled(i128::from(policy(input.id).lookback_hours) * MONEY_SCALE);
+        DecimalScaled::from_scaled(i128::from(policy(input.id).lookback_hours) * MONEY_SCALE * zones);
     let resource = NetworkingResource {
         component,
         hours,

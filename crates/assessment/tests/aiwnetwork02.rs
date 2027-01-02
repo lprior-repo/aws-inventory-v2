@@ -15,6 +15,7 @@
 
 use inventory_assessment::waste::wnetwork02::{
     Assessment, AssessmentInput, AwsSource, BatchError, CheckId, CleanupBlock, Currency,
+    EndpointZoneEvidence,
     DependencyScope, Evaluation, Interval, MetricEvidence, MetricName, MetricNamespace,
     MetricSample, Match, NetworkKind, NoMatchReason, Observation, PriceComponent, PriceComponentId,
     PriceDecision, PriceProvenance, PriceSource, Protection, Retention, Statistic, Subject, Unit,
@@ -93,7 +94,20 @@ fn observation(id: CheckId) -> Observation {
         dependency_scope: Some(DependencyScope::Complete),
         protection: Protection::None,
         retention: Retention::None,
+        endpoint_zones: match id {
+            ENDPOINT => Some(EndpointZoneEvidence {
+                distinct_azs: 1,
+                resource_id: "vpce-0123456789abcdef0".to_owned(),
+            }),
+            NAT => None,
+        },
     }
+}
+
+fn observation_no_zones(id: CheckId) -> Observation {
+    let mut obs = observation(id);
+    obs.endpoint_zones = None;
+    obs
 }
 
 fn price(id: CheckId) -> PriceComponent {
@@ -906,7 +920,7 @@ fn endpoint_three_zone_quantity_is_hours_times_zones() {
 fn endpoint_quantity_without_zones_is_unpriced() {
     let mut p = price(ENDPOINT);
     p.quantity = i128::from(policy(ENDPOINT).lookback_hours) * 10_000_000_000;
-    let result = evaluate(ENDPOINT, observation(ENDPOINT), Some(p));
+    let result = evaluate(ENDPOINT, observation_no_zones(ENDPOINT), Some(p));
     assert!(matches!(result, Evaluation::Match(Match { decision: PriceDecision::Unpriced(UnpricedReason::UnprovenQuantity), .. })));
 }
 

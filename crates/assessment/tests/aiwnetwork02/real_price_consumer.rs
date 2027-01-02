@@ -279,7 +279,7 @@ fn expected_row(amount: &str, coverage: &str) -> String {
 }
 
 fn expected_account_row(account: &str, amount: &str, coverage: &str) -> String {
-    format!("{SAVINGS_CSV_HEADER}{account},{amount},USD,daily,{coverage}\r\n")
+    format!("{SAVINGS_CSV_HEADER}{account},{amount},USD,monthly,{coverage}\r\n")
 }
 
 fn assert_nat_series_timestamp_coverage_rejected<'a>(
@@ -1100,9 +1100,9 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
     let index = price_index();
     let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
-    for (id, expected_savings, daily) in [
-        (NAT, 324_000_000_000, "1.08"),
-        (ENDPOINT, 72_000_000_000, "0.24"),
+    for (id, expected_savings, monthly) in [
+        (NAT, 151_200_000_000, "32.85"),
+        (ENDPOINT, 16_800_000_000, "7.3"),
     ] {
         let subject = if id == ENDPOINT {
             Subject {
@@ -1146,7 +1146,7 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
             }
         ));
         assert_eq!(clear.assessment.savings_minor(), Some(expected_savings));
-        assert_eq!(clear.csv, Some(expected_row(daily, "known")));
+        assert_eq!(clear.csv, Some(expected_row(monthly, "known")));
 
         for (protection, retention, expected_block) in [
             (
@@ -1313,7 +1313,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         ..endpoint_key
     };
     let expected = format!(
-        "{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n123456789012,0.24,USD,daily,known\r\n"
+        "{SAVINGS_CSV_HEADER}123456789012,1.08,USD,monthly,known\r\n123456789012,0.24,USD,monthly,known\r\n"
     );
     let projected = project_fixed_savings_batch(
         &[nat, endpoint, nat],
@@ -1395,7 +1395,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
             true,
         )
         .assert_ok("valid case recovers after rejection"),
-        format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,monthly,known\r\n")
     );
 }
 
