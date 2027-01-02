@@ -109,6 +109,7 @@ fn every_disposition_and_reason_has_a_distinct_name() {
         EstateReason::IncompleteEvidence,
         EstateReason::IdentityMismatch,
         EstateReason::RuleExcluded,
+        EstateReason::MissingParentEvidence,
     ];
     assert_eq!(
         reasons
@@ -116,7 +117,7 @@ fn every_disposition_and_reason_has_a_distinct_name() {
             .iter()
             .collect::<BTreeSet<_>>()
             .len(),
-        16
+        17
     );
     let dispositions = [
         EstateDisposition::Deployed,

@@ -3,12 +3,15 @@ use inventory_core::{
     catalog::Catalog,
     record::{MapRef, ValueRef},
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 const VPC: &str = "AWS::EC2::VPC";
 const SECURITY_GROUP: &str = "AWS::EC2::SecurityGroup";
 const ROLE: &str = "AWS::IAM::Role";
 const ALIAS: &str = "AWS::KMS::Alias";
+const FUNCTION: &str = "AWS::Lambda::Function";
+const VERSION: &str = "AWS::Lambda::Version";
+const ALIAS_KIND: &str = "AWS::Lambda::Alias";
 
 const AWS_ROLE_PATHS: &[&str] = &["/aws-service-role/", "/aws-reserved/"];
 
@@ -106,6 +109,8 @@ pub(crate) struct Scope {
     roles: HashMap<String, LinkedFlag>,
 
     keys: HashMap<String, LinkedFlag>,
+
+    functions: BTreeSet<Box<str>>,
 }
 
 impl Scope {
@@ -199,6 +204,22 @@ const fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
     }
 }
 impl Evidence {
+    #[must_use]
+    pub fn lambda_parent(&self, stored: Stored<'_>) -> Option<Deployment> {
+        if stored.kind != VERSION && stored.kind != ALIAS_KIND {
+            return None;
+        }
+        if stored.kind == VERSION && stored.id.ends_with(":$LATEST") {
+            return Some(Deployment::Excluded);
+        }
+        let function = super::lambda_function_of(stored.id, stored.account, stored.region)?;
+        Some(if self.scope(&stored).functions.contains(function) {
+            Deployment::Deployed
+        } else {
+            Deployment::Unclassified
+        })
+    }
+
     #[must_use]
     pub fn vpc_state(&self, stored: Stored<'_>, vpc: &str) -> VpcEvidenceState {
         self.scope(&stored).vpc_state(vpc)
@@ -423,7 +444,7 @@ impl Evidence {
 
     #[must_use]
     pub fn observes(kind: &str) -> bool {
-        matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS)
+        matches!(kind, VPC | SECURITY_GROUP | ROLE | ALIAS | FUNCTION)
     }
 
     pub fn observe(
@@ -475,6 +496,16 @@ impl Evidence {
                     aws,
                     evidence_source(&stored),
                 );
+            }
+            FUNCTION => {
+                if text(root, &["FunctionArn"], &catalog)? == Some(stored.id)
+                    && super::lambda_function_arn(stored.id, stored.account, stored.region)
+                        .is_some()
+                {
+                    self.scope_mut(&stored)
+                        .functions
+                        .insert(stored.id.into());
+                }
             }
             _ => {
                 if let (Some(alias), Some(key)) = (
