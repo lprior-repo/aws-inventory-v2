@@ -51,6 +51,13 @@ impl Evidence {
         }
     }
 
+    pub(super) fn full(catalog: &RuntimeCatalog<'_>, selectors: &[String], uncapped: bool) -> Self {
+        Self {
+            rules: false,
+            ..Self::listed(catalog, selectors, uncapped)
+        }
+    }
+
     fn signal(&self, scope: &ScopeKey) -> Option<Signal> {
         let parent = scope.parent()?;
         if parent.kind.as_str() != "AWS::StepFunctions::StateMachine"
