@@ -176,6 +176,7 @@ impl PreviousComplete {
     #[must_use]
     pub fn compatible(&self, fingerprint: Option<[u8; 32]>) -> bool {
         self.watermark_ms > 0
+            && self.min_observed_at() > 0
             && !self.observations.is_empty()
             && fingerprint == Some(self.authority_fingerprint)
     }
@@ -187,7 +188,7 @@ impl PreviousComplete {
 
     #[must_use]
     pub fn window_since_ms(&self) -> i64 {
-        self.watermark_ms
+        self.min_observed_at()
     }
 
     #[must_use]

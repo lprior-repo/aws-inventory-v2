@@ -221,11 +221,11 @@ fn late_event_after_scan2_carry_still_uses_scan1_observed_time_minus_overlap() {
     let previous = previous(vec![(s1.clone(), 1_000)]);
     let window = ChangeWindow { since_ms: previous.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
     let parent = ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() };
-    let in_window = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_000 - 900_000 + 1 };
+    let in_window = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_000 - 900_000 + 1, failed: false };
     let outcome = evaluate_history(window, vec![in_window], &ChildFamily::Lambda.known_event_names());
     let HistoryOutcome::Complete(changed) = outcome else { panic!("in-window event must be Complete") };
     assert!(changed.contains(&parent));
-    let out_window = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_000 - 900_000 - 1 };
+    let out_window = ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: parent.clone(), occurred_at_ms: 1_000 - 900_000 - 1, failed: false };
     let outcome = evaluate_history(window, vec![out_window], &ChildFamily::Lambda.known_event_names());
     let HistoryOutcome::Complete(changed) = outcome else { panic!("out-of-window event must be Complete") };
     assert!(!changed.contains(&parent));

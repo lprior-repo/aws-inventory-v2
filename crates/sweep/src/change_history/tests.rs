@@ -37,6 +37,7 @@ fn event(name: &str, kind: &str, id: &str, at_ms: i64) -> ChangeEvent {
         name: EventName(String::from(name)),
         parent: parent(kind, id),
         occurred_at_ms: at_ms,
+        failed: false,
     }
 }
 
@@ -280,4 +281,18 @@ fn overlap_applied_exactly_once_in_window() {
     assert_eq!(w.effective_since_ms(), w.since_ms - w.overlap_ms);
     assert!(w.contains(w.since_ms - w.overlap_ms));
     assert!(!w.contains(w.since_ms - w.overlap_ms - 1));
+}
+
+#[test]
+fn future_event_forces_full_read() {
+    let outcome = evaluate_history(window(), vec![event("CreateBucket", "s3", "bucket-a", window().until_ms + 1)], &known());
+    assert!(matches!(outcome, HistoryOutcome::ForceFullRead(HistoryError::Gap)));
+}
+
+#[test]
+fn failed_event_marks_parent_changed() {
+    let mut e = event("CreateBucket", "s3", "bucket-a", T0 + 100);
+    e.failed = true;
+    let outcome = evaluate_history(window(), vec![e], &known());
+    assert!(matches!(outcome, HistoryOutcome::Complete(_)));
 }

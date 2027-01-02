@@ -18,6 +18,7 @@ struct EventFields {
     resource_name: FieldId,
     source: FieldId,
     read_only: FieldId,
+    error_code: Option<FieldId>,
 }
 
 pub trait HistoryReader {
@@ -128,6 +129,7 @@ impl HistoryReader for LookupEventsReader<'_> {
                     resource_name: resource_name_field,
                     source: source_field,
                     read_only: read_only_field,
+                    error_code: shape_member(event_shape, "ErrorCode").ok().map(|m| m.field),
                 },
                 event_source,
                 parent_kind,
@@ -255,10 +257,12 @@ fn append_page(
             return Err(HistoryError::UnknownEvent(String::from(name)));
         }
         for parent in parents {
+            let failed = fields.error_code.and_then(|f| event.get_field(f).ok().flatten()).is_some_and(|v| matches!(v, ValueRef::Text(t) if !t.is_empty()));
             events.push(ChangeEvent {
                 name: EventName(String::from(name)),
                 parent,
                 occurred_at_ms,
+                failed,
             });
         }
     }
@@ -379,6 +383,7 @@ mod tests {
                 resource_name: shape_member(resource_shape, "ResourceName").expect("ResourceName").field,
                 source: shape_member(event_shape, "EventSource").expect("EventSource").field,
                 read_only: shape_member(event_shape, "ReadOnly").expect("ReadOnly").field,
+                error_code: shape_member(event_shape, "ErrorCode").ok().map(|m| m.field),
             },
             token_field,
         )

@@ -11,6 +11,7 @@ pub struct ChangeEvent {
     pub name: EventName,
     pub parent: ParentRef,
     pub occurred_at_ms: i64,
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

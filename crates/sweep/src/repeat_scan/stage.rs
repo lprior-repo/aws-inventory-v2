@@ -20,7 +20,7 @@ pub const REPEAT_SCAN_UNCHANGED_DETAIL: &str =
 #[derive(Default)]
 pub struct State {
     previous: AsyncMutex<Option<Option<PreviousComplete>>>,
-    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), HistoryOutcome>>,
+    history: AsyncMutex<BTreeMap<(ChildFamily, String, String), (ChangeWindow, HistoryOutcome)>>,
     plan_fingerprint: Mutex<Option<[u8; 32]>>,
     bypass: Mutex<BTreeSet<ScopeKey>>,
 }
@@ -86,8 +86,10 @@ async fn ensure_history<S: InventoryStore>(
 ) -> HistoryOutcome {
     let key = history_key(family, region, context.account.as_str());
     let mut guard = context.repeat_scan.history.lock().await;
-    if let Some(history) = guard.get(&key) {
-        return history.clone();
+    if let Some((window, history)) = guard.get(&key).cloned() {
+        if window.until_ms >= now_ms() {
+            return history;
+        }
     }
     let window = ChangeWindow {
         since_ms: previous.window_since_ms(),
@@ -113,7 +115,7 @@ async fn ensure_history<S: InventoryStore>(
         },
         Err(error) => HistoryOutcome::ForceFullRead(error),
     };
-    guard.insert(key, history.clone());
+    guard.insert(key, (window, history.clone()));
     history
 }
 
@@ -157,9 +159,12 @@ pub async fn repeat_scan_stage<S: InventoryStore>(
     if changed {
         return None;
     }
+    let Some(observed_at_ms) = previous.previous_observed_at(lease.scope()) else {
+        return None;
+    };
     Some(PageStage::CarryForward {
         previous_sweep: previous.sweep_id,
-        observed_at_ms: now_ms(),
+        observed_at_ms,
         detail: Some(REPEAT_SCAN_UNCHANGED_DETAIL),
     })
 }
@@ -188,7 +193,7 @@ mod tests {
     fn history_records_to_carry_or_full_read() {
         let prev = previous();
         let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
-        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500 }], &ChildFamily::Lambda.known_event_names());
+        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500, failed: false }], &ChildFamily::Lambda.known_event_names());
         assert!(needs_full_read(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
         let empty = evaluate_history(window, vec![], &ChildFamily::Lambda.known_event_names());
         assert!(!needs_full_read(&prev, &empty, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
@@ -209,7 +214,7 @@ mod tests {
     fn change_landing_after_previous_until_is_picked_up_by_next_scan() {
         let prev = previous();
         let window = ChangeWindow { since_ms: prev.window_since_ms(), until_ms: 2_000_000, overlap_ms: 900_000 };
-        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500 }], &ChildFamily::Lambda.known_event_names());
+        let changed = evaluate_history(window, vec![ChangeEvent { name: EventName("CreateFunction".to_owned()), parent: ParentRef { kind: "AWS::Lambda::Function".to_owned(), id: "fn-1".to_owned() }, occurred_at_ms: 1_500, failed: false }], &ChildFamily::Lambda.known_event_names());
         assert!(needs_full_read(&prev, &changed, &scope("lambda", "ListAliases", parent_key("fn-1")), ChildFamily::Lambda));
     }
     #[test]
