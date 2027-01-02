@@ -162,6 +162,16 @@ impl Resources {
         store: &'a PgStore,
         progress: &'a crate::control::Progress,
     ) -> TestResult<RuntimeContext<'a, 'catalog, TestCredentials, PgStore>> {
+        self.runtime_with_evidence(catalog, store, progress, evidence::Evidence::default())
+    }
+
+    pub(super) fn runtime_with_evidence<'a, 'catalog>(
+        &'a self,
+        catalog: &'a RuntimeCatalog<'catalog>,
+        store: &'a PgStore,
+        progress: &'a crate::control::Progress,
+        evidence: evidence::Evidence,
+    ) -> TestResult<RuntimeContext<'a, 'catalog, TestCredentials, PgStore>> {
         Ok(RuntimeContext {
             bootstrap: self.bootstrap(catalog)?,
             store,
@@ -172,7 +182,7 @@ impl Resources {
             child_scope_census: Default::default(),
             bulk_lambda: None,
             lambda_versions: None,
-            evidence: evidence::Evidence::default(),
+            evidence,
             lead_roots: Default::default(),
             page_slots: None,
             progress,
