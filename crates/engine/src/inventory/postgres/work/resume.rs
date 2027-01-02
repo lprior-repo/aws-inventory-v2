@@ -43,14 +43,16 @@ async fn check_leases(
     tx: &mut Transaction<'_, Postgres>,
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
-    let mut rows = sqlx::query("SELECT generation,lease_until>(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint AS live FROM work_queue WHERE sweep_id=$1 AND state=1 ORDER BY scope_key FOR UPDATE")
+    let mut rows = sqlx::query("SELECT state,generation,lease_until>(EXTRACT(EPOCH FROM statement_timestamp()) * 1000)::bigint AS live FROM work_queue WHERE sweep_id=$1 AND state IN(0,1) ORDER BY scope_key FOR UPDATE")
         .bind(sweep.as_str()).fetch(&mut **tx);
     let mut live = false;
     while let Some(row) = rows.try_next().await? {
         if row.try_get::<i64, _>("generation")? == i64::MAX {
             return Err(StoreError::LeaseGenerationOverflow);
         }
-        live |= row.try_get::<bool, _>("live")?;
+        if row.try_get::<i64, _>("state")? == 1 {
+            live |= row.try_get::<bool, _>("live")?;
+        }
     }
     if live {
         return Err(StoreError::LiveLease);

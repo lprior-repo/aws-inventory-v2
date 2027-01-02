@@ -469,7 +469,17 @@ pub async fn load_work_scope_lineage(
     sweep: &SweepId,
     work_scope: &[u8],
 ) -> Result<Option<([u8; 32], Vec<u8>)>, StoreError> {
-    let Some(fingerprint) = load_full_sweep_plan_authority(tx, sweep).await? else {
+    let authority = load_full_sweep_plan_authority(tx, sweep).await?;
+    load_work_scope_lineage_with_authority(tx, sweep, work_scope, authority).await
+}
+
+pub async fn load_work_scope_lineage_with_authority(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sweep: &SweepId,
+    work_scope: &[u8],
+    authority: Option<[u8; 32]>,
+) -> Result<Option<([u8; 32], Vec<u8>)>, StoreError> {
+    let Some(fingerprint) = authority else {
         return Ok(None);
     };
     let root_scope = sqlx::query_scalar::<_, Option<Vec<u8>>>(
@@ -503,9 +513,10 @@ pub async fn load_work_scope_lineages(
     sweep: &SweepId,
     work_scopes: &[Vec<u8>],
 ) -> Result<Vec<Option<([u8; 32], Vec<u8>)>>, StoreError> {
+    let authority = load_full_sweep_plan_authority(tx, sweep).await?;
     let mut lineages = Vec::new();
     for scope in work_scopes {
-        lineages.push(load_work_scope_lineage(tx, sweep, scope).await?);
+        lineages.push(load_work_scope_lineage_with_authority(tx, sweep, scope, authority).await?);
     }
     Ok(lineages)
 }
