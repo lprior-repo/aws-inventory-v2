@@ -103,9 +103,12 @@ impl Directory {
                 Column::Resources => b.count.cmp(&a.count),
             };
             let inner_order = if self.reverse { order.reverse() } else { order };
-            inner_order
-                .then_with(|| a.name.cmp(&b.name))
-                .then_with(|| a.value.cmp(&b.value))
+            let tie = if self.reverse {
+                b.name.cmp(&a.name).then_with(|| b.value.cmp(&a.value))
+            } else {
+                a.name.cmp(&b.name).then_with(|| a.value.cmp(&b.value))
+            };
+            inner_order.then_with(|| tie)
         });
     }
 

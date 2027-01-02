@@ -370,6 +370,9 @@ impl Data {
 
     pub fn replace_page(&mut self, rows: Vec<Row>, total_matching: u64, has_more: bool) {
         self.facet_counts.clear();
+        self.accounts.clear();
+        self.regions.clear();
+        self.kinds.clear();
         let previous = self.selected.take();
         self.observe_facets(&rows);
         self.rows = rows;

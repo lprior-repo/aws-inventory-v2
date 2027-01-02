@@ -40,6 +40,7 @@ pub(crate) struct Counts {
     pub findings: usize,
     pub usd_micros: u64,
     pub unpriced: usize,
+    pub ran: usize,
 }
 
 impl Counts {
@@ -122,6 +123,9 @@ fn add_group(report: &mut CostReport, group: &Group<'_>) {
     };
     let counts = &mut report.counts;
     counts.checks = counts.checks.saturating_add(1);
+    if group.findings > 0 || group.clear > 0 {
+        counts.ran = counts.ran.saturating_add(1);
+    }
     counts.findings = counts.findings.saturating_add(group.findings);
     let bucket = if group.findings > 0 {
         &mut counts.with_findings
