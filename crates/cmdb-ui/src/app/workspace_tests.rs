@@ -4,6 +4,7 @@ use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
 use crate::worker::tests::support::QueuedWorker;
 use crate::worker::tests::{real::fixtures::TestResult, support};
+use makepad_widgets::PortalListWidgetRefExt;
 use makepad_widgets::makepad_draw::cx_draw::CxDraw;
 
 const ABSENT_DB: &str = "postgres://nobody@127.0.0.1:1/absent";
@@ -303,11 +304,7 @@ fn estate_view_containment_button_switches_map_to_containment() -> TestResult {
     Ok(())
 }
 
-fn wait_for_estate_view(
-    app: &mut App,
-    cx: &mut Cx,
-    view: crate::dag::estate::views::EstateView,
-) {
+fn wait_for_estate_view(app: &mut App, cx: &mut Cx, view: crate::dag::estate::views::EstateView) {
     for _ in 0..200 {
         let done = app
             .ui
@@ -2013,6 +2010,34 @@ fn folded_overview_row_only_offers_the_remaining_kinds_in_the_current_scope() ->
 }
 
 #[test]
+fn the_tags_screen_draws_a_visible_row_for_every_loaded_tag() -> TestResult {
+    let (mut cx, mut app) = app()?;
+    let mut resource = row("tagged");
+    for (key, value) in [("Environment", "staging"), ("Owner", "platform")] {
+        resource.tags.push(inventory_read::model::ResourceTag {
+            key: key.into(),
+            value: value.into(),
+        });
+    }
+    load(&mut app, &mut cx, vec![resource]);
+    click(&mut app, &mut cx, ids!(tags_tab));
+    let panel = app.ui.widget(&mut cx, ids!(tags_panel));
+    let (_pass, _list) = draw_controls(panel.clone(), &mut cx, dvec2(1_280.0, 730.0));
+    let list = panel.portal_list(&mut cx, ids!(tag_list));
+    let list_rect = list.area().rect(&cx);
+    for position in 0..2 {
+        let (_, item) = list
+            .get_item(position)
+            .ok_or("a loaded tag has no drawn row")?;
+        let row_rect = item.area().rect(&cx);
+        assert!(row_rect.size.y > 0.0);
+        assert!(row_rect.pos.y >= list_rect.pos.y);
+        assert!(row_rect.pos.y + row_rect.size.y <= list_rect.pos.y + list_rect.size.y);
+    }
+    Ok(())
+}
+
+#[test]
 fn tags_distinguish_partial_pages_failed_loads_and_a_complete_empty_result() -> TestResult {
     let (mut cx, mut app) = app()?;
     let mut resource = row("tagged");
@@ -2224,7 +2249,8 @@ fn search_shortcut_closes_sql_and_graph_back_without_history_restores_the_table(
 }
 
 #[test]
-fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the_status_reports_no_database() -> TestResult {
+fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the_status_reports_no_database()
+-> TestResult {
     let (mut cx, mut app) = app()?;
     app.topology_path.update(endpoint("a"), true);
     app.topology_path.update(endpoint("b"), false);
@@ -2245,7 +2271,8 @@ fn given_endpoints_without_a_database_when_the_comparison_path_launches_then_the
 }
 
 #[test]
-fn given_no_queued_path_when_launch_comparison_path_runs_then_the_status_is_unchanged() -> TestResult {
+fn given_no_queued_path_when_launch_comparison_path_runs_then_the_status_is_unchanged() -> TestResult
+{
     let (mut cx, mut app) = app()?;
     assert!(!app.comparison_path_queued);
     let before = app.topology_path.status().to_owned();

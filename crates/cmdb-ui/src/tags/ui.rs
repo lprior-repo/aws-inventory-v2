@@ -48,6 +48,7 @@ makepad_widgets::script_mod! {
         tags_results := Note{padding: 0}
         tags_empty := Note{visible: false align: Align{x: 0.5 y: 0.5} height: 100}
         tags_table := mod.widgets.SymSection{
+            height: Fill
             RowLayout{
                 padding: Inset{left: 20 right: 20 top: 2 bottom: 2}
                 draw_bg.color: mod.tokens.surface_raised
