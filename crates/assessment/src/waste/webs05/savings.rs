@@ -299,8 +299,6 @@ pub fn recommendation_for_assessment<'a>(
         return Err(ProjectionError::RelationEvidenceMismatch);
     }
     require_bound_reference(assessment, &finding)?;
-    require_usd_currency(context.currency)?;
-    require_monthly_period(context.billing_period)?;
     let recorded = recorded_gross_micros(&finding).ok_or(ProjectionError::AmountMismatch)?;
     if recorded != u64::try_from(micros).map_err(|_| ProjectionError::AmountMismatch)? {
         return Err(ProjectionError::AmountMismatch);
@@ -310,6 +308,8 @@ pub fn recommendation_for_assessment<'a>(
     if amount != expected_amount.as_str() {
         return Err(ProjectionError::AmountMismatch);
     }
+    require_usd_currency(context.currency)?;
+    require_monthly_period(context.billing_period)?;
     SavingsRecommendationInput::new(
         finding,
         Some(amount),
