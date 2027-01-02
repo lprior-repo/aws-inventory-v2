@@ -981,7 +981,7 @@ makepad_widgets::script_mod! {
                                                 path_copy := mod.widgets.InspectorAction{text: "Copy path"}
                                                 View{width: 12 height: 1}
                                                 Label{text: "Impact" draw_text.color: mod.tokens.text draw_text.text_style: theme.font_bold}
-                                                impact_run := mod.widgets.InspectorAction{text: "Trace incoming"}
+                                                impact_run := mod.widgets.InspectorAction{text: "Trace both"}
                                                 impact_copy := mod.widgets.InspectorAction{text: "Copy evidence"}
                                                 impact_clear := mod.widgets.InspectorAction{text: "Clear"}
                                             }
