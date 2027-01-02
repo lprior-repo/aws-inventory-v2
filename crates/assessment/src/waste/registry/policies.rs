@@ -1,4 +1,4 @@
-use super::{Check, Runner, ebs, kinds, snapshots};
+use super::{Check, Runner, ebs, empty_eks, kinds, snapshots};
 use crate::waste;
 
 macro_rules! check {
@@ -126,7 +126,7 @@ snapshot_policies! {
     }
     wcontainers03::CheckId {
          26 UnattachedVolume => ("containers.unattached_persistent_volume", &[kinds::EC2_VOLUME], "EC2 volume identity and attachments"; "Kubernetes ownership and duration of the unattached state, plus exact billed storage and quote"),
-         27 EmptyCluster => ("containers.empty_eks_cluster", &[kinds::EKS_CLUSTER], "EKS cluster state"; "complete Kubernetes node/workload history and separately metered cluster-hours with a quote"),
+         27 EmptyCluster => ("containers.empty_eks_cluster", &[kinds::EKS_CLUSTER], "EKS cluster state", Runner::Snapshot(empty_eks::empty_cluster)),
     }
     wcontainers04::CheckId {
          12 ExtendedSupportPremium => (Self::ExtendedSupportPremium.as_str(), &[kinds::EKS_CLUSTER], "cluster version, billed extended-support hours and exact regional quote"; "exact billed support hours and matching premium quote for the billing period"),
