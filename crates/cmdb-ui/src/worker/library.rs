@@ -1,27 +1,22 @@
 use super::{WorkerEvent, WorkerSource, WorkerState};
-use crate::question_library::model::{Entry, from_library_error, from_outcome};
+use crate::question_library::model::{Entry, LibraryError, LibraryResult, from_outcome};
 use inventory_assessment::query::library::{
-    capture::{build_capture, catalog_matches, captured_coverage, planned_roots, root_operations},
+    capture::{
+        build_capture, catalog_matches, captured_coverage, early_gate, planned_roots,
+        read_resources, read_scopes, root_operations,
+    },
+    capture_decision::Reason,
     projection::Subject,
     run::run_library,
     subject_fields::subject_registration,
     InventoryLibrary, Question, inventory_snapshot_schema,
 };
 use inventory_assessment::query::q03::{QueryBudget, QueryOutcome};
-use inventory_core::{
-    catalog::runtime::RuntimeCatalog,
-    inventory::{Kind, ResourceKey},
-    record::Record,
-};
-use inventory_read::{
-    native::{NativeReadOptions, NativeReader},
-    pg::{ScopeOutcomeFilter, StoredScopeOutcome},
-};
-use inventory_view::cmdb_view::Database;
+use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::inventory::Kind;
+use inventory_read::native::{NativeReadOptions, NativeReader};
 use tokio_util::sync::CancellationToken;
 
-const RECORD_BATCH: usize = 500;
-const MAX_SCOPES: usize = 100_000;
 const NO_CATALOG: &str = "Questions need the AWS service catalog, and this database has none.";
 const UNREADABLE_CATALOG: &str =
     "Questions need the AWS service catalog, and this database's copy can't be read.";
@@ -33,57 +28,93 @@ pub(super) async fn library_pass(
 ) -> WorkerEvent {
     let WorkerSource::Database(source) = &state.source else {
         return WorkerEvent::LibraryQuestion {
-            result: Err("Questions need a database".to_owned()),
+            result: LibraryResult::Err(LibraryError::new(
+                subject,
+                question,
+                Reason::DbUnavailable,
+            )),
         };
     };
-    match run(&source.url, &mut source.database.clone(), subject, question).await {
+    let cancel = CancellationToken::new();
+    match run(&source.url, subject, question, &cancel).await {
         Ok(entry) => WorkerEvent::LibraryQuestion {
-            result: Ok(entry),
+            result: LibraryResult::Ok(entry),
         },
         Err(error) => WorkerEvent::LibraryQuestion {
-            result: Err(error),
+            result: LibraryResult::Err(error),
         },
     }
 }
 
 async fn run(
     url: &str,
-    database: &mut Database,
     subject: Subject,
     question: Question,
-) -> Result<Entry, String> {
-    let mut snapshot = database
+    cancel: &CancellationToken,
+) -> Result<Entry, LibraryError> {
+    let reader = NativeReader::open(url, NativeReadOptions::default())
+        .await
+        .map_err(|_| LibraryError::new(subject, question, Reason::DbUnavailable))?;
+    let mut snapshot = reader
         .snapshot()
         .await
-        .map_err(|error| error.to_string())?;
+        .map_err(|_| LibraryError::new(subject, question, Reason::DbUnavailable))?;
     let bytes = snapshot
         .reviewed_catalog()
         .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| NO_CATALOG.to_owned())?;
+        .map_err(|_| LibraryError::new(subject, question, Reason::DbUnavailable))?
+        .ok_or_else(|| LibraryError::new(subject, question, Reason::CatalogMismatch))?;
     let catalog = RuntimeCatalog::from_bytes(&bytes)
-        .map_err(|_| UNREADABLE_CATALOG.to_owned())?;
+        .map_err(|_| LibraryError::new(subject, question, Reason::CatalogMismatch))?;
     let registration = subject_registration(&catalog, subject)
-        .map_err(|_| UNREADABLE_CATALOG.to_owned())?;
+        .map_err(|_| LibraryError::new(subject, question, Reason::UnsupportedSchema))?;
     let kind = Kind::parse(registration.subject.catalog_kind())
-        .map_err(|_| UNREADABLE_CATALOG.to_owned())?;
+        .map_err(|_| LibraryError::new(subject, question, Reason::UnsupportedSchema))?;
     let planned = planned_roots(&catalog, subject)
-        .map_err(|error| error.to_string())?;
-    let operations = root_operations(&planned).map_err(|error| error.to_string())?;
-    let observed = captured_coverage(
-        &read_scopes(&mut snapshot, &operations).await?,
-        &planned,
-        &kind,
-    );
-    let resources = read_records(&mut snapshot, &kind).await?;
-    let contract = native_contract(url).await?;
-    if !catalog_matches(&contract, &catalog) {
-        return Err(UNREADABLE_CATALOG.to_owned());
+        .map_err(|reason| LibraryError::new(subject, question, reason))?;
+    let operations = root_operations(&planned)
+        .map_err(|reason| LibraryError::new(subject, question, reason))?;
+    if !catalog_matches(snapshot.contract(), &catalog) {
+        return Err(LibraryError::new(subject, question, Reason::CatalogMismatch));
     }
+    let rows = match operations.as_deref() {
+        None => Vec::new(),
+        Some(operations) => match read_scopes(&mut snapshot, operations, None, None).await {
+            Ok(Ok(rows)) => rows,
+            Ok(Err(reason)) => return Err(LibraryError::new(subject, question, reason)),
+            Err(error) => {
+                return Err(LibraryError::new(
+                    subject,
+                    question,
+                    inventory_assessment::query::library::capture::read_refusal(&error)
+                        .unwrap_or(Reason::DbUnavailable),
+                ))
+            }
+        },
+    };
+    let observed = captured_coverage(&rows, &planned, &kind);
+    if let Some(reason) = early_gate(&observed) {
+        return Err(LibraryError::new(subject, question, reason));
+    }
+    let resources = match read_resources(&mut snapshot, &kind, None, None).await {
+        Ok(Ok(resources)) => resources,
+        Ok(Err(reason)) => return Err(LibraryError::new(subject, question, reason)),
+        Err(error) => {
+            return Err(LibraryError::new(
+                subject,
+                question,
+                inventory_assessment::query::library::capture::read_refusal(&error)
+                    .unwrap_or(Reason::DbUnavailable),
+            ))
+        }
+    };
+    let contract = snapshot.contract().clone();
     let capture = build_capture(contract, &registration, &kind, observed, resources)
-        .map_err(|error| error.to_string())?;
-    let schema = inventory_snapshot_schema().map_err(|error| error.to_string())?;
-    let library = InventoryLibrary::new(&schema).map_err(|error| error.to_string())?;
+        .map_err(|reason| LibraryError::new(subject, question, reason))?;
+    let schema = inventory_snapshot_schema()
+        .map_err(|_| LibraryError::new(subject, question, Reason::InvalidStoredData))?;
+    let library = InventoryLibrary::new(&schema)
+        .map_err(|_| LibraryError::new(subject, question, Reason::InvalidStoredData))?;
     let answer = run_library(
         &capture,
         subject,
@@ -91,90 +122,23 @@ async fn run(
         None,
         None,
         QueryBudget::default(),
-        &CancellationToken::new(),
+        cancel,
     )
     .await
-    .map_err(|error| error.to_string())?;
-    let outcome = QueryOutcome::Complete {
-        columns: answer.columns,
-        rows: answer.rows,
-        provenance: answer.provenance,
+    .map_err(|reason| LibraryError::new(subject, question, reason))?;
+    let outcome = if answer.truncated {
+        QueryOutcome::Truncated {
+            columns: answer.columns,
+            rows: answer.rows,
+            reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
+            provenance: answer.provenance,
+        }
+    } else {
+        QueryOutcome::Complete {
+            columns: answer.columns,
+            rows: answer.rows,
+            provenance: answer.provenance,
+        }
     };
     Ok(from_outcome(subject, question, outcome))
-}
-
-async fn native_contract(url: &str) -> Result<inventory_read::native::NativeReadContract, String> {
-    let reader = NativeReader::open(url, NativeReadOptions::default())
-        .await
-        .map_err(|error| error.to_string())?;
-    let snapshot = reader
-        .snapshot()
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok(snapshot.contract().clone())
-}
-
-async fn read_scopes(
-    snapshot: &mut inventory_view::cmdb_view::DatabaseSnapshot,
-    operations: &[(inventory_core::inventory::ServiceId, inventory_core::inventory::OperationId)],
-) -> Result<Vec<StoredScopeOutcome>, String> {
-    let filter = ScopeOutcomeFilter {
-        account: None,
-        region: None,
-        operations,
-        roots_only: true,
-    };
-    let mut rows = Vec::new();
-    let mut after: Option<Box<[u8]>> = None;
-    loop {
-        let page = snapshot
-            .latest_scope_outcomes(&filter, after.as_deref(), 1000)
-            .await
-            .map_err(|error| error.to_string())?;
-        rows.extend(page.rows);
-        if rows.len() > MAX_SCOPES {
-            return Err("too many scopes".to_owned());
-        }
-        match page.next {
-            Some(next) => after = Some(next),
-            None => return Ok(rows),
-        }
-    }
-}
-
-async fn read_records(
-    snapshot: &mut inventory_view::cmdb_view::DatabaseSnapshot,
-    kind: &Kind,
-) -> Result<Vec<(ResourceKey, Record)>, String> {
-    let mut records = Vec::new();
-    snapshot
-        .visit_records_bounded(
-            RECORD_BATCH,
-            &inventory_read::pg::RecordVisitBounds {
-                max_rows: MAX_SCOPES,
-                max_bytes: 33_554_432,
-                max_record_bytes: 16_777_216,
-            },
-            |row| {
-                if row.kind != kind.as_str() {
-                    return Ok(());
-                }
-                let key = inventory_core::inventory::ResourceKey {
-                    account: inventory_core::inventory::AccountId::parse(row.account)
-                        .map_err(|error| error.to_string())?,
-                    region: inventory_core::inventory::Region::parse(row.region)
-                        .map_err(|error| error.to_string())?,
-                    kind: kind.clone(),
-                    id: inventory_core::inventory::ResourceId::parse(row.id)
-                        .map_err(|error| error.to_string())?,
-                };
-                let record = Record::from_bytes(row.record.to_vec())
-                    .map_err(|error| error.to_string())?;
-                records.push((key, record));
-                Ok(())
-            },
-        )
-        .await
-        .map_err(|error| error.to_string())?;
-    Ok(records)
 }

@@ -25,8 +25,8 @@ impl App {
         self.with_question_panel(cx, |panel, panel_cx| panel.set_entry(panel_cx, entry));
     }
 
-    pub(super) fn apply_question_error(&mut self, cx: &mut Cx, error: String) {
-        self.with_question_panel(cx, |panel, panel_cx| panel.fail_selected(panel_cx, error));
+    pub(super) fn apply_question_error(&mut self, cx: &mut Cx, entry: Entry) {
+        self.with_question_panel(cx, |panel, panel_cx| panel.set_entry(panel_cx, entry));
     }
 
     pub(super) fn handle_question_actions(&mut self, cx: &mut Cx, actions: &makepad_widgets::Actions) {

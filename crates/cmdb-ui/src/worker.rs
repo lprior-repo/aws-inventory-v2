@@ -299,7 +299,7 @@ pub enum WorkerEvent {
     },
 
     LibraryQuestion {
-        result: Result<crate::question_library::model::Entry, String>,
+        result: crate::question_library::model::LibraryResult,
     },
 }
 
