@@ -35,7 +35,15 @@ fn drill_field(
         }
     }
     let start = plan.operation().output().ok()?;
-    drill_from(plan, start, path)
+    if let Some(id) = drill_from(plan, start, path) {
+        return Some(id);
+    }
+    let Target::Shape(output) = start else { return None };
+    let shape = svc.shape(output).ok()??;
+    let list = shape.members().ok()?.find_map(|entry| entry.ok().map(|m| m.target))?;
+    let Target::Shape(list_shape) = list else { return None };
+    let elem = svc.shape(list_shape).ok()?? .element().ok()??;
+    drill_from(plan, elem, path)
 }
 
 fn drill_from(plan: &inventory_core::catalog::runtime::CallablePlan<'_>, start: Target, path: &[&str]) -> Option<FieldId> {
@@ -646,5 +654,43 @@ mod tests {
         let missing = Record::encode(&Value::Map(m3)).expect("record encodes");
         assert!(matches!(eval(cat.clone(), vec![(key(RECOVERY_POINT_KIND, rp), missing)], true, expired_recovery_point), Disposition::NotAssessed(_)));
         assert!(matches!(eval(cat, vec![(key(RECOVERY_POINT_KIND, rp), old)], false, expired_recovery_point), Disposition::NotAssessed(_)));
+    }
+}
+
+#[cfg(test)]
+mod debug_probe {
+    use super::*;
+    #[test]
+    fn probe_fields() {
+        let cat = RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog bytes");
+        for (svc, op, name) in [
+            ("ec2", "DescribeImages", "PublicImages"),
+            ("ec2", "DescribeImages", "PublicImage"),
+            ("ec2", "DescribeImages", "PublicImages"),
+            ("ec2", "DescribeLaunchTemplateVersions", "ImageId"),
+            ("ec2", "DescribeLaunchTemplateVersions", "LaunchTemplateData"),
+            ("auto-scaling", "DescribeLaunchConfigurations", "ImageId"),
+            ("auto-scaling", "DescribeLaunchConfigurations", "ImageId"),
+            ("efs", "DescribeFileSystems", "ProvisionedThroughputInMibps"),
+            ("efs", "DescribeFileSystems", "ThroughputMode"),
+            ("backup", "ListRecoveryPointsByBackupVault", "CalculatedLifecycle"),
+            ("backup", "ListRecoveryPointsByBackupVault", "Status"),
+        ] {
+            eprintln!("{svc} {op} {name} => {:?}", item_field(&cat, svc, op, name));
+        }
+        for path in [
+            &["LaunchTemplateData", "ImageId"][..],
+            &["BlockDeviceMappings", "Ebs", "SnapshotId"][..],
+            &["CalculatedLifecycle", "DeleteAt"][..],
+            &["Reservations", "Instances", "ImageId"][..],
+        ] {
+            eprintln!("drill {:?} => {:?}", path, drill_field(&cat, "ec2", "DescribeImages", path));
+        }
+        eprintln!("drill LT ImageId => {:?}", drill_field(&cat, "ec2", "DescribeLaunchTemplateVersions", &["LaunchTemplateData", "ImageId"]));
+        eprintln!("drill LT ImageId2 => {:?}", drill_field(&cat, "ec2", "DescribeLaunchTemplateVersions", &["ImageId"]));
+        eprintln!("drill AS ImageId => {:?}", drill_field(&cat, "auto-scaling", "DescribeLaunchConfigurations", &["ImageId"]));
+        eprintln!("drill backup DeleteAt => {:?}", drill_field(&cat, "backup", "ListRecoveryPointsByBackupVault", &["CalculatedLifecycle", "DeleteAt"]));
+        eprintln!("drill inst => {:?}", drill_field(&cat, "ec2", "DescribeInstances", &["Reservations", "Instances", "ImageId"]));
+        panic!("probe done");
     }
 }
