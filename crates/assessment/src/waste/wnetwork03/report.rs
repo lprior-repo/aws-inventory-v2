@@ -13,8 +13,8 @@ use crate::evidence::fact::{
     FactError, Finding, FindingLog, ReasonCode, StableId,
 };
 use crate::evidence::view::{
-    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
+    AssessmentView, FindingResourceBinding, FindingView, ResourceCoverageEvidence,
+    ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -24,6 +24,7 @@ use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
 use crate::waste::decimal::{Style, micros};
 
 const SCALED_TO_MICROS: i128 = 10_000;
+const HOURS_PER_MONTH: i128 = 730;
 
 #[derive(Debug, Error)]
 pub enum ReportError {
@@ -51,6 +52,10 @@ pub enum ReportError {
     InvalidCurrency,
     #[error("too many findings for the report denominator")]
     TooManyFindings,
+    #[error("priced savings amount must be positive")]
+    NonPositiveAmount,
+    #[error("priced savings currency must be USD")]
+    NonUsdCurrency,
 }
 
 #[derive(Clone, Debug)]
@@ -171,7 +176,8 @@ impl ReportConsumer {
                 inner_source,
             ));
             source_links.push((resource, inner_source));
-            let price = priced_micros(publication)?.filter(|(_, currency)| currency == b"USD");
+            let price = priced_micros(publication, interval_hours(request))?
+                .filter(|(_, currency)| currency == b"USD");
             all_priced &= price.is_some();
             amounts.push(price.map(|(amount, _)| micros(i128::from(amount), Style::Compact)));
             currencies.push(price.map_or(*b"USD", |(_, currency)| currency));
@@ -226,6 +232,39 @@ struct SavingsRows<'a> {
     currencies: &'a [[u8; 3]],
 }
 
+fn validate_priced(amount: Option<&str>, currency: &str) -> Result<(), ReportError> {
+    let Some(amount) = amount else {
+        return Ok(());
+    };
+    let numeric = amount.parse::<f64>().map_err(|_| ReportError::NonPositiveAmount)?;
+    if !(numeric > 0.0) {
+        return Err(ReportError::NonPositiveAmount);
+    }
+    crate::report::csv::savings::SavingsAmount::new(amount)
+        .map_err(ReportError::SavingsInput)?;
+    crate::report::csv::savings::CurrencyCode::new(currency)
+        .map_err(ReportError::SavingsInput)?;
+    if currency != "USD" {
+        return Err(ReportError::NonUsdCurrency);
+    }
+    Ok(())
+}
+
+fn encode_priced_recommendation<'a>(
+    finding: FindingView<'a>,
+    amount: Option<&'a str>,
+    currency: &'a str,
+) -> Result<SavingsRecommendationInput<'a>, ReportError> {
+    validate_priced(amount, currency)?;
+    Ok(SavingsRecommendationInput::new(
+        finding,
+        amount,
+        currency,
+        BillingPeriod::Monthly,
+    )
+    .map_err(ReportError::SavingsInput)?)
+}
+
 fn encode_savings_recommendations(
     view: &AssessmentView<'_>,
     rows: &SavingsRows<'_>,
@@ -259,12 +298,7 @@ fn encode_savings_recommendations(
                 .ok_or(ReportError::MissingResource)?,
         )
         .map_err(|_| ReportError::InvalidCurrency)?;
-        recommendations.push(SavingsRecommendationInput::new(
-            finding,
-            amount.as_deref(),
-            currency,
-            BillingPeriod::Monthly,
-        )?);
+        recommendations.push(encode_priced_recommendation(finding, amount.as_deref(), currency)?);
     }
     Ok(encode_savings_csv(view, &safe, &recommendations)?)
 }
@@ -368,7 +402,7 @@ fn build_finding(
             ReasonCode::None,
             AmountBasis::Uncertain { usd_micros: 0 },
         ),
-        Decision::Match => match priced_micros(publication)? {
+        Decision::Match => match priced_micros(publication, interval_hours(request))? {
             Some((usd_micros, currency)) if currency == *b"USD" => (
                 CoverageClass::Fresh,
                 ReasonCode::None,
@@ -413,18 +447,41 @@ fn finding_period(request: &Request) -> u64 {
         .map_or(0, |interval| u64::try_from(interval.end_ms).unwrap_or(0))
 }
 
-fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, ReportError> {
+fn interval_hours(request: &Request) -> Option<i128> {
+    let interval = request.observation.interval?;
+    let duration = i128::from(interval.end_ms).checked_sub(i128::from(interval.start_ms))?;
+    (duration > 0 && duration.checked_rem(3_600_000) == Some(0)).then_some(())?;
+    duration.checked_div(3_600_000)
+}
+
+fn monthly_micros(minor: i128, hours: i128) -> Result<Option<u64>, ReportError> {
+    let monthly_minor = minor
+        .checked_mul(HOURS_PER_MONTH)
+        .and_then(|total| total.checked_div(hours))
+        .ok_or(ReportError::InvalidPrice)?;
+    let micros = u64::try_from(monthly_minor / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
+    if micros == 0 && monthly_minor > 0 {
+        return Ok(None);
+    }
+    Ok(Some(micros))
+}
+
+fn priced_micros(
+    publication: &Publication,
+    interval_hours: Option<i128>,
+) -> Result<Option<(u64, [u8; 3])>, ReportError> {
     let Savings::Priced(amount) = publication.savings else {
         return Ok(None);
     };
     if amount.unit() != Unit::Hours || amount.minor() < 0 {
         return Err(ReportError::InvalidPrice);
     }
-    let micros =
-        u64::try_from(amount.minor() / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
-    if micros == 0 && amount.minor() > 0 {
+    let Some(hours) = interval_hours.filter(|hours| *hours > 0) else {
         return Ok(None);
-    }
+    };
+    let Some(micros) = monthly_micros(amount.minor(), hours)? else {
+        return Ok(None);
+    };
     Ok(Some((micros, amount.currency())))
 }
 
@@ -528,5 +585,64 @@ fn protection_code(protection: Option<Protection>) -> u8 {
         Some(Protection::Unprotected) => 1,
         Some(Protection::Protected) => 2,
         Some(Protection::RetentionLocked) => 3,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_priced_accepts_no_amount_with_usd() {
+        assert!(validate_priced(None, "USD").is_ok());
+    }
+
+    #[test]
+    fn validate_priced_rejects_zero_amount() {
+        assert!(matches!(
+            validate_priced(Some("0"), "USD"),
+            Err(ReportError::NonPositiveAmount)
+        ));
+    }
+
+    #[test]
+    fn validate_priced_rejects_negative_amount() {
+        assert!(matches!(
+            validate_priced(Some("-1.5"), "USD"),
+            Err(ReportError::NonPositiveAmount)
+        ));
+    }
+
+    #[test]
+    fn validate_priced_rejects_non_usd_currency() {
+        assert!(matches!(
+            validate_priced(Some("1.5"), "EUR"),
+            Err(ReportError::NonUsdCurrency)
+        ));
+    }
+
+    #[test]
+    fn monthly_micros_24h_and_720h_same_rate_give_same_monthly() {
+        let rate_5_usd_per_hour = 5 * 10_000_000_000;
+        assert_eq!(monthly_micros(rate_5_usd_per_hour * 24, 24).unwrap(), Some(3_650_000_000));
+        assert_eq!(monthly_micros(rate_5_usd_per_hour * 720, 720).unwrap(), Some(3_650_000_000));
+    }
+
+    #[test]
+    fn monthly_micros_rounds_down_when_the_hours_do_not_divide_evenly() {
+        assert_eq!(monthly_micros(10_000_000_000, 7).unwrap(), Some(104_285_714));
+    }
+
+    #[test]
+    fn monthly_micros_two_attachments_double() {
+        let rate_5_usd_per_hour = 5 * 10_000_000_000;
+        assert_eq!(monthly_micros(rate_5_usd_per_hour * 1440, 720).unwrap(), Some(7_300_000_000));
+    }
+
+    #[test]
+    fn validate_priced_amount_error_wins_over_currency() {
+        assert!(matches!(
+            validate_priced(Some("0"), "EUR"),
+            Err(ReportError::NonPositiveAmount)
+        ));
     }
 }
