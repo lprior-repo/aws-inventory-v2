@@ -236,14 +236,14 @@ fn validate_priced(amount: Option<&str>, currency: &str) -> Result<(), ReportErr
     let Some(amount) = amount else {
         return Ok(());
     };
-    let numeric = amount.parse::<f64>().map_err(|_| ReportError::NonPositiveAmount)?;
+    let numeric = amount
+        .parse::<f64>()
+        .map_err(|_| ReportError::NonPositiveAmount)?;
     if numeric.is_nan() || numeric <= 0.0 {
         return Err(ReportError::NonPositiveAmount);
     }
-    crate::report::csv::savings::SavingsAmount::new(amount)
-        .map_err(ReportError::SavingsInput)?;
-    crate::report::csv::savings::CurrencyCode::new(currency)
-        .map_err(ReportError::SavingsInput)?;
+    crate::report::csv::savings::SavingsAmount::new(amount).map_err(ReportError::SavingsInput)?;
+    crate::report::csv::savings::CurrencyCode::new(currency).map_err(ReportError::SavingsInput)?;
     if currency != "USD" {
         return Err(ReportError::NonUsdCurrency);
     }
@@ -256,13 +256,8 @@ fn encode_priced_recommendation<'a>(
     currency: &'a str,
 ) -> Result<SavingsRecommendationInput<'a>, ReportError> {
     validate_priced(amount, currency)?;
-    SavingsRecommendationInput::new(
-        finding,
-        amount,
-        currency,
-        BillingPeriod::Monthly,
-    )
-    .map_err(ReportError::SavingsInput)
+    SavingsRecommendationInput::new(finding, amount, currency, BillingPeriod::Monthly)
+        .map_err(ReportError::SavingsInput)
 }
 
 fn encode_savings_recommendations(
@@ -298,7 +293,11 @@ fn encode_savings_recommendations(
                 .ok_or(ReportError::MissingResource)?,
         )
         .map_err(|_| ReportError::InvalidCurrency)?;
-        recommendations.push(encode_priced_recommendation(finding, amount.as_deref(), currency)?);
+        recommendations.push(encode_priced_recommendation(
+            finding,
+            amount.as_deref(),
+            currency,
+        )?);
     }
     Ok(encode_savings_csv(view, &safe, &recommendations)?)
 }
@@ -459,7 +458,8 @@ fn monthly_micros(minor: i128, hours: i128) -> Result<Option<u64>, ReportError> 
         .checked_mul(HOURS_PER_MONTH)
         .and_then(|total| total.checked_div(hours))
         .ok_or(ReportError::InvalidPrice)?;
-    let micros = u64::try_from(monthly_minor / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
+    let micros =
+        u64::try_from(monthly_minor / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
     if micros == 0 && monthly_minor > 0 {
         return Ok(None);
     }
@@ -623,19 +623,31 @@ mod tests {
     #[test]
     fn monthly_micros_24h_and_720h_same_rate_give_same_monthly() {
         let rate_5_usd_per_hour = 5 * 10_000_000_000;
-        assert_eq!(monthly_micros(rate_5_usd_per_hour * 24, 24).unwrap(), Some(3_650_000_000));
-        assert_eq!(monthly_micros(rate_5_usd_per_hour * 720, 720).unwrap(), Some(3_650_000_000));
+        assert_eq!(
+            monthly_micros(rate_5_usd_per_hour * 24, 24).unwrap(),
+            Some(3_650_000_000)
+        );
+        assert_eq!(
+            monthly_micros(rate_5_usd_per_hour * 720, 720).unwrap(),
+            Some(3_650_000_000)
+        );
     }
 
     #[test]
     fn monthly_micros_rounds_down_when_the_hours_do_not_divide_evenly() {
-        assert_eq!(monthly_micros(10_000_000_000, 7).unwrap(), Some(104_285_714));
+        assert_eq!(
+            monthly_micros(10_000_000_000, 7).unwrap(),
+            Some(104_285_714)
+        );
     }
 
     #[test]
     fn monthly_micros_two_attachments_double() {
         let rate_5_usd_per_hour = 5 * 10_000_000_000;
-        assert_eq!(monthly_micros(rate_5_usd_per_hour * 1440, 720).unwrap(), Some(7_300_000_000));
+        assert_eq!(
+            monthly_micros(rate_5_usd_per_hour * 1440, 720).unwrap(),
+            Some(7_300_000_000)
+        );
     }
 
     #[test]
