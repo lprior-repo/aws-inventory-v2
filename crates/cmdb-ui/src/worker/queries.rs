@@ -118,12 +118,24 @@ fn prepare_portable(
         Ok(snapshot) => snapshot,
         Err(error) => return Ok(PreparedRefresh::PortableRejected(error)),
     };
+    let stored_kinds: std::collections::BTreeSet<&str> = snapshot
+        .estate
+        .records
+        .iter()
+        .map(|record| record.kind.as_str())
+        .collect();
+    let tag_kinds = super::tag_sources::unsourced_kinds(
+        snapshot.catalog.as_slice(),
+        stored_kinds.iter().copied(),
+    );
     let mut rows = Deployed::from_portable(snapshot.deployed);
+    rows.set_tag_kinds(tag_kinds.clone());
     if class != crate::data::RecordClass::Deployed {
         rows.replace_rows(snapshot.selected_rows);
         rows.class = class;
     }
     let mut estate = snapshot.estate;
+    estate.unsourced_tag_kinds = tag_kinds;
     if matches!(
         class,
         crate::data::RecordClass::All | crate::data::RecordClass::WithoutBenchmarks
