@@ -3,7 +3,7 @@ use super::{
     optional_choose, relation_modes, selected_path, text, text_value,
 };
 use crate::{
-    catalog::runtime::{RelationScope, RelationSource, RelationshipPlan},
+    catalog::runtime::{JsonDocKind, JsonDocPlan, RelationScope, RelationSource, RelationshipPlan},
     inventory::Kind,
     record::{FieldId, ListRef, MapRef, ValueRef},
 };
@@ -25,6 +25,7 @@ fn relation<'a>(
         source_kind: Kind::parse(&text(fields, 1)?)?,
         source_path: selected_path(list(fields, 2)?)?,
         source_path_mode: relation_modes::source_mode(fields)?,
+        json_doc: relation_modes::json_doc(fields)?,
         target_mode: relation_modes::target_mode(fields)?,
         guard: relation_modes::guard(fields)?,
         components: relation_modes::components(fields)?,

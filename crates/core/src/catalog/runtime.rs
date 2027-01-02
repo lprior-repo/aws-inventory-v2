@@ -34,7 +34,7 @@ pub use types::{
     IdentityTextOperand, IdentityTextPlan, ItemPlan, KindClassificationPlan, KindCoverage,
     KindNamePath, MissingSelected, ModelSourceProvenance, PagePlan, PageSizeBinding, PageSizeType,
     PayloadHeaderPolicy, PlanPurpose, PlanScope, ReferenceOwnerRule, RelationGuard,
-    RelationPathMode, RelationScope, RelationSource, RelationTargetMode, RelationshipComponentPlan,
+    JsonDocKind, JsonDocPlan, RelationPathMode, RelationScope, RelationSource, RelationTargetMode, RelationshipComponentPlan,
     RelationshipPlan, RequestRouting, ResolvedEndpoint, ResourceEmissionPlan, ResourceEmissions,
     ResourceProjectionPlan, ReviewDecision, ReviewDisposition, ReviewEvidence, ReviewProvenance,
     RowOperandPlan, RowPolicyPlan, RowPredicatePlan, RowValueType, RuntimeProtocol, SelectionKind,

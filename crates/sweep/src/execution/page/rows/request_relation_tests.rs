@@ -97,6 +97,8 @@ fn typed_rule()
         target_mode: RelationTargetMode::SelectedFields,
         guard: None,
         components: Box::new([]),
+    json_doc: None,
+        json_doc: None,
         scope: RelationScope::AccountRegion,
         owner: ReferenceOwnerRule::ExecutionAccount,
     })

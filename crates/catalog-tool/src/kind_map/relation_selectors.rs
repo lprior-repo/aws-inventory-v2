@@ -70,6 +70,7 @@ pub struct ReviewedRelation {
     pub relation: String,
     pub scope: String,
     pub guard: Option<ReviewedRelationGuard>,
+    pub json_doc: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +82,7 @@ pub struct RelationMapping<'a> {
     pub relation: &'a str,
     pub scope: &'a str,
     pub guard: Option<RelationGuardMapping<'a>>,
+    pub json_doc: Option<i64>,
 }
 
 const fn selected_field(path: &str) -> RelationTarget<'_> {
@@ -104,6 +106,7 @@ macro_rules! relation_constructors {
                 relation,
                 scope: $scope,
                 guard: None,
+                json_doc: None,
             }
         })+
     };
@@ -121,6 +124,46 @@ impl<'a> RelationMapping<'a> {
         selected_arn_region(path) => SelectedOutput, selected_field(path), "arn_region";
         selected_arn_account_region(path) => SelectedOutput, selected_field(path), "arn_account_region";
         request_root_text_account_region() => Request, RelationTarget::SelectedOutput(RelationPath::RootText), "account_region";
+    }
+
+    pub(in crate::kind_map) const fn selected_json_doc_arn_region(
+        source_kind: &'a str,
+        source_path: &'a str,
+        target_kind: &'a str,
+        target_path: &'a str,
+        relation: &'a str,
+        json_doc: i64,
+    ) -> Self {
+        Self {
+            source_kind,
+            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
+            target_kind,
+            target: selected_field(target_path),
+            relation,
+            scope: "arn_region",
+            guard: None,
+            json_doc: Some(json_doc),
+        }
+    }
+
+    pub(in crate::kind_map) const fn selected_json_doc_account_region(
+        source_kind: &'a str,
+        source_path: &'a str,
+        target_kind: &'a str,
+        target_path: &'a str,
+        relation: &'a str,
+        json_doc: i64,
+    ) -> Self {
+        Self {
+            source_kind,
+            source: RelationSource::SelectedOutput(RelationPath::Fields(source_path)),
+            target_kind,
+            target: selected_field(target_path),
+            relation,
+            scope: "account_region",
+            guard: None,
+            json_doc: Some(json_doc),
+        }
     }
 
     pub(in crate::kind_map) const fn selected_guarded_account_region(

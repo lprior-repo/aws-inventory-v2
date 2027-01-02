@@ -72,6 +72,22 @@ pub enum RelationSource {
 pub enum RelationPathMode {
     Fields,
     RootText,
+    JsonDoc,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsonDocKind {
+    RedrivePolicy,
+    StateMachineDefinition,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JsonDocPlan {
+    pub kind: JsonDocKind,
+    pub target_kind: Kind,
+    pub target_path: Box<[FieldId]>,
+    pub relation: crate::inventory::Relation,
+    pub scope: RelationScope,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +132,7 @@ pub struct RelationshipPlan {
     pub components: Box<[RelationshipComponentPlan]>,
     pub scope: RelationScope,
     pub owner: ReferenceOwnerRule,
+    pub json_doc: Option<JsonDocPlan>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RuntimeProtocol {
