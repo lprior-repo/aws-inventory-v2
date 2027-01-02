@@ -16,21 +16,24 @@ pub struct LibraryAnswer {
     pub rows: Vec<EvalRow>,
     pub provenance: QueryProvenance,
     pub scopes: Vec<(AccountId, Region)>,
+    pub truncated: bool,
 }
 
 pub fn outcome_disposition(
     outcome: QueryOutcome,
-) -> Result<(Vec<ColumnSchema>, Vec<EvalRow>, QueryProvenance), Reason> {
+) -> Result<(Vec<ColumnSchema>, Vec<EvalRow>, QueryProvenance, bool), Reason> {
     match outcome {
         QueryOutcome::Complete {
             columns,
             rows,
             provenance,
-        } => Ok((columns, rows, provenance)),
-        QueryOutcome::Truncated { reason, .. } => Err(decision::truncation(matches!(
-            reason,
-            q03::TruncationReason::ElapsedTime
-        ))),
+        } => Ok((columns, rows, provenance, false)),
+        QueryOutcome::Truncated {
+            columns,
+            rows,
+            provenance,
+            ..
+        } => Ok((columns, rows, provenance, true)),
         QueryOutcome::Rejected(_) => Err(Reason::Rejected),
         QueryOutcome::Unavailable(_) => Err(Reason::Unavailable),
         QueryOutcome::Cancelled => Err(Reason::Cancelled),
@@ -109,12 +112,13 @@ pub async fn run_library(
             | LibraryRunError::Allocation
             | LibraryRunError::QueryId(_) => Reason::Rejected,
         })?;
-    let (columns, rows, provenance) = outcome_disposition(outcome)?;
+    let (columns, rows, provenance, truncated) = outcome_disposition(outcome)?;
     Ok(LibraryAnswer {
         columns,
         rows,
         provenance,
         scopes,
+        truncated,
     })
 }
 

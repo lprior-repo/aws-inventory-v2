@@ -165,6 +165,12 @@ impl NativeSnapshot {
         &self.contract
     }
 
+    pub async fn reviewed_catalog(&mut self) -> Result<Option<Vec<u8>>, NativeReadError> {
+        let mut snapshot = self.take()?;
+        let result = self.clock.bound(snapshot.reviewed_catalog()).await?;
+        self.finish_read(snapshot, result.map_err(NativeReadError::from))
+    }
+
     pub async fn scope_observation(
         &mut self,
         scope: &inventory_core::inventory::ScopeKey,

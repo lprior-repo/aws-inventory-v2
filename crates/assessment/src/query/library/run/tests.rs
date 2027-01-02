@@ -79,12 +79,12 @@ fn only_a_complete_outcome_is_an_answer() {
         provenance: provenance(),
     };
     assert!(outcome_disposition(complete).is_ok());
-    for (reason, expected) in [
-        (TruncationReason::ElapsedTime, Reason::Timeout),
-        (TruncationReason::RowLimit, Reason::ResultTooLarge),
-        (TruncationReason::ByteLimit, Reason::ResultTooLarge),
-        (TruncationReason::CellLimit, Reason::ResultTooLarge),
-        (TruncationReason::WorkLimit, Reason::ResultTooLarge),
+    for reason in [
+        TruncationReason::ElapsedTime,
+        TruncationReason::RowLimit,
+        TruncationReason::ByteLimit,
+        TruncationReason::CellLimit,
+        TruncationReason::WorkLimit,
     ] {
         let truncated = QueryOutcome::Truncated {
             columns: Vec::new(),
@@ -92,7 +92,10 @@ fn only_a_complete_outcome_is_an_answer() {
             reason,
             provenance: provenance(),
         };
-        assert_eq!(outcome_disposition(truncated), Err(expected));
+        assert_eq!(
+            outcome_disposition(truncated).map(|(_, _, _, truncated)| truncated),
+            Ok(true)
+        );
     }
     assert_eq!(
         outcome_disposition(QueryOutcome::Cancelled),

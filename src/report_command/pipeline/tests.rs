@@ -175,6 +175,7 @@ fn sample_queries() -> TestResult<Vec<QueryEntry>> {
                     catalog_digest: CATALOG_DIGEST,
                 },
                 scopes: vec![(AccountId::parse(ACCOUNT_A)?, Region::parse("us-east-1")?)],
+                truncated: false,
             }),
         },
         QueryEntry {

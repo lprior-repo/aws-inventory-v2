@@ -1,4 +1,5 @@
 use crate::palette::{contains_search, search_key};
+use inventory_assessment::query::library::capture_decision::Reason;
 use inventory_assessment::query::library::{Question, Subject};
 use inventory_assessment::query::library::{LibraryRunError, QuestionDocumentation};
 use inventory_assessment::query::q03::{ColumnSchema, EvalRow, QueryOutcome, Scalar};
@@ -195,6 +196,42 @@ pub(crate) fn from_library_error(
             ..unrun(subject, question)
         },
     }
+}
+
+pub(crate) fn from_reason(subject: Subject, question: Question, reason: Reason) -> Entry {
+    match reason {
+        Reason::CoverageIncomplete | Reason::NotSwept => Entry {
+            state: State::NotAssessed,
+            missing: format!("coverage incomplete ({})", reason.as_str()),
+            ..unrun(subject, question)
+        },
+        _ => Entry {
+            state: State::Failed,
+            missing: format!("{reason}"),
+            ..unrun(subject, question)
+        },
+    }
+}
+
+pub(crate) struct LibraryError {
+    pub subject: Subject,
+    pub question: Question,
+    pub entry: Entry,
+}
+
+impl LibraryError {
+    pub(crate) fn new(subject: Subject, question: Question, reason: Reason) -> Self {
+        Self {
+            entry: from_reason(subject, question, reason),
+            subject,
+            question,
+        }
+    }
+}
+
+pub(crate) enum LibraryResult {
+    Ok(Entry),
+    Err(LibraryError),
 }
 
 fn column_names(columns: &[ColumnSchema]) -> Vec<String> {
@@ -398,6 +435,37 @@ mod tests {
 
     #[test]
     fn truncated_outcome_is_failed_and_not_assessed_is_missing_data() {
+        let entry = from_outcome(
+            Subject::Instances,
+            Question::Identifiers,
+            QueryOutcome::Truncated {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                reason: inventory_assessment::query::q03::TruncationReason::RowLimit,
+                provenance: inventory_assessment::query::q03::QueryProvenance::new("rev-1", 1, [1; 32]),
+            },
+        );
+        assert_eq!(entry.state, State::Failed);
+        assert!(entry.missing.contains("truncated"));
+    }
+
+    #[test]
+    fn from_reason_coverage_incomplete_is_not_assessed() {
+        let entry = from_reason(Subject::Instances, Question::Identifiers, Reason::CoverageIncomplete);
+        assert_eq!(entry.state, State::NotAssessed);
+        assert_eq!(entry.answer, None);
+        assert!(entry.missing.contains("coverage incomplete"));
+    }
+
+    #[test]
+    fn from_reason_db_unavailable_is_failed() {
+        let entry = from_reason(Subject::Instances, Question::Identifiers, Reason::DbUnavailable);
+        assert_eq!(entry.state, State::Failed);
+        assert_eq!(entry.answer, None);
+    }
+
+    #[test]
+    fn truncated_answer_is_not_shown_as_complete() {
         let entry = from_outcome(
             Subject::Instances,
             Question::Identifiers,

@@ -135,6 +135,7 @@ fn answer(rows: Vec<Vec<Scalar>>) -> Boxed<LibraryAnswer> {
             catalog_digest: DIGEST,
         },
         scopes: vec![(AccountId::parse(A)?, Region::parse("us-east-1")?)],
+        truncated: false,
     })
 }
 
