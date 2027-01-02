@@ -343,6 +343,34 @@ fn hover_slop_does_not_turn_blank_pixels_into_clicks() {
 }
 
 #[test]
+fn minimum_painted_dot_stays_hoverable_at_very_low_zoom() {
+    let model = EstateModel::build(&Estate {
+        nodes: std::sync::Arc::new(vec![row("AWS::IAM::Role", "role")]),
+        ..Estate::default()
+    });
+    let layout = model.layout();
+    let map = Rect {
+        pos: dvec2(0.0, 0.0),
+        size: dvec2(900.0, 700.0),
+    };
+    let [x, y] = layout.point(0).unwrap_or_default();
+    for (scale, hover_outside) in [(0.001, None), (0.1, Some(0))] {
+        let view = ViewTransform {
+            scale,
+            ..Default::default()
+        };
+        let centre = view.to_screen(map, x, y);
+        let radius = (f64::from(layout.radius(0)) * f64::from(scale)).max(2.0);
+        let inside = dvec2(centre.x + radius - 0.2, centre.y);
+        let outside = dvec2(centre.x + radius + 0.5, centre.y);
+        assert_eq!(painted_at(layout, view, map, &[], inside), Some(0));
+        assert_eq!(hit_at(layout, view, map, inside), Some(0));
+        assert_eq!(painted_at(layout, view, map, &[], outside), None);
+        assert_eq!(hit_at(layout, view, map, outside), hover_outside);
+    }
+}
+
+#[test]
 fn moving_the_hover_relights_only_the_new_neighbourhood() {
     let model = EstateModel::build(&estate());
     let vpc = model.index_of("AWS::EC2::VPC/vpc-a");
