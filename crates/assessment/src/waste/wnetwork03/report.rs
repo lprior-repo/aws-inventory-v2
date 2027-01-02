@@ -24,6 +24,7 @@ use crate::report::redaction::{RedactionError, RedactionPolicy, share_view};
 use crate::waste::decimal::{Style, micros};
 
 const SCALED_TO_MICROS: i128 = 10_000;
+const HOURS_PER_MONTH: i128 = 730;
 
 #[derive(Debug, Error)]
 pub enum ReportError {
@@ -452,9 +453,13 @@ fn priced_micros(publication: &Publication) -> Result<Option<(u64, [u8; 3])>, Re
     if amount.unit() != Unit::Hours || amount.minor() < 0 {
         return Err(ReportError::InvalidPrice);
     }
-    let micros =
-        u64::try_from(amount.minor() / SCALED_TO_MICROS).map_err(|_| ReportError::InvalidPrice)?;
-    if micros == 0 && amount.minor() > 0 {
+    let monthly_minor = amount
+        .minor()
+        .checked_mul(HOURS_PER_MONTH)
+        .ok_or(ReportError::InvalidPrice)?;
+    let micros = u64::try_from(monthly_minor / SCALED_TO_MICROS)
+        .map_err(|_| ReportError::InvalidPrice)?;
+    if micros == 0 && monthly_minor > 0 {
         return Ok(None);
     }
     Ok(Some((micros, amount.currency())))

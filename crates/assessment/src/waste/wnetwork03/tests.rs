@@ -776,7 +776,7 @@ fn savings_csv_priced_usd_row_is_monthly() -> Result<(), ReportError> {
         report_request(policy, resource_for(policy, "tgw-usd")),
     );
     let csv = consumer.savings_csv(&priced_policy())?;
-    assert_eq!(amounts(&csv), ["50"]);
+    assert_eq!(amounts(&csv), ["36500"]);
     assert_eq!(currencies(&csv), ["USD"]);
     assert_eq!(periods(&csv), ["monthly"]);
     Ok(())
@@ -834,7 +834,7 @@ fn a_rate_below_one_micro_dollar_keeps_the_savings_priced() -> Result<(), Report
             if amount.minor() == 500_000_000_010
     ));
     let csv = consumer.savings_csv(&priced_policy())?;
-    assert_eq!(amounts(&csv), ["50"]);
+    assert_eq!(amounts(&csv), ["36500"]);
     assert_eq!(currencies(&csv), ["USD"]);
     Ok(())
 }
@@ -943,7 +943,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         let ids = consumer.finding_ids()?;
         assert_eq!(ids.len(), 1);
         assert_eq!(ids.first().map(|(item_id, _)| *item_id), Some(policy));
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             periods(&consumer.savings_csv(&priced_policy())?),
             ["monthly"]
@@ -952,14 +952,14 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
         if policy == PolicyId::VpnSustainedIdle {
             assert_invalid_vpn_signal(&mut consumer, policy, &resource)?;
             assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
-            assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+            assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         }
 
         assert_protected_report(&mut consumer, policy, &resource)?;
 
         let publication_copy = apply_one(&mut consumer, valid.clone());
         assert_priced(&publication_copy, policy);
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             consumer
                 .finding_ids()
@@ -973,7 +973,7 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts()
 
         let next_publication = apply_one(&mut consumer, valid);
         assert_priced(&next_publication, policy);
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             consumer
                 .finding_ids()
@@ -1029,7 +1029,7 @@ fn report_missing_subject_replaces_existing_finding_then_recovers() -> Result<()
         );
 
         assert_priced(&apply_one(&mut consumer, valid), policy);
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             consumer
                 .finding_ids()
@@ -1139,7 +1139,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
         assert_missing_interval_report(&mut consumer, policy, &resource)?;
 
         assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             consumer
                 .finding_ids()
@@ -1151,7 +1151,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
 
         assert_missing_scope_report(&mut consumer, policy, &resource)?;
         assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             consumer
                 .finding_ids()
@@ -1164,7 +1164,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() -> Result
         assert_active_report(&mut consumer, policy, &resource)?;
 
         assert_priced(&apply_one(&mut consumer, valid), policy);
-        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+        assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
         assert_eq!(
             consumer
                 .finding_ids()
@@ -1212,7 +1212,7 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() -> Result<()
     assert_ne!(first_id, second_id);
     assert_eq!(
         amounts(&consumer.savings_csv(&priced_policy())?),
-        ["50", "50"]
+        ["36500", "36500"]
     );
 
     let next_publications = consumer.apply(&batch).unwrap();
@@ -1221,7 +1221,7 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() -> Result<()
     assert_eq!(consumer.finding_ids()?, ids);
     assert_eq!(
         amounts(&consumer.savings_csv(&priced_policy())?),
-        ["50", "50"]
+        ["36500", "36500"]
     );
     Ok(())
 }
@@ -1247,7 +1247,7 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() -> Result<(), Report
     assert_eq!(consumer.findings().count(), 3);
     assert_eq!(
         sorted_amounts(&consumer.savings_csv(&priced_policy())?),
-        ["50", "60", "70"],
+        ["36500", "43800", "51100"],
     );
     let finding_ids = consumer.finding_ids()?;
     assert_eq!(finding_ids.len(), 3);
@@ -1275,13 +1275,13 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() -> Result<(), Report
     );
     assert_eq!(
         sorted_amounts(&consumer.savings_csv(&priced_policy())?),
-        ["", "50", "70"],
+        ["", "36500", "51100"],
     );
 
     consumer.apply(&[account_request]).unwrap();
     assert_eq!(
         sorted_amounts(&consumer.savings_csv(&priced_policy())?),
-        ["50", "60", "70"],
+        ["36500", "43800", "51100"],
     );
     Ok(())
 }
@@ -1306,7 +1306,7 @@ fn report_savings_project_monthly_billed_total_not_rate() -> Result<(), ReportEr
             if amount.minor() == 100_000_000_000
                 && amount.quantity_scaled() == 2 * PRICE_SCALE
     ));
-    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["10"]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["7300"]);
     assert_eq!(
         periods(&consumer.savings_csv(&priced_policy())?),
         ["monthly"]
@@ -1513,7 +1513,7 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() -> Resul
     let valid = report_request(policy, resource.clone());
     let mut consumer = ReportConsumer::new();
     assert_priced(&apply_one(&mut consumer, valid.clone()), policy);
-    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
 
     let (mut observation, rate) = report_evidence(policy, &resource);
     observation.attachments = Some(1);
@@ -1525,7 +1525,7 @@ fn report_tgw_threshold_is_exact_and_recovers_after_active_attachment() -> Resul
     assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), [""]);
 
     assert_priced(&apply_one(&mut consumer, valid), policy);
-    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["50"]);
+    assert_eq!(amounts(&consumer.savings_csv(&priced_policy())?), ["36500"]);
     Ok(())
 }
 
@@ -1542,7 +1542,7 @@ fn savings_csv_redacts_the_callers_configured_identifiers() -> Result<(), Report
     let redaction = RedactionPolicy::new(&accounts, &resources, &[]).with_cost_consent();
     let shared = consumer.savings_csv(&redaction)?;
     assert!(!shared.contains(resource.account.as_str()));
-    assert_eq!(amounts(&shared), ["50"]);
+    assert_eq!(amounts(&shared), ["36500"]);
     Ok(())
 }
 
