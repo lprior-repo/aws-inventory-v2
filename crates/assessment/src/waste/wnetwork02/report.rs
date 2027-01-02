@@ -36,6 +36,8 @@ pub enum ReportError {
     SubjectMismatch,
     #[error("verified charge cannot be represented exactly as a monthly USD amount")]
     AmountNotRepresentable,
+    #[error("priced savings currency must be USD")]
+    CurrencyMismatch,
     #[error("evidence interval end is not an unsigned period")]
     InvalidPeriod,
     #[error("constructed view omitted its finding")]
@@ -199,12 +201,22 @@ fn recommendation<'a>(
 ) -> Result<SavingsRecommendationInput<'a>, ReportError> {
     let finding = view.findings().next().ok_or(ReportError::MissingFinding)?;
     let amount = monthly.map(|(amount, _)| amount.as_str());
+    if amount.is_some() {
+        require_usd_currency(currency_code(policy(input.id).currency))?;
+    }
     Ok(SavingsRecommendationInput::new(
         finding,
         amount,
         currency_code(policy(input.id).currency),
         BillingPeriod::Monthly,
     )?)
+}
+
+fn require_usd_currency(currency: &str) -> Result<(), ReportError> {
+    if currency != "USD" {
+        return Err(ReportError::CurrencyMismatch);
+    }
+    Ok(())
 }
 
 fn encode_fixed_report(

@@ -723,6 +723,79 @@ mod real_price_consumer {
     }
 
     #[test]
+    fn priced_usd_monthly_accepted_unpriced_unchanged() {
+        let index: PriceIndex = ingest_offer_file(
+            Partition::Aws,
+            Region::parse(REGION).expect("fixture region"),
+            &offer_bytes(),
+        )
+        .expect("fixture offer indexes");
+        let region = Region::parse(REGION).expect("fixture region");
+        let nat_dims = [("regionCode", REGION), ("servicecode", "AmazonNAT")];
+        let specs = [
+            spec(
+                NetworkingComponent::NatGateway,
+                "NAT-SKU",
+                "AmazonNAT",
+                &nat_dims,
+                "NAT-SKU.T1.SharedRate",
+            ),
+        ];
+        let query = NetworkingFixedQuery {
+            partition: Partition::Aws,
+            region: &region,
+            currency: PriceCurrency::USD,
+            at: PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant"),
+            components: specs,
+        };
+        let input = FixedAssessmentInput {
+            id: NAT,
+            subject: SUBJECT,
+            observation: observation(NAT),
+            index: &index,
+            query,
+        };
+        let key = ResourceKey {
+            account: AccountId::parse(SUBJECT.account).expect("fixture account"),
+            region: Region::parse(SUBJECT.region).expect("fixture region"),
+            kind: Kind::parse(policy(NAT).kind.aws_kind()).expect("fixture kind"),
+            id: ResourceId::parse(SUBJECT.resource_id).expect("fixture resource"),
+        };
+        let csv = project_fixed_savings(
+            input,
+            &key,
+            EvidenceReference::from_bytes([7; 32]),
+            1_735_689_600_000,
+            true,
+        )
+        .expect("real report path accepts priced evidence")
+        .expect("idle resource matches");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,32.85,USD,monthly,known\r\n")
+        );
+        let mut missing = observation(NAT);
+        missing.metrics = None;
+        let unknown_input = FixedAssessmentInput {
+            observation: missing,
+            ..input
+        };
+        let unknown_csv = project_fixed_savings(
+            unknown_input,
+            &key,
+            EvidenceReference::from_bytes([7; 32]),
+            1_735_689_600_000,
+            true,
+        )
+        .expect("real report path preserves adverse evidence")
+        .expect("unknown evidence remains explicit");
+        assert_eq!(
+            unknown_csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
+        );
+    }
+
+    #[test]
     fn real_consumer_rejects_wrong_service_and_region() {
         let index: PriceIndex = ingest_offer_file(
             Partition::Aws,
