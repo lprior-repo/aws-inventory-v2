@@ -607,9 +607,7 @@ impl<'a> CompleteInventory<'a> {
     fn observe_completed_miss(
         &self,
         tracker: &mut super::s19::MissTracker,
-        identity: &super::s02::SweepIdentity,
-        sweep_id: &str,
-        sequence: u64,
+        scope_outcome: &MissScopeOutcome<'_>,
         coverage: &super::s02::ScopeCoverage,
         scope: &super::s06::AuthorityScope<'_>,
     ) -> Result<super::s19::MissTransition, super::s19::MissError> {
@@ -617,6 +615,9 @@ impl<'a> CompleteInventory<'a> {
         use super::s06::RecordOutcome;
         use super::s19::{CompletedSweepEvidence, MissError, MissTransition, ResourceObservation};
 
+        let identity = self.sweep.identity();
+        let sweep_id = scope_outcome.sweep_id;
+        let sequence = scope_outcome.sequence;
         if !identity.accounts().contains(tracker.scope().account())
             || !identity.regions().contains(tracker.scope().region())
             || !identity.services().contains(tracker.scope().service())
@@ -624,8 +625,7 @@ impl<'a> CompleteInventory<'a> {
         {
             return Ok(MissTransition::Ignored);
         }
-        let Some(outcome) = scope.sweeps.iter().find(|sweep| sweep.sweep_id == sweep_id)
-        else {
+        let Some(outcome) = scope.sweeps.iter().find(|sweep| sweep.sweep_id == sweep_id) else {
             return Ok(MissTransition::Ignored);
         };
         if outcome.sequence != sequence {
@@ -740,14 +740,7 @@ impl<'a> CompleteInventory<'a> {
                 Ok(MissTransition::Ignored)
             }
             MissScopeCompletion::Completed => {
-                return self.observe_completed_miss(
-                    tracker,
-                    identity,
-                    sweep_id,
-                    sequence,
-                    coverage,
-                    scope,
-                );
+                self.observe_completed_miss(tracker, &scope_outcome, coverage, scope)
             }
         }
     }

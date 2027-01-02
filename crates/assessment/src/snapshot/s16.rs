@@ -357,7 +357,8 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
         aggregate_facet(facet, &mut totals)?;
     }
 
-    if totals.exclusions
+    if totals
+        .exclusions
         .checked_add(totals.map_key_exclusions)
         .is_none_or(|count| !decision::within_limit(count, MAX_MERGE_EXCLUSIONS))
     {
@@ -1192,13 +1193,10 @@ fn map_key_exclusion_admitted(exclusion: &MapKeyExclusion, fields: &[Path]) -> b
 }
 
 fn compare_grant_to_field_exclusion(grant: &[Key], observed: &[FieldId]) -> Ordering {
-    let length = grant.len().min(observed.len());
-    for index in 0..length {
-        let ordering = match (grant.get(index), observed.get(index)) {
-            (Some(Key::Field(field)), Some(present_observed)) => field.cmp(present_observed),
-            (Some(Key::Name(_)), Some(_)) => Ordering::Greater,
-            (Some(Key::Field(_)), None) | (None, Some(_)) | (None, None) => Ordering::Equal,
-            (Some(Key::Name(_)), None) => Ordering::Greater,
+    for (key, present_observed) in grant.iter().zip(observed) {
+        let ordering = match key {
+            Key::Field(field) => field.cmp(present_observed),
+            Key::Name(_) => Ordering::Greater,
         };
         if ordering != Ordering::Equal {
             return ordering;
