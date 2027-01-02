@@ -82,7 +82,6 @@ pub(crate) enum Rule {
     OrganizationAccount,
     LambdaAlias,
     LambdaChild,
-    LogChild,
     EngineGroup {
         engine: Engine,
         name: &'static str,
@@ -267,6 +266,7 @@ fn always_excluded_rule(kind: &str) -> Option<Rule> {
         | "AWS::ApiOnly::SecurityHubAccountFreeTrialStatus"
         | "AWS::ApiOnly::ServiceQuotaChangeRequest"
         | "AWS::ApiGateway::Account"
+        | "AWS::Logs::LogStream"
         | "AWS::EC2::VPCBlockPublicAccessOptions"
         | "AWS::ApiOnly::BedrockTrustedAccessProgram"
         | "AWS::ApiOnly::DocDBClusterParameter"
@@ -388,7 +388,6 @@ fn database_and_service_rule(kind: &str) -> Option<Rule> {
         },
         "AWS::Lambda::Alias" => Rule::LambdaAlias,
         "AWS::Lambda::Version" => Rule::LambdaChild,
-        "AWS::Logs::LogStream" => Rule::LogChild,
         "AWS::Logs::ResourcePolicy" => {
             aws_default(&["policyName"], &Test::Prefix(&["AWSLogDeliveryWrite"]))
         }
