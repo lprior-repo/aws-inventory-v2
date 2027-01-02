@@ -225,7 +225,7 @@ mod tests {
             (
                 "containers.idle_eks_node_group",
                 "AWS::EKS::Nodegroup",
-                "node group identity, clusterName and scalingConfig desiredSize; complete 30-day pod placement, node state and billed node-hours",
+                "node group identity, desired capacity and complete pod-placement evidence; complete 30-day non-system pod placement on desired nodes",
             ),
             (
                 "containers.low_requested_cpu",
@@ -240,7 +240,7 @@ mod tests {
             (
                 "containers.idle_fargate_profile",
                 "AWS::EKS::FargateProfile",
-                "Fargate profile identity, clusterName and fargateProfileName",
+                "Fargate profile identity, complete workload/dependency scope and protection; matched workload age and complete dependency scope",
             ),
             (
                 "containers.expired_preview_environment",
@@ -580,12 +580,12 @@ mod tests {
             (
                 "cloudwatch.infinite_log_retention",
                 "AWS::Logs::LogGroup",
-                "log group identity, retentionInDays and storedBytes",
+                "log group identity, retentionInDays and storedBytes, not checked: audit and mandated-retention classification and exact billed storage",
             ),
             (
                 "cloudwatch.orphaned_paid_alarms",
                 "AWS::CloudWatch::Alarm",
-                "alarm identity, AlarmActions and StateValue; alarm action targets and complete 30-day alarm evaluation history",
+                "alarm identity; complete target-resource closure, indirect dependencies and notification requirement",
             ),
             (
                 "cloudwatch.stale_billed_log_storage",
@@ -630,7 +630,7 @@ mod tests {
             (
                 "containers.unreferenced_ecr_layer_bytes",
                 "AWS::ECR::Repository",
-                "repository identity, repositoryName and registryId",
+                "repository identity; complete manifest, tag and layer listing with unique unreferenced bytes",
             ),
             (
                 "containers.unscheduled_reserved_capacity",
@@ -999,8 +999,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(snapshot_count, 13);
-        assert_eq!(unavailable_count, 147);
+        assert_eq!(snapshot_count, 11);
+        assert_eq!(unavailable_count, 149);
         assert_eq!(
             CHECKS
                 .iter()

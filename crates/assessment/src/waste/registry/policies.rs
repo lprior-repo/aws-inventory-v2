@@ -101,7 +101,7 @@ snapshot_policies! {
          75 DuplicateOverlappingLoadBalancer => ("balancing.duplicate_overlapping_lb_footprint", kinds::LOAD_BALANCERS, "load balancer identity and configuration"; "complete listener and target sets, DNS ownership and availability role of each pair"),
     }
     wcloudwatch01::CheckId {
-         81 InfiniteLogRetention => (Self::InfiniteLogRetention.as_str(), &[kinds::LOGS_LOG_GROUP], "log group identity, retentionInDays and storedBytes", Runner::Snapshot(containers::log_group_infinite_retention)),
+         81 InfiniteLogRetention => (Self::InfiniteLogRetention.as_str(), &[kinds::LOGS_LOG_GROUP], "log group identity, retentionInDays and storedBytes, not checked: audit and mandated-retention classification and exact billed storage", Runner::Snapshot(containers::log_group_infinite_retention)),
          83 StaleBilledLogStorage => (Self::StaleBilledLogStorage.as_str(), &[kinds::LOGS_LOG_GROUP], "log group identity and stored bytes"; "complete 90-day incoming-byte metrics, required archive state and exact billed storage"),
     }
     wcloudwatch02::CheckId {
@@ -110,14 +110,14 @@ snapshot_policies! {
     }
     wcloudwatch03::CheckId {
          84 UnusedCustomMetrics => ("cloudwatch.unused_custom_metrics", &["AWS::CloudWatch::Metric"], "metric identity"; "complete 90-day metric reads and alarm, dashboard and SLO references"),
-         82 OrphanedPaidAlarms => ("cloudwatch.orphaned_paid_alarms", &["AWS::CloudWatch::Alarm"], "alarm identity, AlarmActions and StateValue"; "alarm action targets and complete 30-day alarm evaluation history"),
+         82 OrphanedPaidAlarms => ("cloudwatch.orphaned_paid_alarms", &["AWS::CloudWatch::Alarm"], "alarm identity"; "complete target-resource closure, indirect dependencies and notification requirement"),
     }
     wcloudwatch04::CheckId {
          24 DormantDashboard => ("cloudwatch.dormant_dashboards", &["AWS::CloudWatch::Dashboard"], "dashboard identity"; "complete 90-day dashboard-view audit and owner exemption state"),
          25 UnusedMetricStream => ("cloudwatch.unused_metric_streams", &["AWS::CloudWatch::MetricStream"], "metric stream state"; "metric stream delivery and complete destination consumer evidence"),
     }
     wcontainers01::CheckId {
-         10 IdleEksNodeGroup => ("containers.idle_eks_node_group", &["AWS::EKS::Nodegroup"], "node group identity, clusterName and scalingConfig desiredSize"; "complete 30-day pod placement, node state and billed node-hours"),
+         10 IdleEksNodeGroup => ("containers.idle_eks_node_group", &["AWS::EKS::Nodegroup"], "node group identity, desired capacity and complete pod-placement evidence"; "complete 30-day non-system pod placement on desired nodes"),
          11 LowRequestedCpu => ("containers.low_requested_cpu", &["AWS::Kubernetes::Pod"], "pod identity, positive CPU request and complete 30-day CPU telemetry"; "complete 30-day p95 CPU use and request evidence"),
     }
     wcontainers02::CheckId {
@@ -130,7 +130,7 @@ snapshot_policies! {
     }
     wcontainers04::CheckId {
          12 ExtendedSupportPremium => (Self::ExtendedSupportPremium.as_str(), &[kinds::EKS_CLUSTER], "cluster version, billed extended-support hours and exact regional quote"; "exact billed support hours and matching premium quote for the billing period"),
-         13 IdleFargateProfile => (Self::IdleFargateProfile.as_str(), &["AWS::EKS::FargateProfile"], "Fargate profile identity, clusterName and fargateProfileName", Runner::Snapshot(containers::eks_fargate_profile_orphan)),
+         13 IdleFargateProfile => (Self::IdleFargateProfile.as_str(), &["AWS::EKS::FargateProfile"], "Fargate profile identity, complete workload/dependency scope and protection"; "matched workload age and complete dependency scope"),
     }
     wcontainers05::PolicyId {
          88 OrphanedFargateTask => (Self::OrphanedFargateTask.stable_id(), &["AWS::ECS::Task"], "task identity and state"; "stopped duration, billed ephemeral storage and task-owned data use"),
@@ -142,7 +142,7 @@ snapshot_policies! {
     }
     wcontainers07::CheckId {
          85 EmptyEcsCapacityProvider => (Self::EmptyEcsCapacityProvider.as_str(), &["AWS::ECS::CapacityProvider"], "capacity provider identity"; "complete 30-day instance count, service references and standby schedule"),
-         91 UnreferencedEcrLayerBytes => (Self::UnreferencedEcrLayerBytes.as_str(), &["AWS::ECR::Repository"], "repository identity, repositoryName and registryId", Runner::Snapshot(containers::ecr_repository_empty)),
+         91 UnreferencedEcrLayerBytes => (Self::UnreferencedEcrLayerBytes.as_str(), &["AWS::ECR::Repository"], "repository identity"; "complete manifest, tag and layer listing with unique unreferenced bytes"),
     }
     wcontainers08::CheckId {
          14 ExpiredPreviewEnvironment => ("containers.expired_preview_environment", &[kinds::CLOUDFORMATION_STACK], "stack identity, expiry, ownership and reference closure"; "complete stack state, owner inventory, and reference closure"),
