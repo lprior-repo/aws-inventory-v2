@@ -1501,6 +1501,33 @@ fn evidence_identity_tracks_the_subject_scope() {
 }
 
 #[test]
+fn interval_covers_the_lookback_from_the_exact_boundary() {
+    assert!(interval_admits(1_000, 1_000));
+    assert!(interval_admits(1_001, 1_000));
+    assert!(!interval_admits(999, 1_000));
+    assert!(!interval_admits(0, 0));
+    assert!(!interval_admits(-1, -1));
+}
+
+#[test]
+fn price_scale_and_evidence_source_names_match_the_published_contract() {
+    assert_eq!(price_scale(), 10_000_000_000);
+    for (source, name) in [
+        (
+            EvidenceSource::Ec2TransitGatewayAttachments,
+            "ec2:transit-gateway-attachments",
+        ),
+        (
+            EvidenceSource::CloudWatchVpnTunnelMetrics,
+            "cloudwatch:vpn-tunnel-metrics",
+        ),
+        (EvidenceSource::BillingHoursLedger, "billing:hours-ledger"),
+    ] {
+        assert_eq!(source.as_str(), name);
+    }
+}
+
+#[test]
 fn same_subject_batch_conflict_is_atomic() {
     let resource = resource_for(PolicyId::EmptyTransitGateway, "tgw-conflict");
     let mut consumer = ReportConsumer::new();
