@@ -74,8 +74,19 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Decoded, DecodeError> {
     let mut parser = Parser::<true>::new(bytes, MAX_PREVIEW_NODES);
     let root = Box::new(parser.document()?);
     let mut number_tokens = parser.number_ordinals;
+    decode_indexed_number_tokens(&root, &mut number_tokens)?;
+    Ok(Decoded {
+        root,
+        number_tokens,
+    })
+}
+
+fn decode_indexed_number_tokens(
+    root: &Value,
+    number_tokens: &mut Vec<NumberToken>,
+) -> Result<(), DecodeError> {
     let mut index = NumberIndex {
-        remaining: &mut number_tokens,
+        remaining: number_tokens,
         ordinal: 0,
     };
     index.visit(&root)?;
@@ -83,10 +94,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Decoded, DecodeError> {
         return Err(DecodeError::Malformed);
     }
     number_tokens.sort_unstable_by_key(|entry| entry.ordinal_or_address);
-    Ok(Decoded {
-        root,
-        number_tokens,
-    })
+    Ok(())
 }
 
 struct NumberIndex<'a> {
@@ -196,13 +204,26 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b'}') {
             return Ok(Value::Object(values));
         }
-        while self.object_entry(&mut values, depth)? {
+        while self.object_entry_bounded(&mut values, depth)? {
             if self.consume(b'}') {
                 return Ok(Value::Object(values));
             }
             self.require(b',')?;
         }
         Ok(Value::Object(values))
+    }
+
+    fn object_entry_bounded(
+        &mut self,
+        values: &mut Map<String, Value>,
+        depth: usize,
+    ) -> Result<bool, DecodeError> {
+        if !TRACK_NUMBERS
+            && (values.len() >= self.max_items || self.nodes >= self.limit)
+        {
+            return Err(DecodeError::InputLimitExceeded);
+        }
+        self.object_entry(values, depth)
     }
 
     fn object_entry(
@@ -235,13 +256,24 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
         if self.consume(b']') {
             return Ok(Value::Array(values));
         }
-        while self.array_entry(&mut values, depth)? {
+        while self.array_entry_bounded(&mut values, depth)? {
             if self.consume(b']') {
                 return Ok(Value::Array(values));
             }
             self.require(b',')?;
         }
         Ok(Value::Array(values))
+    }
+
+    fn array_entry_bounded(
+        &mut self,
+        values: &mut Vec<Value>,
+        depth: usize,
+    ) -> Result<bool, DecodeError> {
+        if !TRACK_NUMBERS && values.len() >= self.max_items {
+            return Err(DecodeError::InputLimitExceeded);
+        }
+        self.array_entry(values, depth)
     }
 
     fn array_entry(&mut self, values: &mut Vec<Value>, depth: usize) -> Result<bool, DecodeError> {
