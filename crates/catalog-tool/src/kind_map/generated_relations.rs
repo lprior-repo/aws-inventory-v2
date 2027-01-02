@@ -1,6 +1,6 @@
 use super::{
-    KindMap, KindMapError, RelationMapping, RelationPath, RelationSource, RelationTarget,
-    fingerprint, operations, rows, validation::row_error,
+    fingerprint, operations, rows, validation::row_error, KindMap, KindMapError, RelationMapping,
+    RelationPath, RelationSource, RelationTarget,
 };
 use crate::smithy::fields::publish::read_bytes;
 use std::{collections::BTreeSet, path::Path};
@@ -23,60 +23,48 @@ impl KindMap {
     pub fn with_hand_relations(mut self, bytes: &[u8]) -> Result<Self, KindMapError> {
         let known = operations::known_kinds(&self.entries, &self.api_only);
         let mut seen = std::collections::BTreeSet::new();
-        for (index, held, row) in parse_rows(bytes, "relation row requires seven tab-separated columns").map_err(|error| match error {
-            KindMapError::InvalidRow { line, reason } => KindMapError::HandRelation {
-                file: crate::relations::HAND_PATH,
-                line,
-                column: "row",
-                reason,
-            },
-            other => other,
-        })? {
+        for (index, held, row) in
+            parse_rows(bytes, "relation row requires seven tab-separated columns").map_err(
+                |error| match error {
+                    KindMapError::InvalidRow { line, reason } => hand_relation(line, "row", reason),
+                    other => other,
+                },
+            )?
+        {
             if held {
-                return Err(KindMapError::HandRelation {
-                    file: crate::relations::HAND_PATH,
-                    line: index,
-                    column: "tag",
-                    reason: "hand relation must use the relation tag",
-                });
+                return Err(hand_relation(
+                    index,
+                    "tag",
+                    "hand relation must use the relation tag",
+                ));
             }
             if !matches!(
                 row.scope.as_str(),
                 "account_region" | "account" | "home_region" | "arn_region"
             ) {
-                return Err(KindMapError::HandRelation {
-                    file: crate::relations::HAND_PATH,
-                    line: index,
-                    column: "scope",
-                    reason: "hand relation has an unsupported scope",
-                });
-            }
-            if !known.contains(row.source_kind.as_str()) {
-                return Err(KindMapError::HandRelation {
-                    file: crate::relations::HAND_PATH,
-                    line: index,
-                    column: "source kind",
-                    reason: "unknown source kind",
-                });
-            }
-            if !known.contains(row.target_kinds.primary()) {
-                return Err(KindMapError::HandRelation {
-                    file: crate::relations::HAND_PATH,
-                    line: index,
-                    column: "target kind",
-                    reason: "unknown target kind",
-                });
+                return Err(hand_relation(
+                    index,
+                    "scope",
+                    "hand relation has an unsupported scope",
+                ));
             }
             let key = (row.source_kind.clone(), row.source.clone());
-            if !seen.insert(key.clone()) || self.relations.iter().any(|reviewed| {
-                reviewed.source_kind == row.source_kind && reviewed.source == row.source
-            }) {
-                return Err(KindMapError::HandRelation {
-                    file: crate::relations::HAND_PATH,
-                    line: index,
-                    column: "source",
-                    reason: "duplicate hand relation source",
-                });
+            if !seen.insert(key.clone())
+                || self.relations.iter().any(|reviewed| {
+                    reviewed.source_kind == row.source_kind && reviewed.source == row.source
+                })
+            {
+                return Err(hand_relation(
+                    index,
+                    "source",
+                    "duplicate hand relation source",
+                ));
+            }
+            if !known.contains(row.source_kind.as_str()) {
+                return Err(hand_relation(index, "source kind", "unknown source kind"));
+            }
+            if !known.contains(row.target_kinds.primary()) {
+                return Err(hand_relation(index, "target kind", "unknown target kind"));
             }
             push_row(&mut self.relations, row)?;
         }
@@ -115,6 +103,15 @@ impl KindMap {
         }
         self.relations.extend(added);
         finish(self)
+    }
+}
+
+fn hand_relation(index: usize, column: &'static str, reason: &'static str) -> KindMapError {
+    KindMapError::HandRelation {
+        file: crate::relations::HAND_PATH,
+        line: index + 1,
+        column,
+        reason,
     }
 }
 
