@@ -65,7 +65,39 @@ impl CallablePlan<'_> {
                         | IdentityPart::Region => true,
                     })
             }
-            _ => false,
+            (IdentityPlan::Key(_), IdentityPlan::Arn(_))
+            | (IdentityPlan::Key(_), IdentityPlan::Template(_))
+            | (IdentityPlan::Key(_), IdentityPlan::Choice(_))
+            | (IdentityPlan::Key(_), IdentityPlan::CorrelatedKey(_))
+            | (IdentityPlan::Key(_), IdentityPlan::MapArn { .. })
+            | (IdentityPlan::Arn(_), IdentityPlan::Key(_))
+            | (IdentityPlan::Arn(_), IdentityPlan::Template(_))
+            | (IdentityPlan::Arn(_), IdentityPlan::Choice(_))
+            | (IdentityPlan::Arn(_), IdentityPlan::CorrelatedKey(_))
+            | (IdentityPlan::Arn(_), IdentityPlan::MapArn { .. })
+            | (IdentityPlan::Template(_), IdentityPlan::Key(_))
+            | (IdentityPlan::Template(_), IdentityPlan::Template(_))
+            | (IdentityPlan::Template(_), IdentityPlan::Choice(_))
+            | (IdentityPlan::Template(_), IdentityPlan::CorrelatedKey(_))
+            | (IdentityPlan::Template(_), IdentityPlan::MapArn { .. })
+            | (IdentityPlan::Choice(_), IdentityPlan::Key(_))
+            | (IdentityPlan::Choice(_), IdentityPlan::Arn(_))
+            | (IdentityPlan::Choice(_), IdentityPlan::Template(_))
+            | (IdentityPlan::Choice(_), IdentityPlan::Choice(_))
+            | (IdentityPlan::Choice(_), IdentityPlan::CorrelatedKey(_))
+            | (IdentityPlan::Choice(_), IdentityPlan::MapArn { .. })
+            | (IdentityPlan::CorrelatedKey(_), IdentityPlan::Key(_))
+            | (IdentityPlan::CorrelatedKey(_), IdentityPlan::Arn(_))
+            | (IdentityPlan::CorrelatedKey(_), IdentityPlan::Template(_))
+            | (IdentityPlan::CorrelatedKey(_), IdentityPlan::Choice(_))
+            | (IdentityPlan::CorrelatedKey(_), IdentityPlan::CorrelatedKey(_))
+            | (IdentityPlan::CorrelatedKey(_), IdentityPlan::MapArn { .. })
+            | (IdentityPlan::MapArn { .. }, IdentityPlan::Key(_))
+            | (IdentityPlan::MapArn { .. }, IdentityPlan::Arn(_))
+            | (IdentityPlan::MapArn { .. }, IdentityPlan::Template(_))
+            | (IdentityPlan::MapArn { .. }, IdentityPlan::Choice(_))
+            | (IdentityPlan::MapArn { .. }, IdentityPlan::CorrelatedKey(_))
+            | (IdentityPlan::MapArn { .. }, IdentityPlan::MapArn { .. }) => false,
         }
     }
 

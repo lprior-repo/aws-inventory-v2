@@ -153,7 +153,16 @@ pub(super) fn optional_bool(map_value: MapRef<'_>, key: u32) -> Result<bool, Run
     match map_value.get_field(FieldId::new(key)?)? {
         None => Ok(false),
         Some(ValueRef::Bool(value)) => Ok(value),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(
+            ValueRef::Null
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_)
+            | ValueRef::Map(_),
+        ) => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -166,7 +175,16 @@ pub(super) fn optional_choose<T: Copy>(
     match map_value.get_field(FieldId::new(key)?)? {
         None => Ok(default),
         Some(ValueRef::Int(value)) => choose(value, choices),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(
+            ValueRef::Null
+            | ValueRef::Bool(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::List(_)
+            | ValueRef::Map(_),
+        ) => Err(RuntimeCatalogError::Capability),
     }
 }
 
@@ -177,7 +195,15 @@ pub(super) fn optional_id_list(
     match map_value.get_field(FieldId::new(key)?)? {
         Some(ValueRef::List(path)) => Ok(Some(id_path(path)?)),
         Some(ValueRef::Null) | None => Ok(None),
-        _ => Err(RuntimeCatalogError::Capability),
+        Some(
+            ValueRef::Bool(_)
+            | ValueRef::Int(_)
+            | ValueRef::Float(_)
+            | ValueRef::Text(_)
+            | ValueRef::Bytes(_)
+            | ValueRef::Time(_)
+            | ValueRef::Map(_),
+        ) => Err(RuntimeCatalogError::Capability),
     }
 }
 pub(super) fn bounded<T>(
