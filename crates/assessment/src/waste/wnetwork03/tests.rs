@@ -802,10 +802,10 @@ fn savings_csv_zero_rate_keeps_both_findings() -> Result<(), ReportError> {
     let zero = report_request_with_rate(policy, resource_for(policy, "tgw-zero"), 0);
     let priced = report_request(policy, resource_for(policy, "tgw-priced"));
     consumer.apply(&[zero, priced])?;
-    let csv = consumer.savings_csv(&priced_policy())?;
-    let mut actual = amounts(&csv);
-    actual.sort_unstable();
-    assert_eq!(actual, ["0", "50"]);
+    assert!(matches!(
+        consumer.savings_csv(&priced_policy()),
+        Err(ReportError::NonPositiveAmount)
+    ));
     Ok(())
 }
 

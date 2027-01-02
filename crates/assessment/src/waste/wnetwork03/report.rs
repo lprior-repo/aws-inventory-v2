@@ -13,8 +13,8 @@ use crate::evidence::fact::{
     FactError, Finding, FindingLog, ReasonCode, StableId,
 };
 use crate::evidence::view::{
-    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
+    AssessmentView, FindingResourceBinding, FindingView, ResourceCoverageEvidence,
+    ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
@@ -51,6 +51,10 @@ pub enum ReportError {
     InvalidCurrency,
     #[error("too many findings for the report denominator")]
     TooManyFindings,
+    #[error("priced savings amount must be positive")]
+    NonPositiveAmount,
+    #[error("priced savings currency must be USD")]
+    NonUsdCurrency,
 }
 
 #[derive(Clone, Debug)]
@@ -226,6 +230,39 @@ struct SavingsRows<'a> {
     currencies: &'a [[u8; 3]],
 }
 
+fn validate_priced(amount: Option<&str>, currency: &str) -> Result<(), ReportError> {
+    let Some(amount) = amount else {
+        return Ok(());
+    };
+    let numeric = amount.parse::<f64>().map_err(|_| ReportError::NonPositiveAmount)?;
+    if !(numeric > 0.0) {
+        return Err(ReportError::NonPositiveAmount);
+    }
+    crate::report::csv::savings::SavingsAmount::new(amount)
+        .map_err(ReportError::SavingsInput)?;
+    crate::report::csv::savings::CurrencyCode::new(currency)
+        .map_err(ReportError::SavingsInput)?;
+    if currency != "USD" {
+        return Err(ReportError::NonUsdCurrency);
+    }
+    Ok(())
+}
+
+fn encode_priced_recommendation<'a>(
+    finding: FindingView<'a>,
+    amount: Option<&'a str>,
+    currency: &'a str,
+) -> Result<SavingsRecommendationInput<'a>, ReportError> {
+    validate_priced(amount, currency)?;
+    Ok(SavingsRecommendationInput::new(
+        finding,
+        amount,
+        currency,
+        BillingPeriod::Monthly,
+    )
+    .map_err(ReportError::SavingsInput)?)
+}
+
 fn encode_savings_recommendations(
     view: &AssessmentView<'_>,
     rows: &SavingsRows<'_>,
@@ -259,12 +296,7 @@ fn encode_savings_recommendations(
                 .ok_or(ReportError::MissingResource)?,
         )
         .map_err(|_| ReportError::InvalidCurrency)?;
-        recommendations.push(SavingsRecommendationInput::new(
-            finding,
-            amount.as_deref(),
-            currency,
-            BillingPeriod::Monthly,
-        )?);
+        recommendations.push(encode_priced_recommendation(finding, amount.as_deref(), currency)?);
     }
     Ok(encode_savings_csv(view, &safe, &recommendations)?)
 }
@@ -528,5 +560,46 @@ fn protection_code(protection: Option<Protection>) -> u8 {
         Some(Protection::Unprotected) => 1,
         Some(Protection::Protected) => 2,
         Some(Protection::RetentionLocked) => 3,
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_priced_accepts_no_amount_with_usd() {
+        assert!(validate_priced(None, "USD").is_ok());
+    }
+
+    #[test]
+    fn validate_priced_rejects_zero_amount() {
+        assert!(matches!(
+            validate_priced(Some("0"), "USD"),
+            Err(ReportError::NonPositiveAmount)
+        ));
+    }
+
+    #[test]
+    fn validate_priced_rejects_negative_amount() {
+        assert!(matches!(
+            validate_priced(Some("-1.5"), "USD"),
+            Err(ReportError::NonPositiveAmount)
+        ));
+    }
+
+    #[test]
+    fn validate_priced_rejects_non_usd_currency() {
+        assert!(matches!(
+            validate_priced(Some("1.5"), "EUR"),
+            Err(ReportError::NonUsdCurrency)
+        ));
+    }
+
+    #[test]
+    fn validate_priced_amount_error_wins_over_currency() {
+        assert!(matches!(
+            validate_priced(Some("0"), "EUR"),
+            Err(ReportError::NonPositiveAmount)
+        ));
     }
 }
