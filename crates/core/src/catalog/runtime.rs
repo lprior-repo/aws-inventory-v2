@@ -12,7 +12,7 @@ pub use execution::{
 pub use tag_endpoint::{
     TagEndpointParentPlan, TagEndpointPlan, TagEndpointRequestPlan, TagEndpointSource,
 };
-pub use tag_sources::kinds_without_tag_source;
+pub use tag_sources::{kinds_without_tag_source, stored_kinds_without_tag_source};
 
 use crate::{
     catalog::{Catalog, CatalogError},
