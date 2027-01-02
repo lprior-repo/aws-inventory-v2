@@ -282,7 +282,7 @@ fn frame_value<'a>(
     let frame = &node.frame;
     if frame.service.as_str() != query.service
         || frame.operation.as_str() != query.operation
-        || frame.branch.as_deref() != query.branch
+        || (query.branch.is_some() && frame.branch.as_deref() != query.branch)
     {
         return Ok(FrameValue::Next);
     }
