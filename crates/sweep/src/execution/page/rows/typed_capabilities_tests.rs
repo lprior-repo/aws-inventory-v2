@@ -141,19 +141,22 @@ fn given_empty_mandatory_text_when_selected_or_request_id_is_built_then_rejectio
     let empty = row("")?;
     let valid = row("parent")?;
     for (request, multiple) in [(false, false), (false, true), (true, false), (true, true)] {
-        assert_identity_case(&empty, &valid, first, second, request, multiple)?;
+        assert_identity_case(IdentityCaseFixture { empty: &empty, valid: &valid, first, second, request, multiple })?;
     }
     Ok(())
 }
 
-fn assert_identity_case(
-    empty: &Record,
-    valid: &Record,
+struct IdentityCaseFixture<'a> {
+    empty: &'a Record,
+    valid: &'a Record,
     first: FieldId,
     second: FieldId,
     request: bool,
     multiple: bool,
-) -> TestResult {
+}
+
+fn assert_identity_case(fixture: IdentityCaseFixture<'_>) -> TestResult {
+    let IdentityCaseFixture { empty, valid, first, second, request, multiple } = fixture;
     use inventory_core::catalog::runtime::{IdentityFieldPlan, IdentityPlan};
     let operand = if request {
         IdentityFieldPlan::Request(vec![first].into_boxed_slice())
