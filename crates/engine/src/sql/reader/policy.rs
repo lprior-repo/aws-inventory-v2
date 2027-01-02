@@ -1,4 +1,4 @@
-use super::{Backend, SqlDomainError};
+use super::{Backend, SqlError};
 use std::time::Duration;
 
 pub(super) const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -6,9 +6,9 @@ pub(super) const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 pub(super) const SEARCH_PATH: &str = "SET search_path = pg_catalog";
 pub(super) const PRODUCT_SCHEMAS: [&str; 2] = ["inventory", "native_scan"];
 
-pub(super) fn validate_url(url: &str) -> Result<(), SqlDomainError> {
+pub(super) fn validate_url(url: &str) -> Result<(), SqlError> {
     if url.len() > 8_192 || !(url.starts_with("postgres://") || url.starts_with("postgresql://")) {
-        return Err(SqlDomainError::InvalidUrl);
+        return Err(SqlError::InvalidUrl);
     }
     Ok(())
 }
@@ -17,11 +17,11 @@ pub(super) fn checked_backend(
     reader: bool,
     pid: i32,
     started: Option<i64>,
-) -> Result<Backend, SqlDomainError> {
+) -> Result<Backend, SqlError> {
     if !reader {
-        return Err(SqlDomainError::ReaderRequired);
+        return Err(SqlError::ReaderRequired);
     }
-    let inner_started = started.ok_or(SqlDomainError::SettingRequired {
+    let inner_started = started.ok_or(SqlError::SettingRequired {
         name: "track_activities",
         required: "on",
     })?;
@@ -31,9 +31,9 @@ pub(super) fn checked_backend(
     })
 }
 
-pub(super) fn require_standard_strings(standard: bool) -> Result<(), SqlDomainError> {
+pub(super) fn require_standard_strings(standard: bool) -> Result<(), SqlError> {
     if !standard {
-        return Err(SqlDomainError::SettingRequired {
+        return Err(SqlError::SettingRequired {
             name: "standard_conforming_strings",
             required: "on",
         });
@@ -50,11 +50,11 @@ mod tests {
     fn reader_denial_precedes_missing_activity() {
         assert!(matches!(
             checked_backend(false, 42, None),
-            Err(SqlDomainError::ReaderRequired)
+            Err(SqlError::ReaderRequired)
         ));
         assert!(matches!(
             checked_backend(true, 42, None),
-            Err(SqlDomainError::SettingRequired {
+            Err(SqlError::SettingRequired {
                 name: "track_activities",
                 required: "on"
             })
@@ -68,7 +68,7 @@ mod tests {
         ));
         assert!(matches!(
             require_standard_strings(false),
-            Err(SqlDomainError::SettingRequired {
+            Err(SqlError::SettingRequired {
                 name: "standard_conforming_strings",
                 required: "on"
             })
@@ -85,7 +85,7 @@ mod tests {
             " postgresql://db",
             "mysql://db",
         ] {
-            assert!(matches!(validate_url(url), Err(SqlDomainError::InvalidUrl)));
+            assert!(matches!(validate_url(url), Err(SqlError::InvalidUrl)));
         }
     }
 

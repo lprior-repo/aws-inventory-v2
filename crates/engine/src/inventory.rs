@@ -79,57 +79,7 @@ const MAX_PROJECTION_ROWS: i64 = 100_000;
 pub const MAX_OUTCOME_DETAIL_BYTES: usize = 1_024;
 
 #[derive(Debug, Error)]
-pub enum StoreDomainError {
-    #[error("another projector owns this inventory database")]
-    DeliveryBusy,
-    #[error("schema or stored data is invalid: {0}")]
-    Invalid(&'static str),
-    #[error("the PostgreSQL inventory store requires PostgreSQL 18 or newer")]
-    UnsupportedPostgresVersion,
-    #[error("compiled catalog is invalid: {0}")]
-    Catalog(#[from] inventory_core::catalog::CatalogError),
-    #[error("runtime catalog capability metadata is invalid: {0}")]
-    RuntimeCatalog(#[from] inventory_core::catalog::runtime::RuntimeCatalogError),
-    #[error("database uses an unsupported schema version: {found}")]
-    SchemaVersion { found: i64 },
-    #[error("inventory schema initialization did not complete; create it again to resume")]
-    InitializationIncomplete,
-    #[error("catalog digest differs from the immutable database catalog")]
-    CatalogMismatch,
-    #[error("stale or invalid work lease")]
-    StaleLease,
-    #[cfg(feature = "memory-shadow")]
-    #[error("operation cancelled before durable publication")]
-    Cancelled,
-    #[error("fleet coordinator lease was lost or expired")]
-    FleetLeaseLost,
-    #[error("fleet scan contract does not match its coordinator or unfinished account work")]
-    FleetContractMismatch,
-    #[error("fleet coordinator lease epoch is exhausted")]
-    FleetLeaseEpochExhausted,
-    #[error("record encoding failed: {0}")]
-    Record(#[from] inventory_core::record::RecordError),
-    #[error("inventory domain value is invalid: {0}")]
-    Domain(#[from] inventory_core::inventory::InventoryError),
-    #[error("another sweep is active; resume its persisted identity before seeding new work")]
-    ActiveSweepConflict,
-    #[error("work lease generation is exhausted")]
-    LeaseGenerationOverflow,
-    #[error("multiple active sweep identities exist in the work queue")]
-    MultipleActiveSweeps,
-    #[error("sweep has live leases; cannot resume until leases expire")]
-    LiveLease,
-    #[error("sweep manifest account mismatch")]
-    AccountMismatch(
-        inventory_core::inventory::AccountId,
-        Option<inventory_core::inventory::AccountId>,
-    ),
-}
-
-#[derive(Debug, Error)]
 pub enum StoreError {
-    #[error(transparent)]
-    Domain(#[from] StoreDomainError),
     #[error("PostgreSQL storage operation failed: {0}")]
     Postgres(#[from] sqlx::Error),
     #[error("another projector owns this inventory database")]
