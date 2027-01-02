@@ -190,12 +190,24 @@ impl QuestionPanel {
                 &entry
                     .answer
                     .as_ref()
-                    .map_or_else(|| "—".to_owned(), |answer| format!("{} rows", number(answer.row_count()))),
+                    .map_or_else(|| "—".to_owned(), |answer| row_count_text(answer.row_count())),
             );
             let button = item.widget(cx, ids!(question_open));
             button.set_action_data((self.generation, position));
             item.draw_all_unscoped(cx);
         }
+    }
+}
+
+pub(crate) fn replace_if_newer(slot_generation: u64, entry_generation: u64) -> bool {
+    entry_generation > slot_generation
+}
+
+fn row_count_text(count: usize) -> String {
+    if count == 1 {
+        "1 row".to_owned()
+    } else {
+        format!("{} rows", number(count))
     }
 }
 
@@ -218,5 +230,34 @@ impl Widget for QuestionPanel {
 
     fn handle_event(&mut self, cx: &mut Cx, event: &Event, scope: &mut Scope) {
         self.view.handle_event(cx, event, scope);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{replace_if_newer, row_count_text};
+
+    #[test]
+    fn older_entry_loses_to_current_slot() {
+        assert!(!replace_if_newer(5, 3));
+        assert!(!replace_if_newer(5, 5));
+    }
+
+    #[test]
+    fn newer_entry_wins_over_current_slot() {
+        assert!(replace_if_newer(3, 5));
+        assert!(replace_if_newer(0, 1));
+    }
+
+    #[test]
+    fn rerun_with_higher_revision_wins() {
+        assert!(replace_if_newer(1, 2));
+    }
+
+    #[test]
+    fn row_count_text_uses_singular_for_one() {
+        assert_eq!(row_count_text(1), "1 row");
+        assert_eq!(row_count_text(2), "2 rows");
+        assert_eq!(row_count_text(0), "0 rows");
     }
 }

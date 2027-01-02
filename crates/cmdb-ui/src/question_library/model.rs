@@ -50,6 +50,14 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    pub(crate) fn answered_answer(&self) -> Option<&Answer> {
+        if self.state == State::Answered {
+            self.answer.as_ref()
+        } else {
+            None
+        }
+    }
+
     pub(crate) fn fail(&mut self, error: String) {
         self.state = State::Failed;
         self.answer = None;
@@ -61,8 +69,7 @@ impl Entry {
         text.push_str(&format!("Subject: {}\n", self.subject_label));
         text.push_str(&format!("Eligibility: {}\n", self.documentation.eligibility));
         text.push_str(&format!("Input units: {}\n", self.documentation.input_units));
-        if is_answerable(self) {
-            let answer = self.answer.as_ref().expect("is_answerable implies answer");
+        if let Some(answer) = self.answered_answer() {
             text.push_str(&format!(
                 "Answered: {} rows, {} columns\n",
                 answer.row_count(),
@@ -328,8 +335,8 @@ pub(crate) fn counts(entries: &[Entry]) -> Counts {
             State::NotAssessed => counts.not_assessed = counts.not_assessed.saturating_add(1),
             State::Failed => counts.failed = counts.failed.saturating_add(1),
         }
-        if is_answerable(entry) {
-            counts.rows = counts.rows.saturating_add(entry.answer.as_ref().expect("is_answerable implies answer").row_count());
+        if let Some(answer) = entry.answered_answer() {
+            counts.rows = counts.rows.saturating_add(answer.row_count());
         }
     }
     counts
@@ -630,7 +637,8 @@ mod tests {
         assert!(entry.answer.is_some());
         assert!(entry.detail().contains("Failed: truncated"));
         assert!(!entry.detail().contains("Answered: 1 rows"));
-        let counts = counts(vec![entry]);
+        let entries = vec![entry];
+        let counts = counts(&entries);
         assert_eq!(counts.failed, 1);
         assert_eq!(counts.answered, 0);
         assert_eq!(counts.rows, 0);
