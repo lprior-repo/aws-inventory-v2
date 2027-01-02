@@ -5,6 +5,7 @@ pub mod generate;
 mod generated;
 mod generated_relations;
 pub(crate) use generated::load_base;
+pub(crate) use generated_relations::load_hand;
 mod merge;
 pub use generated::{load, load_with_cfn};
 mod relation_targets;

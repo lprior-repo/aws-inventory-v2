@@ -1,0 +1,7 @@
+# Hand-reviewed relation rules, one per line, seven tab-separated columns:
+# relation<TAB>SourceKind<TAB>source.path<TAB>TargetKind<TAB>target.path<TAB>RELATION<TAB>scope
+# scope is one of: account_region, account, home_region, arn_region
+# Lines starting with # and empty lines are ignored.
+# This file is a tracked, hand-edited input. catalog-tool relations remap never writes it;
+# it only regenerates catalog/relations.generated.tsv. Generated rows that share a
+# (source kind, source path) with a hand row here are skipped in favor of the hand row.

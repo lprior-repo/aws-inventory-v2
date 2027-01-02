@@ -107,6 +107,19 @@ fn given_duplicate_or_malformed_rows_when_loaded_then_exact_error_is_returned() 
 }
 
 #[test]
+fn given_malformed_hand_row_when_loaded_then_column_error_is_returned() -> TestResult {
+    let error = given_map(&[])?
+        .with_hand_relations(b"relation\tAWS::EC2::Subnet\tVpcId\n")
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid typed kind mapping entry 0: relation row requires seven tab-separated columns"
+    );
+    Ok(())
+}
+
+#[test]
 fn given_more_than_10000_blank_lines_when_loaded_then_line_bound_is_enforced() -> TestResult {
     let bytes = "\n".repeat(10_001);
     let error = given_map(&[])?
@@ -180,5 +193,132 @@ fn given_missing_generated_file_when_repository_loaded_then_generation_error_is_
         error.to_string(),
         "catalog/relations.generated.tsv is missing; run catalog-tool relations remap --write"
     );
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_when_loaded_then_it_enters_the_kind_map_with_its_scope() -> TestResult {
+    let loaded = given_map(&[])?.with_hand_relations(GENERATED)?;
+    assert_eq!(loaded.relations().len(), 1);
+    let row = loaded.relations().first().ok_or("missing hand row")?;
+    assert_eq!(row.source_kind, "AWS::EC2::Subnet");
+    assert_eq!(row.relation, "IN_VPC");
+    assert_eq!(row.scope, "account_region");
+    Ok(())
+}
+
+#[test]
+fn given_comment_and_blank_lines_when_hand_loaded_then_they_are_ignored() -> TestResult {
+    let bytes = b"# hand-reviewed rules\n\nrelation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n";
+    let loaded = given_map(&[])?.with_hand_relations(bytes)?;
+    assert_eq!(loaded.relations().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_then_generated_row_with_same_source_then_hand_wins() -> TestResult {
+    let loaded = given_map(&[])?
+        .with_hand_relations(GENERATED)?
+        .with_generated_relations(GENERATED)?;
+    assert_eq!(loaded.relations().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_matching_rust_row_when_loaded_then_duplicate_is_an_error() -> TestResult {
+    let hand = RelationMapping {
+        source_kind: "AWS::EC2::Subnet",
+        source: RelationSource::SelectedOutput(RelationPath::Fields("VpcId")),
+        target_kind: "AWS::EC2::VPC",
+        target: RelationTarget::SelectedOutput(RelationPath::Fields("VpcId")),
+        relation: "IN_VPC",
+        scope: "account_region",
+        guard: None,
+    };
+    let error = given_map(&[hand])?
+        .with_hand_relations(GENERATED)
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid typed kind mapping entry 0: duplicate hand relation source"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_duplicate_hand_rows_when_loaded_then_duplicate_is_an_error() -> TestResult {
+    let duplicate = [GENERATED, GENERATED].concat();
+    let error = given_map(&[])?
+        .with_hand_relations(&duplicate)
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid typed kind mapping entry 1: duplicate hand relation source"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_held_row_when_hand_loaded_then_it_is_rejected() -> TestResult {
+    let error = given_map(&[])?
+        .with_hand_relations(
+            b"relation-held\tAWS::EC2::Subnet\tIpv6CidrBlockAssociationSet.Ipv6CidrBlock\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount_region\n",
+        )
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid typed kind mapping entry 0: hand relation must use the relation tag"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_special_scope_when_hand_loaded_then_it_is_rejected() -> TestResult {
+    let error = given_map(&[])?
+        .with_hand_relations(
+            b"relation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\tarn_account_region\n",
+        )
+        .err()
+        .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "invalid typed kind mapping entry 0: hand relation has an unsupported scope"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_hand_file_without_generated_file_when_repository_loaded_then_hand_rows_survive_the_error()
+-> TestResult {
+    let root = tempfile::tempdir()?;
+    std::fs::create_dir(root.path().join("catalog"))?;
+    std::fs::write(root.path().join(crate::relations::HAND_PATH), GENERATED)?;
+    let error = crate::kind_map::load(
+        root.path(),
+        include_bytes!("../../../../../catalog/cloudcontrol-universal.json"),
+    )
+    .err()
+    .ok_or("expected an error")?;
+    assert_eq!(
+        error.to_string(),
+        "catalog/relations.generated.tsv is missing; run catalog-tool relations remap --write"
+    );
+    Ok(())
+}
+
+#[test]
+fn given_hand_and_generated_files_when_repository_loaded_then_both_are_merged() -> TestResult {
+    let root = tempfile::tempdir()?;
+    std::fs::create_dir(root.path().join("catalog"))?;
+    std::fs::write(root.path().join(crate::relations::HAND_PATH), GENERATED)?;
+    std::fs::write(root.path().join(crate::relations::ROWS_PATH), GENERATED)?;
+    let loaded = crate::kind_map::load(
+        root.path(),
+        include_bytes!("../../../../../catalog/cloudcontrol-universal.json"),
+    )?;
+    assert_eq!(loaded.relations().len(), 1);
     Ok(())
 }

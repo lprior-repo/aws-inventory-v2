@@ -288,3 +288,94 @@ fn given_same_length_one_byte_change_when_checked_then_rows_and_report_each_fail
     }
     Ok(())
 }
+
+fn load_kinds(root: &Path) -> Result<catalog_tool::kind_map::KindMap, Box<dyn std::error::Error>> {
+    Ok(catalog_tool::kind_map::load(
+        root,
+        include_bytes!("../../../catalog/cloudcontrol-universal.json"),
+    )?)
+}
+
+#[test]
+fn given_hand_row_when_remapped_then_generated_files_are_unchanged_and_the_row_is_loaded()
+-> TestResult {
+    let root = given_root(true)?;
+    then_success(&when_remap(root.path(), "--write")?);
+    let before = load_kinds(root.path())?.relations().len();
+    let hand =
+        "relation\tAWS::EC2::VPC\tVpcId\tAWS::EC2::Subnet\tSubnetId\tCONTAINS\taccount_region\n";
+    let hand_path = root.path().join(catalog_tool::relations::HAND_PATH);
+    fs::write(&hand_path, format!("# reviewed rules\n{hand}"))?;
+    then_success(&when_remap(root.path(), "--check")?);
+    assert_eq!(
+        fs::read_to_string(root.path().join(catalog_tool::relations::ROWS_PATH))?,
+        ROW
+    );
+    assert_eq!(
+        fs::read_to_string(&hand_path)?,
+        format!("# reviewed rules\n{hand}")
+    );
+    let kinds = load_kinds(root.path())?;
+    assert_eq!(kinds.relations().len(), before + 1);
+    assert!(
+        kinds
+            .relations()
+            .iter()
+            .filter(|row| row.source_kind == "AWS::EC2::VPC")
+            .any(|row| {
+                row.relation == "CONTAINS"
+                    && row.target_kinds.primary() == "AWS::EC2::Subnet"
+                    && row.scope == "account_region"
+            })
+    );
+    Ok(())
+}
+
+#[test]
+fn given_hand_row_duplicating_a_reviewed_source_when_remapped_then_the_duplicate_is_rejected()
+-> TestResult {
+    let root = given_root(true)?;
+    then_success(&when_remap(root.path(), "--write")?);
+    let hand_path = root.path().join(catalog_tool::relations::HAND_PATH);
+    fs::write(
+        &hand_path,
+        "relation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\taccount\n",
+    )?;
+    let output = when_remap(root.path(), "--check")?;
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        String::from_utf8(output.stderr)?,
+        "invalid typed kind mapping entry 0: duplicate hand relation source\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join(catalog_tool::relations::ROWS_PATH))?,
+        ROW
+    );
+    Ok(())
+}
+
+#[test]
+fn given_invalid_hand_row_when_remapped_then_the_row_error_is_reported_and_nothing_is_written()
+-> TestResult {
+    let root = given_root(true)?;
+    then_success(&when_remap(root.path(), "--write")?);
+    let hand_path = root.path().join(catalog_tool::relations::HAND_PATH);
+    fs::write(
+        &hand_path,
+        "relation\tAWS::EC2::Subnet\tVpcId\tAWS::EC2::VPC\tVpcId\tIN_VPC\tarn_account_region\n",
+    )?;
+    let output = when_remap(root.path(), "--check")?;
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        String::from_utf8(output.stderr)?,
+        "invalid typed kind mapping entry 0: hand relation has an unsupported scope\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join(catalog_tool::relations::ROWS_PATH))?,
+        ROW
+    );
+    assert!(hand_path.exists());
+    Ok(())
+}
