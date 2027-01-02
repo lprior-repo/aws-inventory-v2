@@ -53,11 +53,9 @@ impl<'a> IndexBudget<'a> {
                     _ => return Ok(()),
                 }
             }
-            Value::Null
-            | Value::Bool(_)
-            | Value::String(_)
-            | Value::Array(_)
-            | Value::Object(_) => return Ok(()),
+            Value::Null | Value::Bool(_) | Value::String(_) | Value::Array(_) | Value::Object(_) => {
+                return Ok(())
+            }
         };
         self.charge(
             self.decoded
@@ -243,23 +241,28 @@ fn parse_step<'a>(
     value: &'a Value,
 ) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
     match value {
-        Value::Object(step) if step.len() == 2 => {
-            let kind = step.get("type").and_then(Value::as_str);
-            let next_value = step.get("value");
-            match (kind, next_value) {
-                (Some("get_attr"), Some(Value::String(attribute))) if !attribute.is_empty() => {
-                    Ok(PathStep::Attribute(attribute.as_str()))
-                }
-                (Some("index"), Some(present_value)) => parse_index(indices, present_value),
-                _ => Err(DeclaredConfigPreviewError::MalformedSource),
-            }
-        }
+        Value::Object(step) if step.len() == 2 => parse_step_object(indices, step),
         Value::Null
         | Value::Bool(_)
         | Value::Number(_)
         | Value::String(_)
         | Value::Object(_)
         | Value::Array(_) => Err(DeclaredConfigPreviewError::MalformedSource),
+    }
+}
+
+fn parse_step_object<'a>(
+    indices: &mut IndexBudget<'_>,
+    step: &'a Map<String, Value>,
+) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
+    let kind = step.get("type").and_then(Value::as_str);
+    let next_value = step.get("value");
+    match (kind, next_value) {
+        (Some("get_attr"), Some(Value::String(attribute))) if !attribute.is_empty() => {
+            Ok(PathStep::Attribute(attribute.as_str()))
+        }
+        (Some("index"), Some(present_value)) => parse_index(indices, present_value),
+        _ => Err(DeclaredConfigPreviewError::MalformedSource),
     }
 }
 
