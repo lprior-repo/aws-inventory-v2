@@ -56,6 +56,7 @@ proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
 ciborium = "=0.2.2"
+lopdf = { version = "0.48", default-features = false }
 
 [[test]]
 name = "finance"

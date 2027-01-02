@@ -1,7 +1,6 @@
 pub(crate) mod content;
 mod decision;
 pub(crate) mod encode;
-pub mod extract;
 mod structure;
 
 use content::{

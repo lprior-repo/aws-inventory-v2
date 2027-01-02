@@ -356,6 +356,11 @@ impl PdfPublication {
 #[cfg(test)]
 mod tests {
     use super::*;
+fn extract_text_lopdf(bytes: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
+    let doc = lopdf::Document::load_mem(bytes)?;
+    let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+    Ok(doc.extract_text(&pages)?)
+}
     use crate::maps::graph::{SnapshotCoverage, SnapshotEvidence};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -425,7 +430,7 @@ mod tests {
         push_map_line(&mut lines, "é\\u{E9}\t\\u{0009}".to_owned(), false, None, 1)?;
         let bytes =
             encode_document_with_page_size(&[lines.as_slice()], MAX_MAP_PDF_BYTES, (842, 595))?;
-        let text = crate::report::pdf::extract::extract_text_from_mem(&bytes)?;
+        let text = extract_text_lopdf(&bytes)?;
         assert!(text.contains(r"\u{E9}\\u{E9}\u{0009}\\u{0009}"));
         Ok(())
     }

@@ -1,4 +1,9 @@
 use super::decision::{ReportInputDecision, report_input_decision};
+fn extract_text_lopdf(bytes: &[u8]) -> Result<String, Box<dyn std::error::Error>> {
+    let doc = lopdf::Document::load_mem(bytes)?;
+    let pages: Vec<u32> = doc.get_pages().keys().copied().collect();
+    Ok(doc.extract_text(&pages)?)
+}
 use super::encode::{encode_document, page_content, paginate};
 use super::{MAX_PDF_BYTES, PdfError, PdfLimits, pdf_text, publish_pdf};
 
@@ -68,7 +73,7 @@ fn ordinary_pdf_text_keeps_literals_distinct_from_generated_escapes()
         ]
     );
     let pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
-    let extracted = super::extract::extract_text_from_mem(&pdf)?;
+    let extracted = extract_text_lopdf(&pdf)?;
     assert_eq!(extracted.matches(expected).count(), 3);
     Ok(())
 }
@@ -301,5 +306,25 @@ fn pdf_resource_ids_remain_distinct_after_normalization_and_wrapping() -> Result
     assert_eq!(pdf_resource_id("i-example-123")?, "i-example-123");
     assert_eq!(pdf_resource_id(r"a\b")?, r"a\u{005C}b");
     assert_eq!(pdf_resource_id("a b")?, r"a\u{0020}b");
+    Ok(())
+}
+
+
+#[test]
+fn lopdf_load_mem_rejects_corrupt_xref() -> Result<(), Box<dyn std::error::Error>> {
+    let mut lines = Vec::new();
+    super::push_line(&mut lines, "Hello")?;
+    let mut pdf = encode_document(&[lines.as_slice()], MAX_PDF_BYTES)?;
+    // Break the xref: change every "obj" to "obx" and set startxref to 999999.
+    let mut i = 0;
+    while i + 3 <= pdf.len() {
+        if pdf[i..i + 3] == *b"obj" {
+            pdf[i + 2] = b'x';
+        }
+        i += 1;
+    }
+    let pos = pdf.windows(9).position(|w| w == b"startxref").expect("startxref");
+    pdf[pos + 9..pos + 15].copy_from_slice(b"999999");
+    assert!(lopdf::Document::load_mem(&pdf).is_err());
     Ok(())
 }

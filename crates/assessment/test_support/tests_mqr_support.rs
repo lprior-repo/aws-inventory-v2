@@ -8,6 +8,9 @@ use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
+#[path = "lopdf_extract.rs"]
+mod lopdf_extract;
+use lopdf_extract::extract_text_lopdf;
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::PriceInstant;
 use inventory_assessment::prices::quote::{ItemRateQuery, RateCandidate};
@@ -249,7 +252,7 @@ pub(crate) fn presentation16<'view, 'data>(
 }
 
 pub(crate) fn extract_text16(bytes: &[u8]) -> Result<String, Box<dyn Error>> {
-    Ok(inventory_assessment::report::pdf::extract::extract_text_from_mem(bytes)?)
+    Ok(extract_text_lopdf(bytes)?)
 }
 
 pub(crate) fn query<'a>(
