@@ -171,6 +171,20 @@ impl Cache {
     }
 }
 
+impl Cache {
+    pub(super) fn get_key_scoped(&mut self, estate: &Estate, key: &str) -> (&Estate, u64) {
+        let source = std::sync::Arc::downgrade(&estate.nodes);
+        if !self.key_source.ptr_eq(&source) || self.key_key != key || self.key_fingerprint != crate::dag::estate::model::fingerprint(estate) {
+            self.key_source = source;
+            self.key_key.clear();
+            self.key_key.push_str(key);
+            self.key_graph = project_key_scoped(estate, key);
+            self.key_fingerprint = crate::dag::estate::model::fingerprint(&self.key_graph);
+        }
+        (&self.key_graph, self.key_fingerprint)
+    }
+}
+
 fn project(estate: &Estate, query: &str) -> Estate {
     let graph = tags::project(
         &estate.nodes,
@@ -452,6 +466,20 @@ mod tests {
         assert_eq!(tag_scope_label("app", 12, 0, 7), "Showing 12. 7 have unknown tags.");
         assert_eq!(tag_scope_label("app", 12, 3, 0), "Showing 12. 3 have no \"app\" tag.");
         assert_eq!(tag_scope_label("app", 12, 0, 0), "Showing 12.");
+    }
+
+    #[test]
+    fn key_scoped_cache_reuses_until_source_or_key_changes() {
+        let estate = Estate {
+            nodes: vec![row("a", &[("app", "alpha")]), row("b", &[("app", "beta")])].into(),
+            ..Estate::default()
+        };
+        let mut cache = Cache::default();
+        let (first, first_fp) = cache.get_key_scoped(&estate, "app");
+        let first_nodes = first.nodes.clone();
+        assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
+        assert_ne!(first_fp, cache.get_key_scoped(&estate, "team").1);
+        assert!(std::sync::Arc::ptr_eq(&first_nodes, &cache.get_key_scoped(&estate, "app").0.nodes));
     }
 
     #[test]
