@@ -9,6 +9,7 @@ use serde::Deserialize;
 use std::{io, io::Write as _, path::Path};
 
 pub const ROWS_PATH: &str = "catalog/relations.generated.tsv";
+pub const HAND_PATH: &str = "catalog/relations.tsv";
 pub const REPORT_PATH: &str = "catalog/aws-relations-remap.report";
 const MAX_RULES: usize = 10_000;
 
@@ -61,7 +62,7 @@ struct Rule {
 pub fn run(root: &Path, source: &Path, mode: ReportMode) -> Result<(), Error> {
     let catalogs = read_catalogs(root)?;
     let cfn = report::read_text(&root.join("catalog/cloudcontrol-universal.json"))?;
-    let kinds = kind_map::load_base(root, cfn.as_bytes())?;
+    let kinds = kind_map::load_hand(root, kind_map::load_base(root, cfn.as_bytes())?)?;
     let checked = overlay::check(root, source).map_err(|error| Error::Review(Box::new(error)))?;
     let bytes =
         smithy::fields::publish::read_bytes(&root.join("catalog/aws-api.catalog"), 67_108_864)?
