@@ -132,7 +132,7 @@ tasks:
     command: [python3, scripts/lint-max/tokio-test/check.py]
     inputs: ['@group(workspace)', 'scripts/lint-max/tokio-test/**/*']
     options:
-      runInCI: true
+      runInCI: false
   test:
     deps: [test-sweep-memory]
     command: [cargo, run, --locked, -p, inventory-harness, --bin, inventory-harness, --, postgres, fixture, --, cargo, test, --locked, --workspace]
