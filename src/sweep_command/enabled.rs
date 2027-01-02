@@ -1,4 +1,5 @@
 mod backend;
+mod progress;
 mod summary;
 
 use crate::cli::SweepArgs;

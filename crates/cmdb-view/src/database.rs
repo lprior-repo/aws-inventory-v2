@@ -7,7 +7,7 @@ use inventory_read::model::{
     ScopeFreshnessReport, StoredResource,
 };
 use inventory_read::model::{EdgeDirection, GraphEdge};
-use inventory_read::{StoreError, pg};
+use inventory_read::{ScanProgress, StoreError, pg};
 
 pub struct Database {
     inner: pg::Database,
@@ -129,4 +129,5 @@ snapshot_queries! {
         now_ms: i64, limit: usize, query: &ScopeFreshnessQuery, before_ms: Option<i64>
     ) -> ScopeFreshnessReport;
     scope_freshness_matching(now_ms: i64, limit: usize, query: &ScopeFreshnessQuery) -> ScopeFreshnessReport;
+    scan_progress() -> Option<ScanProgress>;
 }

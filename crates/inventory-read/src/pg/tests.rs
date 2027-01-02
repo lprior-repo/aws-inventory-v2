@@ -1098,3 +1098,123 @@ async fn postgres_filters_excluded_and_dns_failures_by_latest_canonical_details(
     database.finish().await?;
     Ok(())
 }
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn postgres_scan_progress_reports_ready_leased_and_finished_by_service() -> TestResult {
+    let database = database().await?;
+    let writer = PgPool::connect(database.url()).await?;
+    sqlx::query(
+        "INSERT INTO inventory.sweeps(sweep_id,account,started_at) VALUES \
+         ('older','111111111111',100),('live','111111111111',200),('done','222222222222',50)",
+    )
+    .execute(&writer)
+    .await?;
+    let key = |service: &str, operation: &str| -> TestResult<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for field in ["111111111111", "us-east-1", service, operation] {
+            bytes.extend(u32::try_from(field.len())?.to_be_bytes());
+            bytes.extend(field.as_bytes());
+        }
+        bytes.push(0);
+        Ok(bytes)
+    };
+    let lambda = key("lambda", "ListFunctions")?;
+    let lambda_other = key("lambda", "GetFunction")?;
+    let ec2 = key("ec2", "DescribeVpcs")?;
+    let s3 = key("s3", "ListBuckets")?;
+    sqlx::query(
+        "INSERT INTO inventory.work_queue(sweep_id,scope_key,bindings,state,generation,lease_until) \
+         VALUES ('live',$1,''::bytea,0,0,0),('live',$2,''::bytea,1,0,0), \
+                ('live',$3,''::bytea,2,0,0),('live',$4,''::bytea,2,0,0), \
+                ('older',$1,''::bytea,0,0,0),('done',$1,''::bytea,2,0,0)",
+    )
+    .bind(&lambda)
+    .bind(&lambda_other)
+    .bind(&ec2)
+    .bind(&s3)
+    .execute(&writer)
+    .await?;
+    sqlx::query(
+        "UPDATE inventory.sweeps SET completed=1,ended_at=CASE sweep_id WHEN 'done' THEN 60 ELSE 90 END \
+         WHERE sweep_id IN ('done','older')",
+    )
+    .execute(&writer)
+    .await?;
+    let reader = Database::open(database.url()).await?;
+    let mut snapshot = reader.snapshot().await?;
+    let live = snapshot.sweep_progress("live").await?;
+    assert_eq!(
+        (live.sweep_id.as_str(), live.account.as_str()),
+        ("live", "111111111111")
+    );
+    assert_eq!((live.ready, live.leased, live.finished), (1, 1, 2));
+    assert_eq!(live.waiting_services, 1);
+    assert_eq!(live.services.len(), 1);
+    assert_eq!(live.services[0].service, "lambda");
+    assert_eq!(
+        (
+            live.services[0].ready,
+            live.services[0].leased,
+            live.services[0].finished
+        ),
+        (1, 1, 0)
+    );
+    assert_eq!(snapshot.scan_progress().await?, Some(live.clone()));
+    assert_eq!(
+        snapshot.account_progress("111111111111").await?,
+        Some(live.clone())
+    );
+    assert_eq!(
+        snapshot
+            .account_progress("222222222222")
+            .await?
+            .map(|s| s.sweep_id),
+        Some("done".to_owned())
+    );
+    assert_eq!(snapshot.account_progress("333333333333").await?, None);
+    snapshot.finish().await?;
+    let mut settled = writer.begin().await?;
+    sqlx::query(
+        "UPDATE inventory.work_queue SET state=2 WHERE sweep_id='live' AND scope_key IN ($1,$2)",
+    )
+    .bind(&lambda)
+    .bind(&lambda_other)
+    .execute(&mut *settled)
+    .await?;
+    sqlx::query("UPDATE inventory.sweeps SET ended_at=250 WHERE sweep_id='live'")
+        .execute(&mut *settled)
+        .await?;
+    settled.commit().await?;
+    let mut snapshot = reader.snapshot().await?;
+    let finished = snapshot.sweep_progress("live").await?;
+    assert_eq!(
+        (finished.ready, finished.leased, finished.finished),
+        (0, 0, 4)
+    );
+    assert_eq!(finished.waiting_services, 0);
+    assert!(finished.services.is_empty());
+    assert_eq!(finished.ended_at_ms, Some(250));
+    let reported = snapshot
+        .account_progress("111111111111")
+        .await?
+        .ok_or("expected the account sweep")?;
+    assert_eq!(
+        (reported.sweep_id.as_str(), reported.ended_at_ms),
+        ("live", Some(250))
+    );
+    assert_eq!(reported.pending(), 0);
+    let newest = snapshot
+        .scan_progress()
+        .await?
+        .ok_or("expected the most recent sweep")?;
+    assert_eq!(
+        (newest.sweep_id.as_str(), newest.ended_at_ms),
+        ("live", Some(250))
+    );
+    snapshot.finish().await?;
+    reader.pool.close().await;
+    writer.close().await;
+    database.finish().await?;
+    Ok(())
+}

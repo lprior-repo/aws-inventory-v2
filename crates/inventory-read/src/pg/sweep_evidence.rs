@@ -178,7 +178,6 @@ fn decode_sweep(row: sqlx::postgres::PgRow) -> Result<(SweepMetadata, String), S
         || ended_raw < 0
         || !matches!(completed_raw, 0 | 1)
         || !matches!(partition.as_str(), "aws" | "aws-cn" | "aws-us-gov")
-        || (completed_raw == 0 && ended_raw != 0)
     {
         return Err(StoreError::StoredRow);
     }
@@ -188,7 +187,7 @@ fn decode_sweep(row: sqlx::postgres::PgRow) -> Result<(SweepMetadata, String), S
             account,
             partition,
             started_at,
-            ended_at: (completed_raw == 1).then_some(ended_raw),
+            ended_at: (ended_raw != 0).then_some(ended_raw),
             completed: completed_raw == 1,
         },
         row.try_get("stamp")?,

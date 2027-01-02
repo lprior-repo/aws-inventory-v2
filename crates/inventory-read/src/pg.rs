@@ -4,6 +4,7 @@ mod freshness;
 mod native;
 #[cfg(test)]
 mod probes;
+mod progress;
 mod queries;
 mod records;
 mod scan;

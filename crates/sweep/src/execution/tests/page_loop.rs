@@ -226,7 +226,7 @@ async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_
     assert_eq!(summary.work_pending, 0);
     let pool = crate::test_store::reader(&fixture.database).await?;
     let sweep_incomplete: bool = sqlx::query_scalar(
-        "SELECT completed=0 AND ended_at=0 FROM inventory.sweeps WHERE sweep_id=$1 AND account=$2",
+        "SELECT completed=0 AND ended_at>0 FROM inventory.sweeps WHERE sweep_id=$1 AND account=$2",
     )
     .bind(fixture.sweep.as_str())
     .bind(fixture.scope.account().as_str())

@@ -183,8 +183,14 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
             prepared.with_listed_identities(&options.services)?
         };
         let inner_store_2 = Arc::new(inner_store);
+        let (inner_prepared, sweep) = inner_prepared.bind_sweep(inner_store_2.as_ref()).await?;
+        let reporter = super::progress::Reporter::start(
+            options.database.as_str(),
+            sweep.as_str().to_owned(),
+        );
         let result =
             Box::pin(collect(&inner_store_2, options, inner_prepared, &cancel, cli_started)).await;
+        reporter.finish().await;
         let (resolved_store, resolved_result) = release_store(inner_store_2, result)?;
         resolved_store.close().await;
         resolved_result

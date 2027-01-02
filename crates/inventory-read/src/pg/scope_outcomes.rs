@@ -156,7 +156,7 @@ const ACCOUNT_BAD: &str = "((d.p2 - 5) <> 12 OR encode(substring(d.scope_key FRO
 
 const REGION_BAD: &str = "((d.p3 - d.p2 - 4) > 64 OR (encode(substring(d.scope_key FROM (d.p2 + 4)::integer FOR (d.p3 - d.p2 - 4)::integer),'hex') <> '676c6f62616c' AND encode(substring(d.scope_key FROM (d.p2 + 4)::integer FOR (d.p3 - d.p2 - 4)::integer),'hex') !~ '^(6[1-9a-f]|7[0-9a])((6[1-9a-f]|7[0-9a])|2d)*2d(3[0-9])+$'))";
 
-const SERVICE_BAD: &str = "((d.p4 - d.p3 - 4) NOT BETWEEN 1 AND 128 OR encode(substring(d.scope_key FROM (d.p3 + 4)::integer FOR (d.p4 - d.p3 - 4)::integer),'hex') !~ '^(3[0-9]|6[1-9a-f]|7[0-9a])(3[0-9]|6[1-9a-f]|7[0-9a]|2d)*$')";
+pub(super) const SERVICE_BAD: &str = "((d.p4 - d.p3 - 4) NOT BETWEEN 1 AND 128 OR encode(substring(d.scope_key FROM (d.p3 + 4)::integer FOR (d.p4 - d.p3 - 4)::integer),'hex') !~ '^(3[0-9]|6[1-9a-f]|7[0-9a])(3[0-9]|6[1-9a-f]|7[0-9a]|2d)*$')";
 
 const OPERATION_BAD: &str = "((d.p5 - d.p4 - 4) NOT BETWEEN 1 AND 256 OR encode(substring(d.scope_key FROM (d.p4 + 4)::integer FOR (d.p5 - d.p4 - 4)::integer),'hex') !~ '^(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a])(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|3[0-9])*$')";
 

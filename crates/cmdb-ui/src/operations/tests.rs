@@ -1,5 +1,6 @@
 use super::*;
 use cmdb_ui::freshness::FreshnessRow;
+use cmdb_view::ServiceWait;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -42,6 +43,7 @@ fn report(view: QueueView, rows: usize, matching: u64, total: u64) -> Operations
         },
         counts: DatabaseCounts::default(),
         lod: LodSummary::default(),
+        scan: None,
         view,
     }
 }
@@ -480,6 +482,39 @@ mod native_frame {
                 .expect("scripted report");
             self.root
                 .handle_event(&mut self.cx, &Event::Signal, &mut Scope::empty());
+        }
+
+        fn tick(&mut self) {
+            self.time += 1000.0;
+            self.root.handle_event(
+                &mut self.cx,
+                &Event::Timer(TimerEvent {
+                    time: None,
+                    timer_id: self
+                        .root
+                        .borrow_mut::<OperationsPanel>()
+                        .expect("panel")
+                        .scan_timer
+                        .0,
+                }),
+                &mut Scope::empty(),
+            );
+            self.draw();
+        }
+
+        fn scan_labels(&mut self) -> (String, String, String) {
+            let panel = self.root.borrow_mut::<OperationsPanel>().expect("panel");
+            (
+                panel
+                    .view
+                    .label(&mut self.cx, ids!(ops_scan_headline))
+                    .text(),
+                panel.view.label(&mut self.cx, ids!(ops_scan_counts)).text(),
+                panel
+                    .view
+                    .label(&mut self.cx, ids!(ops_scan_waiting))
+                    .text(),
+            )
         }
 
         fn draw(&mut self) {
@@ -1159,6 +1194,82 @@ mod native_frame {
             "the refresh deferred during the dead load must be running once"
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_running_scan_card_keeps_refreshing_while_the_scan_is_pending() {
+        let mut scene = Scene::new();
+        let mut value = mixed_report();
+        value.scan = Some(ScanProgress {
+            sweep_id: "sweep-1".to_owned(),
+            account: "111111111111".to_owned(),
+            started_at_ms: 1_000,
+            ended_at_ms: None,
+            ready: 1,
+            leased: 1,
+            finished: 2,
+            waiting_services: 1,
+            services: vec![ServiceWait {
+                service: "lambda".to_owned(),
+                ready: 1,
+                leased: 1,
+                finished: 0,
+            }],
+        });
+        scene.apply(1, Ok(value));
+        scene.draw();
+        assert!(scene.root.widget(&scene.cx, ids!(ops_scan_card)).visible());
+        let (headline, counts, waiting) = scene.scan_labels();
+        assert!(
+            headline.starts_with("Scan in progress · 50% complete · "),
+            "{headline}"
+        );
+        assert!(headline.ends_with(" elapsed"), "{headline}");
+        assert_eq!(
+            counts,
+            "2 of 4 checks done · 2 remaining (1 ready, 1 leased)"
+        );
+        assert_eq!(waiting, "Waiting on lambda (1 ready, 1 leased)");
+        let timer = scene
+            .root
+            .borrow_mut::<OperationsPanel>()
+            .expect("panel")
+            .scan_timer;
+        assert!(!timer.is_empty());
+        scene.tick();
+        scene.tick();
+        let (headline, _, _) = scene.scan_labels();
+        assert!(
+            headline.starts_with("Scan in progress · 50% complete · "),
+            "{headline}"
+        );
+
+        let mut finished = mixed_report();
+        finished.scan = Some(ScanProgress {
+            sweep_id: "sweep-1".to_owned(),
+            account: "111111111111".to_owned(),
+            started_at_ms: 1_000,
+            ended_at_ms: Some(3_000),
+            ready: 0,
+            leased: 0,
+            finished: 4,
+            waiting_services: 0,
+            services: Vec::new(),
+        });
+        scene.apply(2, Ok(finished));
+        scene.draw();
+        assert!(
+            scene
+                .root
+                .borrow_mut::<OperationsPanel>()
+                .expect("panel")
+                .scan_timer
+                .is_empty()
+        );
+        let (headline, counts, waiting) = scene.scan_labels();
+        assert!(headline.starts_with("Scan finished in "), "{headline}");
+        assert_eq!(counts, "4 checks done");
+        assert_eq!(waiting, "");
     }
 }
 

@@ -1,8 +1,8 @@
 use super::{
     AccountId, CredentialSource, Future, Instant, InventoryStore, Progress, ProjectionStore,
-    Region, Resources, RuntimeCatalog, StandaloneTransport, SweepConfig, SweepError, SweepSummary,
-    WorkSpec, bootstrap, collection, context, elapsed_ms, evidence, lambda, page, seed_and_drain,
-    shared, supervise, sweep_id,
+    Region, Resources, RuntimeCatalog, StandaloneTransport, SweepConfig, SweepError, SweepId,
+    SweepSummary, WorkSpec, bootstrap, collection, context, elapsed_ms, evidence, lambda, page,
+    seed_and_drain, shared, supervise, sweep_id,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -46,21 +46,8 @@ pub struct PreparedSweep<'a, 'catalog, C: CredentialSource> {
     regions: Vec<Region>,
     page_slots: Option<shared::PageSlots>,
     bulk_lambda: Option<inventory_core::record::FieldId>,
-    listings: Option<Listings<'a>>,
-}
-
-#[derive(Clone, Copy)]
-enum Listings<'a> {
-    Identities(&'a [String]),
-    Full(&'a [String]),
-}
-
-impl<'a> Listings<'a> {
-    const fn selectors(self) -> &'a [String] {
-        match self {
-            Self::Identities(selectors) | Self::Full(selectors) => selectors,
-        }
-    }
+    listed_identities: Option<&'a [String]>,
+    sweep: Option<SweepId>,
 }
 
 impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
@@ -131,7 +118,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             regions,
             page_slots: None,
             bulk_lambda: None,
-            listings: None,
+            listed_identities: None,
+            sweep: None,
         })
     }
 
@@ -141,22 +129,23 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         self
     }
 
-    pub fn with_listed_identities(self, selectors: &'a [String]) -> Result<Self, SweepError> {
-        self.with_listings(Listings::Identities(selectors))
-    }
-
-    pub fn with_full_listings(self, selectors: &'a [String]) -> Result<Self, SweepError> {
-        self.with_listings(Listings::Full(selectors))
-    }
-
-    fn with_listings(mut self, listings: Listings<'a>) -> Result<Self, SweepError> {
-        self.bulk_lambda = lambda::bulk_version_field(self.catalog, listings.selectors())?;
-        self.listings = Some(listings);
+    pub fn with_listed_identities(mut self, selectors: &'a [String]) -> Result<Self, SweepError> {
+        self.listed_identities = Some(selectors);
+        self.bulk_lambda = lambda::bulk_version_field(self.catalog, selectors)?;
         Ok(self)
     }
 
     pub const fn account(&self) -> &AccountId {
         &self.account
+    }
+
+    pub async fn bind_sweep(
+        mut self,
+        store: &impl InventoryStore,
+    ) -> Result<(Self, SweepId), SweepError> {
+        let sweep = sweep_id(store, &self.config, &self.account).await?;
+        self.sweep = Some(sweep.clone());
+        Ok((self, sweep))
     }
 
     pub async fn run(
@@ -210,7 +199,10 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             if self.cancel.is_cancelled() {
                 return Err(inventory_engine::limiter::ApiError::Cancelled.into());
             }
-            let sweep = sweep_id(store, &self.config, &self.account).await?;
+            let sweep = match &self.sweep {
+                Some(sweep) => sweep.clone(),
+                None => sweep_id(store, &self.config, &self.account).await?,
+            };
             let mut metrics = crate::SweepMetrics {
                 bootstrap_ms: elapsed_ms(self.started),
                 ..Default::default()
@@ -226,25 +218,18 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             )?;
             context.page_slots = self.page_slots.as_ref();
             context.bulk_lambda = self.bulk_lambda;
-            if let Some(Listings::Identities(selectors)) = self.listings
+            if let Some(selectors) = self.listed_identities
                 && let page::consumer_index::ConsumerIndexRef::Owned(index) = &mut context.consumers
             {
                 index.prefer_listed_identities(selectors).map_err(|_| {
                     SweepError::Operation("could not prepare listed resource identities")
                 })?;
-            }
-            if let Some(listings) = self.listings {
-                let selectors = listings.selectors();
                 if !self.config.resume && self.config.endpoint.is_none() {
-                    let uncapped = self.page_slots.is_none();
-                    context.evidence = match listings {
-                        Listings::Identities(_) => {
-                            evidence::Evidence::listed(self.catalog, selectors, uncapped)
-                        }
-                        Listings::Full(_) => {
-                            evidence::Evidence::full(self.catalog, selectors, uncapped)
-                        }
-                    };
+                    context.evidence = evidence::Evidence::listed(
+                        self.catalog,
+                        selectors,
+                        self.page_slots.is_none(),
+                    );
                 }
                 if lambda::uses_version_evidence(
                     self.catalog,
@@ -259,8 +244,8 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
             }
             let home = resources.home.clone();
             let account = self.account.clone();
-            let filtered = self.config.requested_region()?.is_some()
-                || matches!(self.listings, Some(Listings::Identities(_)));
+            let filtered =
+                self.config.requested_region()?.is_some() || self.listed_identities.is_some();
             let selected_regions = self
                 .config
                 .requested_region()?

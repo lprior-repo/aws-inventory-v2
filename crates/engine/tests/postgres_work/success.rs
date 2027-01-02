@@ -69,7 +69,7 @@ async fn partial_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store
         .finish_scope(lease, ScopeOutcome::Partial, 101, None)
         .await?;
-    assert_eq!(freshness(pool, "s").await?, (0, 0));
+    assert_eq!(freshness(pool, "s").await?, (0, 101));
     Ok(())
 }
 
@@ -91,7 +91,7 @@ async fn mixed_sweep(store: &PgStore, pool: &PgPool, _: &str) -> TestResult {
     store
         .finish_scope(second, ScopeOutcome::Failed, 102, None)
         .await?;
-    assert_eq!(freshness(pool, "s").await?, (0, 0));
+    assert_eq!(freshness(pool, "s").await?, (0, 102));
     Ok(())
 }
 
