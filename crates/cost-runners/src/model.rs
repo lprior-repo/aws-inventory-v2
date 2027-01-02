@@ -160,12 +160,18 @@ impl RunReport {
                 RunStatus::Truncated => summary.truncated = summary.truncated.saturating_add(1),
                 RunStatus::Cancelled => summary.cancelled = summary.cancelled.saturating_add(1),
                 RunStatus::Rejected => summary.rejected = summary.rejected.saturating_add(1),
-                RunStatus::Unavailable => summary.unavailable = summary.unavailable.saturating_add(1),
+                RunStatus::Unavailable => {
+                    summary.unavailable = summary.unavailable.saturating_add(1)
+                }
                 RunStatus::CoverageIncomplete => {
                     summary.coverage_incomplete = summary.coverage_incomplete.saturating_add(1)
                 }
-                RunStatus::QueryError => summary.query_error = summary.query_error.saturating_add(1),
-                RunStatus::BuildError => summary.build_error = summary.build_error.saturating_add(1),
+                RunStatus::QueryError => {
+                    summary.query_error = summary.query_error.saturating_add(1)
+                }
+                RunStatus::BuildError => {
+                    summary.build_error = summary.build_error.saturating_add(1)
+                }
             }
         }
         summary
@@ -193,9 +199,7 @@ impl RunSummary {
     }
 }
 
-pub fn outcome_columns_and_rows(
-    outcome: &QueryOutcome,
-) -> (Vec<ResultColumn>, Vec<ResultRow>) {
+pub fn outcome_columns_and_rows(outcome: &QueryOutcome) -> (Vec<ResultColumn>, Vec<ResultRow>) {
     match outcome {
         QueryOutcome::Complete { columns, rows, .. } => (
             columns.iter().map(ResultColumn::from_schema).collect(),
@@ -205,10 +209,9 @@ pub fn outcome_columns_and_rows(
             columns.iter().map(ResultColumn::from_schema).collect(),
             rows.iter().map(ResultRow::from_eval_row).collect(),
         ),
-        QueryOutcome::Cancelled | QueryOutcome::Rejected(_) | QueryOutcome::Unavailable(_) => (
-            Vec::new(),
-            Vec::new(),
-        ),
+        QueryOutcome::Cancelled | QueryOutcome::Rejected(_) | QueryOutcome::Unavailable(_) => {
+            (Vec::new(), Vec::new())
+        }
     }
 }
 

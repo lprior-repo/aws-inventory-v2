@@ -1,11 +1,11 @@
 use crate::model::{
     QuestionResult, RunReport, RunStatus, outcome_columns_and_rows, outcome_status,
 };
+use inventory_assessment::query::library::projection::{BoundProjection, CapturedInventory};
 use inventory_assessment::query::library::{
     InventoryLibrary, InventoryRunOptions, LibraryRunError, Question, Subject,
     inventory_snapshot_schema,
 };
-use inventory_assessment::query::library::projection::{BoundProjection, CapturedInventory};
 use inventory_assessment::query::q03::QueryBudget;
 use std::time::Instant;
 use thiserror::Error;
@@ -57,15 +57,18 @@ impl CostRunner {
         mut options: RunOptions,
     ) -> Result<RunReport, EngineError> {
         let library = InventoryLibrary::new(&self.schema)?;
-        let mut results = Vec::with_capacity(Subject::ALL.len().saturating_mul(Question::ALL.len()));
+        let mut results =
+            Vec::with_capacity(Subject::ALL.len().saturating_mul(Question::ALL.len()));
         for subject in Subject::ALL {
-            let projection = inventory_assessment::query::library::projection::CapturedProjection::project(
-                dataset,
-                subject,
-            )?
-            .into_parts();
+            let projection =
+                inventory_assessment::query::library::projection::CapturedProjection::project(
+                    dataset, subject,
+                )?
+                .into_parts();
             for question in Question::ALL {
-                results.push(Self::run_one(&library, subject, question, &projection, &mut options).await);
+                results.push(
+                    Self::run_one(&library, subject, question, &projection, &mut options).await,
+                );
             }
         }
         Ok(RunReport {
@@ -81,14 +84,15 @@ impl CostRunner {
         mut options: RunOptions,
     ) -> Result<RunReport, EngineError> {
         let library = InventoryLibrary::new(&self.schema)?;
-        let projection = inventory_assessment::query::library::projection::CapturedProjection::project(
-            dataset,
-            subject,
-        )?
-        .into_parts();
+        let projection =
+            inventory_assessment::query::library::projection::CapturedProjection::project(
+                dataset, subject,
+            )?
+            .into_parts();
         let mut results = Vec::with_capacity(Question::ALL.len());
         for question in Question::ALL {
-            results.push(Self::run_one(&library, subject, question, &projection, &mut options).await);
+            results
+                .push(Self::run_one(&library, subject, question, &projection, &mut options).await);
         }
         Ok(RunReport {
             dataset: String::from("fixture"),
@@ -112,7 +116,10 @@ impl CostRunner {
             budget,
             &options.cancel,
         );
-        let (columns, rows, status, error) = match library.run(subject, question, projection, &run_options).await {
+        let (columns, rows, status, error) = match library
+            .run(subject, question, projection, &run_options)
+            .await
+        {
             Ok(outcome) => {
                 let (columns, rows) = outcome_columns_and_rows(&outcome);
                 (columns, rows, outcome_status(&outcome), None)
@@ -123,7 +130,12 @@ impl CostRunner {
                 RunStatus::CoverageIncomplete,
                 Some(String::from("coverage incomplete")),
             ),
-            Err(error) => (Vec::new(), Vec::new(), RunStatus::QueryError, Some(format!("{error}"))),
+            Err(error) => (
+                Vec::new(),
+                Vec::new(),
+                RunStatus::QueryError,
+                Some(format!("{error}")),
+            ),
         };
         QuestionResult {
             subject,

@@ -4,7 +4,10 @@ use crate::model::{QuestionResult, RunReport};
 pub fn render(report: &RunReport) -> String {
     let summary = report.summary();
     let mut out = String::new();
-    out.push_str(&format!("cost-runners report: dataset {}\n", report.dataset));
+    out.push_str(&format!(
+        "cost-runners report: dataset {}\n",
+        report.dataset
+    ));
     out.push_str(&format!(
         "{} questions, {} rows, {} complete, {} truncated, {} coverage incomplete, {} query errors\n",
         summary.total,
