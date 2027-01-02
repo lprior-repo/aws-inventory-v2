@@ -373,6 +373,7 @@ impl Active {
                     outcome,
                     observed_at_ms,
                     detail: detail.map(str::to_owned),
+                    carry_forward: None,
                 }),
                 cancel,
             )

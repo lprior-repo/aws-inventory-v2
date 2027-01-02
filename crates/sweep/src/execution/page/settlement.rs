@@ -119,8 +119,32 @@ pub(super) async fn finalize(
     outcome: StoredOutcome,
     detail: Option<&str>,
 ) -> Result<SweepSummary, SweepError> {
-    match store.finish_scope(lease, outcome, now_ms()?, detail).await {
+    match store
+        .finish_scope(lease, outcome, now_ms()?, detail)
+        .await
+    {
         Ok(stats) => Ok(summary(outcome, 0, stats.resources_deleted)),
+        Err(StoreError::StaleLease) => Ok(SweepSummary::default()),
+        Err(error) => Err(SweepError::Store(error)),
+    }
+}
+
+pub(super) async fn carry_forward(
+    store: &impl InventoryStore,
+    lease: WorkLease,
+    previous_sweep: &inventory_engine::inventory::SweepId,
+    observed_at_ms: i64,
+    detail: Option<&str>,
+) -> Result<SweepSummary, SweepError> {
+    match store
+        .carry_forward_scope(lease, previous_sweep, observed_at_ms, detail)
+        .await
+    {
+        Ok(stats) => Ok(summary(
+            StoredOutcome::Complete,
+            0,
+            stats.resources_deleted,
+        )),
         Err(StoreError::StaleLease) => Ok(SweepSummary::default()),
         Err(error) => Err(SweepError::Store(error)),
     }

@@ -23,6 +23,7 @@ fn finish(item: BatchCommit) -> ScopeFinish {
         outcome: ScopeOutcome::Inaccessible,
         observed_at_ms: item.page.observed_at_ms,
         detail: Some("AccessDenied".into()),
+        carry_forward: None,
     }
 }
 

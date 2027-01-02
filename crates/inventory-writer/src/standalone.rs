@@ -128,6 +128,22 @@ impl InventoryStore for WriterHandle {
         self.flush().await?;
         self.store.sweep_summary(sweep).await
     }
+    async fn previous_complete_observations(
+        &self,
+        account: &AccountId,
+    ) -> Result<Option<inventory_engine::inventory::CompletedSweep>, StoreError> {
+        self.flush().await?;
+        self.store.previous_complete_observations(account).await
+    }
+    async fn carry_forward_scope(
+        &self,
+        lease: WorkLease,
+        previous_sweep: &SweepId,
+        observed_at_ms: i64,
+        detail: Option<&str>,
+    ) -> Result<ChangeStats, StoreError> {
+        WriterHandle::carry_forward_scope(self, lease, previous_sweep, observed_at_ms, detail).await
+    }
     fn registry(&self) -> &SchemaRegistry {
         self.store.registry()
     }
