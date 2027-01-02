@@ -1,7 +1,7 @@
 use super::{Context, Disposition};
-use crate::waste::registry::snapshots::{field, member};
+use crate::waste::registry::snapshots::{field, item_shape, member};
 use inventory_core::{
-    catalog::{Target, runtime::{ItemPlan, RuntimeCatalog}},
+    catalog::runtime::RuntimeCatalog,
     inventory::{AccountId, Kind, Region, ResourceId, ResourceKey},
     record::{FieldId, MapRef, Record, Value, ValueRef},
 };
@@ -25,20 +25,8 @@ fn item_field(
 ) -> Option<FieldId> {
     let plan = catalog.lookup(service, operation)?;
     let emission = plan.resource_emissions().primary();
-    let (ItemPlan::Path(path) | ItemPlan::Select { path, .. }) = emission.items() else {
-        return None;
-    };
-    let [items] = &**path else { return None };
+    let item = item_shape(plan, emission)?;
     let svc = plan.service();
-    let Target::Shape(output) = plan.operation().output().ok()? else {
-        return None;
-    };
-    let list = svc.shape(output).ok()?? .members().ok()?.find_map(|entry| {
-        let resolved = entry.ok()?;
-        (resolved.id == *items).then_some(resolved.target)
-    })?;
-    let Target::Shape(shape) = list else { return None };
-    let item = svc.shape(shape).ok()??.element().ok()?.unwrap_or(Target::Shape(shape));
     member(&svc, item, name).map(|m| m.id)
 }
 
