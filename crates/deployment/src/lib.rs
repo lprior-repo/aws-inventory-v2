@@ -241,6 +241,11 @@ pub fn record_exclusion_reason(
     stored: &Stored<'_>,
     catalog: Catalog<'_>,
 ) -> Result<Option<&'static str>, ClassifyError> {
+    if stored.kind == "AWS::Lambda::Version" && stored.id.ends_with(":$LATEST") {
+        return Ok(Some(
+            "$LATEST Lambda version: mutable head, not a published version",
+        ));
+    }
     if stored.kind != "AWS::IAM::Role" {
         return Ok(exclusion_reason(stored.kind));
     }
