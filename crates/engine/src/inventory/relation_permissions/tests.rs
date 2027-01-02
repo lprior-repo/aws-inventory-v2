@@ -81,7 +81,6 @@ fn given_global_source_without_execution_home_when_home_region_is_claimed_then_n
         guard: None,
         components: Box::new([]),
     json_doc: None,
-        json_doc: None,
     };
     assert!(!owner_matches(
         &rule,
@@ -121,7 +120,6 @@ fn given_global_source_when_arn_region_rule_names_regional_arn_then_only_same_ac
         guard: None,
         components: Box::new([]),
     json_doc: None,
-        json_doc: None,
     };
     let key = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555";
     let us_east = Region::parse("us-east-1")?;
@@ -180,7 +178,6 @@ pub(super) fn declared_rule() -> TestResult<RelationshipPlan> {
         guard: None,
         components: Box::new([]),
     json_doc: None,
-        json_doc: None,
         scope: RelationScope::AccountRegion,
         owner: ReferenceOwnerRule::ExecutionAccount,
     })

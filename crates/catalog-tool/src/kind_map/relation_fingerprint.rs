@@ -208,6 +208,7 @@ mod tests {
             relation: "IN_VPC".to_owned(),
             scope: "account_region".to_owned(),
             guard: None,
+            json_doc: None,
         })
     }
 
@@ -240,6 +241,7 @@ mod tests {
             relation: "CONNECTS_TO".to_owned(),
             scope: "account_region".to_owned(),
             guard: None,
+            json_doc: None,
         };
         let mut legacy = Sha256::new();
         legacy.update(b"relation\0AWS::MSK::VpcConnection\0TargetClusterArn\0AWS::MSK::ServerlessCluster\0ClusterArn\0CONNECTS_TO\0account_region\0\xff");
