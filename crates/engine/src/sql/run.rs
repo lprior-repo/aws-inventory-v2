@@ -47,7 +47,13 @@ pub async fn run_until_cancelled(
     let result = tokio::select! {
         biased;
         () = &mut cancelled => Err(SqlError::Cancelled),
-        result = execute(&mut connection, sql, &bounds, server_millis, reader.namespace.schema()) => result,
+        result = execute(SqlRun {
+            connection: &mut connection,
+            sql,
+            bounds: &bounds,
+            server_millis,
+            schema: reader.namespace.schema(),
+        }) => result,
     };
     if matches!(result, Err(SqlError::Cancelled | SqlError::Timeout)) {
         reader.terminate(&backend).await?;
@@ -75,13 +81,17 @@ impl Drop for TerminateOnDrop<'_> {
     }
 }
 
+struct SqlRun<'a> {
+    connection: &'a mut PgConnection,
+    sql: &'a str,
+    bounds: &'a Bounds,
+    server_millis: u64,
+    schema: &'a str,
+}
+
 #[tracing::instrument(skip_all)]
 async fn execute(
-    connection: &mut PgConnection,
-    sql: &str,
-    bounds: &Bounds,
-    server_millis: u64,
-    schema: &str,
+    SqlRun { connection, sql, bounds, server_millis, schema }: SqlRun<'_>,
 ) -> Result<SqlResult, SqlError> {
     let plan = TransactionPlan::new(bounds, server_millis, schema);
     let mut tx = tokio::time::timeout(
@@ -90,7 +100,12 @@ async fn execute(
     )
     .await
     .map_err(|_| SqlError::Timeout)??;
-    let result = tokio::time::timeout(plan.watchdog, query_transaction(&mut tx, sql, bounds, plan))
+    let result = tokio::time::timeout(plan.watchdog, query_transaction(SqlQuery {
+        tx: &mut tx,
+        sql,
+        bounds,
+        plan,
+    }))
         .await
         .map_err(|_| SqlError::Timeout)??;
     tokio::time::timeout(Duration::from_secs(1), tx.rollback())
@@ -99,12 +114,16 @@ async fn execute(
     Ok(result)
 }
 
+struct SqlQuery<'a, 'b> {
+    tx: &'a mut Transaction<'b, Postgres>,
+    sql: &'a str,
+    bounds: &'a Bounds,
+    plan: TransactionPlan<'a>,
+}
+
 #[tracing::instrument(skip_all)]
 async fn query_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    sql: &str,
-    bounds: &Bounds,
-    plan: TransactionPlan<'_>,
+    SqlQuery { tx, sql, bounds, plan }: SqlQuery<'_, '_>,
 ) -> Result<SqlResult, SqlError> {
     sqlx::query("SELECT set_config('statement_timeout', $1, true)")
         .bind(plan.statement_timeout)
@@ -165,13 +184,13 @@ mod tests {
         let mut peer = Peer::start(Stall::Rollback).await?;
         let result = tokio::time::timeout(Duration::from_secs(30), async {
             let mut connection = PgConnection::connect_with(&peer.options).await?;
-            let result = execute(
-                &mut connection,
-                "SELECT 1 AS n",
-                &Bounds::default(),
-                Bounds::default().millis,
-                "inventory",
-            )
+            let result = execute(SqlRun {
+                connection: &mut connection,
+                sql: "SELECT 1 AS n",
+                bounds: &Bounds::default(),
+                server_millis: Bounds::default().millis,
+                schema: "inventory",
+            })
             .await;
             (&mut peer.stalled).await?;
             Ok::<_, Box<dyn std::error::Error>>(result)

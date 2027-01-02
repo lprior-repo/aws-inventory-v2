@@ -8,13 +8,17 @@ use inventory_core::inventory::{Relation, ResourceId, ResourceKey, UnresolvedRef
 use inventory_core::record::{FieldId, Key, Record, Value, ValueRef};
 use std::{collections::BTreeMap, sync::Arc};
 
+pub(in crate::inventory) struct RelationDecode<'a> {
+    pub record: &'a Record,
+    pub from: &'a ResourceKey,
+    pub facet: usize,
+    pub owners: &'a BTreeMap<Path, usize>,
+    pub source_facet: &'a Arc<[u8]>,
+    pub source_authority: Option<&'a [u8; 32]>,
+}
+
 pub(in crate::inventory) fn decode(
-    record: &Record,
-    from: &ResourceKey,
-    facet: usize,
-    owners: &BTreeMap<Path, usize>,
-    source_facet: &Arc<[u8]>,
-    source_authority: Option<&[u8; 32]>,
+    decode: RelationDecode<'_>,
 ) -> Result<
     Vec<(
         UnresolvedReference,
@@ -23,6 +27,14 @@ pub(in crate::inventory) fn decode(
     )>,
     StoreError,
 > {
+    let RelationDecode {
+        record,
+        from,
+        facet,
+        owners,
+        source_facet,
+        source_authority,
+    } = decode;
     list(record, 2)?
         .try_iter()?
         .map(|entry| {
@@ -55,11 +67,13 @@ pub(in crate::inventory) fn decode(
             let target_path = target_path(values.get(3))?;
             let candidates = candidate_kinds(values.get(5))?;
             let inner_target = super::super::reference_candidates::decode_target(
-                target.account,
-                target.region,
-                target.kind,
-                &target_path,
-                target.id,
+                super::super::reference_candidates::TypedTarget {
+                    account: target.account,
+                    region: target.region,
+                    kind: target.kind,
+                    bytes: target_path,
+                    value: target.id,
+                },
             )?;
             let inner_target_2 = if let Some(present_candidates) = candidates {
                 inner_target.with_candidate_kinds(present_candidates)?
@@ -363,7 +377,14 @@ mod tests {
                 Value::List(vec![Value::List(entry)]),
             )])))?;
             assert!(matches!(
-                decode(&record, &from, 0, &BTreeMap::new(), &source, Some(&[0; 32])),
+                decode(RelationDecode {
+                    record: &record,
+                    from: &from,
+                    facet: 0,
+                    owners: &BTreeMap::new(),
+                    source_facet: &source,
+                    source_authority: Some(&[0; 32]),
+                }),
                 Err(StoreError::Invalid(
                     "checked facet source authority is not 32 bytes"
                         | "checked facet source authority is absent or invalid"

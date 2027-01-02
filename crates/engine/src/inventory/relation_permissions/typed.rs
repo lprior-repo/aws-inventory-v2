@@ -82,13 +82,13 @@ fn primary_matches(
             )?
             .is_some_and(|actual| actual == value));
         }
-        return nested_path_matches(
+        return nested_path_matches(NestedPathMatch {
             root,
-            &rule.source_path,
-            value,
-            rule.source == RelationSource::SelectedOutput,
-            rule.components.is_empty(),
-        );
+            path: &rule.source_path,
+            expected: value,
+            allow_integer: rule.source == RelationSource::SelectedOutput,
+            allow_text_list: rule.components.is_empty(),
+        });
     }
     Ok(source_value(
         rule.source,
@@ -100,36 +100,46 @@ fn primary_matches(
     .is_some_and(|actual| actual == value))
 }
 
-fn nested_path_matches(
-    root: MapRef<'_>,
-    path: &[FieldId],
-    expected: &str,
+struct NestedPathMatch<'a> {
+    root: MapRef<'a>,
+    path: &'a [FieldId],
+    expected: &'a str,
     allow_integer: bool,
     allow_text_list: bool,
-) -> Result<bool, PermissionError> {
-    nested_value_matches(
-        &ValueRef::Map(root),
+}
+
+fn nested_path_matches(NestedPathMatch { root, path, expected, allow_integer, allow_text_list }: NestedPathMatch<'_>) -> Result<bool, PermissionError> {
+    nested_value_matches(NestedValueMatch {
+        current: &ValueRef::Map(root),
         path,
         expected,
         allow_integer,
         allow_text_list,
-    )
+    })
 }
 
-fn nested_value_matches(
-    current: &ValueRef<'_>,
-    path: &[FieldId],
-    expected: &str,
+struct NestedValueMatch<'a> {
+    current: &'a ValueRef<'a>,
+    path: &'a [FieldId],
+    expected: &'a str,
     allow_integer: bool,
     allow_text_list: bool,
-) -> Result<bool, PermissionError> {
+}
+
+fn nested_value_matches(NestedValueMatch { current, path, expected, allow_integer, allow_text_list }: NestedValueMatch<'_>) -> Result<bool, PermissionError> {
     let Some((&field, remaining)) = path.split_first() else {
         return terminal_value_matches(current, expected, allow_integer, allow_text_list);
     };
     match current {
         ValueRef::Map(map) => match map.get_field(field)? {
             Some(value) => {
-                nested_value_matches(&value, remaining, expected, allow_integer, allow_text_list)
+                nested_value_matches(NestedValueMatch {
+                    current: &value,
+                    path: remaining,
+                    expected,
+                    allow_integer,
+                    allow_text_list,
+                })
             }
             None => Ok(false),
         },
@@ -140,13 +150,13 @@ fn nested_value_matches(
                 match resolved_member {
                     ValueRef::Null => {}
                     ValueRef::Map(_) => {
-                        found |= nested_value_matches(
-                            &resolved_member,
+                        found |= nested_value_matches(NestedValueMatch {
+                            current: &resolved_member,
                             path,
                             expected,
                             allow_integer,
                             allow_text_list,
-                        )?;
+                        })?;
                     }
                     ValueRef::Bool(_)
                     | ValueRef::Int(_)
