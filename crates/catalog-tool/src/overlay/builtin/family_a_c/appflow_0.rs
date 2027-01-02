@@ -1,7 +1,7 @@
 service_policy! { "appflow";
     calls plans [
         arn_listing("DescribeConnectorProfiles", "connectorProfileDetails", "connectorProfileArn", "nextToken")?,
-        ("DescribeFlow", arn_expanded_tagged("$", "flowArn", &None, &["flowArn"], expanded_tagged(&("flowName", "ListFlows", "flowName"), "tags"))?),
+        ("DescribeFlow", arn_expanded_tagged("$", "flowArn", &None, &["flowArn"], &expanded_tagged(&("flowName", "ListFlows", "flowName"), "tags"))?),
         key_listing("ListConnectors", "connectors", "connectorLabel", "nextToken")?,
         ("ListFlows", arn_tagged("flows", "flowArn", &NEXT_TOKEN, &["flowArn"], "tags")?),
     ]

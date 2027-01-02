@@ -1,6 +1,6 @@
 service_policy! { "cloudwatchomni";
     calls plans [
-        ("GetIntelligenceConfiguration", key_query_cursor("$", &["accountId"], Paginator::None, &["accountId"], key_query_options(None, &None))?),
+        ("GetIntelligenceConfiguration", key_query_cursor("$", &["accountId"], Paginator::None, &["accountId"], &key_query_options(None, &None))?),
         arn_listing("ListAccessGrants", "items", "grantArn", "nextToken")?,
         arn_listing("ListDomains", "items", "domainArn", "nextToken")?,
         arn_listing("ListIntegrations", "items", "integrationArn", "nextToken")?,

@@ -1,6 +1,6 @@
 service_policy! { "codestar-notifications";
     calls plans [
-        ("DescribeNotificationRule", arn_expanded_tagged("$", "Arn", &None, &["Arn"], expanded_tagged(&("Arn", "ListNotificationRules", "Arn"), "Tags"))?),
+        ("DescribeNotificationRule", arn_expanded_tagged("$", "Arn", &None, &["Arn"], &expanded_tagged(&("Arn", "ListNotificationRules", "Arn"), "Tags"))?),
         arn_listing("ListNotificationRules", "NotificationRules", "Arn", "NextToken")?,
     ]
     review {

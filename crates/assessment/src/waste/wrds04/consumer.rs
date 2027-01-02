@@ -1065,6 +1065,19 @@ pub(crate) mod consumer_tests {
         )
     }
 
+    fn fixture_key(kind: &str) -> Result<ResourceKey, Box<dyn Error>> {
+        Ok(ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse(kind)?,
+            id: ResourceId::parse(if kind == "AWS::RDS::DBCluster" {
+                "cluster-test"
+            } else {
+                "db-test"
+            })?,
+        })
+    }
+
     fn fixture_with_product(
         fixture: Fixture<'_>,
         run: impl FnOnce(
@@ -1083,17 +1096,7 @@ pub(crate) mod consumer_tests {
             product_family,
         } = fixture;
         let (kind, _, _, _) = check_kind(check);
-        let account = AccountId::parse("123456789012")?;
-        let key = ResourceKey {
-            account,
-            region: Region::parse("us-east-1")?,
-            kind: Kind::parse(kind)?,
-            id: ResourceId::parse(if kind == "AWS::RDS::DBCluster" {
-                "cluster-test"
-            } else {
-                "db-test"
-            })?,
-        };
+        let key = fixture_key(kind)?;
         let envelope = Envelope::new(&crate::evidence::fact::EnvelopeInput {
             context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
             coverage_class: CoverageClass::Fresh,

@@ -93,7 +93,7 @@ impl PgStore {
     ) -> Result<Vec<WorkLease>, StoreError> {
         self.claim_batch_inner(
             sweep,
-            ClaimBatchRequest {
+            &ClaimBatchRequest {
                 interval,
                 options: ClaimBatchOptions {
                     limit,
@@ -114,7 +114,7 @@ impl PgStore {
     ) -> Result<Vec<WorkLease>, StoreError> {
         self.claim_batch_inner(
             sweep,
-            ClaimBatchRequest {
+            &ClaimBatchRequest {
                 interval,
                 options: ClaimBatchOptions {
                     limit,
@@ -129,15 +129,13 @@ impl PgStore {
     async fn claim_batch_inner(
         &self,
         sweep: &SweepId,
-        request: ClaimBatchRequest<'_>,
+        request: &ClaimBatchRequest<'_>,
     ) -> Result<Vec<WorkLease>, StoreError> {
-        let ClaimBatchRequest {
-            interval,
-            options,
+        let &ClaimBatchRequest {
+            interval: LeaseInterval { now_ms, lease_ms },
+            options: ClaimBatchOptions { limit, with_depth },
             guard,
         } = request;
-        let LeaseInterval { now_ms, lease_ms } = interval;
-        let ClaimBatchOptions { limit, with_depth } = options;
         if limit == 0 {
             return Err(StoreError::Invalid("claim batch limit is zero"));
         }
@@ -177,7 +175,7 @@ impl PgStore {
         let mut leases = self
             .claim_batch_inner(
                 sweep,
-                ClaimBatchRequest {
+                &ClaimBatchRequest {
                     interval,
                     options: ClaimBatchOptions {
                         limit: 1,

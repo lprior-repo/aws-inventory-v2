@@ -335,14 +335,14 @@ pub fn compare_declared_configurations_with_source<'input, 'a>(
     let mut report = compare_declared_preview_set(&scoped, &comparison, &previews)?;
     let mut source_associations =
         crate::try_vec_exact(report.comparisons.len(), ConfigComparisonError::Allocation)?;
-    for comparison in &mut report.comparisons {
-        let association = match associations.get(comparison.declaration_index()) {
+    for reported in &mut report.comparisons {
+        let association = match associations.get(reported.declaration_index()) {
             Some(association) => Arc::clone(association),
             None => Arc::new(DeclarationSourceAssociation::SourceUnknown {
                 reason: DeclarationSourceUnknownReason::DeclarationNotFound,
             }),
         };
-        comparison.source_association = Arc::clone(&association);
+        reported.source_association = Arc::clone(&association);
         source_associations.push(association);
     }
     report.source_associations = source_associations.into_boxed_slice();
@@ -410,11 +410,11 @@ fn compare_declared_preview_set<'input, 'a>(
     )?;
     let mut source_associations =
         crate::try_vec_exact(comparisons.len(), ConfigComparisonError::Allocation)?;
-    for comparison in &mut comparisons {
+    for reported in &mut comparisons {
         let association = Arc::new(DeclarationSourceAssociation::SourceUnknown {
             reason: DeclarationSourceUnknownReason::ProvenanceUnbound,
         });
-        comparison.source_association = Arc::clone(&association);
+        reported.source_association = Arc::clone(&association);
         source_associations.push(association);
     }
     let inner_source_associations = source_associations.into_boxed_slice();
@@ -733,32 +733,19 @@ fn compare_observation_property<'a>(
     let reference_state = endpoint.map(|inner_endpoint| index.reference_state(inner_endpoint));
     let reference_complete = reference_state == Some(ReferenceState::Complete);
     let scope_complete = scope_state == Some(ScopeState::Complete);
+    let unknown =
+        |reason| unknown_property(declaration_index, Some(observation.key()), property, reason);
     if !identity_matches {
-        return unknown_property(
-            declaration_index,
-            Some(observation.key()),
-            property,
-            ComparisonUnknownReason::DeclarationIdentityMismatch,
-        );
+        return unknown(ComparisonUnknownReason::DeclarationIdentityMismatch);
     }
     if !identity::resource_type_matches_kind(
         configuration.resource_type(),
         observation.key().kind.as_str(),
     ) {
-        return unknown_property(
-            declaration_index,
-            Some(observation.key()),
-            property,
-            ComparisonUnknownReason::IncomparableType,
-        );
+        return unknown(ComparisonUnknownReason::IncomparableType);
     }
     if catalog_projection_protects_property(catalog, &observation.key().kind, property) {
-        return unknown_property(
-            declaration_index,
-            Some(observation.key()),
-            property,
-            ComparisonUnknownReason::SensitiveValue,
-        );
+        return unknown(ComparisonUnknownReason::SensitiveValue);
     }
     if !decision::indexed_evidence_admitted(reference_complete, scope_complete) {
         let reason = match (reference_state, scope_state) {
@@ -770,24 +757,14 @@ fn compare_observation_property<'a>(
             }
             _ => ComparisonUnknownReason::IncompleteEvidence,
         };
-        return unknown_property(declaration_index, Some(observation.key()), property, reason);
+        return unknown(reason);
     }
     let Some((path, scalar)) = documented_path(catalog, observation.key().kind.as_str(), property)
     else {
-        return unknown_property(
-            declaration_index,
-            Some(observation.key()),
-            property,
-            ComparisonUnknownReason::UndocumentedProperty,
-        );
+        return unknown(ComparisonUnknownReason::UndocumentedProperty);
     };
     if !schema_compatible(&declared, scalar) {
-        return unknown_property(
-            declaration_index,
-            Some(observation.key()),
-            property,
-            ComparisonUnknownReason::IncomparableType,
-        );
+        return unknown(ComparisonUnknownReason::IncomparableType);
     }
     if scope_state != Some(ScopeState::Complete) {
         let reason = if scope_state == Some(ScopeState::Missing) {
@@ -795,7 +772,7 @@ fn compare_observation_property<'a>(
         } else {
             ComparisonUnknownReason::IncompleteEvidence
         };
-        return unknown_property(declaration_index, Some(observation.key()), property, reason);
+        return unknown(reason);
     }
     let observed = lookup_property(observation.record().root(), path)?;
     let result = value::compare_values(declared, observed, 0)?;

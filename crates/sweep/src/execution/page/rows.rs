@@ -218,13 +218,11 @@ pub(crate) fn references(
                     MAX_PAGE_REFERENCES,
                 )?;
             } else if supported_by_kind.len() < max_cached_kinds {
-                let mut supported = Vec::new();
-                context.append_plan_recording(
+                let supported = context.append_plan_recording(
                     scope.catalog,
                     scope.plan,
                     &mut output,
                     MAX_PAGE_REFERENCES,
-                    &mut supported,
                 )?;
                 supported_by_kind.try_reserve(1)?;
                 supported_by_kind.push((&key.kind, supported));

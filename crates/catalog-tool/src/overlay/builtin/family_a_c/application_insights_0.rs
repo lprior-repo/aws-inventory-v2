@@ -1,6 +1,6 @@
 service_policy! { "application-insights";
     calls plans [
-        ("DescribeApplication", key_query_cursor("ApplicationInfo", &["ResourceGroupName"], Paginator::None, &["ResourceGroupName"], key_query_options(None, &Some(("ResourceGroupName", "ListApplications", "ResourceGroupName"))))?),
+        ("DescribeApplication", key_query_cursor("ApplicationInfo", &["ResourceGroupName"], Paginator::None, &["ResourceGroupName"], &key_query_options(None, &Some(("ResourceGroupName", "ListApplications", "ResourceGroupName"))))?),
         key_listing("ListApplications", "ApplicationInfoList", "ResourceGroupName", "NextToken")?,
         ("UpdateWorkload", deferred_missing_binding(&[ "ResourceGroupName", "ComponentName", "WorkloadConfiguration", ], "Adds a workload to a component. Each component can have at most five workloads.")),
     ]

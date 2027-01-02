@@ -1,7 +1,7 @@
 service_policy! { "appintegrations";
     calls plans [
-        ("GetApplication", arn_expanded_tagged("$", "Arn", &None, &["Arn"], expanded_tagged(&("Arn", "ListApplications", "Arn"), "Tags"))?),
-        ("GetEventIntegration", arn_expanded_tagged("$", "EventIntegrationArn", &None, &["EventIntegrationArn"], expanded_tagged(&("Name", "ListEventIntegrations", "Name"), "Tags"))?),
+        ("GetApplication", arn_expanded_tagged("$", "Arn", &None, &["Arn"], &expanded_tagged(&("Arn", "ListApplications", "Arn"), "Tags"))?),
+        ("GetEventIntegration", arn_expanded_tagged("$", "EventIntegrationArn", &None, &["EventIntegrationArn"], &expanded_tagged(&("Name", "ListEventIntegrations", "Name"), "Tags"))?),
         ("ListApplicationAssociations", arn_expanded("ApplicationAssociations", "ApplicationAssociationArn", &NEXT_TOKEN_UPPER, &["ApplicationAssociationArn"], ("ApplicationId", "ListApplications", "Id"))?),
         arn_listing("ListApplications", "Applications", "Arn", "NextToken")?,
         ("ListDataIntegrationAssociations", arn_expanded("DataIntegrationAssociations", "DataIntegrationAssociationArn", &NEXT_TOKEN_UPPER, &["DataIntegrationAssociationArn"], ("DataIntegrationIdentifier", "ListDataIntegrations", "Arn"))?),

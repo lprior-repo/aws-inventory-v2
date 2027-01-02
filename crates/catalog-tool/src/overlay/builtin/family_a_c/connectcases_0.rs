@@ -1,6 +1,6 @@
 service_policy! { "connectcases";
     calls plans [
-        ("GetDomain", arn_expanded_tagged("$", "domainArn", &None, &["domainArn"], expanded_tagged(&("domainId", "ListDomains", "domainId"), "tags"))?),
+        ("GetDomain", arn_expanded_tagged("$", "domainArn", &None, &["domainArn"], &expanded_tagged(&("domainId", "ListDomains", "domainId"), "tags"))?),
         arn_listing("ListDomains", "domains", "domainArn", "nextToken")?,
         ("ListLayouts", arn_expanded("layouts", "layoutArn", &NEXT_TOKEN, &["layoutArn"], ("domainId", "ListDomains", "domainId"))?),
         ("ListTemplates", arn_expanded("templates", "templateArn", &NEXT_TOKEN, &["templateArn"], ("domainId", "ListDomains", "domainId"))?),

@@ -466,13 +466,13 @@ fn collect_window<'a>(
     )
     .ok_or(SeriesUnavailable::Overflow)?;
     let source_total = Money::new(source_units, scope.currency());
-    let destination = match destination {
+    let resolved_destination = match destination {
         Some(currency) => currency,
         None => scope.currency(),
     };
     Ok(WindowData {
         source_total,
-        destination,
+        destination: resolved_destination,
         periods,
         complete_months,
     })

@@ -27,7 +27,7 @@ service_policy! { "bedrock";
         arn_listing("ListProjects", "projectSummaries", "arn", "nextToken")?,
         ("GetProject", arn_expanded("$", "arn", &None, &["arn"], ("projectIdentifier", "ListProjects", "arn"))?),
         key_listing("ListTrustedAccessPrograms", "programSummaries", "programId", "nextToken")?,
-        ("GetTrustedAccessProgram", key_query_cursor("$", &["programId"], Paginator::None, &["programId"], key_query_options(None, &Some(("programIdentifier", "ListTrustedAccessPrograms", "programId"))))?),
+        ("GetTrustedAccessProgram", key_query_cursor("$", &["programId"], Paginator::None, &["programId"], &key_query_options(None, &Some(("programIdentifier", "ListTrustedAccessPrograms", "programId"))))?),
         ("GetAccountDataRetentionStorage", denied(DenyReason::Content)),
         ("GetOrganizationDataRetentionStorage", denied(DenyReason::Content)),
         ("GetProjectDataRetentionStorage", denied(DenyReason::Content)),
