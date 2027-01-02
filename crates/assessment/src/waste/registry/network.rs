@@ -86,7 +86,7 @@ fn forward_field(
     let Target::Shape(inner_shape) = forward_config.target else {
         return None;
     };
-    let inner_list_member = member(&svc, inner_shape, inner_list)?;
+    let inner_list_member = member(&svc, Target::Shape(inner_shape), inner_list)?;
     let Target::Shape(inner_list_shape) = inner_list_member.target else {
         return None;
     };
@@ -115,13 +115,12 @@ fn collect_list_text<'a>(
     let mut bad = false;
     match field(root, list_id) {
         Some(ValueRef::List(list)) => {
-            for entry in list.try_iter().unwrap_or_default() {
-                match entry.as_ref().and_then(|v| Some(v)) {
-                    Some(ValueRef::Map(map)) => match visit(map) {
-                        Some(text) => {
-                            out.insert(text);
-                        }
-                        None => bad = true,
+            let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
+            for entry in entries {
+                match entry {
+                    Ok(ValueRef::Map(map)) => match visit(map) {
+                        Some(text) => { out.insert(text); }
+                        None => {}
                     },
                     _ => bad = true,
                 }
@@ -138,11 +137,10 @@ fn list_text_set<'a>(root: MapRef<'a>, id: FieldId) -> (BTreeSet<&'a str>, bool)
     let mut bad = false;
     match field(root, id) {
         Some(ValueRef::List(list)) => {
-            for entry in list.try_iter().unwrap_or_default() {
-                match entry.as_ref().and_then(|v| Some(v)) {
-                    Some(ValueRef::Text(text)) => {
-                        out.insert(text);
-                    }
+            let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
+            for entry in entries {
+                match entry {
+                    Ok(ValueRef::Text(text)) => { out.insert(text); }
                     _ => bad = true,
                 }
             }
@@ -158,15 +156,17 @@ fn forward_text_set<'a>(root: MapRef<'a>, f: ForwardFields) -> (BTreeSet<&'a str
     let mut bad = false;
     match field(root, f.outer) {
         Some(ValueRef::List(list)) => {
-            for entry in list.try_iter().unwrap_or_default() {
-                match entry.as_ref().and_then(|v| Some(v)) {
-                    Some(ValueRef::Map(action)) => match field(action, f.forward_config) {
+            let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
+            for entry in entries {
+                match entry {
+                    Ok(ValueRef::Map(action)) => match field(action, f.forward_config) {
                         Some(ValueRef::Map(config)) => {
                             let (set, bad_inner) = collect_list_text(config, f.inner_list, |entry| text_field(entry, f.member));
                             out.extend(set);
                             bad |= bad_inner;
                         }
-                        _ => bad = true,
+                        Some(_) => bad = true,
+                        None => {}
                     },
                     _ => bad = true,
                 }
@@ -187,9 +187,10 @@ fn collect_list_text_optional<'a>(
     let mut bad = false;
     match field(root, list_id) {
         Some(ValueRef::List(list)) => {
-            for entry in list.try_iter().unwrap_or_default() {
-                match entry.as_ref().and_then(|v| Some(v)) {
-                    Some(ValueRef::Map(map)) => match visit(map) {
+            let Ok(entries) = list.try_iter() else { bad = true; return (out, bad); };
+            for entry in entries {
+                match entry {
+                    Ok(ValueRef::Map(map)) => match visit(map) {
                         Some(Some(text)) => { out.insert(text); }
                         Some(None) => bad = true,
                         None => {}
@@ -491,7 +492,7 @@ pub fn lb_empty_listeners(context: &Context<'_>, resource: &ResourceKey, record:
     if refs.lb_unreadable { return Disposition::NotAssessed("readable LoadBalancerArn in DescribeListeners scope"); }
     match Some(refs) {
         Some(refs) if !refs.lb_unreadable && refs.lb_listeners.contains(arn) => Disposition::NoFinding,
-        Some(refs) if !refs.lb_unreadable => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "load balancer with no listener in complete DescribeListeners scope; listener health and billed hour unknown",
             age_days: None,
             savings: None,
@@ -521,7 +522,7 @@ pub fn lb_no_targets(context: &Context<'_>, resource: &ResourceKey, record: &Rec
     if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadless { return Disposition::NotAssessed("readable target group evidence in complete ELBv2 scope"); }
     match Some(refs) {
         Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && (refs.tg_lb_arns.contains(arn) || refs.lb_redirect_listeners.contains(arn)) => Disposition::NoFinding,
-        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "load balancer with no target group in complete DescribeTargetGroups scope; target health and billed hour unknown",
             age_days: None,
             savings: None,
@@ -554,10 +555,10 @@ pub fn nat_without_route_references(context: &Context<'_>, resource: &ResourceKe
         return Disposition::NoFinding;
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this NAT gateway's account and region"); };
-    if refs.route_nat_unreadable { return Disposition::NotAssessed("readable NatGatewayId in DescribeRouteTables scope"); }
+    if refs.route_nat_unreadable || refs.route_unreadable { return Disposition::NotAssessed("readable NatGatewayId in DescribeRouteTables scope"); }
     match Some(refs) {
         Some(refs) if !refs.route_unreadable && refs.route_nat_ids.contains(id) => Disposition::NoFinding,
-        Some(refs) if !refs.route_unreadable => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "NAT gateway with no route in complete DescribeRouteTables scope; 24-hour route coverage and billed hour unknown",
             age_days: None,
             savings: None,
@@ -587,7 +588,7 @@ pub fn unattached_target_group(context: &Context<'_>, resource: &ResourceKey, re
     if refs.tg_unreadable || refs.listener_unreadable || refs.rule_unreadless || refs.asg_unreadable { return Disposition::NotAssessed("readable target group evidence in complete scope"); }
     match Some(refs) {
         Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && !refs.asg_unreadable && (refs.tg_lb_arns.contains(arn) || refs.listener_tg_arns.contains(arn) || refs.rule_tg_arns.contains(arn) || refs.asg_tg_arns.contains(arn)) => Disposition::NoFinding,
-        Some(refs) if !refs.tg_unreadable && !refs.listener_unreadable && !refs.rule_unreadless && !refs.asg_unreadable => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "target group with no listener, rule or Auto Scaling group reference in complete scope; listener and billed hour unknown",
             age_days: None,
             savings: None,
@@ -617,7 +618,7 @@ pub fn empty_transit_gateway(context: &Context<'_>, resource: &ResourceKey, reco
     if refs.tgw_unreadable { return Disposition::NotAssessed("readable TransitGatewayId and State in DescribeTransitGatewayAttachments scope"); }
     match Some(refs) {
         Some(refs) if !refs.tgw_unreadable && refs.tgw_attach_ids.contains(id) => Disposition::NoFinding,
-        Some(refs) if !refs.tgw_unreadable => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "transit gateway with no available attachment in complete DescribeTransitGatewayAttachments scope; attachment and billed hour unknown",
             age_days: None,
             savings: None,
@@ -650,10 +651,10 @@ pub fn unreferenced_endpoint(context: &Context<'_>, resource: &ResourceKey, reco
         return Disposition::NotAssessed("Gateway endpoint type; Interface and GatewayLoadBalancer endpoints are used through DNS or ENIs");
     }
     let Some(refs) = inv.scoped.get(&scope(resource)) else { return Disposition::NotAssessed("complete DescribeRouteTables scope for this endpoint's account and region"); };
-    if refs.route_gateway_unreadable { return Disposition::NotAssessed("readable GatewayId in DescribeRouteTables scope"); }
+    if refs.route_gateway_unreadable || refs.route_unreadable { return Disposition::NotAssessed("readable GatewayId in DescribeRouteTables scope"); }
     match Some(refs) {
         Some(refs) if !refs.route_unreadable && refs.route_gateway_ids.contains(id) => Disposition::NoFinding,
-        Some(refs) if !refs.route_unreadable => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "Gateway endpoint with no route in complete DescribeRouteTables scope; consumer and billed hour unknown",
             age_days: None,
             savings: None,
@@ -689,7 +690,7 @@ pub fn unreferenced_resolver_endpoint(context: &Context<'_>, resource: &Resource
     if refs.resolver_unreadable { return Disposition::NotAssessed("readable ResolverEndpointId in ListResolverRules scope"); }
     match Some(refs) {
         Some(refs) if !refs.resolver_unreadable && refs.resolver_rule_ep_ids.contains(id) => Disposition::NoFinding,
-        Some(refs) if !refs.resolver_unreadable => Disposition::Finding {
+        _ => Disposition::Finding {
             reason: "OUTBOUND resolver endpoint with no rule in complete ListResolverRules scope; rule and billed hour unknown",
             age_days: None,
             savings: None,
@@ -712,10 +713,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn catalog() -> RuntimeCatalog<'static> {
-        let boxed: Box<RuntimeCatalog<'static>> = Box::new(
-            RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog bytes"),
-        );
-        unsafe { Box::leak(boxed) }
+        RuntimeCatalog::from_bytes(include_bytes!("../../../../../catalog/aws-api.catalog")).expect("catalog bytes")
     }
 
     fn record_with(id: FieldId, value: Value) -> Record {
@@ -735,105 +733,9 @@ mod tests {
         }
     }
 
-    fn context(records: Vec<(ResourceKey, Record)>) -> Context<'static> {
-        Context::new(&catalog(), &records, 0, |_, _, _| true)
-    }
-
-    fn context_incomplete(records: Vec<(ResourceKey, Record)>) -> Context<'static> {
-        Context::new(&catalog(), &records, 0, |_, _, _| false)
-    }
-
-    fn one<'a>(ctx: &Context<'a>, f: fn(&Context<'_>, &ResourceKey, &Record) -> Disposition) -> Disposition {
-        f(ctx, &ctx.records[0].0, &ctx.records[0].1)
-    }
-
-    #[test]
-    fn lb_empty_listeners_finding_healthy_and_missing() {
-        let cat = catalog();
-        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
-        let listener = item_field(&cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
-        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
-        let finding = context(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))]);
-        assert!(matches!(one(&finding, lb_empty_listeners), Disposition::Finding { .. }));
-        let healthy = context(vec![
-            (key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))),
-            (key(LISTENER_KIND, "listener-1"), record_with(listener, Value::Text(arn.into()))),
-        ]);
-        assert_eq!(one(&healthy, lb_empty_listeners), Disposition::NoFinding);
-        let missing = context(vec![(key(LB_KIND, arn), record_with(lb, Value::Null))]);
-        assert!(matches!(one(&missing, lb_empty_listeners), Disposition::NotAssessed(_)));
-        let incomplete = context_incomplete(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))]);
-        assert!(matches!(one(&incomplete, lb_empty_listeners), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn lb_no_targets_finding_has_target_group_and_incomplete() {
-        let cat = catalog();
-        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
-        let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "LoadBalancerArns").expect("TG arns");
-        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
-        let finding = context(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-1"), record_with(tg, Value::List(vec![Value::Text("arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/other/1111111111111111".into())])))]);
-        assert!(matches!(one(&finding, lb_no_targets), Disposition::Finding { .. }));
-        let has_tg = context(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-1"), record_with(tg, Value::List(vec![Value::Text(arn.into())])))]);
-        assert_eq!(one(&has_tg, lb_no_targets), Disposition::NoFinding);
-        let incomplete = context_incomplete(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))]);
-        assert!(matches!(one(&incomplete, lb_no_targets), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn nat_without_route_references_finding_healthy_deleted_and_incomplete() {
-        let cat = catalog();
-        let nat = item_field(&cat, EC2, "DescribeNatGateways", "NatGatewayId").expect("nat id");
-        let state = item_field(&cat, EC2, "DescribeNatGateways", "State").expect("nat state");
-        let id = "nat-01234567";
-        let finding = context(vec![(key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("available".into()))), (key(ROUTE_TABLE_KIND, "rtb-01234567"), record_with(nat, Value::Text("nat-07654321".into())))]);
-        assert!(matches!(one(&finding, nat_without_route_references), Disposition::Finding { .. }));
-        let deleted = context(vec![(key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("deleted".into())))]);
-        assert_eq!(one(&deleted, nat_without_route_references), Disposition::NoFinding);
-        let incomplete = context_incomplete(vec![(key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("available".into())))]);
-        assert!(matches!(one(&incomplete, nat_without_route_references), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn unattached_target_group_finding_healthy_and_incomplete() {
-        let cat = catalog();
-        let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "TargetGroupArn").expect("TG arn");
-        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/50dc6c495c0c9188";
-        let finding = context(vec![(key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-2"), record_with(tg, Value::Text("arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1111111111111111".into())))]);
-        assert!(matches!(one(&finding, unattached_target_group), Disposition::Finding { .. }));
-        let healthy = context(vec![(key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-2"), record_with(tg, Value::Text(arn.into())))]);
-        assert_eq!(one(&healthy, unattached_target_group), Disposition::NoFinding);
-        let incomplete = context_incomplete(vec![(key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into())))]);
-        assert!(matches!(one(&incomplete, unattached_target_group), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn empty_transit_gateway_finding_healthy_and_incomplete() {
-        let cat = catalog();
-        let tgw = item_field(&cat, EC2, "DescribeTransitGateways", "TransitGatewayId").expect("tgw id");
-        let id = "tgw-01234567";
-        let finding = context(vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into()))), (key(TGW_ATTACHMENT_KIND, "tgw-attach-1"), record_with(tgw, Value::Text("tgw-07654321".into())))]);
-        assert!(matches!(one(&finding, empty_transit_gateway), Disposition::Finding { .. }));
-        let healthy = context(vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into()))), (key(TGW_ATTACHMENT_KIND, "tgw-attach-1"), record_with(tgw, Value::Text(id.into())))]);
-        assert_eq!(one(&healthy, empty_transit_gateway), Disposition::NoFinding);
-        let incomplete = context_incomplete(vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into())))]);
-        assert!(matches!(one(&incomplete, empty_transit_gateway), Disposition::NotAssessed(_)));
-    }
-
-    #[test]
-    fn unreferenced_endpoint_finding_healthy_interface_and_incomplete() {
-        let cat = catalog();
-        let ep = item_field(&cat, EC2, "DescribeVpcEndpoints", "VpcEndpointId").expect("endpoint id");
-        let kind = item_field(&cat, EC2, "DescribeVpcEndpoints", "VpcEndpointType").expect("endpoint type");
-        let id = "vpce-01234567";
-        let finding = context(vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into()))), (key(ROUTE_TABLE_KIND, "rtb-01234567"), record_with(ep, Value::Text("vpce-07654321".into())))]);
-        assert!(matches!(one(&finding, unreferenced_endpoint), Disposition::Finding { .. }));
-        let healthy = context(vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into()))), (key(ROUTE_TABLE_KIND, "rtb-01234567"), record_with(ep, Value::Text(id.into())))]);
-        assert_eq!(one(&healthy, unreferenced_endpoint), Disposition::NoFinding);
-        let interface = context(vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Interface".into())))]);
-        assert!(matches!(one(&interface, unreferenced_endpoint), Disposition::NotAssessed(_)));
-        let incomplete = context_incomplete(vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into())))]);
-        assert!(matches!(one(&incomplete, unreferenced_endpoint), Disposition::NotAssessed(_)));
+    fn eval<'a>(catalog: RuntimeCatalog<'a>, records: Vec<(ResourceKey, Record)>, complete: bool, f: fn(&Context<'_>, &ResourceKey, &Record) -> Disposition) -> Disposition {
+        let ctx = Context::new(&catalog, &records, 0, |_, _, _| complete);
+        f(&ctx, &ctx.records[0].0, &ctx.records[0].1)
     }
 
     fn nested_record(id: FieldId, value: Value) -> Record {
@@ -853,13 +755,88 @@ mod tests {
     }
 
     fn redirect_listener_record(cat: &RuntimeCatalog<'static>, lb_arn: &str) -> Record {
-        let (pair, ty) = list_pair_field(cat, ELBV2, "DescribeListeners", "DefaultActions", "Type").expect("type pair");
+        let (list_id, ty) = list_pair_field(cat, ELBV2, "DescribeListeners", "DefaultActions", "Type").expect("type pair");
         let action = Value::Map(BTreeMap::from([(Key::Field(ty), Value::Text("redirect".into()))]));
         let mut m = BTreeMap::new();
-        m.insert(Key::Field(pair.0), Value::List(vec![action]));
+        m.insert(Key::Field(list_id), Value::List(vec![action]));
         let lb = item_field(cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
         m.insert(Key::Field(lb), Value::Text(lb_arn.into()));
         Record::encode(&Value::Map(m)).expect("redirect listener record encodes")
+    }
+
+    #[test]
+    fn lb_empty_listeners_finding_healthy_and_missing() {
+        let cat = catalog();
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
+        let listener = item_field(&cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
+        assert!(matches!(eval(cat.clone(), vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))], true, lb_empty_listeners), Disposition::Finding { .. }));
+        assert_eq!(eval(cat.clone(), vec![
+            (key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))),
+            (key(LISTENER_KIND, "listener-1"), record_with(listener, Value::Text(arn.into()))),
+        ], true, lb_empty_listeners), Disposition::NoFinding);
+        assert!(matches!(eval(cat.clone(), vec![(key(LB_KIND, arn), record_with(lb, Value::Null))], true, lb_empty_listeners), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))], false, lb_empty_listeners), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn lb_no_targets_finding_has_target_group_and_incomplete() {
+        let cat = catalog();
+        let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
+        let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "LoadBalancerArns").expect("TG arns");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
+        assert!(matches!(eval(cat.clone(), vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-1"), record_with(tg, Value::List(vec![Value::Text("arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/other/1111111111111111".into())])))], true, lb_no_targets), Disposition::Finding { .. }));
+        assert_eq!(eval(cat.clone(), vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-1"), record_with(tg, Value::List(vec![Value::Text(arn.into())])))], true, lb_no_targets), Disposition::NoFinding);
+        assert!(matches!(eval(cat, vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))], false, lb_no_targets), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn nat_without_route_references_finding_healthy_deleted_and_incomplete() {
+        let cat = catalog();
+        let nat = item_field(&cat, EC2, "DescribeNatGateways", "NatGatewayId").expect("nat id");
+        let state = item_field(&cat, EC2, "DescribeNatGateways", "State").expect("nat state");
+        let (nat_list, nat_member) = list_pair_field(&cat, EC2, "DescribeRouteTables", "Routes", "NatGatewayId").expect("nat pair");
+        let id = "nat-01234567";
+        let route_rec = nested_record(nat_list, Value::List(vec![Value::Map(BTreeMap::from([(Key::Field(nat_member), Value::Text("nat-07654321".into()))]))]));
+        assert!(matches!(eval(cat.clone(), vec![(key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("available".into()))), (key(ROUTE_TABLE_KIND, "rtb-01234567"), route_rec)], true, nat_without_route_references), Disposition::Finding { .. }));
+        assert_eq!(eval(cat.clone(), vec![(key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("deleted".into())))], true, nat_without_route_references), Disposition::NoFinding);
+        assert!(matches!(eval(cat, vec![(key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("available".into())))], false, nat_without_route_references), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn unattached_target_group_finding_healthy_and_incomplete() {
+        let cat = catalog();
+        let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "TargetGroupArn").expect("TG arn");
+        let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/50dc6c495c0c9188";
+        assert!(matches!(eval(cat.clone(), vec![(key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into()))), (key(TARGET_GROUP_KIND, "tg-2"), record_with(tg, Value::Text("arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/1111111111111111".into())))], true, unattached_target_group), Disposition::Finding { .. }));
+        let (action_list, action_member) = list_pair_field(&cat, ELBV2, "DescribeListeners", "DefaultActions", "TargetGroupArn").expect("action pair");
+        assert_eq!(eval(cat.clone(), vec![(key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into()))), (key(LISTENER_KIND, "listener-1"), nested_record(action_list, Value::List(vec![Value::Map(BTreeMap::from([(Key::Field(action_member), Value::Text(arn.into()))]))])))], true, unattached_target_group), Disposition::NoFinding);
+        assert!(matches!(eval(cat, vec![(key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into())))], false, unattached_target_group), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn empty_transit_gateway_finding_healthy_and_incomplete() {
+        let cat = catalog();
+        let tgw = item_field(&cat, EC2, "DescribeTransitGateways", "TransitGatewayId").expect("tgw id");
+        let id = "tgw-01234567";
+        assert!(matches!(eval(cat.clone(), vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into()))), (key(TGW_ATTACHMENT_KIND, "tgw-attach-1"), record_with(tgw, Value::Text("tgw-07654321".into())))], true, empty_transit_gateway), Disposition::Finding { .. }));
+        let attach_tgw = item_field(&cat, EC2, "DescribeTransitGatewayAttachments", "TransitGatewayId").expect("attach tgw");
+        let attach_state = item_field(&cat, EC2, "DescribeTransitGatewayAttachments", "State").expect("attach state");
+        assert_eq!(eval(cat.clone(), vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into()))), (key(TGW_ATTACHMENT_KIND, "tgw-attach-1"), record_two(attach_tgw, Value::Text(id.into()), attach_state, Value::Text("available".into())))], true, empty_transit_gateway), Disposition::NoFinding);
+        assert!(matches!(eval(cat, vec![(key(TGW_KIND, id), record_with(tgw, Value::Text(id.into())))], false, empty_transit_gateway), Disposition::NotAssessed(_)));
+    }
+
+    #[test]
+    fn unreferenced_endpoint_finding_healthy_interface_and_incomplete() {
+        let cat = catalog();
+        let ep = item_field(&cat, EC2, "DescribeVpcEndpoints", "VpcEndpointId").expect("endpoint id");
+        let kind = item_field(&cat, EC2, "DescribeVpcEndpoints", "VpcEndpointType").expect("endpoint type");
+        let id = "vpce-01234567";
+        assert!(matches!(eval(cat.clone(), vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into()))), (key(ROUTE_TABLE_KIND, "rtb-01234567"), record_with(ep, Value::Text("vpce-07654321".into())))], true, unreferenced_endpoint), Disposition::Finding { .. }));
+        let (gw_list, gw_member) = list_pair_field(&cat, EC2, "DescribeRouteTables", "Routes", "GatewayId").expect("gw pair");
+        assert_eq!(eval(cat.clone(), vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into()))), (key(ROUTE_TABLE_KIND, "rtb-01234567"), nested_record(gw_list, Value::List(vec![Value::Map(BTreeMap::from([(Key::Field(gw_member), Value::Text(id.into()))]))])))], true, unreferenced_endpoint), Disposition::NoFinding);
+        assert!(matches!(eval(cat.clone(), vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Interface".into())))], true, unreferenced_endpoint), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(VPC_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), kind, Value::Text("Gateway".into())))], false, unreferenced_endpoint), Disposition::NotAssessed(_)));
     }
 
     #[test]
@@ -868,11 +845,11 @@ mod tests {
         let tg = item_field(&cat, ELBV2, "DescribeTargetGroups", "TargetGroupArn").expect("TG arn");
         let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/web/50dc6c495c0c9188";
         let lb_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
-        let ctx = context(vec![
+        let ctx_records = vec![
             (key(TARGET_GROUP_KIND, arn), record_with(tg, Value::Text(arn.into()))),
             (key(LISTENER_KIND, "listener-1"), forward_listener_record(&cat, lb_arn, arn)),
-        ]);
-        assert_eq!(one(&ctx, unattached_target_group), Disposition::NoFinding);
+        ];
+        assert_eq!(eval(cat, ctx_records, true, unattached_target_group), Disposition::NoFinding);
     }
 
     #[test]
@@ -880,11 +857,11 @@ mod tests {
         let cat = catalog();
         let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
         let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
-        let ctx = context(vec![
+        let ctx_records = vec![
             (key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))),
             (key(LISTENER_KIND, "listener-1"), redirect_listener_record(&cat, arn)),
-        ]);
-        assert_eq!(one(&ctx, lb_no_targets), Disposition::NoFinding);
+        ];
+        assert_eq!(eval(cat, ctx_records, true, lb_no_targets), Disposition::NoFinding);
     }
 
     #[test]
@@ -892,17 +869,17 @@ mod tests {
         let cat = catalog();
         let nat = item_field(&cat, EC2, "DescribeNatGateways", "NatGatewayId").expect("nat id");
         let state = item_field(&cat, EC2, "DescribeNatGateways", "State").expect("nat state");
-        let (nat_pair, gw_pair) = list_pair_field(&cat, EC2, "DescribeRouteTables", "Routes", "NatGatewayId").expect("nat pair");
-        let _ = gw_pair;
-        let nat_route = Value::Map(BTreeMap::from([(Key::Field(nat_pair.1), Value::Text("nat-01234567".into()))]));
-        let gw_route = Value::Map(BTreeMap::from([(Key::Field(nat_pair.1), Value::Text("igw-01234567".into()))]));
+        let (nat_list, nat_member) = list_pair_field(&cat, EC2, "DescribeRouteTables", "Routes", "NatGatewayId").expect("nat pair");
+        let (gw_list, gw_member) = list_pair_field(&cat, EC2, "DescribeRouteTables", "Routes", "GatewayId").expect("gw pair");
+        let nat_route = Value::Map(BTreeMap::from([(Key::Field(nat_member), Value::Text("nat-01234567".into()))]));
+        let gw_route = Value::Map(BTreeMap::from([(Key::Field(gw_member), Value::Text("igw-01234567".into()))]));
         let routes = Value::List(vec![nat_route, gw_route]);
         let id = "nat-01234567";
-        let ctx = context(vec![
+        let ctx_records = vec![
             (key(NAT_KIND, id), record_two(nat, Value::Text(id.into()), state, Value::Text("available".into()))),
-            (key(ROUTE_TABLE_KIND, "rtb-01234567"), nested_record(nat_pair.0, routes)),
-        ]);
-        assert_eq!(one(&ctx, nat_without_route_references), Disposition::NoFinding);
+            (key(ROUTE_TABLE_KIND, "rtb-01234567"), nested_record(nat_list, routes)),
+        ];
+        assert_eq!(eval(cat, ctx_records, true, nat_without_route_references), Disposition::NoFinding);
     }
 
     #[test]
@@ -911,11 +888,11 @@ mod tests {
         let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
         let listener = item_field(&cat, ELBV2, "DescribeListeners", "LoadBalancerArn").expect("listener arn");
         let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
-        let ctx = context(vec![
+        let ctx_records = vec![
             (key(LB_KIND, arn), record_with(lb, Value::Text(arn.into()))),
             (key(LISTENER_KIND, "listener-1"), record_with(listener, Value::Bool(true))),
-        ]);
-        assert!(matches!(one(&ctx, lb_empty_listeners), Disposition::NotAssessed(_)));
+        ];
+        assert!(matches!(eval(cat, ctx_records, true, lb_empty_listeners), Disposition::NotAssessed(_)));
     }
 
     #[test]
@@ -923,8 +900,7 @@ mod tests {
         let cat = catalog();
         let lb = item_field(&cat, ELBV2, "DescribeLoadBalancers", "LoadBalancerArn").expect("LB arn");
         let arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/web/50dc6c495c0c9188";
-        let ctx = context_incomplete(vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))]);
-        assert!(matches!(one(&ctx, lb_empty_listeners), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(LB_KIND, arn), record_with(lb, Value::Text(arn.into())))], false, lb_empty_listeners), Disposition::NotAssessed(_)));
     }
 
     #[test]
@@ -933,13 +909,10 @@ mod tests {
         let ep = item_field(&cat, RESOLVER, "ListResolverEndpoints", "Id").expect("endpoint id");
         let direction = item_field(&cat, RESOLVER, "ListResolverEndpoints", "Direction").expect("direction");
         let id = "re-01234567";
-        let finding = context(vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into()))), (key(RESOLVER_RULE_KIND, "rule-1"), record_with(ep, Value::Text("re-07654321".into())))]);
-        assert!(matches!(one(&finding, unreferenced_resolver_endpoint), Disposition::Finding { .. }));
-        let healthy = context(vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into()))), (key(RESOLVER_RULE_KIND, "rule-1"), record_with(ep, Value::Text(id.into())))]);
-        assert_eq!(one(&healthy, unreferenced_resolver_endpoint), Disposition::NoFinding);
-        let inbound = context(vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("INBOUND".into())))]);
-        assert!(matches!(one(&inbound, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
-        let incomplete = context_incomplete(vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into())))]);
-        assert!(matches!(one(&incomplete, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat.clone(), vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into()))), (key(RESOLVER_RULE_KIND, "rule-1"), record_with(ep, Value::Text("re-07654321".into())))], true, unreferenced_resolver_endpoint), Disposition::Finding { .. }));
+        let rule_ep = item_field(&cat, RESOLVER, "ListResolverRules", "ResolverEndpointId").expect("rule ep");
+        assert_eq!(eval(cat.clone(), vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into()))), (key(RESOLVER_RULE_KIND, "rule-1"), record_with(rule_ep, Value::Text(id.into())))], true, unreferenced_resolver_endpoint), Disposition::NoFinding);
+        assert!(matches!(eval(cat.clone(), vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("INBOUND".into())))], true, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
+        assert!(matches!(eval(cat, vec![(key(RESOLVER_ENDPOINT_KIND, id), record_two(ep, Value::Text(id.into()), direction, Value::Text("OUTBOUND".into())))], false, unreferenced_resolver_endpoint), Disposition::NotAssessed(_)));
     }
 }
