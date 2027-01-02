@@ -113,7 +113,7 @@ pub(super) async fn validate_terminal_history(
 fn scope_keys(works: &[WorkSpec]) -> Result<Vec<Vec<u8>>, StoreError> {
     works
         .iter()
-        .map(|work| encode_scope(work.scope()))
+        .map(|work| encode_scope(work.scope()).map_err(StoreError::from))
         .collect()
 }
 

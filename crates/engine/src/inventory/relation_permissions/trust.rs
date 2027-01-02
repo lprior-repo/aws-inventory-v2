@@ -1,4 +1,4 @@
-use super::StoreError;
+use super::PermissionError;
 use inventory_core::{
     catalog::runtime::{CallablePlan, ResourceProjectionPlan, RuntimeCatalog},
     inventory::{
@@ -20,7 +20,7 @@ pub(super) struct TrustRule {
 pub(super) fn rules(
     catalog: &RuntimeCatalog<'_>,
     plan: &CallablePlan<'_>,
-) -> Result<Vec<TrustRule>, StoreError> {
+) -> Result<Vec<TrustRule>, PermissionError> {
     let Some(ResourceProjectionPlan::IamTrustSummary { path }) = plan.projection() else {
         return Ok(Vec::new());
     };
@@ -103,7 +103,7 @@ impl TrustRule {
         &self,
         source: &Observation,
         expected: &str,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<bool, PermissionError> {
         let Some(ValueRef::Map(summary)) =
             super::scalar(source.record().root(), &self.summary_path)?
         else {
@@ -113,7 +113,7 @@ impl TrustRule {
             return Ok(false);
         };
         if statements.count()? > 128 {
-            return Err(StoreError::Invalid(
+            return Err(PermissionError::Invalid(
                 "reviewed trust statement bound exceeded",
             ));
         }
@@ -130,7 +130,7 @@ impl TrustRule {
         &self,
         target: &Observation,
         expected: &str,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<bool, PermissionError> {
         Ok(
             matches!(super::scalar(target.record().root(), &self.path)?, Some(ValueRef::Text(value)) if value == expected),
         )
@@ -170,9 +170,9 @@ fn statement_matches(
     statement: &ValueRef<'_>,
     expected: &str,
     principals: &mut usize,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     let ValueRef::Map(map_statement) = statement else {
-        return Err(StoreError::Invalid("invalid reviewed trust statement"));
+        return Err(PermissionError::Invalid("invalid reviewed trust statement"));
     };
     if !matches!(
         map_statement.get_name("effect")?,
@@ -189,13 +189,13 @@ fn statement_matches(
             continue;
         }
         let ValueRef::List(list_values) = resolved_values else {
-            return Err(StoreError::Invalid("invalid reviewed trust principal list"));
+            return Err(PermissionError::Invalid("invalid reviewed trust principal list"));
         };
         *principals = principals
             .checked_add(list_values.count()?)
-            .ok_or(StoreError::Invalid("reviewed trust principal overflow"))?;
+            .ok_or(PermissionError::Invalid("reviewed trust principal overflow"))?;
         if *principals > 256 {
-            return Err(StoreError::Invalid(
+            return Err(PermissionError::Invalid(
                 "reviewed trust principal bound exceeded",
             ));
         }

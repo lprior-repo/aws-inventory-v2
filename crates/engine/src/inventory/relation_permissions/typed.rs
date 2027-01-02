@@ -1,4 +1,4 @@
-use super::{StoreError, matches_reference, scalar};
+use super::{PermissionError, matches_reference, scalar};
 use crate::inventory::WorkLease;
 use inventory_core::{
     catalog::runtime::{RelationPathMode, RelationSource, RelationTargetMode, RelationshipPlan},
@@ -10,7 +10,7 @@ use inventory_core::{
 };
 use std::borrow::Cow;
 
-fn request_root<'a>(bindings: &'a [u8]) -> Result<MapRef<'a>, StoreError> {
+fn request_root<'a>(bindings: &'a [u8]) -> Result<MapRef<'a>, PermissionError> {
     if bindings.is_empty() {
         return Ok(MapRef::from_bytes_bounded(&[0xA0])?);
     }
@@ -23,7 +23,7 @@ pub(super) fn source_value<'a>(
     path: &[FieldId],
     lease: &'a WorkLease,
     source: &'a Observation,
-) -> Result<Option<Cow<'a, str>>, StoreError> {
+) -> Result<Option<Cow<'a, str>>, PermissionError> {
     if source_mode == RelationSource::Parent {
         return Ok(lease
             .scope()
@@ -60,7 +60,7 @@ fn primary_matches(
     lease: &WorkLease,
     source: &Observation,
     value: &str,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     if rule.source != RelationSource::Parent {
         if (rule.source_path_mode == RelationPathMode::RootText) != rule.source_path.is_empty()
             || rule.source_path.len() > 8
@@ -106,7 +106,7 @@ fn nested_path_matches(
     expected: &str,
     allow_integer: bool,
     allow_text_list: bool,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     nested_value_matches(
         &ValueRef::Map(root),
         path,
@@ -122,7 +122,7 @@ fn nested_value_matches(
     expected: &str,
     allow_integer: bool,
     allow_text_list: bool,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     let Some((&field, remaining)) = path.split_first() else {
         return terminal_value_matches(current, expected, allow_integer, allow_text_list);
     };
@@ -155,7 +155,7 @@ fn nested_value_matches(
                     | ValueRef::Bytes(_)
                     | ValueRef::Time(_)
                     | ValueRef::List(_) => {
-                        return Err(StoreError::Invalid(
+                        return Err(PermissionError::Invalid(
                             "relationship source list element is not modeled structure",
                         ));
                     }
@@ -169,7 +169,7 @@ fn nested_value_matches(
         | ValueRef::Float(_)
         | ValueRef::Text(_)
         | ValueRef::Bytes(_)
-        | ValueRef::Time(_) => Err(StoreError::Invalid(
+        | ValueRef::Time(_) => Err(PermissionError::Invalid(
             "relationship source path intermediate is not modeled structure",
         )),
     }
@@ -180,7 +180,7 @@ fn terminal_value_matches(
     expected: &str,
     allow_integer: bool,
     allow_text_list: bool,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     match current {
         ValueRef::Text(value) => Ok(*value == expected),
         ValueRef::Int(value) if allow_integer => Ok(value.to_string() == expected),
@@ -199,7 +199,7 @@ fn terminal_value_matches(
 fn text_list_matches(
     values: inventory_core::record::ListRef<'_>,
     expected: &str,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     let mut found = false;
     for member in values.try_iter()? {
         match member? {
@@ -212,7 +212,7 @@ fn text_list_matches(
             | ValueRef::Time(_)
             | ValueRef::List(_)
             | ValueRef::Map(_) => {
-                return Err(StoreError::Invalid(
+                return Err(PermissionError::Invalid(
                     "relationship source list element is not modeled text",
                 ));
             }
@@ -226,7 +226,7 @@ pub(super) fn source_matches(
     lease: &WorkLease,
     source: &Observation,
     reference: &UnresolvedReference,
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     if rule.source == RelationSource::Parent
         && !lease.scope().parent().is_some_and(|parent| {
             parent.account == *reference.target.account()
@@ -278,7 +278,7 @@ fn reference_components(
     rule: &RelationshipPlan,
     lease: &WorkLease,
     source: &Observation,
-) -> Result<Option<Vec<ReferenceComponent>>, StoreError> {
+) -> Result<Option<Vec<ReferenceComponent>>, PermissionError> {
     rule.components
         .iter()
         .map(|term| {
@@ -298,7 +298,7 @@ fn reference_components(
             })
             .transpose()
         })
-        .collect::<Result<Option<Vec<_>>, StoreError>>()
+        .collect::<Result<Option<Vec<_>>, PermissionError>>()
 }
 
 pub(super) fn rule_reference(
@@ -307,7 +307,7 @@ pub(super) fn rule_reference(
     source: &Observation,
     target: &Observation,
     edge: &Edge,
-) -> Result<Option<UnresolvedReference>, StoreError> {
+) -> Result<Option<UnresolvedReference>, PermissionError> {
     let kind_matches = if rule.source == RelationSource::Parent {
         rule.target_kinds.contains(&edge.to.kind)
     } else {
@@ -360,7 +360,7 @@ fn target_value<'a>(
     path: &[FieldId],
     target: &'a Observation,
     request: &'a [u8],
-) -> Result<Option<&'a str>, StoreError> {
+) -> Result<Option<&'a str>, PermissionError> {
     let root = match mode {
         RelationTargetMode::CanonicalId => return Ok(Some(target.key().id.as_str())),
         RelationTargetMode::SelectedFields | RelationTargetMode::SelectedRootText => {
@@ -388,7 +388,7 @@ pub(super) fn reference_matches_observation(
     reference: &UnresolvedReference,
     target: &Observation,
     request: &[u8],
-) -> Result<bool, StoreError> {
+) -> Result<bool, PermissionError> {
     let primary = (
         reference.target.mode(),
         reference.target.path(),
