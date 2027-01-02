@@ -670,7 +670,7 @@ pub(super) async fn commit_stage(
     stage: PageStage,
     lease: WorkLease,
 ) -> Result<Paged, SweepError> {
-    let pending = context.evidence.pending(&lease, &stage);
+    let mut pending = context.evidence.pending(&lease, &stage);
     finish_failed_listing(context, &lease, &stage);
     match stage {
         PageStage::Commit {
@@ -683,7 +683,7 @@ pub(super) async fn commit_stage(
             commit.lease = lease;
             let result =
                 commit_page(context, *commit, keep, (rows, skipped), expected_children).await;
-            if let Some(signal) = pending {
+            if let Some(signal) = pending.take() {
                 signal.send_replace(Some(
                     result
                         .as_ref()
@@ -760,10 +760,15 @@ pub(super) async fn commit_stage(
         PageStage::Failure {
             error,
             output_shape,
-        } => settled(
-            context.bootstrap.metrics,
-            finish_error(context.store, lease, error, output_shape.as_deref()).await,
-        ),
+        } => {
+            if let Some(signal) = pending.take() {
+                signal.send_replace(Some(false));
+            }
+            settled(
+                context.bootstrap.metrics,
+                finish_error(context.store, lease, error, output_shape.as_deref()).await,
+            )
+        }
     }
 }
 

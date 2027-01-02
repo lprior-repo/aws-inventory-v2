@@ -425,3 +425,116 @@ async fn given_two_page_slots_when_a_successor_is_staged_then_staging_overlaps_c
     assert_eq!(slots.available_permits(), 2);
     fixture.finish().await
 }
+
+fn versions_scope(fixture: &Fixture) -> TestResult<inventory_core::inventory::ScopeKey> {
+    let parent = inventory_core::inventory::ResourceKey {
+        account: fixture.scope.account().clone(),
+        region: fixture.scope.region().clone(),
+        kind: inventory_core::inventory::Kind::parse("AWS::StepFunctions::StateMachine")?,
+        id: inventory_core::inventory::ResourceId::parse("state-machine-1")?,
+    };
+    Ok(inventory_core::inventory::ScopeKey::new(
+        fixture.scope.account().clone(),
+        fixture.scope.region().clone(),
+        inventory_core::inventory::ServiceId::parse("sfn")?,
+        inventory_core::inventory::OperationId::parse("ListStateMachineVersions")?,
+        Some(parent),
+    )?)
+}
+
+async fn seed_versions_lease(fixture: &Fixture) -> TestResult<WorkLease> {
+    fixture
+        .store
+        .seed_works(&[inventory_engine::inventory::WorkSpec::new(
+            fixture.sweep.clone(),
+            versions_scope(fixture)?,
+            None,
+            Vec::new(),
+        )?])
+        .await?;
+    Ok(fixture
+        .store
+        .claim(&fixture.sweep, fixture.now, fixture.lease_ms)
+        .await?
+        .ok_or("versions work absent")?)
+}
+
+async fn wait_signal(
+    rx: &mut tokio::sync::watch::Receiver<Option<bool>>,
+) -> TestResult<Option<bool>> {
+    let changed = tokio::time::timeout(std::time::Duration::from_secs(5), rx.wait_for(Option::is_some))
+        .await
+        .map_err(|_| "signal wait timed out")?
+        .map_err(|_| "signal sender dropped")?;
+    Ok(*changed.borrow())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_empty_versions_first_page_no_next_then_alias_signal_is_true() -> TestResult {
+    let fixture = Fixture::new("page-loop-versions-empty-done").await?;
+    let lease = seed_versions_lease(&fixture).await?;
+    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let evidence = crate::execution::evidence::Evidence::test_machines();
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
+    let pager = Pager::new(&fixture, 1, None);
+    let stage = pager.stage(lease.clone(), true);
+    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
+    crate::execution::page::commit_stage(&context, stage, lease).await?;
+    assert_eq!(wait_signal(&mut rx).await?, Some(true));
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_empty_versions_page_with_next_then_alias_signal_is_false() -> TestResult {
+    let fixture = Fixture::new("page-loop-versions-empty-next").await?;
+    let lease = seed_versions_lease(&fixture).await?;
+    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let evidence = crate::execution::evidence::Evidence::test_machines();
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
+    let pager = Pager::new(&fixture, 2, None);
+    let stage = pager.stage(lease.clone(), true);
+    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
+    assert_eq!(wait_signal(&mut rx).await?, Some(false));
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_versions_page_with_version_then_alias_signal_is_false() -> TestResult {
+    let fixture = Fixture::new("page-loop-versions-with-version").await?;
+    let lease = seed_versions_lease(&fixture).await?;
+    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let evidence = crate::execution::evidence::Evidence::test_machines();
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
+    let pager = Pager::new(&fixture, 1, None);
+    let stage = pager.stage(lease.clone(), true);
+    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
+    assert_eq!(wait_signal(&mut rx).await?, Some(false));
+    fixture.finish().await
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_failed_versions_listing_then_alias_signal_is_false() -> TestResult {
+    let fixture = Fixture::new("page-loop-versions-failed").await?;
+    let lease = seed_versions_lease(&fixture).await?;
+    let mut resources = crate::execution::test_transport::Resources::new("us-east-1").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let evidence = crate::execution::evidence::Evidence::test_machines();
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime_with_evidence(&catalog, &fixture.store, &progress, evidence)?;
+    let pager = Pager::new(&fixture, 1, Some(1));
+    let stage = pager.stage(lease.clone(), true);
+    let mut rx = context.evidence.pending(&lease, &stage).ok_or("pending signal absent")?.subscribe();
+    crate::execution::page::commit_stage(&context, stage, lease).await?;
+    assert_eq!(wait_signal(&mut rx).await?, Some(false));
+    fixture.finish().await
+}

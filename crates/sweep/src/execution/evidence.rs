@@ -51,6 +51,14 @@ impl Evidence {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn test_machines() -> Self {
+        Self {
+            machines: Some(Mutex::default()),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn full(catalog: &RuntimeCatalog<'_>, selectors: &[String], uncapped: bool) -> Self {
         Self {
             rules: false,
@@ -58,7 +66,7 @@ impl Evidence {
         }
     }
 
-    fn signal(&self, scope: &ScopeKey) -> Option<Signal> {
+    pub(super) fn signal(&self, scope: &ScopeKey) -> Option<Signal> {
         let parent = scope.parent()?;
         if parent.kind.as_str() != "AWS::StepFunctions::StateMachine"
             || &parent.region != scope.region()
@@ -120,7 +128,7 @@ impl Evidence {
             return None;
         }
         let signal = self.signal(lease.scope())?;
-        if !matches!(stage, PageStage::Commit { commit, .. } if commit.done && commit.observations.is_empty())
+        if !matches!(stage, PageStage::Commit { commit, .. } if commit.done && commit.observations.is_empty() && commit.next_token.is_none())
         {
             signal.send_replace(Some(false));
             return None;
