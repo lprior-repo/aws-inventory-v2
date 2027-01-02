@@ -293,7 +293,7 @@ impl RawAggregateBudget {
             return Err(UnknownReason::NestingLimitExceeded);
         }
         if let RawValueKind::Invalid(reason) = &value.kind {
-            return Err(reason.clone());
+            return Err(UnknownReason::InvalidDeclaration);
         }
         Ok(())
     }
@@ -471,6 +471,19 @@ fn terraform_expression_step<'a>(
     byte: u8,
     rest: &'a [u8],
 ) -> Result<TerraformStep<'a>, UnknownReason> {
+    use TerraformFrame::QuotedTemplate;
+    if matches!(frames.get(*depth), Some(QuotedTemplate)) {
+        return quoted_template_step(frames, depth, byte, rest);
+    }
+    expression_step(frames, depth, byte, rest)
+}
+
+fn expression_step<'a>(
+    frames: &mut [TerraformFrame],
+    depth: &mut usize,
+    byte: u8,
+    rest: &'a [u8],
+) -> Result<TerraformStep<'a>, UnknownReason> {
     use TerraformFrame::{Expression, QuotedTemplate};
     use UnknownReason::{InvalidDeclaration, NestingLimitExceeded};
 
@@ -559,6 +572,35 @@ fn terraform_expression_step<'a>(
     Ok(TerraformStep::Continue(remaining))
 }
 
+fn quoted_template_step<'a>(
+    frames: &mut [TerraformFrame],
+    depth: &mut usize,
+    byte: u8,
+    rest: &'a [u8],
+) -> Result<TerraformStep<'a>, UnknownReason> {
+    use TerraformFrame::QuotedTemplate;
+    use UnknownReason::{InvalidDeclaration, NestingLimitExceeded};
+
+    let frame = frames.get_mut(*depth).ok_or(NestingLimitExceeded)?;
+    let remaining = match (frame, byte, rest) {
+        (QuotedTemplate, b'\\', [_, tail @ ..])
+        | (QuotedTemplate, b'$', [b'$', b'{', tail @ ..])
+        | (QuotedTemplate, b'%', [b'%', b'{', tail @ ..]) => tail,
+        (QuotedTemplate, b'$' | b'%', [b'{', tail @ ..]) => {
+            *depth = depth.checked_add(1).ok_or(NestingLimitExceeded)?;
+            *frames.get_mut(*depth).ok_or(NestingLimitExceeded)? = TerraformFrame::EMPTY_EXPRESSION;
+            tail
+        }
+        (QuotedTemplate, b'"', _) => {
+            *depth = depth.checked_sub(1).ok_or(InvalidDeclaration)?;
+            rest
+        }
+        (QuotedTemplate, _, _) => rest,
+        _ => rest,
+    };
+    Ok(TerraformStep::Continue(remaining))
+}
+
 fn valid_secretsmanager_fields<'a>(mut fields: impl Iterator<Item = &'a str>) -> bool {
     let format = fields.next();
     let _json_key = fields.next();
@@ -630,7 +672,9 @@ fn number_byte_len(value: &serde_json::Number) -> Option<usize> {
     }
 
     let mut counter = ByteCounter(0);
-    write!(&mut counter, "{value}").ok()?;
+    if write!(&mut counter, "{value}").is_err() {
+        return None;
+    }
     Some(counter.0)
 }
 
@@ -824,13 +868,15 @@ impl DeclaredConfiguration {
                 &UnknownReason::UnsupportedExpression,
             ));
         };
-        let index = properties.binary_search_by(|(path, _)| {
+        let Ok(index) = properties.binary_search_by(|(path, _)| {
             path.iter()
                 .map(String::as_str)
                 .cmp(property.split('.').map(str::trim))
-        });
+        }) else {
+            return Ok(DeclaredPropertyValue::Absent);
+        };
         Ok(
-            match index.ok().and_then(|item_index| properties.get(item_index)) {
+            match properties.get(index) {
                 None | Some((_, ConfiguredValue::Absent)) => DeclaredPropertyValue::Absent,
                 Some((_, ConfiguredValue::ExplicitNull)) => DeclaredPropertyValue::ExplicitNull,
                 Some((_, ConfiguredValue::Known(value))) => DeclaredPropertyValue::Known(value),
