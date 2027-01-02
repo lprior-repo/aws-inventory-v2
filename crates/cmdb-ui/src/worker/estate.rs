@@ -417,6 +417,7 @@ impl Deployed {
             unreadable: self.unreadable,
             records: std::sync::Arc::clone(&self.records),
             edges_truncated: false,
+            unresolved_references: 0,
             unsourced_tag_kinds: self.tag_kinds.clone(),
         };
         let error = self
@@ -462,8 +463,14 @@ impl Deployed {
                 .await
                 .map_err(connection_read_error)?;
         }
-        estate.edges_truncated = connections.truncated;
-        connections.error.map_or(Ok(()), Err)
+        let truncated = connections.truncated;
+        connections.error.map_or(Ok(()), Err)?;
+        estate.edges_truncated = truncated;
+        estate.unresolved_references = snapshot
+            .unresolved_reference_count()
+            .await
+            .map_err(connection_read_error)?;
+        Ok(())
     }
 
     #[cfg(test)]

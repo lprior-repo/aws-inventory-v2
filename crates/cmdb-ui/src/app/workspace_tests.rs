@@ -211,6 +211,31 @@ fn given_an_estate_when_it_loads_then_the_status_counts_it() -> TestResult {
 }
 
 #[test]
+fn given_unresolved_references_when_the_map_loads_then_the_status_counts_them() -> TestResult {
+    for (unresolved, expected) in [
+        (
+            1,
+            "1 resource · 0 connections · 0 groups · 1 reference to a resource not in the inventory",
+        ),
+        (
+            1_200,
+            "1 resource · 0 connections · 0 groups · 1,200 references to resources not in the inventory",
+        ),
+    ] {
+        let (mut cx, mut app) = app()?;
+        let estate = Estate {
+            nodes: vec![row("a")].into(),
+            unresolved_references: unresolved,
+            ..Estate::default()
+        };
+        load_estate(&mut app, &mut cx, estate, None);
+        click(&mut app, &mut cx, ids!(estate_tab));
+        assert_eq!(label(&app, &mut cx, ids!(estate_status)), expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn deployed_status_counts_each_directed_relationship_sharing_one_line() -> TestResult {
     let (mut cx, mut app) = app()?;
     let a = row("a");

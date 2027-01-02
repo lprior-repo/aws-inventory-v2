@@ -26,6 +26,7 @@ const BACKGROUND: u32 = 0x071522;
 pub(super) const LABEL_SCALE: f32 = 1.15;
 const HOME_LABELS: f64 = 10.0;
 const MAX_LABELS: usize = 260;
+const CROWD_LINKS: usize = 60;
 const HUB_LABEL_WIDTH: f64 = 320.0;
 const LABEL_WIDTH: f64 = 160.0;
 const LABEL_FONT: f32 = 9.5;
@@ -186,6 +187,13 @@ impl LabelBands {
         self.indexes(area)
             .all(|index| self.rows.get(index).is_none_or(|row| clear_of(row, area)))
     }
+}
+
+fn crowd_emphasis(links: usize) -> f32 {
+    if links <= CROWD_LINKS {
+        return 1.0;
+    }
+    f32_of((count(CROWD_LINKS) / count(links)).sqrt().max(0.12))
 }
 
 fn finite_point(point: DVec2) -> bool {
@@ -438,6 +446,10 @@ impl EstateMap {
         let width = (1.1 * self.view.scale).clamp(1.0, 1.6);
         let hovering = self.focus_active();
         let scope = self.scope_rank();
+        let emphasis = |node: Option<usize>| {
+            node.map_or(1.0, |item| crowd_emphasis(self.model.layout().degree(item)))
+        };
+        let (selected_emphasis, hover_emphasis) = (emphasis(self.selected), emphasis(self.hover));
         self.draw_line.begin_many_instances(cx);
         for_each_visible_edge(self.model.layout(), bounds, |edge, a, b| {
             let touches = |node: Option<usize>| {
@@ -447,9 +459,13 @@ impl EstateMap {
                 self.model.rank(edge.from) != rank && self.model.rank(edge.to) != rank
             });
             let (hex, alpha, line_width) = if touches(self.selected) {
-                (ACCENT, 0.85, width + 0.6)
+                (
+                    ACCENT,
+                    0.85 * selected_emphasis,
+                    width + 0.6 * selected_emphasis,
+                )
             } else if touches(self.hover) {
-                (TEXT, 0.7, width + 0.4)
+                (TEXT, 0.7 * hover_emphasis, width + 0.4 * hover_emphasis)
             } else if hovering || out_of_scope {
                 (LINE, LINE_ALPHA * DIM, width)
             } else {

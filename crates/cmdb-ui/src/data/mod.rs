@@ -95,6 +95,7 @@ pub struct Estate {
     pub unreadable: u64,
     pub records: std::sync::Arc<Vec<inventory_assessment::evidence::estate::EstateRecord>>,
     pub edges_truncated: bool,
+    pub unresolved_references: u64,
     pub unsourced_tag_kinds: Option<Vec<String>>,
 }
 

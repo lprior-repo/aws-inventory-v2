@@ -832,6 +832,15 @@ impl App {
                     status.push_str(&missing);
                 }
             }
+            let unresolved = present_table.estate().unresolved_references;
+            if unresolved > 0 {
+                status.push_str(" · ");
+                status.push_str(&cmdb_ui::naming::counted(
+                    unresolved,
+                    "reference to a resource not in the inventory",
+                    "references to resources not in the inventory",
+                ));
+            }
             if no_bench {
                 status.push_str(" · awsi-bench- hidden");
             }

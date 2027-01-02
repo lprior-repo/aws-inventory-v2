@@ -1,4 +1,4 @@
-use super::segment_visible;
+use super::{crowd_emphasis, segment_visible};
 use makepad_widgets::{Rect, dvec2};
 
 #[test]
@@ -8,6 +8,16 @@ fn diagonal_segment_with_overlapping_bounds_but_no_viewport_crossing_is_culled()
         [-10.0, 1.0],
         [1.0, 10.0]
     ));
+}
+
+#[test]
+fn links_fade_only_when_a_resource_has_a_crowd_of_them() {
+    assert!((crowd_emphasis(0) - 1.0).abs() < f32::EPSILON);
+    assert!((crowd_emphasis(60) - 1.0).abs() < f32::EPSILON);
+    let busy = crowd_emphasis(600);
+    let busiest = crowd_emphasis(1_000_000);
+    assert!(busy < 1.0 && busiest < busy);
+    assert!(busiest >= 0.12);
 }
 
 #[test]
