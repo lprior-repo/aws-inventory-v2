@@ -19,8 +19,25 @@ pub(super) struct Cache {
 }
 
 pub struct KeyScoped<'a> {
-    key: &'a str,
     row: &'a Row,
+    pairs: Vec<inventory_relationships::tags::TagPair<'a>>,
+}
+
+impl<'a> KeyScoped<'a> {
+    fn new(key: &'a str, row: &'a Row) -> Self {
+        Self {
+            row,
+            pairs: row
+                .tags
+                .iter()
+                .filter(move |tag| tag.key == key)
+                .map(|tag| inventory_relationships::tags::TagPair {
+                    key: &tag.key,
+                    value: &tag.value,
+                })
+                .collect(),
+        }
+    }
 }
 
 impl<'a> inventory_relationships::tags::TaggedResource for KeyScoped<'a> {
@@ -33,14 +50,10 @@ impl<'a> inventory_relationships::tags::TaggedResource for KeyScoped<'a> {
     }
 
     fn tags(&self) -> impl Iterator<Item = inventory_relationships::tags::TagPair<'a>> {
-        self.row
-            .tags
-            .iter()
-            .filter(move |tag| tag.key == self.key)
-            .map(|tag| inventory_relationships::tags::TagPair {
-                key: &tag.key,
-                value: &tag.value,
-            })
+        self.pairs.iter().map(|pair| inventory_relationships::tags::TagPair {
+            key: pair.key,
+            value: pair.value,
+        })
     }
 }
 
@@ -108,7 +121,7 @@ pub fn untagged_count(estate: &Estate, key: &str) -> usize {
 }
 
 fn project_key_scoped(estate: &Estate, key: &str) -> Estate {
-    let wrapped: Vec<KeyScoped<'_>> = estate.nodes.iter().map(|row| KeyScoped { key, row }).collect();
+    let wrapped: Vec<KeyScoped<'_>> = estate.nodes.iter().map(|row| KeyScoped::new(key, row)).collect();
     let graph = inventory_relationships::tags::project(
         &wrapped,
         "",
