@@ -674,7 +674,6 @@ mod public {
     use crate::report::csv::savings::{
         BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     };
-    use crate::waste::decimal::{Style, micros};
     use inventory_core::inventory::ResourceKey;
 
     pub const RULE_VERSION: &[u8] = b"1";
@@ -1140,8 +1139,16 @@ mod public {
         Ok(RecordOutcome::Replaced)
     }
 
-    pub(super) fn micros_text(value: i128) -> String {
-        micros(value, Style::Compact)
+    pub(super) fn monthly_text(check: CheckId, usd_micros: u64) -> Result<String, BalanceError> {
+        let amount = i128::from(usd_micros)
+            .checked_mul(10_000)
+            .ok_or(BalanceError::AmountMismatch)?;
+        let mut text =
+            crate::waste::priced_consumer::monthly_amount(amount, expected_hours_scaled(check))
+                .and_then(crate::waste::priced_consumer::scaled_amount_text)
+                .map_err(|_| BalanceError::AmountMismatch)?;
+        text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+        Ok(text)
     }
 
     #[derive(Clone, Copy)]
@@ -1250,7 +1257,7 @@ mod public {
         if !evidence.currency_usd {
             return Err(BalanceError::CurrencyMismatch);
         }
-        let expected = micros_text(i128::from(usd_micros));
+        let expected = monthly_text(binding.check, usd_micros)?;
         if amount_text != Some(expected.as_str()) {
             return Err(BalanceError::AmountTextMismatch);
         }
@@ -1269,7 +1276,7 @@ mod public {
             finding,
             amount,
             "USD",
-            BillingPeriod::Weekly,
+            BillingPeriod::Monthly,
         )?)
     }
 }

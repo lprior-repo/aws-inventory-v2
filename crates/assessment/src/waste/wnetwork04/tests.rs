@@ -1759,7 +1759,7 @@ fn deployed_accelerator_projects_through_share_safe_library_report() -> Result<(
     let csv = evaluate_savings_batch(&view, &safe, &[accelerator, accelerator])?;
     assert!(csv.starts_with(SAVINGS_CSV_HEADER));
     assert_eq!(csv.lines().count(), 2);
-    assert!(csv.contains("123456789012,1.0000000000,USD,monthly,known"));
+    assert!(csv.contains("123456789012,730.0000000000,USD,monthly,known"));
     assert!(!csv.contains("daily"));
 
     assert_eq!(

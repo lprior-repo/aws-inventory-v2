@@ -446,7 +446,7 @@ proptest! {
                 match oracle_current {
                     (true, true) => {
                         prop_assert_eq!(log.len(), 1);
-                        prop_assert_eq!(report, format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n"));
+                        prop_assert_eq!(report, format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n"));
                     }
                     (false, false) => {
                         prop_assert_eq!(log.len(), 1);
@@ -618,8 +618,8 @@ fn deployed_examples_preserve_result_through_real_savings_consumer() -> Result<(
         let view = view_for(finding, &key)?;
         ensure_assert_eq!(view.findings().count(), 1);
         ensure_assert_eq!(
-            consumer_csv(&log, &view, &price, Some("4.2"))?,
-            format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
+            consumer_csv(&log, &view, &price, Some("18.25"))?,
+            format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n")
         );
     }
     Ok(())
@@ -689,7 +689,7 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     )?;
     ensure_assert_eq!(
         repeated_report
-            .matches("123456789012,4.2,USD,weekly,known")
+            .matches("123456789012,18.25,USD,monthly,known")
             .count(),
         1
     );
@@ -719,7 +719,7 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         let view = view_for(finding, &key)?;
         ensure_assert_eq!(
             savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?,
-            format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n")
         );
         ensure_assert!(matches!(
             savings_report_csv(&log, &view, &safe_report(&view)?, &[]),
@@ -735,7 +735,7 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
     let full_report = savings_report_csv(&log, &full_view, &safe_report(&full_view)?, &[&price])?;
     ensure_assert_eq!(
         full_report
-            .matches("123456789012,4.2,USD,weekly,known")
+            .matches("123456789012,18.25,USD,monthly,known")
             .count(),
         2
     );
@@ -810,7 +810,7 @@ fn public_batch_boundary_reaches_savings_report_and_recovers_adverse_evidence()
         let view = view_for(current, &key)?;
         ensure_assert_eq!(
             savings_report_csv(&log, &view, &safe_report(&view)?, &[&price])?,
-            format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n")
         );
     }
     ensure_assert_eq!(log.len(), 2);
@@ -954,13 +954,13 @@ fn real_unpriced_charge_is_explicit_not_assessed() -> Result<(), Box<dyn Error>>
         );
         let view = view_for(finding, &key)?;
         let report = savings_report_csv(&log, &view, &safe_report(&view)?, &[&unpriced])?;
-        ensure_assert!(report.contains(",,USD,weekly,"));
+        ensure_assert!(report.contains(",,USD,monthly,"));
         ensure_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
         ensure_assert!(!report.contains(",0,"));
         let csv = consumer_csv(&stale_log, &view, &unpriced, None)?;
         ensure_assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,weekly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
         ensure_assert!(!csv.contains(",0,"));
 
@@ -987,11 +987,11 @@ fn real_unpriced_charge_is_explicit_not_assessed() -> Result<(), Box<dyn Error>>
             &safe_report(&recovered_view)?,
             &[&priced],
         )?;
-        ensure_assert!(public_report.contains(",4.2,USD,weekly,known"));
-        let recovered_csv = consumer_csv(&log, &recovered_view, &priced, Some("4.2"))?;
+        ensure_assert!(public_report.contains(",18.25,USD,monthly,known"));
+        let recovered_csv = consumer_csv(&log, &recovered_view, &priced, Some("18.25"))?;
         ensure_assert_eq!(
             recovered_csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n")
         );
         ensure_assert!(consumer_csv(&log, &view, &unpriced, None).is_err());
     }
@@ -1079,7 +1079,7 @@ fn active_adverse_after_success_revokes_then_recovery_restores() -> Result<(), B
         ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
         ensure_assert!(log.is_empty());
         ensure_assert!(matches!(
-            recommendation(&log, old, &price, Some("4.2")),
+            recommendation(&log, old, &price, Some("18.25")),
             Err(BalanceError::StaleFinding)
         ));
         let empty = ViewBuilder::new().finish();
@@ -1100,14 +1100,14 @@ fn active_adverse_after_success_revokes_then_recovery_restores() -> Result<(), B
         );
         let recovered_view = view_for(entry(&log, 0)?, &key)?;
         ensure_assert!(
-            consumer_csv(&log, &recovered_view, &price, Some("4.2"))?
-                .contains(",4.2,USD,weekly,known")
+            consumer_csv(&log, &recovered_view, &price, Some("18.25"))?
+                .contains(",18.25,USD,monthly,known")
         );
         ensure_assert!(matches!(
-            recommendation(&log, old, &price, Some("4.2")),
+            recommendation(&log, old, &price, Some("18.25")),
             Err(BalanceError::StaleFinding)
         ));
-        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("18.25")).is_err());
 
         let stale = record(&mut log, input(check, active, 12, &key), &price)?;
         ensure_assert_eq!(stale.outcome, Some(RecordOutcome::Superseded));
@@ -1185,7 +1185,7 @@ fn same_window_evidence_removal_revokes_success_without_stale_csv() -> Result<()
             entry(&log, 0)?.envelope().amount_basis(),
             AmountBasis::Absent
         );
-        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("18.25")).is_err());
         let unknown_finding = *entry(&log, 0)?;
         let unknown_view = view_for(&unknown_finding, &key)?;
         let csv = consumer_csv(&log, &unknown_view, &price, None)?;
@@ -1209,10 +1209,10 @@ fn same_window_evidence_removal_revokes_success_without_stale_csv() -> Result<()
         ensure_assert_eq!(entry(&log, 0)?.rule_id(), check.rule_id());
         let recovered_view = view_for(entry(&log, 0)?, &key)?;
         ensure_assert!(
-            consumer_csv(&log, &recovered_view, &price, Some("4.2"))?
-                .contains(",4.2,USD,weekly,known")
+            consumer_csv(&log, &recovered_view, &price, Some("18.25"))?
+                .contains(",18.25,USD,monthly,known")
         );
-        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        ensure_assert!(consumer_csv(&log, &old_view, &price, Some("18.25")).is_err());
 
         let mut reverse_log = BalancingLog::new();
         let mut counterexample = valid;
@@ -1254,8 +1254,8 @@ fn same_window_evidence_removal_revokes_success_without_stale_csv() -> Result<()
         );
         let reverse_recovered_view = view_for(entry(&reverse_log, 0)?, &key)?;
         ensure_assert!(
-            consumer_csv(&reverse_log, &reverse_recovered_view, &price, Some("4.2"))?
-                .contains(",4.2,USD,weekly,known")
+            consumer_csv(&reverse_log, &reverse_recovered_view, &price, Some("18.25"))?
+                .contains(",18.25,USD,monthly,known")
         );
         ensure_assert!(consumer_csv(&reverse_log, &reverse_view, &price, None).is_err());
     }
@@ -1320,10 +1320,10 @@ fn every_adverse_case_revokes_prior_success_without_savings() -> Result<(), Box<
             ensure_assert_eq!(adverse.classification, expected);
             ensure_assert_eq!(adverse.classification.priced_micros(), None);
             ensure_assert!(matches!(
-                recommendation(&log, old, &price, Some("4.2")),
+                recommendation(&log, old, &price, Some("18.25")),
                 Err(BalanceError::StaleFinding)
             ));
-            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("18.25")).is_err());
             let csv = if let Some(finding) = log.entries().first() {
                 ensure_assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
                 let view = view_for(finding, &key)?;
@@ -1391,7 +1391,7 @@ fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Err
                 &log,
                 old_view.findings().next().ok_or("missing old finding")?,
                 &price,
-                Some("4.2")
+                Some("18.25")
             ),
             Err(BalanceError::StaleFinding)
         ));
@@ -1640,13 +1640,13 @@ fn protection_and_retention_block_cleanup_and_revoke_success() -> Result<(), Box
             ensure_assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
             ensure_assert!(log.is_empty());
             ensure_assert!(matches!(
-                recommendation(&log, stale, &price, Some("4.2")),
+                recommendation(&log, stale, &price, Some("18.25")),
                 Err(BalanceError::StaleFinding)
             ));
             let empty = ViewBuilder::new().finish();
             let safe = safe_report(&empty)?;
             ensure_assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
-            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("18.25")).is_err());
         }
     }
     Ok(())
@@ -1709,7 +1709,7 @@ fn incomplete_conflicting_and_untrusted_signals_are_not_negative_or_zero()
                 entry(&log, 0)?.envelope().amount_basis(),
                 AmountBasis::Absent
             );
-            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+            ensure_assert!(consumer_csv(&log, &old_view, &price, Some("18.25")).is_err());
             let unknown_view = view_for(entry(&log, 0)?, &key)?;
             let csv = consumer_csv(&log, &unknown_view, &price, None)?;
             ensure_assert!(csv.contains(UNKNOWN_SAVINGS_COVERAGE));
@@ -1757,7 +1757,7 @@ fn consumer_rejects_substituted_or_stale_amounts() -> Result<(), Box<dyn Error>>
         .next()
         .ok_or("missing adverse finding")?;
     ensure_assert!(matches!(
-        recommendation(&adverse_log, adverse, &price, Some("4.2")),
+        recommendation(&adverse_log, adverse, &price, Some("18.25")),
         Err(BalanceError::UnexpectedAmountText)
     ));
     Ok(())
@@ -1822,22 +1822,22 @@ fn same_id_resources_coexist_but_price_substitution_is_rejected() -> Result<(), 
         .next()
         .ok_or("missing other current finding")?;
     ensure_assert!(matches!(
-        recommendation(&log, current, &other_price, Some("4.2")),
+        recommendation(&log, current, &other_price, Some("18.25")),
         Err(BalanceError::ResourceMismatch)
     ));
     ensure_assert!(matches!(
-        recommendation(&log, other_current, &price, Some("4.2")),
+        recommendation(&log, other_current, &price, Some("18.25")),
         Err(BalanceError::ResourceMismatch)
     ));
-    ensure_assert!(consumer_csv(&log, &view, &other_price, Some("4.2")).is_err());
-    ensure_assert!(consumer_csv(&log, &other_view, &price, Some("4.2")).is_err());
+    ensure_assert!(consumer_csv(&log, &view, &other_price, Some("18.25")).is_err());
+    ensure_assert!(consumer_csv(&log, &other_view, &price, Some("18.25")).is_err());
     ensure_assert!(
-        consumer_csv(&log, &view, &price, Some("4.2"))?
-            .contains("123456789012,4.2,USD,weekly,known")
+        consumer_csv(&log, &view, &price, Some("18.25"))?
+            .contains("123456789012,18.25,USD,monthly,known")
     );
     ensure_assert!(
-        consumer_csv(&log, &other_view, &other_price, Some("4.2"))?
-            .contains("210987654321,4.2,USD,weekly,known")
+        consumer_csv(&log, &other_view, &other_price, Some("18.25"))?
+            .contains("210987654321,18.25,USD,monthly,known")
     );
     Ok(())
 }
@@ -1910,22 +1910,22 @@ fn same_account_region_origins_cannot_cross_real_consumer() -> Result<(), Box<dy
         .next()
         .ok_or("missing reverse crossed finding")?;
     ensure_assert!(matches!(
-        recommendation(&log, crossed, &other_price, Some("4.2")),
+        recommendation(&log, crossed, &other_price, Some("18.25")),
         Err(BalanceError::ResourceMismatch)
     ));
     ensure_assert!(matches!(
-        recommendation(&log, reverse_crossed, &price, Some("4.2")),
+        recommendation(&log, reverse_crossed, &price, Some("18.25")),
         Err(BalanceError::ResourceMismatch)
     ));
-    ensure_assert!(consumer_csv(&log, &crossed_view, &other_price, Some("4.2")).is_err());
-    ensure_assert!(consumer_csv(&log, &reverse_crossed_view, &price, Some("4.2")).is_err());
+    ensure_assert!(consumer_csv(&log, &crossed_view, &other_price, Some("18.25")).is_err());
+    ensure_assert!(consumer_csv(&log, &reverse_crossed_view, &price, Some("18.25")).is_err());
     ensure_assert_eq!(
-        consumer_csv(&log, &view, &price, Some("4.2"))?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
+        consumer_csv(&log, &view, &price, Some("18.25"))?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n")
     );
     ensure_assert_eq!(
-        consumer_csv(&log, &other_view, &other_price, Some("4.2"))?,
-        format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n")
+        consumer_csv(&log, &other_view, &other_price, Some("18.25"))?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,18.25,USD,monthly,known\r\n")
     );
     ensure_assert_ne!(finding.observation_key(), other_finding.observation_key());
     ensure_assert_ne!(finding.stable_id(), other_finding.stable_id());
@@ -1976,6 +1976,6 @@ fn resource_kind_origins_are_distinct_through_public_consumers() -> Result<(), B
     )?;
     let finding = log.entries().first().ok_or("missing finding")?;
     let view = view_for(finding, &key)?;
-    ensure_assert!(consumer_csv(&log, &view, &price, Some("4.2"))?.contains("4.2,USD"));
+    ensure_assert!(consumer_csv(&log, &view, &price, Some("18.25"))?.contains("18.25,USD"));
     Ok(())
 }
