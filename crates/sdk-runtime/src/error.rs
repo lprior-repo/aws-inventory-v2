@@ -30,6 +30,7 @@ pub enum SdkErrorKind {
     Permanent,
     Timeout,
     Cancelled,
+    BucketSaturated,
     Exhausted,
     RetryExhausted(RetryKind),
     Prerequisite,
@@ -67,6 +68,7 @@ impl SdkServiceError {
             | SdkErrorKind::EndpointAbsent
             | SdkErrorKind::Permanent
             | SdkErrorKind::Cancelled
+            | SdkErrorKind::BucketSaturated
             | SdkErrorKind::Exhausted
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
@@ -124,6 +126,11 @@ impl SdkServiceError {
                 "API execution cancelled".into(),
                 None,
             ),
+            ApiError::BucketSaturated => (
+                SdkErrorKind::BucketSaturated,
+                "paced API bucket has too many waiting callers".into(),
+                None,
+            ),
             ApiError::Exhausted(message) => (SdkErrorKind::Exhausted, message, None),
             ApiError::RetryExhausted { kind, message } => {
                 (SdkErrorKind::RetryExhausted(kind), message, None)
@@ -167,6 +174,7 @@ impl SdkServiceError {
                 SdkErrorKind::EndpointAbsent => ApiError::EndpointAbsent,
                 SdkErrorKind::Timeout => ApiError::Timeout,
                 SdkErrorKind::Cancelled => ApiError::Cancelled,
+                SdkErrorKind::BucketSaturated => ApiError::BucketSaturated,
                 SdkErrorKind::Permanent => ApiError::Permanent(self.message),
                 SdkErrorKind::Exhausted => ApiError::Exhausted(self.message),
                 SdkErrorKind::RetryExhausted(kind) => ApiError::RetryExhausted {
@@ -188,6 +196,7 @@ impl SdkServiceError {
                 | SdkErrorKind::EndpointAbsent
                 | SdkErrorKind::Permanent
                 | SdkErrorKind::Cancelled
+                | SdkErrorKind::BucketSaturated
                 | SdkErrorKind::Exhausted
                 | SdkErrorKind::RetryExhausted(_)
                 | SdkErrorKind::Prerequisite
@@ -341,6 +350,7 @@ fn aws_service_error_message(kind: SdkErrorKind, code: &str, message: Option<&st
             | SdkErrorKind::Permanent
             | SdkErrorKind::Timeout
             | SdkErrorKind::Cancelled
+            | SdkErrorKind::BucketSaturated
             | SdkErrorKind::Exhausted
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite
@@ -416,6 +426,7 @@ where
             | SdkErrorKind::EndpointAbsent
             | SdkErrorKind::Permanent
             | SdkErrorKind::Cancelled
+            | SdkErrorKind::BucketSaturated
             | SdkErrorKind::Exhausted
             | SdkErrorKind::RetryExhausted(_)
             | SdkErrorKind::Prerequisite

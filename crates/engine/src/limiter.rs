@@ -17,6 +17,7 @@ pub(crate) const MAX_DURATION_MS: u64 = 300_000;
 pub const MAX_RETRY_AFTER_MS: u64 = 300_000;
 pub const MAX_BUCKETS: usize = 65_536;
 pub(crate) const MAX_BUCKET_KEY_BYTES: usize = 512;
+pub const MAX_PACED_WAITERS_PER_BUCKET: usize = 8;
 const BASE_BACKOFF_MS: u64 = 100;
 const MAX_ERROR_CHARS: usize = 1_024;
 const HEDGE_P99_START_MS: u64 = 2_000;
@@ -58,6 +59,8 @@ pub enum ApiError {
     Timeout,
     #[error("API execution cancelled")]
     Cancelled,
+    #[error("paced API bucket has too many waiting callers")]
+    BucketSaturated,
     #[error("API execution budget exhausted: {0}")]
     Exhausted(String),
     #[error("API execution budget exhausted: {message}")]
@@ -170,7 +173,7 @@ mod stats;
 pub use stats::*;
 mod bucket;
 mod pacing;
-use bucket::{Bucket, millis};
+use bucket::{Bucket, PacedWaiter, millis};
 mod adaptive;
 use adaptive::{AdaptiveConcurrency, ConcurrencyPermit};
 mod admission;

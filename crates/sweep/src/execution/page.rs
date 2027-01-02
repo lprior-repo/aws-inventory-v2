@@ -686,6 +686,25 @@ pub(super) async fn commit_stage(
             finalize(context.store, lease, outcome, detail).await,
         ),
         PageStage::Failure {
+            error: SweepError::Api(inventory_engine::limiter::ApiError::BucketSaturated),
+            ..
+        } if !context.bootstrap.executor.is_cancelled() => {
+            let scope = lease.scope();
+            tracing::trace!(target: "inventory_sched", kind = "scope_recovery",
+                service = scope.service().as_str(), operation = scope.operation().as_str(),
+                region = scope.region().as_str(), reason = "bucket_saturated");
+            match context.store.release_lease(lease).await {
+                Ok(()) => Ok(Paged::committed(
+                    SweepSummary::default(),
+                    None,
+                    false,
+                    false,
+                )),
+                Err(StoreError::StaleLease) => Ok(Paged::last(SweepSummary::default())),
+                Err(error) => Err(SweepError::Store(error)),
+            }
+        }
+        PageStage::Failure {
             error: SweepError::Api(inventory_engine::limiter::ApiError::RetryExhausted { kind, .. }),
             ..
         } if lease.generation() == 1 && !context.bootstrap.executor.is_cancelled() => {

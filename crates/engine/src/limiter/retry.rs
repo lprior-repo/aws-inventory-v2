@@ -831,6 +831,7 @@ pub(super) fn retry_kind(error: &ApiError) -> Option<RetryKind> {
         | ApiError::EndpointAbsent
         | ApiError::UnsupportedType(_)
         | ApiError::Cancelled
+        | ApiError::BucketSaturated
         | ApiError::Exhausted(_)
         | ApiError::RetryExhausted { .. }
         | ApiError::Prerequisite(_)
@@ -866,6 +867,7 @@ pub(super) fn exhausted(error: ApiError) -> ApiError {
         | ApiError::EndpointAbsent
         | ApiError::UnsupportedType(_)
         | ApiError::Cancelled
+        | ApiError::BucketSaturated
         | ApiError::Exhausted(_)
         | ApiError::RetryExhausted { .. }
         | ApiError::Prerequisite(_)

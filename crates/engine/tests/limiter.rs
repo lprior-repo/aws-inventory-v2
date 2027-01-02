@@ -27,7 +27,7 @@ use std::{
 use futures_util::future::join_all;
 use inventory_engine::limiter::{
     AdmissionPolicy, ApiError, ApiExecutor, BucketLimit, ExecutorConfig, MAX_BUCKETS,
-    MAX_THROTTLE_RETRIES, RequestClass, RetryAfter, RetryKind,
+    MAX_PACED_WAITERS_PER_BUCKET, MAX_THROTTLE_RETRIES, RequestClass, RetryAfter, RetryKind,
 };
 use tokio::sync::Barrier;
 use tokio::time::{Instant, sleep, timeout};
@@ -189,6 +189,37 @@ async fn paced_details_wait_outside_dispatch_while_discovery_uses_the_next_slot(
         })
         .await?;
     assert_eq!(sent, Duration::from_millis(200));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn paced_waiters_are_bounded_and_released_with_their_turns() -> TestResult {
+    let executor = ApiExecutor::new(config(1))?;
+    let policy = AdmissionPolicy {
+        throttle_spacing: Some(Duration::from_secs(1)),
+        pace_from_start: true,
+        ..AdmissionPolicy::default()
+    };
+    let held = executor
+        .dispatch_turn("shared", policy)
+        .await?
+        .ok_or("missing turn")?;
+    let mut waiting = Vec::new();
+    for _ in 1..MAX_PACED_WAITERS_PER_BUCKET {
+        let pending = Box::pin(executor.dispatch_turn("shared", policy));
+        assert!(futures_util::poll!(pending.as_mut()).is_pending());
+        waiting.push(pending);
+    }
+    assert_eq!(waiting.len(), MAX_PACED_WAITERS_PER_BUCKET - 1);
+    let saturated = executor.dispatch_turn("shared", policy).await;
+    assert!(matches!(saturated, Err(ApiError::BucketSaturated)));
+    drop(waiting);
+    drop(held);
+    let turn = executor
+        .dispatch_turn("shared", policy)
+        .await?
+        .ok_or("missing turn after waiters released")?;
+    drop(turn);
     Ok(())
 }
 

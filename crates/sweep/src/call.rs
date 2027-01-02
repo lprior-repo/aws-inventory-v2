@@ -134,6 +134,7 @@ fn api_class(error: &ApiError) -> &'static str {
         ApiError::UnsupportedType(_) => "unsupported",
         ApiError::Timeout => "timeout",
         ApiError::Cancelled => "cancelled",
+        ApiError::BucketSaturated => "bucket_saturated",
         ApiError::Exhausted(_) | ApiError::RetryExhausted { .. } => "exhausted",
         ApiError::Prerequisite(_) => "prerequisite",
         ApiError::InvalidConfig(_) => "config",

@@ -1,11 +1,12 @@
 use super::{
     AdaptiveConcurrency, AdmissionPolicy, ApiError, ApiExecutor, Arc, Bucket, ConcurrencyPermit,
-    Counters, Instant, Ordering, RequestClass, increment, sleep_until,
+    Counters, Instant, Ordering, PacedWaiter, RequestClass, increment, sleep_until,
 };
 
 #[must_use]
 pub struct DispatchTurn {
     _turn: tokio::sync::OwnedMutexGuard<()>,
+    _waiter: Option<PacedWaiter>,
     _bucket: Arc<Bucket>,
 }
 
@@ -26,6 +27,11 @@ impl ApiExecutor {
         {
             return Ok(None);
         }
+        let waiter = if policy.pace_from_start {
+            Some(bucket.reserve_paced_waiter()?)
+        } else {
+            None
+        };
         let queue = bucket.dispatch.get_or_init(Arc::default);
         let turn = tokio::select! {
             biased;
@@ -35,6 +41,7 @@ impl ApiExecutor {
         self.wait_until(bucket.next_start(&policy)?).await?;
         Ok(Some(DispatchTurn {
             _turn: turn,
+            _waiter: waiter,
             _bucket: bucket,
         }))
     }
